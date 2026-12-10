@@ -1,0 +1,33 @@
+name: Feature
+description: Something new the user or the system must be able to do
+title: "feat: "
+labels: ["type: feat"]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: User story
+      description: Who needs it, what they need and why.
+      placeholder: As a customer, I want to save products to my favorites so I can buy them later.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Testable conditions. The task is done when all of them are met.
+      placeholder: |
+        - [ ] A product can be added to favorites from its detail page.
+        - [ ] The favorites list is kept after logging out.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Technical notes
+      description: Affected apps, endpoints, dependencies on other issues, related ADRs.
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What this task does NOT include. Keeps the AI (and the person) from doing too much.

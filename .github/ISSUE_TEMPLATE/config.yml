@@ -1,0 +1,2 @@
+# Force every issue to use one of the templates
+blank_issues_enabled: false

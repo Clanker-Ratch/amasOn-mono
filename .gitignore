@@ -1,0 +1,46 @@
+# Base ignore rules, independent of the stack.
+# Each app adds its own rules when it is created.
+
+# Secrets and local environment: never commit them
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore
+!debug.keystore
+
+# Dependencies
+node_modules/
+
+# Build output and caches
+dist/
+build/
+out/
+coverage/
+.turbo/
+.cache/
+*.tsbuildinfo
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDEs (shared settings, if any, are added explicitly)
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.iml
+*.swp
+
+# Claude Code: personal settings stay local, shared ones are committed
+.claude/settings.local.json
+CLAUDE.local.md
