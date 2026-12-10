@@ -1,0 +1,28 @@
+# Normalize line endings: LF in the repository and in working copies,
+# so diffs do not change every line when people use different OSes.
+* text=auto eol=lf
+
+# Windows scripts need CRLF to run correctly
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files: never touch their bytes
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.zip binary
+*.jar binary
+*.keystore binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+
+# Generated lockfiles: hide them from diffs and from GitHub language stats
+pnpm-lock.yaml -diff linguist-generated
+package-lock.json -diff linguist-generated
+yarn.lock -diff linguist-generated
