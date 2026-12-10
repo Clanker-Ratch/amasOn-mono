@@ -1,0 +1,14 @@
+# Code owners: GitHub requests their review automatically on every PR that
+# touches these paths. The last matching rule wins.
+# Owners must be teams with write access, never a single person: a sole owner
+# could not get approval for their own PRs.
+
+# Team rules and governance: a change here affects every person and every AI
+/AGENTS.md      @Clanker-Ratch/leads
+/CLAUDE.md      @Clanker-Ratch/leads
+/.claude/       @Clanker-Ratch/leads
+/.github/       @Clanker-Ratch/leads
+/docs/adr/      @Clanker-Ratch/leads
+
+# Per-area owners are added when the apps exist, for example:
+# /apps/web/    @Clanker-Ratch/web

@@ -25,7 +25,7 @@ git config --global user.email "el-correo-de-tu-cuenta-de-github"
    Formato: `tipo/<numero-issue>-descripcion-corta`.
 4. **Commits** pequeños con [Conventional Commits](https://www.conventionalcommits.org/), en inglés: `feat(web): add favorites page`.
 5. **PR.** Ábrela como *Draft* si aún no está lista. Rellena la plantilla, incluye `Closes #N` y mueve la tarjeta a `In review` cuando pidas revisión.
-6. **Revisión.** Necesita 1 aprobación, el CI en verde y todas las conversaciones resueltas.
+6. **Revisión.** Necesita 1 aprobación, el CI en verde y todas las conversaciones resueltas. Si la PR toca rutas con dueño en `.github/CODEOWNERS` (reglas para la IA, configuración, ADRs), la aprobación tiene que ser de ese equipo, y GitHub se la pide automáticamente.
 7. **Merge.** Lo hace el autor con *Squash and merge*. El título de la PR será el commit en `main`, así que también sigue Conventional Commits. La rama se borra sola y la tarjeta pasa a `Done`.
 
 ## Trabajar con IA
