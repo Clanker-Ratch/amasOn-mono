@@ -1,47 +1,47 @@
 name: Bug
-description: Algo que no funciona como debería
+description: Something that does not work as it should
 title: "fix: "
 labels: ["type: bug"]
 body:
   - type: textarea
     id: steps
     attributes:
-      label: Pasos para reproducirlo
+      label: Steps to reproduce
       placeholder: |
-        1. Entrar en ...
-        2. Pulsar ...
+        1. Go to ...
+        2. Click ...
         3. ...
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Comportamiento esperado
+      label: Expected behavior
     validations:
       required: true
   - type: textarea
     id: actual
     attributes:
-      label: Comportamiento actual
-      description: Incluye el mensaje de error o el log completo, sin datos sensibles.
+      label: Actual behavior
+      description: Include the full error message or log, without sensitive data.
     validations:
       required: true
   - type: dropdown
     id: app
     attributes:
-      label: Dónde ocurre
+      label: Where it happens
       multiple: true
       options:
         - Web
         - App
-        - Móvil
+        - Mobile
         - API
-        - ERP / integración
-        - No lo sé
+        - ERP / integration
+        - Not sure
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Commit o versión
-      description: Commit de main o versión donde se ha visto.
+      label: Commit or version
+      description: Commit on main or version where it was seen.

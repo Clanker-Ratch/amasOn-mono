@@ -1,22 +1,22 @@
-# NNNN. Título de la decisión
+# NNNN. Decision title
 
-- **Estado:** Propuesto | Aceptado | Rechazado | Sustituido por NNNN
-- **Fecha:** AAAA-MM-DD
+- **Status:** Proposed | Accepted | Rejected | Superseded by NNNN
+- **Date:** YYYY-MM-DD
 - **Issue:** #N
 
-## Contexto
+## Context
 
-Qué problema hay que resolver y qué condiciones lo limitan.
+What problem needs solving and what constraints apply.
 
-## Decisión
+## Decision
 
-Qué se ha decidido, en una o dos frases claras.
+What was decided, in one or two clear sentences.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **Alternativa A**: por qué se descarta.
-- **Alternativa B**: por qué se descarta.
+- **Alternative A**: why it was rejected.
+- **Alternative B**: why it was rejected.
 
-## Consecuencias
+## Consequences
 
-Qué se gana, qué se pierde y qué hay que hacer a partir de ahora.
+What we gain, what we lose and what has to be done from now on.

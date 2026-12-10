@@ -1,63 +1,65 @@
-# Cómo contribuir
+# Contributing
 
-## Preparar tu equipo (una sola vez)
+Everything in this repository is written in English: code, comments, docs, issues, pull requests and commit messages.
+
+## Set up your machine (once)
 
 ```powershell
-git config --global user.name "Nombre Apellido"
-git config --global user.email "el-correo-de-tu-cuenta-de-github"
+git config --global user.name "First Last"
+git config --global user.email "the-email-of-your-github-account"
 ```
 
-- El correo tiene que ser el de tu cuenta de GitHub, o tus commits no se asociarán a tu usuario.
-- Autentícate con `gh auth login` o con una clave SSH.
-- Activa la verificación en dos pasos (2FA) en GitHub: la organización la exige.
-- Los saltos de línea los controla `.gitattributes` (LF en el repo). No hace falta tocar `core.autocrlf`.
+- The email must be the one on your GitHub account, or your commits will not be linked to your user.
+- Authenticate with `gh auth login` or an SSH key.
+- Enable two-factor authentication (2FA) on GitHub: the organization requires it.
+- Line endings are handled by `.gitattributes` (LF in the repo). You do not need to touch `core.autocrlf`.
 
-## Flujo de trabajo
+## Workflow
 
-1. **Issue.** Todo trabajo parte de una issue del tablero SCRUM, creada con su plantilla. Sin issue, no hay rama.
-2. **Asignación.** Te asignas tú la issue que vas a empezar y la mueves a `In progress`. No asignes tareas a otros sin hablarlo.
-3. **Rama** desde `main` actualizado:
+1. **Issue.** All work starts from an issue on the SCRUM board, created with its template. No issue, no branch.
+2. **Assignment.** Assign yourself the issue you are about to start and move it to `In progress`. Do not assign tasks to others without talking to them first.
+3. **Branch** from an up-to-date `main`:
    ```powershell
    git switch main
    git pull
    git switch -c feat/42-product-favorites
    ```
-   Formato: `tipo/<numero-issue>-descripcion-corta`.
-4. **Commits** pequeños con [Conventional Commits](https://www.conventionalcommits.org/), en inglés: `feat(web): add favorites page`.
-5. **PR.** Ábrela como *Draft* si aún no está lista. Rellena la plantilla, incluye `Closes #N` y mueve la tarjeta a `In review` cuando pidas revisión.
-6. **Revisión.** Necesita 1 aprobación, el CI en verde y todas las conversaciones resueltas. La aprobación tiene que ser de un code owner (equipo `leads`, ver `.github/CODEOWNERS`), y GitHub se la pide automáticamente.
-7. **Merge.** Lo hace el autor con *Squash and merge*. El título de la PR será el commit en `main`, así que también sigue Conventional Commits. La rama se borra sola y la tarjeta pasa a `Done`.
+   Format: `type/<issue-number>-short-description`.
+4. **Commits**: small, following [Conventional Commits](https://www.conventionalcommits.org/): `feat(web): add favorites page`.
+5. **PR.** Open it as a *Draft* if it is not ready yet. Fill in the template, include `Closes #N`, and move the card to `In review` when you request a review.
+6. **Review.** It needs 1 approval, green CI and every conversation resolved. The approval must come from a code owner (the `leads` team, see `.github/CODEOWNERS`), and GitHub requests it automatically.
+7. **Merge.** The author merges with *Squash and merge*. The PR title becomes the commit on `main`, so it also follows Conventional Commits. The branch is deleted automatically and the card moves to `Done`.
 
-## Trabajar con IA
+## Working with AI
 
-- Las reglas para la IA están en `AGENTS.md` (Claude Code las carga a través de `CLAUDE.md`). Son las mismas para todo el equipo.
-- **Eres responsable de todo el código de tu PR**, lo hayas escrito tú o no. Si no puedes explicar una línea, no la subas.
-- Si descubres que la IA hace algo mal de forma repetida, la solución es una PR que mejore `AGENTS.md`, no un arreglo en tu configuración personal.
-- Los prompts y trucos que funcionen se comparten en `#ia` de Discord.
+- The AI rules live in `AGENTS.md` (Claude Code loads them through `CLAUDE.md`). They are the same for the whole team.
+- **You are responsible for all the code in your PR**, whether you wrote it or not. If you cannot explain a line, do not push it.
+- If you notice the AI repeatedly doing something wrong, the fix is a PR that improves `AGENTS.md`, not a tweak in your personal settings.
+- Share prompts and tricks that work in the `#ia` channel on Discord.
 
 ## Code review
 
-**Como autor:**
+**As the author:**
 
-- Revisa tu propio diff antes de pedir revisión.
-- PRs pequeñas: menos de unas 400 líneas. Si es más grande, divídela.
-- Responde a cada comentario o márcalo como resuelto.
+- Review your own diff before requesting a review.
+- Keep PRs small: under about 400 lines. If it is bigger, split it.
+- Reply to every comment or mark it as resolved.
 
-**Como revisor:**
+**As the reviewer:**
 
-- Revisa en menos de 24 h.
-- En *Files changed*, comenta con **Start a review**, no con comentarios sueltos, y termina con *Comment*, *Approve* o *Request changes*.
-- Marca el peso de cada comentario: `nit:` (detalle, no bloquea), `question:` (pregunta) o `blocker:` (hay que cambiarlo).
-- Comenta el código, no a la persona.
-- Qué mirar: que haga lo que pide la issue y nada más; que se entienda; casos límite; seguridad; tests.
-- En código generado por IA, además: funciones o librerías inventadas o desactualizadas, código duplicado que ya existía, código de más, y que respete `AGENTS.md` y los ADRs.
-- La IA puede ayudarte a revisar, pero **la aprobación es tuya**: respondes de ese código igual que el autor.
+- Review within 24 hours.
+- In *Files changed*, comment with **Start a review**, not with single comments, and finish with *Comment*, *Approve* or *Request changes*.
+- Mark the weight of each comment: `nit:` (detail, not blocking), `question:` or `blocker:` (must change).
+- Comment on the code, not on the person.
+- What to look for: it does what the issue asks and nothing more; it is readable; edge cases; security; tests.
+- For AI-generated code, also check for: invented or outdated functions and libraries, duplicated code that already existed, extra code, and compliance with `AGENTS.md` and the ADRs.
+- AI can help you review, but **the approval is yours**: you are as responsible for that code as the author.
 
-## Decisiones de arquitectura
+## Architecture decisions
 
-Las decisiones importantes se documentan como ADR en `docs/adr/`. Para proponer una, abre una PR con el ADR en estado *Propuesto* y debatidla en la propia PR. Si en Discord se acuerda algo, alguien lo pasa a un ADR o a una issue: lo que no está en el repo, no está decidido.
+Important decisions are documented as ADRs in `docs/adr/`. To propose one, open a PR with the ADR in *Proposed* status and discuss it in the PR itself. If something is agreed on Discord, someone turns it into an ADR or an issue: if it is not in the repo, it has not been decided.
 
-## Comunicación
+## Communication
 
-- **Discord**: coordinación del día a día. `#github` y `#ci` reciben avisos automáticos.
-- **GitHub**: tareas (issues y tablero), código (PRs) y decisiones (ADRs).
+- **Discord**: day-to-day coordination. `#github` and `#ci` receive automatic notifications.
+- **GitHub**: tasks (issues and board), code (PRs) and decisions (ADRs).

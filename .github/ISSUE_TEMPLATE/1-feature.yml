@@ -1,33 +1,33 @@
-name: Funcionalidad
-description: Algo nuevo que el usuario o el sistema debe poder hacer
+name: Feature
+description: Something new the user or the system must be able to do
 title: "feat: "
 labels: ["type: feat"]
 body:
   - type: textarea
     id: story
     attributes:
-      label: Historia de usuario
-      description: Quién lo necesita, qué necesita y para qué.
-      placeholder: Como cliente, quiero guardar productos en favoritos para comprarlos más tarde.
+      label: User story
+      description: Who needs it, what they need and why.
+      placeholder: As a customer, I want to save products to my favorites so I can buy them later.
     validations:
       required: true
   - type: textarea
     id: acceptance
     attributes:
-      label: Criterios de aceptación
-      description: Condiciones comprobables. La tarea está terminada cuando se cumplen todas.
+      label: Acceptance criteria
+      description: Testable conditions. The task is done when all of them are met.
       placeholder: |
-        - [ ] Desde la ficha de un producto se puede añadir a favoritos.
-        - [ ] La lista de favoritos se mantiene al cerrar sesión.
+        - [ ] A product can be added to favorites from its detail page.
+        - [ ] The favorites list is kept after logging out.
     validations:
       required: true
   - type: textarea
     id: notes
     attributes:
-      label: Notas técnicas
-      description: Apps afectadas, endpoints, dependencias con otras issues, ADRs relacionados.
+      label: Technical notes
+      description: Affected apps, endpoints, dependencies on other issues, related ADRs.
   - type: textarea
     id: out-of-scope
     attributes:
-      label: Fuera de alcance
-      description: Lo que NO entra en esta tarea. Evita que la IA (o la persona) haga de más.
+      label: Out of scope
+      description: What this task does NOT include. Keeps the AI (and the person) from doing too much.

@@ -2,8 +2,8 @@
 
 @AGENTS.md
 
-## Específico de Claude Code
+## Claude Code specifics
 
-- Para cambios que toquen varios ficheros o apps, empieza en **modo plan** y espera la aprobación antes de editar.
-- Las preferencias personales van en `CLAUDE.local.md` o en tu `~/.claude/CLAUDE.md`, nunca en este fichero. Este fichero es del equipo y se cambia por PR.
-- La configuración compartida está en `.claude/settings.json`. La personal, en `.claude/settings.local.json` (ignorado por git).
+- For changes that touch several files or apps, start in **plan mode** and wait for approval before editing.
+- Personal preferences go in `CLAUDE.local.md` or in your `~/.claude/CLAUDE.md`, never in this file. This file belongs to the team and changes through a PR.
+- Shared settings live in `.claude/settings.json`. Personal ones go in `.claude/settings.local.json` (ignored by git).

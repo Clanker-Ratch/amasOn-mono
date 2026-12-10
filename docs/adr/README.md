@@ -1,17 +1,17 @@
 # Architecture Decision Records (ADR)
 
-Cada fichero documenta una decisión de arquitectura: el contexto, la decisión, las alternativas descartadas y sus consecuencias. Ver el [ADR 0001](0001-record-architecture-decisions.md) para saber por qué y cómo los usamos.
+Each file documents one architecture decision: its context, the decision, the alternatives that were rejected and its consequences. See [ADR 0001](0001-record-architecture-decisions.md) for why and how we use them.
 
-## Crear un ADR
+## Creating an ADR
 
-1. Copia [`template.md`](template.md) como `NNNN-titulo-en-kebab-case.md`, con el siguiente número libre.
-2. Ábrelo en una PR con estado **Propuesto**. El debate se hace en la PR.
-3. Al aprobar la PR, cambia el estado a **Aceptado** y añádelo al índice.
+1. Copy [`template.md`](template.md) as `NNNN-title-in-kebab-case.md`, with the next free number.
+2. Open it in a PR with status **Proposed**. The discussion happens in the PR.
+3. When the PR is approved, change the status to **Accepted** and add it to the index.
 
-Un ADR aceptado no se edita para cambiar la decisión: se crea uno nuevo que lo **sustituye** y se marca el antiguo como *Sustituido por NNNN*.
+An accepted ADR is not edited to change the decision: a new ADR **supersedes** it, and the old one is marked *Superseded by NNNN*.
 
-## Índice
+## Index
 
-| Nº | Título | Estado |
+| No. | Title | Status |
 |---|---|---|
-| [0001](0001-record-architecture-decisions.md) | Registrar las decisiones de arquitectura | Aceptado |
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |

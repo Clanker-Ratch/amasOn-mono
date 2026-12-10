@@ -1,21 +1,21 @@
 # amasOn
 
-Monorepo del proyecto amasOn: web, app, app móvil e integración con un ERP.
+Monorepo for the amasOn project: web, app, mobile app and an ERP integration.
 
-> **Estado:** configuración inicial. El stack está pendiente de decidir (ADR 0002).
+> **Status:** initial setup. The stack is still to be decided (ADR 0002).
 
-## Estructura prevista
+## Planned structure
 
 ```
-apps/           Aplicaciones que se despliegan (web, app, móvil, API)
-packages/       Código compartido entre apps (tipos, cliente de API, UI, config)
-integrations/   Conexión con sistemas externos (ERP)
-infra/          Despliegue y servicios locales (Docker, configuración del ERP)
-docs/           Documentación y decisiones de arquitectura (docs/adr/)
+apps/           Deployable applications (web, app, mobile, API)
+packages/       Code shared between apps (types, API client, UI, config)
+integrations/   Connections to external systems (ERP)
+infra/          Deployment and local services (Docker, ERP configuration)
+docs/           Documentation and architecture decisions (docs/adr/)
 ```
 
-## Documentación
+## Documentation
 
-- [Cómo contribuir](CONTRIBUTING.md): flujo de trabajo, commits, PRs y code review.
-- [Reglas para la IA](AGENTS.md): instrucciones comunes para todas las herramientas de IA.
-- [Decisiones de arquitectura](docs/adr/README.md).
+- [Contributing](CONTRIBUTING.md): workflow, commits, PRs and code review.
+- [AI rules](AGENTS.md): shared instructions for every AI tool.
+- [Architecture decisions](docs/adr/README.md).

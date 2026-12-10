@@ -1,25 +1,25 @@
-# 0001. Registrar las decisiones de arquitectura
+# 0001. Record architecture decisions
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-12-10
+- **Status:** Accepted
+- **Date:** 2026-12-10
 
-## Contexto
+## Context
 
-Somos un equipo de 7 personas y todos trabajamos con IA. Cada IA solo conoce lo que hay en el repositorio: las decisiones tomadas en Discord, en reuniones o en un chat personal no le llegan. Si no quedan escritas en el repo, cada IA genera código siguiendo criterios distintos, y en unas semanas nadie recuerda por qué se eligió algo.
+We are a team of 7 and all of us work with AI. Each AI only knows what is in the repository: decisions made on Discord, in meetings or in a personal chat never reach it. If they are not written down in the repo, every AI generates code following different criteria, and within a few weeks nobody remembers why something was chosen.
 
-## Decisión
+## Decision
 
-Las decisiones de arquitectura se registran como ADR (*Architecture Decision Records*) en `docs/adr/`, con la plantilla de `docs/adr/template.md`. Un ADR se propone y se debate en una PR, y se acepta al hacer merge.
+Architecture decisions are recorded as ADRs (*Architecture Decision Records*) in `docs/adr/`, using the template in `docs/adr/template.md`. An ADR is proposed and discussed in a PR, and accepted when it is merged.
 
-Se escribe un ADR cuando se decide sobre: el stack o una librería principal, la estructura del repo, un patrón que deben seguir todas las apps, la integración con sistemas externos (como el ERP), o una convención del equipo que no sea evidente.
+An ADR is written when deciding on: the stack or a main library, the repository structure, a pattern every app must follow, the integration with external systems (such as the ERP), or a team convention that is not obvious.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **Documentar en una wiki o en Discord**: la IA no lo lee y se desincroniza del código. Descartado.
-- **No documentar las decisiones**: la IA de cada persona sigue sus propios criterios. Descartado.
+- **Documenting in a wiki or on Discord**: the AI does not read it and it drifts away from the code. Rejected.
+- **Not documenting decisions**: each person's AI follows its own criteria. Rejected.
 
-## Consecuencias
+## Consequences
 
-- Las decisiones tienen historial, autor y debate, porque viven en las PRs.
-- `AGENTS.md` obliga a las IAs a leer los ADRs antes de trabajar y a parar si una tarea los contradice.
-- Cuesta unos minutos por decisión. Las decisiones pequeñas o fáciles de revertir no necesitan ADR.
+- Decisions have a history, an author and a discussion, because they live in PRs.
+- `AGENTS.md` requires every AI to read the ADRs before working and to stop if a task contradicts them.
+- It costs a few minutes per decision. Small or easily reversible decisions do not need an ADR.

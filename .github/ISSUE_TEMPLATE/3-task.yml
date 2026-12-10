@@ -1,25 +1,25 @@
-name: Tarea técnica
-description: Configuración, refactor, documentación, dependencias o infraestructura
+name: Technical task
+description: Configuration, refactoring, documentation, dependencies or infrastructure
 title: "chore: "
 labels: ["type: chore"]
 body:
   - type: textarea
     id: what
     attributes:
-      label: Qué hay que hacer
+      label: What needs to be done
     validations:
       required: true
   - type: textarea
     id: why
     attributes:
-      label: Por qué
-      description: Qué problema resuelve o qué desbloquea.
+      label: Why
+      description: What problem it solves or what it unblocks.
     validations:
       required: true
   - type: textarea
     id: done
     attributes:
-      label: Hecho cuando
+      label: Done when
       placeholder: |
         - [ ] ...
     validations:
