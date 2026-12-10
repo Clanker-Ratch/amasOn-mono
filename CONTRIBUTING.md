@@ -35,7 +35,7 @@ git config --global user.email "the-email-of-your-github-account"
 - The AI rules live in `AGENTS.md` (Claude Code loads them through `CLAUDE.md`). They are the same for the whole team.
 - **You are responsible for all the code in your PR**, whether you wrote it or not. If you cannot explain a line, do not push it.
 - If you notice the AI repeatedly doing something wrong, the fix is a PR that improves `AGENTS.md`, not a tweak in your personal settings.
-- Share prompts and tricks that work in the `#ia` channel on Discord.
+- Share prompts and tricks that work with the team on Discord.
 
 ## Code review
 
@@ -61,5 +61,5 @@ Important decisions are documented as ADRs in `docs/adr/`. To propose one, open 
 
 ## Communication
 
-- **Discord**: day-to-day coordination. `#github` and `#ci` receive automatic notifications.
+- **Discord**: day-to-day coordination. GitHub activity (PRs, reviews, issues) is posted there automatically.
 - **GitHub**: tasks (issues and board), code (PRs) and decisions (ADRs).
