@@ -1,0 +1,33 @@
+name: Funcionalidad
+description: Algo nuevo que el usuario o el sistema debe poder hacer
+title: "feat: "
+labels: ["type: feat"]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: Historia de usuario
+      description: Quién lo necesita, qué necesita y para qué.
+      placeholder: Como cliente, quiero guardar productos en favoritos para comprarlos más tarde.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de aceptación
+      description: Condiciones comprobables. La tarea está terminada cuando se cumplen todas.
+      placeholder: |
+        - [ ] Desde la ficha de un producto se puede añadir a favoritos.
+        - [ ] La lista de favoritos se mantiene al cerrar sesión.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notas técnicas
+      description: Apps afectadas, endpoints, dependencias con otras issues, ADRs relacionados.
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Fuera de alcance
+      description: Lo que NO entra en esta tarea. Evita que la IA (o la persona) haga de más.

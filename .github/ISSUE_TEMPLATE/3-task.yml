@@ -1,0 +1,26 @@
+name: Tarea técnica
+description: Configuración, refactor, documentación, dependencias o infraestructura
+title: "chore: "
+labels: ["type: chore"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Qué hay que hacer
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Por qué
+      description: Qué problema resuelve o qué desbloquea.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Hecho cuando
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
