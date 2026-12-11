@@ -38,7 +38,8 @@ This file is the single source of instructions for any AI working in this reposi
 
 ## Git
 
-- **Never commit or push to `main`.** Everything goes through a PR.
+- **Never commit or push to `main` or `dev`.** Everything goes through a PR.
+- Branches start from `dev` and their PRs target `dev`. `dev` is merged into `main` at the end of each sprint.
 - Branch: `type/<issue-number>-short-description`, for example `feat/42-product-favorites`.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`, `build`, `perf`. Optional scope with the app or package name: `feat(web): add favorites page`.
 - Never `push --force`, `reset --hard` on shared work, or rewrite published history.
