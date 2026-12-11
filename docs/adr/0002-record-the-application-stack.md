@@ -12,7 +12,7 @@ The team needs a shared structure for the API, simulator, management and public 
 
 Use stable Rust with edition 2024 for the backend and simulator, with Axum for the HTTP API. Organize Rust code into three Cargo workspace members: `crates/domain` for shared business types and rules, `crates/api` for the HTTP service, and `crates/simulator` for the fleet simulator.
 
-Use React with Vite for the web application and Kotlin with Jetpack Compose for the Android app. Place these applications in `web/` and `android/`. Use MySQL 8 for persistent data.
+Use Angular with TypeScript and Angular CLI for the management and public web application in `web/`. Use Kotlin with Jetpack Compose for the driver app in `android/` and MySQL 8 for persistent data.
 
 ## Alternatives considered
 
