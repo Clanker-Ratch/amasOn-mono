@@ -7,7 +7,7 @@
     <p class="tracking-code" data-testid="tracking-code">{{ shipment.trackingCode }}</p>
     <p>Price: {{ shipment.priceEur | currency: 'EUR' }}</p>
     <div class="actions">
-      <a class="button" routerLink="/track" [queryParams]="{ code: shipment.trackingCode }">
+      <a class="button" routerLink="/preview/track" [queryParams]="{ code: shipment.trackingCode }">
         Track this shipment
       </a>
       <button type="button" class="secondary" (click)="sendAnother()">Send another</button>
