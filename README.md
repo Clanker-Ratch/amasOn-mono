@@ -7,19 +7,20 @@ Monorepo for the amasOn project: web, app, mobile app and an ERP integration.
 ## Repository structure
 
 ```
-domain/         Shared Rust business types and rules
-api/            Rust HTTP API
-simulator/      Rust fleet simulator
-web/            Management and public web application
-android/        Driver application
-integrations/   Connections to external systems (ERP)
-infra/          Deployment and local services (Docker, ERP configuration)
-docs/           Documentation and architecture decisions (docs/adr/)
+crates/domain/     Shared Rust business types and rules
+crates/api/        Rust HTTP API
+crates/simulator/  Rust fleet simulator
+web/               Management and public web application
+android/           Driver application
+integrations/      Connections to external systems (ERP)
+infra/             Deployment and local services (Docker, ERP configuration)
+docs/              Documentation and architecture decisions (docs/adr/)
 ```
 
 ## Start the Rust workspace
 
-Install the stable Rust toolchain with Cargo. From the repository root, run:
+Install a stable Rust toolchain with Cargo that supports Rust 2024. From the
+repository root, run:
 
 ```text
 cargo build --workspace
