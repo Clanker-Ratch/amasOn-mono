@@ -42,4 +42,5 @@ directories for their status.
 
 - [Contributing](CONTRIBUTING.md): workflow, commits, PRs and code review.
 - [AI rules](AGENTS.md): shared instructions for every AI tool.
+- [Technical specification](docs/specification.md): requirements, data model, API and plan.
 - [Architecture decisions](docs/adr/README.md).
