@@ -1,7 +1,11 @@
 use std::process::ExitCode;
 use std::{env, io, time::Duration};
 
-use api::{AppState, app};
+use api::{
+    AppState, app,
+    credentials::active_simulator,
+    jwt::{Jwt, Purpose},
+};
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tokio::net::TcpListener;
 
@@ -19,12 +23,29 @@ async fn main() -> ExitCode {
         }
     }
 
-    let Some(token) = env::var("API_TRACKING_TOKEN")
+    let Some(jwt) = env::var("JWT_SECRET")
         .ok()
-        .filter(|token| !token.is_empty())
+        .and_then(|secret| Jwt::new(secret.as_bytes()))
     else {
-        eprintln!("API_TRACKING_TOKEN must be set (see .env.example)");
+        eprintln!("JWT_SECRET must contain at least 32 bytes (see .env.example)");
         return ExitCode::FAILURE;
+    };
+    let mut args = env::args().skip(1);
+    let simulator_id = match (args.next(), args.next(), args.next()) {
+        (None, None, None) => None,
+        (Some(flag), Some(id), None) if flag == "--issue-simulator-token" => {
+            match id.parse::<i32>().ok().filter(|id| *id > 0) {
+                Some(id) => Some(id),
+                None => {
+                    eprintln!("A positive service account ID is required");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        _ => {
+            eprintln!("Usage: api [--issue-simulator-token USER_ID]");
+            return ExitCode::FAILURE;
+        }
     };
     let Ok(database_url) = env::var("DATABASE_URL") else {
         eprintln!("DATABASE_URL must be set (see .env.example)");
@@ -38,6 +59,23 @@ async fn main() -> ExitCode {
         }
     };
 
+    if let Some(user_id) = simulator_id {
+        if !matches!(active_simulator(&database, user_id).await, Ok(true)) {
+            eprintln!("The service account must be active and have only tracking.positions.send");
+            return ExitCode::FAILURE;
+        }
+        return match jwt.issue(user_id, Purpose::Simulator) {
+            Ok(token) => {
+                println!("{token}");
+                ExitCode::SUCCESS
+            }
+            Err(_) => {
+                eprintln!("Could not issue the simulator token");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     let addr = env::var("API_BIND_ADDR").unwrap_or_else(|_| DEFAULT_BIND_ADDR.to_owned());
     let listener = match TcpListener::bind(&addr).await {
         Ok(listener) => listener,
@@ -48,7 +86,7 @@ async fn main() -> ExitCode {
     };
     println!("API listening on {addr}");
 
-    match axum::serve(listener, app(AppState::new(token, database))).await {
+    match axum::serve(listener, app(AppState::new(jwt, database))).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("API stopped: {error}");

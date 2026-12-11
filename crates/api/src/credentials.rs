@@ -6,6 +6,7 @@ use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_ha
 use sqlx::MySqlPool;
 
 const MAX_FAILED_ATTEMPTS: i8 = 5;
+const SEND_POSITIONS: &str = "tracking.positions.send";
 
 static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
     let salt = SaltString::encode_b64(b"amason-dummy-salt").expect("fixed valid salt");
@@ -68,6 +69,37 @@ pub async fn authenticate_employee(
     transaction.commit().await?;
 
     Ok(authenticated.then_some(id))
+}
+
+pub async fn active_employee(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM DEV_app_user
+         WHERE id = ? AND active = 1 AND type IN ('employee', 'admin'))",
+    )
+    .bind(user_id)
+    .fetch_one(database)
+    .await
+}
+
+/// A simulator credential is valid only for an active service account that
+/// has the positions permission and no other application permission.
+pub async fn active_simulator(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM DEV_app_user AS u
+            JOIN DEV_user_role AS ur ON ur.user_id = u.id
+            JOIN DEV_role_permission AS rp ON rp.role_id = ur.role_id
+            JOIN DEV_permission AS p ON p.id = rp.permission_id
+            WHERE u.id = ? AND u.active = 1 AND u.type = 'service'
+            GROUP BY u.id
+            HAVING SUM(p.code = ?) > 0 AND SUM(p.code <> ?) = 0
+         )",
+    )
+    .bind(user_id)
+    .bind(SEND_POSITIONS)
+    .bind(SEND_POSITIONS)
+    .fetch_one(database)
+    .await
 }
 
 async fn verify_password(password: String, hash: Option<String>) -> Result<bool, sqlx::Error> {

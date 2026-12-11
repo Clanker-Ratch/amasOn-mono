@@ -36,7 +36,8 @@ status.
 Copy `.env.example` to `.env` and fill in `DATABASE_URL` with the host, port,
 database name and credentials provided by the MariaDB server administrator.
 Use the `mysql://` scheme, since SQLx uses its MySQL driver for MariaDB.
-Set `API_TRACKING_TOKEN` in the same file. Environment variables supplied by
+Set `JWT_SECRET` to a cryptographically random secret of at least 32 bytes
+in the same file. Environment variables supplied by
 the shell take precedence.
 
 The API connects to MariaDB before opening its HTTP listener.
@@ -48,12 +49,24 @@ it only serves the real-time tracking WebSockets:
 - `/ws/tracking`: the logistics panel receives them as they arrive.
 
 Both expect `{"token": "..."}` as the first message (see
-[ADR 0003](docs/adr/0003-position-websocket-protocol.md)). Until the login
-exists, the token is the shared value of `API_TRACKING_TOKEN`.
+[ADR 0003](docs/adr/0003-position-websocket-protocol.md)). Staff use their
+access JWT. The simulator JWT is accepted only on `/ws/positions`.
 
 ```text
 cargo run -p api
 ```
+
+### Employee login
+
+Send `email` and `password` as JSON to `POST /api/v1/auth/login`.
+The response contains `access_token` (15 minutes), `expires_in` in seconds,
+and `refresh_token` (8 hours). Web clients send `"client": "web"` to receive
+the refresh token only in an HttpOnly, Secure cookie. Use HTTPS for the web
+flow. Android stores the refresh token in encrypted storage.
+
+To obtain another access token, send the refresh cookie or
+`{"refresh_token":"..."}` to `POST /api/v1/auth/refresh`. After five failed
+password attempts the account is locked for 15 minutes.
 
 ## Local mail capture
 
@@ -73,12 +86,22 @@ per van every 5 seconds. The message format is described in
 cargo run -p simulator -- --stdout
 
 # Send them to the API WebSocket, 10 times faster than real time
-cargo run -p simulator -- --url ws://localhost:3000/ws/positions --token <token> --speed 10
+cargo run -p simulator -- --url ws://localhost:3000/ws/positions --speed 10
 ```
 
-`--url` and `--token` can also be set with `SIMULATOR_WS_URL` and
-`SIMULATOR_TOKEN` (see [.env.example](.env.example)). If the API is not
-reachable, the simulator logs the error and retries on the next tick.
+Set `SIMULATOR_WS_URL` to override the default URL and supply
+`SIMULATOR_TOKEN` in the simulator process environment. If the API is
+unreachable, the simulator retries on the next tick.
+
+The database team must add `service` to `DEV_app_user.type`, create an active
+simulator account, grant its role only `tracking.positions.send` in
+`DEV_permission` and `DEV_role_permission`, and assign the role in
+`DEV_user_role`. The account does not use employee password login.
+
+The API operator can then issue an eight-hour simulator JWT with
+`cargo run -p api -- --issue-simulator-token USER_ID`. Store the output in
+`SIMULATOR_TOKEN`; only the API process needs `JWT_SECRET`. Disabling the
+account blocks new connections and subsequent messages on existing ones.
 
 ## Documentation
 
