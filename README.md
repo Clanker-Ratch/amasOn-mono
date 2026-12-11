@@ -17,7 +17,7 @@ infra/          Deployment and local services (Docker, ERP configuration)
 docs/           Documentation and architecture decisions (docs/adr/)
 ```
 
-## Check the Rust workspace
+## Start the Rust workspace
 
 Install the stable Rust toolchain with Cargo. From the repository root, run:
 
@@ -26,9 +26,16 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-The API and simulator are compile-only entry points in this issue. MySQL and
-Mailpit setup is covered by INF-03. See the [web](web/README.md) and
-[Android](android/README.md) directories for their status.
+To smoke-test the API and simulator binaries, run:
+
+```text
+cargo run -p api
+cargo run -p simulator
+```
+
+Both entry points exit immediately at this stage. MySQL and Mailpit setup is
+covered by INF-03. See the [web](web/README.md) and [Android](android/README.md)
+directories for their status.
 
 ## Documentation
 
