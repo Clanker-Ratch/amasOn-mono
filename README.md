@@ -31,21 +31,6 @@ MariaDB and Mailpit setup is covered by INF-03. See the
 [web](web/README.md) and [Android](android/README.md) directories for their
 status.
 
-## Provisional database tables
-
-Until the other team's database arrives, the API uses provisional tables with
-the `dev_` prefix, described in [docs/data-model.md](docs/data-model.md).
-`db/dev/reset.sql` drops and recreates the tables for users, departments,
-roles, permissions and internal mail, and loads one user per department. It
-only touches `dev_` tables, so it can be run again at any time:
-
-```text
-mariadb -h DB_HOST -u DB_USER -p DB_NAME < db/dev/reset.sql
-```
-
-The seed users cannot log in yet: their password hash is a placeholder until
-the login (USR-01) exists.
-
 ## Run the API
 
 Copy `.env.example` to `.env` and fill in `DATABASE_URL` with the host, port,
