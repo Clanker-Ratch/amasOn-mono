@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use api::{AppState, app};
-use chrono::Utc;
+use chrono::{SubsecRound, Utc};
 use domain::tracking::{AuthMessage, TrackingEvent, VehiclePosition};
 use futures_util::{SinkExt, StreamExt};
 use sqlx::mysql::MySqlPoolOptions;
@@ -66,7 +66,8 @@ fn position(vehicle: &str, lat: f64) -> VehiclePosition {
         lat,
         lon: -4.4214,
         speed: 30.0,
-        timestamp: Utc::now(),
+        // The wire format has seconds precision, so compare whole seconds.
+        timestamp: Utc::now().trunc_subsecs(0),
     }
 }
 
@@ -78,9 +79,9 @@ async fn send_position(socket: &mut Socket, position: &VehiclePosition) {
 #[tokio::test]
 async fn panel_receives_positions_in_under_two_seconds() {
     let (base, state) = start_server().await;
-    let mut panel = connect(&base, "/ws/seguimiento", TOKEN).await;
+    let mut panel = connect(&base, "/ws/tracking", TOKEN).await;
     wait_for_panels(&state, 1).await;
-    let mut van = connect(&base, "/ws/posiciones", TOKEN).await;
+    let mut van = connect(&base, "/ws/positions", TOKEN).await;
 
     let sent = position("van-1", 36.7213);
     let start = Instant::now();
@@ -95,9 +96,9 @@ async fn panel_receives_positions_in_under_two_seconds() {
 #[tokio::test]
 async fn invalid_positions_are_dropped_without_closing_the_socket() {
     let (base, state) = start_server().await;
-    let mut panel = connect(&base, "/ws/seguimiento", TOKEN).await;
+    let mut panel = connect(&base, "/ws/tracking", TOKEN).await;
     wait_for_panels(&state, 1).await;
-    let mut van = connect(&base, "/ws/posiciones", TOKEN).await;
+    let mut van = connect(&base, "/ws/positions", TOKEN).await;
 
     van.send(Message::text("not json")).await.unwrap();
     send_position(&mut van, &position("van-1", 123.0)).await;
@@ -114,7 +115,7 @@ async fn invalid_positions_are_dropped_without_closing_the_socket() {
 async fn wrong_token_closes_both_sockets() {
     let (base, state) = start_server().await;
 
-    for path in ["/ws/posiciones", "/ws/seguimiento"] {
+    for path in ["/ws/positions", "/ws/tracking"] {
         let mut socket = connect(&base, path, "wrong").await;
         match next_message(&mut socket).await {
             Message::Close(Some(frame)) => assert_eq!(frame.code, CloseCode::Policy),

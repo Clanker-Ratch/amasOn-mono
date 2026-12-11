@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-11
-- **Issue:** #20, #21
+- **Issue:** #20, #21, #83
 
 ## Context
 
@@ -17,19 +17,21 @@ The spec is still being refined, so this protocol is expected to change. Its typ
 ## Decision
 
 - **Field names in English.** A position is `{"vehicle", "lat", "lon", "speed", "timestamp"}`. `speed` is in km/h; `lat` and `lon` are WGS 84 decimal degrees.
-- **`timestamp` is an RFC 3339 string in UTC**, for example `"2026-12-11T10:46:00Z"`.
+- **`timestamp` uses the date format of the specification:** ISO 8601 with seconds precision and the Europe/Madrid offset, for example `"2026-12-11T11:46:00+01:00"` (`+02:00` in summer). The API also accepts any other explicit offset, such as `Z`, and converts it, so a device that sends UTC does not lose positions. A timestamp without an offset is rejected. The format lives in `domain::time`.
+- **Routes in English, as in the specification:** `/ws/positions` (in) and `/ws/tracking` (out).
 - **Authentication:** the first text message on the socket is `{"token": "<jwt>"}`. Every later message is one position. The API closes the connection with code 1008 (policy violation) if the token is missing, invalid or does not arrive within 10 seconds. Until the login exists (USR-01, #14), the API compares it with a shared development token, `API_TRACKING_TOKEN`.
 - **Invalid positions are dropped, not fatal.** The API rejects a position that is not valid JSON, has an empty vehicle or one longer than 64 characters, `lat` outside -90..90, `lon` outside -180..180, or a negative `speed`. It logs the reason and keeps the socket open, so one bad reading does not disconnect a van.
-- **The panel socket (`/ws/seguimiento`) sends events tagged with `type`.** A position is the same object with `"type": "position"` added, for example `{"type": "position", "vehicle": "van-1", "lat": 36.72, "lon": -4.42, "speed": 32.5, "timestamp": "2026-12-11T10:46:00Z"}`. The tag lets the same socket carry deviation alarms (TRK-02) and status changes later without breaking the panel. The panel authenticates with the same first message and sends nothing else.
+- **The panel socket (`/ws/tracking`) sends events tagged with `type`.** A position is the same object with `"type": "position"` added, for example `{"type": "position", "vehicle": "van-1", "lat": 36.72, "lon": -4.42, "speed": 32.5, "timestamp": "2026-12-11T11:46:00+01:00"}`. The tag lets the same socket carry deviation alarms (TRK-02) and status changes later without breaking the panel. The panel authenticates with the same first message and sends nothing else.
 
 ## Alternatives considered
 
 - **Spanish field names, as in the spec.** Rejected: it breaks the English-only rule and changing it later means touching the API, the simulator and the Android app.
 - **Unix timestamp in seconds or milliseconds.** Rejected: not readable in logs, and the unit is easy to get wrong between Rust and Kotlin.
+- **Timestamps in UTC (`Z`).** Used in the first version of this ADR. Replaced by the Madrid offset because the specification fixes that format for every date in the API (#83).
 - **Token in the URL query or in a header.** Rejected for now: the spec asks for the first message, query strings end up in access logs, and browsers cannot set headers on a WebSocket.
 
 ## Consequences
 
 - The API, the simulator and the Android app share one documented format, and the Rust side gets it from `domain::tracking`.
-- The spec document must be updated to the English field names.
+- The specification lists the same English field names (updated in #83).
 - Still open: who issues the simulator token (a service account or a development token). It is decided with the login (USR-01, #14).

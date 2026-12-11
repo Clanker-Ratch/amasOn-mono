@@ -184,7 +184,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 
 When any WebSocket opens, the client's first message is a JSON text with its token: `{"token": "<jwt>"}`. If the token is missing or invalid, the server closes the connection. The simulator reads its token from the `SIMULATOR_TOKEN` environment variable.
 
-- `/ws/positions` (in): the driver app or the simulator sends `{vehiculo, lat, lon, velocidad, fecha}` (vehicle, latitude, longitude, speed, date) every 5 seconds, with `fecha` in the date format above.
+- `/ws/positions` (in): the driver app or the simulator sends `{vehicle, lat, lon, speed, timestamp}` every 5 seconds, with `timestamp` in the date format above. The exact protocol is in [ADR 0003](adr/0003-position-websocket-protocol.md).
 - `/ws/tracking` (out): the logistics dashboard receives positions, deviation alarms and status changes.
 - `/ws/driver` (out): urgent alerts to the driver, such as an order cancelled during delivery or a new return to pick up.
 - The public web polls tracking over REST every 30 seconds; it does not need a WebSocket.

@@ -21,13 +21,13 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Positions are small JSON objects; anything bigger is not a position.
 const MAX_MESSAGE_SIZE: usize = 4 * 1024;
 
-/// `GET /ws/posiciones`: the driver app and the simulator send positions.
+/// `GET /ws/positions`: the driver app and the simulator send positions.
 pub async fn positions(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
     ws.max_message_size(MAX_MESSAGE_SIZE)
         .on_upgrade(move |socket| receive_positions(socket, state))
 }
 
-/// `GET /ws/seguimiento`: the logistics panel receives the live events.
+/// `GET /ws/tracking`: the logistics panel receives the live events.
 pub async fn tracking(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
     ws.max_message_size(MAX_MESSAGE_SIZE)
         .on_upgrade(move |socket| send_tracking(socket, state))

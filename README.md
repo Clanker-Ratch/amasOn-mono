@@ -44,8 +44,8 @@ The API connects to MariaDB before opening its HTTP listener.
 The API listens on `127.0.0.1:3000` (change it with `API_BIND_ADDR`). For now
 it only serves the real-time tracking WebSockets:
 
-- `/ws/posiciones`: the driver app and the simulator send positions.
-- `/ws/seguimiento`: the logistics panel receives them as they arrive.
+- `/ws/positions`: the driver app and the simulator send positions.
+- `/ws/tracking`: the logistics panel receives them as they arrive.
 
 Both expect `{"token": "..."}` as the first message (see
 [ADR 0003](docs/adr/0003-position-websocket-protocol.md)). Until the login
@@ -73,7 +73,7 @@ per van every 5 seconds. The message format is described in
 cargo run -p simulator -- --stdout
 
 # Send them to the API WebSocket, 10 times faster than real time
-cargo run -p simulator -- --url ws://localhost:3000/ws/posiciones --token <token> --speed 10
+cargo run -p simulator -- --url ws://localhost:3000/ws/positions --token <token> --speed 10
 ```
 
 `--url` and `--token` can also be set with `SIMULATOR_WS_URL` and

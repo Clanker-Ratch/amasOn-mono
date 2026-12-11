@@ -9,6 +9,6 @@ use crate::AppState;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/ws/posiciones", get(handlers::positions))
-        .route("/ws/seguimiento", get(handlers::tracking))
+        .route("/ws/positions", get(handlers::positions))
+        .route("/ws/tracking", get(handlers::tracking))
 }
