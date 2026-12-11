@@ -110,7 +110,7 @@ The shared Axum state (`AppState`) holds the connection pool, the configuration 
 
 ## Data model
 
-Another team builds the database from this model and the ER diagram that comes with it (39 tables in 9 areas). It is PostgreSQL hosted on Supabase (cloud). Primary keys are automatically generated integers (`GENERATED ALWAYS AS IDENTITY`). Every table has `creado_en` (created at) and, when modified, `modificado_en` (modified at), of type `timestamptz`. Soft delete (`activo = false`) is used instead of deleting rows, so no history is lost. Amounts are stored in cents (`integer`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`numeric(9,6)`), and distances are calculated in the backend.
+Another team builds the database from this model and the ER diagram that comes with it (39 tables in 9 areas). The provisional ER model, table by table, is in [`data-model.md`](data-model.md). It is PostgreSQL hosted on Supabase (cloud). Primary keys are automatically generated integers (`GENERATED ALWAYS AS IDENTITY`). Every table has `creado_en` (created at) and, when modified, `modificado_en` (modified at), of type `timestamptz`. Soft delete (`activo = false`) is used instead of deleting rows, so no history is lost. Amounts are stored in cents (`integer`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`numeric(9,6)`), and distances are calculated in the backend.
 
 What the database team must deliver: a PostgreSQL creation script loaded into the Supabase project, made-up test data, and a database role for the application without `UPDATE` or `DELETE` permissions on `auditoria`.
 
