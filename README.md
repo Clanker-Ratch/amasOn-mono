@@ -2,17 +2,41 @@
 
 Monorepo for the amasOn project: web, app, mobile app and an ERP integration.
 
-> **Status:** initial setup. The stack is still to be decided (ADR 0002).
+> **Status:** initial setup. The proposed stack is documented in [ADR 0002](docs/adr/0002-record-the-application-stack.md).
 
-## Planned structure
+## Repository structure
 
 ```
-apps/           Deployable applications (web, app, mobile, API)
-packages/       Code shared between apps (types, API client, UI, config)
-integrations/   Connections to external systems (ERP)
-infra/          Deployment and local services (Docker, ERP configuration)
-docs/           Documentation and architecture decisions (docs/adr/)
+crates/domain/     Shared Rust business types and rules
+crates/api/        Rust HTTP API
+crates/simulator/  Rust fleet simulator
+web/               Management and public web application
+android/           Driver application
+integrations/      Connections to external systems (ERP)
+infra/             Deployment and local services (Docker, ERP configuration)
+docs/              Documentation and architecture decisions (docs/adr/)
 ```
+
+## Start the Rust workspace
+
+Install a stable Rust toolchain with Cargo that supports Rust 2024. From the
+repository root, run:
+
+```text
+cargo build --workspace
+cargo test --workspace
+```
+
+To smoke-test the API and simulator binaries, run:
+
+```text
+cargo run -p api
+cargo run -p simulator
+```
+
+Both entry points exit immediately at this stage. MySQL and Mailpit setup is
+covered by INF-03. See the [web](web/README.md) and [Android](android/README.md)
+directories for their status.
 
 ## Documentation
 
