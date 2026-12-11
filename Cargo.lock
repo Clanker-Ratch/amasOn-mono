@@ -76,10 +76,14 @@ dependencies = [
  "domain",
  "dotenvy",
  "futures-util",
+ "http-body-util",
+ "serde",
  "serde_json",
  "sqlx",
+ "thiserror",
  "tokio",
  "tokio-tungstenite 0.30.0",
+ "tower",
 ]
 
 [[package]]
