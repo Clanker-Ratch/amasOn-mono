@@ -9,7 +9,7 @@ Version 2 · December 11, 2026 · Tore
 - **Dates:** ISO 8601 text with seconds precision and the Madrid UTC offset (for example, `2026-12-11T11:46:00+01:00`).
 - **WebSocket:** the first message is `{"token": "<jwt>"}`. The simulator reads its token from the `SIMULATOR_TOKEN` variable. That token belongs to a **service account** whose role can only send positions.
 - **Plan:** 3 two-day sprints with the final delivery on December 18, instead of 10 sprints.
-- **Language:** the document is now in English. Table, field, endpoint and state names keep their original form, as in the December 10 version.
+- **Language:** the document is now in English, and so are the API and WebSocket routes (for example, `/api/v1/shipments`). Table, field and state names keep their original form, as in the December 10 version.
 
 > **Still to decide:** who owns the Supabase project and how the backend receives the connection string; and which backups the chosen Supabase plan includes.
 
@@ -162,31 +162,31 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | Method and route                                                                                                          | Use                                                                        | Permission                  |
 |---------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|-----------------------------|
 | POST /auth/login · POST /auth/refresh                                                                                     | Log in with the corporate email                                            | public                      |
-| GET/POST/PATCH /usuarios, /roles, /permisos                                                                               | Manual management of users and permissions                                 | admin or head of department |
-| GET /auditoria?usuario=&entidad=&desde=                                                                                   | Activity log                                                               | head of department          |
-| GET/POST /mensajes · GET /mensajes/{id}                                                                                   | Inbox and sending of internal and external mail                            | employee                    |
-| POST /contactos-confianza · PATCH /contactos-confianza/{id}                                                               | Request and approval of external contacts                                  | manager                     |
-| GET/POST /carpetas · POST /documentos (multipart) · GET /documentos/{id}/descarga                                         | Document management                                                        | per folder permission       |
-| CRUD /clientes, /proveedores, /articulos, /vehiculos, /puntos-recogida                                                    | Master data                                                                | per department              |
-| CRUD /pedidos · POST /pedidos/{id}/albaran                                                                                | Orders and delivery notes                                                  | sales                       |
-| POST /facturas (list of delivery notes) · POST /facturas/{id}/enlace-pago                                                 | Manual invoicing and payment link                                          | accounting                  |
-| POST /envios · GET /envios/{id} · POST /envios/{id}/cancelar · POST /envios/{id}/devolucion                               | Shipment lifecycle                                                         | logistics or customer       |
-| POST /almacen/escaneo (QR code)                                                                                           | Returns the shipment and the proposed vehicle                              | logistics                   |
-| POST /rutas/proponer?fecha= · PATCH /rutas/{id} (confirm or reorder)                                                      | Routes proposed and confirmed by the manager                               | logistics manager           |
-| GET /repartidor/ruta-hoy · POST /entregas                                                                                 | Today's route and delivery with signature, ID and PIN                      | driver                      |
-| GET /publico/seguimiento/{codigo} · GET /publico/puntos-recogida                                                          | Tracking without an account and pickup point map                           | public                      |
-| POST /pagos/redsys/notificacion                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
-| GET /alertas · GET /panel/hoy                                                                                             | Alerts and daily dashboard                                                 | per role                    |
-| GET/POST /flota/vehiculos/{id}/mantenimientos · POST /flota/asignaciones/proponer?fecha= · PATCH /flota/asignaciones/{id} | Maintenance, MOT and daily vehicle assignment                              | logistics manager           |
-| POST /incidencias · PATCH /incidencias/{id}/rescate                                                                       | Breakdown report from the app and adjustment or cancellation of the rescue | driver · logistics manager  |
+| GET/POST/PATCH /users, /roles, /permissions                                                                               | Manual management of users and permissions                                 | admin or head of department |
+| GET /audit-log?user=&entity=&from=                                                                                   | Activity log                                                               | head of department          |
+| GET/POST /messages · GET /messages/{id}                                                                                   | Inbox and sending of internal and external mail                            | employee                    |
+| POST /trusted-contacts · PATCH /trusted-contacts/{id}                                                               | Request and approval of external contacts                                  | manager                     |
+| GET/POST /folders · POST /documents (multipart) · GET /documents/{id}/download                                         | Document management                                                        | per folder permission       |
+| CRUD /customers, /suppliers, /items, /vehicles, /pickup-points                                                    | Master data                                                                | per department              |
+| CRUD /orders · POST /orders/{id}/delivery-note                                                                                | Orders and delivery notes                                                  | sales                       |
+| POST /invoices (list of delivery notes) · POST /invoices/{id}/payment-link                                                 | Manual invoicing and payment link                                          | accounting                  |
+| POST /shipments · GET /shipments/{id} · POST /shipments/{id}/cancel · POST /shipments/{id}/return                               | Shipment lifecycle                                                         | logistics or customer       |
+| POST /warehouse/scan (QR code)                                                                                           | Returns the shipment and the proposed vehicle                              | logistics                   |
+| POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder)                                                      | Routes proposed and confirmed by the manager                               | logistics manager           |
+| GET /driver/todays-route · POST /deliveries                                                                                 | Today's route and delivery with signature, ID and PIN                      | driver                      |
+| GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
+| POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
+| GET /alerts · GET /dashboard/today                                                                                             | Alerts and daily dashboard                                                 | per role                    |
+| GET/POST /fleet/vehicles/{id}/maintenance · POST /fleet/assignments/propose?date= · PATCH /fleet/assignments/{id} | Maintenance, MOT and daily vehicle assignment                              | logistics manager           |
+| POST /incidents · PATCH /incidents/{id}/rescue                                                                       | Breakdown report from the app and adjustment or cancellation of the rescue | driver · logistics manager  |
 
 ### Real time over WebSocket
 
 When any WebSocket opens, the client's first message is a JSON text with its token: `{"token": "<jwt>"}`. If the token is missing or invalid, the server closes the connection. The simulator reads its token from the `SIMULATOR_TOKEN` environment variable.
 
-- `/ws/posiciones` (in): the driver app or the simulator sends `{vehiculo, lat, lon, velocidad, fecha}` (vehicle, latitude, longitude, speed, date) every 5 seconds, with `fecha` in the date format above.
-- `/ws/seguimiento` (out): the logistics dashboard receives positions, deviation alarms and status changes.
-- `/ws/repartidor` (out): urgent alerts to the driver, such as an order cancelled during delivery or a new return to pick up.
+- `/ws/positions` (in): the driver app or the simulator sends `{vehiculo, lat, lon, velocidad, fecha}` (vehicle, latitude, longitude, speed, date) every 5 seconds, with `fecha` in the date format above.
+- `/ws/tracking` (out): the logistics dashboard receives positions, deviation alarms and status changes.
+- `/ws/driver` (out): urgent alerts to the driver, such as an order cancelled during delivery or a new return to pick up.
 - The public web polls tracking over REST every 30 seconds; it does not need a WebSocket.
 
 If the app loses its connection, it stores positions and deliveries locally and sends them when it reconnects, with the original time in the same format.
@@ -214,7 +214,7 @@ Every external integration sits behind a Rust trait with two implementations: th
 
 **Corporate mail.** Internal mail never leaves the system: it is the `mensaje` table, with addresses such as name@amason.com. External mail is sent over SMTP with `lettre`, only if the recipient is approved in `contacto_confianza`. If not, the API returns 409. In development, SMTP points to Mailpit, which captures emails and shows them in a web page without sending them. Receiving external email (IMAP) is left for a later phase. Until then, requests for new contacts come in through a form on the public web.
 
-**Payments with Redsys.** The Redsys test environment (sandbox) is used for the whole project. The backend creates the payment request, signs it with HMAC-SHA256 (key derived with 3DES from the order number, as Redsys requires) and redirects to the POS. Redsys confirms the payment by calling `/pagos/redsys/notificacion`. The backend verifies the signature before marking the payment as collected. It is used to pay for shipments, returns and the payment links of pending invoices.
+**Payments with Redsys.** The Redsys test environment (sandbox) is used for the whole project. The backend creates the payment request, signs it with HMAC-SHA256 (key derived with 3DES from the order number, as Redsys requires) and redirects to the POS. Redsys confirms the payment by calling `/payments/redsys/notification`. The backend verifies the signature before marking the payment as collected. It is used to pay for shipments, returns and the payment links of pending invoices.
 
 **Maps and routes.** Maps with Leaflet and OpenStreetMap tiles. Addresses are converted to coordinates (geocoding) only once, when the customer or the shipment is created, with Nominatim, respecting its limit of one request per second, and the result is stored. Distances and times between stops are calculated with OSRM in our own container with the Andalusia map, at no cost per request.
 
@@ -237,9 +237,9 @@ The system proposes and a person confirms. This meets both what logistics asked 
 
 **Deviation alarm.** With each position received, the backend calculates the distance to the route line (`geo` crate). If it exceeds the route's threshold (2 km by default, configurable up to 10 km) for more than 2 minutes in a row, an alert is created and sent to the logistics dashboard. The minimum time avoids false alarms caused by poor GPS.
 
-**Cancellation during delivery.** When a shipment in the `en_reparto` state is cancelled, its stop is removed from the route and an urgent alert is sent through `/ws/repartidor`. The app shows it full screen with a sound and blocks the delivery of that QR code.
+**Cancellation during delivery.** When a shipment in the `en_reparto` state is cancelled, its stop is removed from the route and an urgent alert is sent through `/ws/driver`. The app shows it full screen with a sound and blocks the delivery of that QR code.
 
-**Simulator.** The `simulator` binary of the workspace. It reads the day's confirmed routes from the API and, for each vehicle, moves along the OSRM geometry at a realistic speed, sending its position to `/ws/posiciones` every 5 seconds, just like the real app, authenticated with `SIMULATOR_TOKEN`. Options: `--vehiculos 10`, `--velocidad x10` to speed up time and `--desvio vehiculo-3` to force a deviation and show the alarm. It is the first thing logistics wants to see, so it is built from sprint 1, with fixed routes while route calculation does not exist.
+**Simulator.** The `simulator` binary of the workspace. It reads the day's confirmed routes from the API and, for each vehicle, moves along the OSRM geometry at a realistic speed, sending its position to `/ws/positions` every 5 seconds, just like the real app, authenticated with `SIMULATOR_TOKEN`. Options: `--vehiculos 10`, `--velocidad x10` to speed up time and `--desvio vehiculo-3` to force a deviation and show the alarm. It is the first thing logistics wants to see, so it is built from sprint 1, with fixed routes while route calculation does not exist.
 
 **Fleet and breakdowns.** The system keeps each vehicle's record (mileage, MOT and next service) and its maintenance history. A vehicle in the workshop or broken down cannot be assigned, and the manager is alerted a few days before each service or MOT.
 
