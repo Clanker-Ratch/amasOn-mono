@@ -1,23 +1,62 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { App } from './app';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from './app.routes';
+import { AuthService } from './auth/auth.service';
+import { FakeAuthService } from './auth/fake-auth.service';
 
-describe('App', () => {
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [App],
-      providers: [provideRouter(routes)],
-    }).compileComponents();
+describe('App routes', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(routes, withComponentInputBinding()),
+        { provide: AuthService, useClass: FakeAuthService },
+      ],
+    });
   });
 
-  it('links the three preview sections', async () => {
-    const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const links = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>('nav a'),
-    ).map((link) => link.getAttribute('href'));
+  it('sends a visitor without a session to the login page and keeps the page asked for', async () => {
+    const harness = await RouterTestingHarness.create();
 
-    expect(links).toEqual(['/send', '/track', '/driver']);
+    await harness.navigateByUrl('/app/mail');
+
+    expect(TestBed.inject(Router).url).toBe('/login?returnUrl=%2Fapp%2Fmail');
+  });
+
+  it('opens the management web for a logged-in employee', async () => {
+    await TestBed.inject(AuthService).login('sales@amason.com', 'secret');
+    const harness = await RouterTestingHarness.create();
+
+    await harness.navigateByUrl('/');
+
+    expect(TestBed.inject(Router).url).toBe('/app');
+  });
+
+  it('keeps a section closed to a user without its permission', async () => {
+    await TestBed.inject(AuthService).login('sales@amason.com', 'secret');
+    const harness = await RouterTestingHarness.create();
+
+    await harness.navigateByUrl('/app/audit-log');
+
+    expect(TestBed.inject(Router).url).toBe('/app');
+  });
+
+  it('opens a section the user has permission for', async () => {
+    await TestBed.inject(AuthService).login('logistics@amason.com', 'secret');
+    const harness = await RouterTestingHarness.create();
+
+    await harness.navigateByUrl('/app/tracking');
+
+    expect(TestBed.inject(Router).url).toBe('/app/tracking');
+    expect(harness.routeNativeElement?.textContent).toContain('Live map');
+  });
+
+  it('keeps the client preview public', async () => {
+    const harness = await RouterTestingHarness.create();
+
+    await harness.navigateByUrl('/preview');
+
+    expect(TestBed.inject(Router).url).toBe('/preview/send');
   });
 });

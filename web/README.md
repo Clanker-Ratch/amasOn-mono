@@ -1,3 +1,46 @@
 # Web application
 
-The management and public web application will use Angular with TypeScript and Angular CLI. WEB-01 introduces the Angular project, its routing, and its start command.
+Angular application for the management and public web.
+
+- **Management web** (`/app`, WEB-01): login, header and a side menu that only
+  shows the sections the employee has permission for. The sections are still
+  placeholders; each issue replaces its own.
+- **Client preview** (`/preview`, WEB-00): clickable sample pages to send a
+  parcel, track a parcel and the driver view. They use sample data in memory,
+  so nothing is saved.
+
+## Requirements
+
+- Node.js `^22.22.3`, `^24.15.0` or `>=26.0.0` (required by Angular 22)
+- npm
+
+## Start
+
+From this directory:
+
+```text
+npm ci
+npm start
+```
+
+Open http://localhost:4200. Until the login API exists (USR-01), the web uses
+a development login: any department address, such as `sales@amason.com` or
+`logistics@amason.com`, with any password. Each department sees different
+sections. The preview pages are `/preview/send`, `/preview/track` and
+`/preview/driver`; sample tracking codes go from `AMS-100001` to `AMS-100004`.
+
+## Add a section to the management web
+
+Add one entry to `SECTIONS` in `src/app/management/sections.ts` with its path,
+menu label, required permission and page component. The menu and the route
+come from that entry, so removing it removes the section.
+
+## Test and build
+
+```text
+npm test -- --watch=false
+npm run build
+```
+
+The tests run with Vitest through the Angular CLI. The build output goes to
+`dist/amason-web/`.
