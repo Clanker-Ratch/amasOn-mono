@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-11
-- **Issue:** #20
+- **Issue:** #20, #21
 
 ## Context
 
@@ -18,7 +18,9 @@ The spec is still being refined, so this protocol is expected to change. Its typ
 
 - **Field names in English.** A position is `{"vehicle", "lat", "lon", "speed", "timestamp"}`. `speed` is in km/h; `lat` and `lon` are WGS 84 decimal degrees.
 - **`timestamp` is an RFC 3339 string in UTC**, for example `"2026-12-11T10:46:00Z"`.
-- **Authentication:** the first text message on the socket is `{"token": "<jwt>"}`. Every later message is one position. The API closes the connection if the token is missing or invalid.
+- **Authentication:** the first text message on the socket is `{"token": "<jwt>"}`. Every later message is one position. The API closes the connection with code 1008 (policy violation) if the token is missing, invalid or does not arrive within 10 seconds. Until the login exists (USR-01, #14), the API compares it with a shared development token, `API_TRACKING_TOKEN`.
+- **Invalid positions are dropped, not fatal.** The API rejects a position that is not valid JSON, has an empty vehicle or one longer than 64 characters, `lat` outside -90..90, `lon` outside -180..180, or a negative `speed`. It logs the reason and keeps the socket open, so one bad reading does not disconnect a van.
+- **The panel socket (`/ws/seguimiento`) sends events tagged with `type`.** A position is the same object with `"type": "position"` added, for example `{"type": "position", "vehicle": "van-1", "lat": 36.72, "lon": -4.42, "speed": 32.5, "timestamp": "2026-12-11T10:46:00Z"}`. The tag lets the same socket carry deviation alarms (TRK-02) and status changes later without breaking the panel. The panel authenticates with the same first message and sends nothing else.
 
 ## Alternatives considered
 
