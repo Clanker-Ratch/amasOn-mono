@@ -1,24 +1,23 @@
 import { Routes } from '@angular/router';
+import { authGuard } from './auth/auth.guards';
 
-// WEB-00 client preview. The management web (WEB-01) adds its own routes next to these.
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'send' },
+  { path: '', pathMatch: 'full', redirectTo: 'app' },
   {
-    path: 'send',
-    title: 'Send a parcel · amasOn',
-    loadComponent: () =>
-      import('./preview/send-shipment/send-shipment').then((m) => m.SendShipment),
+    path: 'login',
+    title: 'Log in · amasOn',
+    loadComponent: () => import('./auth/login/login').then((m) => m.Login),
   },
   {
-    path: 'track',
-    title: 'Track a parcel · amasOn',
-    loadComponent: () =>
-      import('./preview/track-shipment/track-shipment').then((m) => m.TrackShipment),
+    // Management web (WEB-01): every page needs a logged-in employee.
+    path: 'app',
+    canActivate: [authGuard],
+    loadChildren: () => import('./management/management.routes').then((m) => m.managementRoutes),
   },
   {
-    path: 'driver',
-    title: 'Driver view · amasOn',
-    loadComponent: () => import('./preview/driver-route/driver-route').then((m) => m.DriverRoute),
+    // Client preview (WEB-00): public sample pages.
+    path: 'preview',
+    loadChildren: () => import('./preview/preview.routes').then((m) => m.previewRoutes),
   },
-  { path: '**', redirectTo: 'send' },
+  { path: '**', redirectTo: 'app' },
 ];
