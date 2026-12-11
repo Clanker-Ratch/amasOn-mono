@@ -1,0 +1,28 @@
+<main class="login">
+  <form class="card" [formGroup]="form" (ngSubmit)="submit()">
+    <h1>amasOn</h1>
+    <p class="hint">Log in with your corporate email.</p>
+
+    <label>
+      Email
+      <input type="email" formControlName="email" autocomplete="username" />
+    </label>
+    <label>
+      Password
+      <input type="password" formControlName="password" autocomplete="current-password" />
+    </label>
+
+    @if (error(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    } @else if (form.touched && form.invalid) {
+      <p class="error" role="alert">Enter your email and password.</p>
+    }
+
+    <button type="submit" [disabled]="busy()">Log in</button>
+    <!-- TODO(#14): remove with the fake login. -->
+    <p class="hint dev-note">
+      Development login: use a department address such as sales@amason.com or logistics@amason.com
+      with any password.
+    </p>
+  </form>
+</main>

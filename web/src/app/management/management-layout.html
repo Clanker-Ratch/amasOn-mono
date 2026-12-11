@@ -1,0 +1,22 @@
+<header class="topbar">
+  <a class="brand" routerLink="/app">amasOn</a>
+  <div class="account">
+    <span>{{ user()?.email }}</span>
+    <button type="button" class="secondary" (click)="logout()">Log out</button>
+  </div>
+</header>
+
+<div class="body">
+  <nav aria-label="Sections">
+    <a routerLink="/app" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+      Home
+    </a>
+    @for (section of sections(); track section.path) {
+      <a [routerLink]="['/app', section.path]" routerLinkActive="active">{{ section.label }}</a>
+    }
+  </nav>
+
+  <main>
+    <router-outlet />
+  </main>
+</div>

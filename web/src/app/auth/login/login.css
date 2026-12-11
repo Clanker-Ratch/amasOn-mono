@@ -1,0 +1,22 @@
+.login {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 1rem;
+}
+
+form {
+  display: grid;
+  gap: 0.9rem;
+  width: min(100%, 22rem);
+}
+
+h1 {
+  margin: 0;
+  color: var(--brand);
+}
+
+.dev-note {
+  margin: 0;
+  font-size: 0.8rem;
+}
