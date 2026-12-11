@@ -27,19 +27,47 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-To smoke-test the API and simulator binaries, run:
+MySQL and Mailpit setup is covered by INF-03. See the
+[web](web/README.md) and [Android](android/README.md) directories for their
+status.
+
+## Run the API
+
+The API listens on `127.0.0.1:3000` (change it with `API_BIND_ADDR`). For now
+it only serves the real-time tracking WebSockets:
+
+- `/ws/posiciones`: the driver app and the simulator send positions.
+- `/ws/seguimiento`: the logistics panel receives them as they arrive.
+
+Both expect `{"token": "..."}` as the first message (see
+[ADR 0003](docs/adr/0003-position-websocket-protocol.md)). Until the login
+exists, the token is the shared value of `API_TRACKING_TOKEN`.
 
 ```text
-cargo run -p api
-cargo run -p simulator
+API_TRACKING_TOKEN=<token> cargo run -p api
 ```
 
-Both entry points exit immediately at this stage. MySQL and Mailpit setup is
-covered by INF-03. See the [web](web/README.md) and [Android](android/README.md)
-directories for their status.
+## Run the fleet simulator
+
+The simulator drives 10 vans on fixed routes in Málaga and sends one position
+per van every 5 seconds. The message format is described in
+[ADR 0003](docs/adr/0003-position-websocket-protocol.md).
+
+```text
+# Print the positions as JSON lines, without the API
+cargo run -p simulator -- --stdout
+
+# Send them to the API WebSocket, 10 times faster than real time
+cargo run -p simulator -- --url ws://localhost:3000/ws/posiciones --token <token> --speed 10
+```
+
+`--url` and `--token` can also be set with `SIMULATOR_WS_URL` and
+`SIMULATOR_TOKEN` (see [.env.example](.env.example)). If the API is not
+reachable, the simulator logs the error and retries on the next tick.
 
 ## Documentation
 
 - [Contributing](CONTRIBUTING.md): workflow, commits, PRs and code review.
 - [AI rules](AGENTS.md): shared instructions for every AI tool.
+- [Technical specification](docs/specification.md): requirements, data model, API and plan.
 - [Architecture decisions](docs/adr/README.md).

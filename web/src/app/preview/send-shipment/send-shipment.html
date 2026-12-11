@@ -1,0 +1,70 @@
+<h1>Send a parcel</h1>
+
+@if (created(); as shipment) {
+  <section class="card success" aria-live="polite">
+    <h2>Shipment registered</h2>
+    <p>Your tracking code is</p>
+    <p class="tracking-code" data-testid="tracking-code">{{ shipment.trackingCode }}</p>
+    <p>Price: {{ shipment.priceEur | currency: 'EUR' }}</p>
+    <div class="actions">
+      <a class="button" routerLink="/track" [queryParams]="{ code: shipment.trackingCode }">
+        Track this shipment
+      </a>
+      <button type="button" class="secondary" (click)="sendAnother()">Send another</button>
+    </div>
+  </section>
+} @else {
+  <form class="card" [formGroup]="form" (ngSubmit)="submit()">
+    <fieldset>
+      <legend>Sender</legend>
+      <label>Name <input formControlName="senderName" autocomplete="name" /></label>
+      <label>Address <input formControlName="senderAddress" /></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Recipient</legend>
+      <label>Name <input formControlName="recipientName" /></label>
+      <label>Address <input formControlName="recipientAddress" /></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Package</legend>
+      <label>
+        Type
+        <select formControlName="type">
+          <option value="parcel">Parcel</option>
+          <option value="letter">Letter</option>
+        </select>
+      </label>
+      <label>
+        Weight (kg)
+        <input type="number" formControlName="weightKg" min="0.01" step="0.1" />
+      </label>
+    </fieldset>
+
+    <p class="price" data-testid="price">
+      @if (rate(); as rate) {
+        {{ rate.name }}: <strong>{{ rate.priceEur | currency: 'EUR' }}</strong>
+      } @else {
+        No rate accepts this weight.
+      }
+    </p>
+
+    @if (form.touched && form.invalid) {
+      <p class="error" role="alert">Fill in every field.</p>
+    }
+
+    <button type="submit">Register shipment</button>
+  </form>
+
+  <details class="card">
+    <summary>Sample rates</summary>
+    <ul>
+      @for (rate of rates; track rate.name) {
+        <li>
+          {{ rate.name }} up to {{ rate.maxWeightKg }} kg: {{ rate.priceEur | currency: 'EUR' }}
+        </li>
+      }
+    </ul>
+  </details>
+}
