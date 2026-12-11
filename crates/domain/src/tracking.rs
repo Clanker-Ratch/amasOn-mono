@@ -25,21 +25,82 @@ pub struct VehiclePosition {
     pub timestamp: DateTime<Utc>,
 }
 
+/// Longest vehicle identifier accepted, to keep untrusted input bounded.
+pub const MAX_VEHICLE_LEN: usize = 64;
+
+/// Why a received position was rejected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvalidPosition {
+    Vehicle,
+    Latitude,
+    Longitude,
+    Speed,
+}
+
+impl std::fmt::Display for InvalidPosition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Vehicle => "vehicle must have between 1 and 64 characters",
+            Self::Latitude => "lat must be between -90 and 90",
+            Self::Longitude => "lon must be between -180 and 180",
+            Self::Speed => "speed must be a number of at least 0",
+        })
+    }
+}
+
+impl std::error::Error for InvalidPosition {}
+
+impl VehiclePosition {
+    /// Checks the ranges that serde cannot: positions come from devices and
+    /// must not put a marker off the map or break the deviation alarm.
+    pub fn validate(&self) -> Result<(), InvalidPosition> {
+        let vehicle = self.vehicle.trim();
+        if vehicle.is_empty() || vehicle.chars().count() > MAX_VEHICLE_LEN {
+            return Err(InvalidPosition::Vehicle);
+        }
+        // Range checks are written so that NaN fails them too.
+        if !(-90.0..=90.0).contains(&self.lat) {
+            return Err(InvalidPosition::Latitude);
+        }
+        if !(-180.0..=180.0).contains(&self.lon) {
+            return Err(InvalidPosition::Longitude);
+        }
+        if !(self.speed.is_finite() && self.speed >= 0.0) {
+            return Err(InvalidPosition::Speed);
+        }
+        Ok(())
+    }
+}
+
+/// Message the API sends on the tracking WebSocket to the logistics panel.
+///
+/// Tagged with `type` because the same socket will also carry deviation
+/// alarms and status changes (ADR 0003).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum TrackingEvent {
+    Position(VehiclePosition),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::TimeZone;
     use serde_json::json;
 
-    #[test]
-    fn position_uses_the_agreed_wire_format() {
-        let position = VehiclePosition {
+    fn malaga_position() -> VehiclePosition {
+        VehiclePosition {
             vehicle: "van-1".to_owned(),
             lat: 36.7213,
             lon: -4.4214,
             speed: 32.5,
             timestamp: Utc.with_ymd_and_hms(2026, 12, 11, 10, 46, 0).unwrap(),
-        };
+        }
+    }
+
+    #[test]
+    fn position_uses_the_agreed_wire_format() {
+        let position = malaga_position();
 
         let value = serde_json::to_value(&position).unwrap();
 
@@ -66,5 +127,76 @@ mod tests {
         })
         .unwrap();
         assert_eq!(value, json!({ "token": "abc" }));
+    }
+
+    #[test]
+    fn valid_position_passes() {
+        assert_eq!(malaga_position().validate(), Ok(()));
+    }
+
+    #[test]
+    fn out_of_range_positions_are_rejected() {
+        let cases = [
+            (
+                VehiclePosition {
+                    vehicle: " ".to_owned(),
+                    ..malaga_position()
+                },
+                InvalidPosition::Vehicle,
+            ),
+            (
+                VehiclePosition {
+                    vehicle: "v".repeat(MAX_VEHICLE_LEN + 1),
+                    ..malaga_position()
+                },
+                InvalidPosition::Vehicle,
+            ),
+            (
+                VehiclePosition {
+                    lat: 90.1,
+                    ..malaga_position()
+                },
+                InvalidPosition::Latitude,
+            ),
+            (
+                VehiclePosition {
+                    lat: f64::NAN,
+                    ..malaga_position()
+                },
+                InvalidPosition::Latitude,
+            ),
+            (
+                VehiclePosition {
+                    lon: -180.5,
+                    ..malaga_position()
+                },
+                InvalidPosition::Longitude,
+            ),
+            (
+                VehiclePosition {
+                    speed: -1.0,
+                    ..malaga_position()
+                },
+                InvalidPosition::Speed,
+            ),
+            (
+                VehiclePosition {
+                    speed: f64::INFINITY,
+                    ..malaga_position()
+                },
+                InvalidPosition::Speed,
+            ),
+        ];
+        for (position, expected) in cases {
+            assert_eq!(position.validate(), Err(expected));
+        }
+    }
+
+    #[test]
+    fn tracking_event_is_tagged_with_its_type() {
+        let value = serde_json::to_value(TrackingEvent::Position(malaga_position())).unwrap();
+        assert_eq!(value["type"], "position");
+        assert_eq!(value["vehicle"], "van-1");
+        assert_eq!(value["timestamp"], "2026-12-11T10:46:00Z");
     }
 }
