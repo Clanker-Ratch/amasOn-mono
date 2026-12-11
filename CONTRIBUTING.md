@@ -18,17 +18,18 @@ git config --global user.email "the-email-of-your-github-account"
 
 1. **Issue.** All work starts from an issue on the SCRUM board, created with its template. No issue, no branch.
 2. **Assignment.** Assign yourself the issue you are about to start and move it to `In progress`. Do not assign tasks to others without talking to them first.
-3. **Branch** from an up-to-date `main`:
+3. **Branch** from an up-to-date `dev`:
    ```powershell
-   git switch main
+   git switch dev
    git pull
    git switch -c feat/42-product-favorites
    ```
    Format: `type/<issue-number>-short-description`.
 4. **Commits**: small, following [Conventional Commits](https://www.conventionalcommits.org/): `feat(web): add favorites page`.
-5. **PR.** Open it as a *Draft* if it is not ready yet. Fill in the template, include `Closes #N`, and move the card to `In review` when you request a review.
+5. **PR** against `dev`, never against `main`. Open it as a *Draft* if it is not ready yet. Fill in the template, include `Closes #N`, and move the card to `In review` when you request a review.
 6. **Review.** It needs 1 approval, green CI and every conversation resolved. The approval must come from a code owner (the `leads` team, see `.github/CODEOWNERS`), and GitHub requests it automatically.
-7. **Merge.** The author merges with *Squash and merge*. The PR title becomes the commit on `main`, so it also follows Conventional Commits. The branch is deleted automatically and the card moves to `Done`.
+7. **Merge.** The author merges with *Squash and merge*. The PR title becomes the commit on `dev`, so it also follows Conventional Commits. The branch is deleted automatically and the card moves to `Done`.
+8. **Release to `main`.** At the end of each sprint, after the sprint review, a PR from `dev` to `main` takes the sprint's work to `main`. It follows the same review rules.
 
 ## Working with AI
 

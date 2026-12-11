@@ -1,6 +1,6 @@
 ## What changes
 
-<!-- 2-4 line summary. The PR title follows Conventional Commits: it becomes the commit on main. -->
+<!-- 2-4 line summary. The PR title follows Conventional Commits: it becomes the commit on dev. -->
 
 Closes #
 
