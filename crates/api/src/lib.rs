@@ -1,5 +1,6 @@
 //! amasOn HTTP and WebSocket API.
 
+pub mod credentials;
 pub mod state;
 pub mod tracking;
 
