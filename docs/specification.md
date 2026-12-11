@@ -184,7 +184,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 
 When any WebSocket opens, the client's first message is a JSON text with its token: `{"token": "<jwt>"}`. If the token is missing or invalid, the server closes the connection. The simulator reads its token from the `SIMULATOR_TOKEN` environment variable.
 
-- `/ws/positions` (in): the driver app or the simulator sends `{vehiculo, lat, lon, velocidad, fecha}` (vehicle, latitude, longitude, speed, date) every 5 seconds, with `fecha` in the date format above.
+- `/ws/positions` (in): the driver app or the simulator sends `{vehicle, lat, lon, speed, timestamp}` every 5 seconds, with `timestamp` in the date format above. The exact protocol is in [ADR 0003](adr/0003-position-websocket-protocol.md).
 - `/ws/tracking` (out): the logistics dashboard receives positions, deviation alarms and status changes.
 - `/ws/driver` (out): urgent alerts to the driver, such as an order cancelled during delivery or a new return to pick up.
 - The public web polls tracking over REST every 30 seconds; it does not need a WebSocket.
@@ -239,7 +239,7 @@ The system proposes and a person confirms. This meets both what logistics asked 
 
 **Cancellation during delivery.** When a shipment in the `en_reparto` state is cancelled, its stop is removed from the route and an urgent alert is sent through `/ws/driver`. The app shows it full screen with a sound and blocks the delivery of that QR code.
 
-**Simulator.** The `simulator` binary of the workspace. It reads the day's confirmed routes from the API and, for each vehicle, moves along the OSRM geometry at a realistic speed, sending its position to `/ws/positions` every 5 seconds, just like the real app, authenticated with `SIMULATOR_TOKEN`. Options: `--vehiculos 10`, `--velocidad x10` to speed up time and `--desvio vehiculo-3` to force a deviation and show the alarm. It is the first thing logistics wants to see, so it is built from sprint 1, with fixed routes while route calculation does not exist.
+**Simulator.** The `simulator` binary of the workspace. It reads the day's confirmed routes from the API and, for each vehicle, moves along the OSRM geometry at a realistic speed, sending its position to `/ws/positions` every 5 seconds, just like the real app, authenticated with `SIMULATOR_TOKEN`. Options: `--vehicles 10`, `--speed 10` to speed up time and `--deviation van-3` to force a deviation and show the alarm. It is the first thing logistics wants to see, so it is built from sprint 1, with fixed routes while route calculation does not exist.
 
 **Fleet and breakdowns.** The system keeps each vehicle's record (mileage, MOT and next service) and its maintenance history. A vehicle in the workshop or broken down cannot be assigned, and the manager is alerted a few days before each service or MOT.
 

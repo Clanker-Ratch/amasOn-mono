@@ -3,9 +3,8 @@
 //! Request and response bodies of `/api/v1/messages`, and the rules that do
 //! not depend on storage. Field names are in English, like ADR 0003.
 
-use chrono::{DateTime, SecondsFormat, Utc};
-use chrono_tz::Europe::Madrid;
-use serde::{Deserialize, Serialize, Serializer};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 /// The `subject` column is `VARCHAR(200)` in the data model.
 pub const MAX_SUBJECT_CHARS: usize = 200;
@@ -98,7 +97,7 @@ pub struct MessageSummary {
     pub from: String,
     pub to: Vec<String>,
     pub subject: String,
-    #[serde(serialize_with = "serialize_madrid")]
+    #[serde(with = "crate::time::madrid")]
     pub sent_at: DateTime<Utc>,
     /// Whether the caller has read it. Only present when the caller is a
     /// recipient: a sender has nothing to read.
@@ -119,18 +118,6 @@ pub struct Message {
 #[serde(deny_unknown_fields)]
 pub struct MessageUpdate {
     pub read: bool,
-}
-
-/// Formats a time as the specification asks for every API date: ISO 8601,
-/// seconds precision, with the Madrid offset (`+01:00` or `+02:00`).
-pub fn to_madrid_string(time: DateTime<Utc>) -> String {
-    time.with_timezone(&Madrid)
-        .fixed_offset()
-        .to_rfc3339_opts(SecondsFormat::Secs, false)
-}
-
-fn serialize_madrid<S: Serializer>(time: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.serialize_str(&to_madrid_string(*time))
 }
 
 #[cfg(test)]
@@ -198,15 +185,6 @@ mod tests {
             new_message(&to, "Hi", &"a".repeat(MAX_BODY_CHARS + 1)).normalize(),
             Err(InvalidMessage::Body)
         );
-    }
-
-    #[test]
-    fn dates_use_the_madrid_offset_in_winter_and_summer() {
-        let winter = Utc.with_ymd_and_hms(2026, 12, 11, 10, 46, 0).unwrap();
-        let summer = Utc.with_ymd_and_hms(2026, 7, 1, 10, 46, 0).unwrap();
-
-        assert_eq!(to_madrid_string(winter), "2026-12-11T11:46:00+01:00");
-        assert_eq!(to_madrid_string(summer), "2026-07-01T12:46:00+02:00");
     }
 
     #[test]

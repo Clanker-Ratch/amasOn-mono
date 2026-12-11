@@ -20,8 +20,9 @@ pub struct VehiclePosition {
     pub lon: f64,
     /// Speed in km/h.
     pub speed: f64,
-    /// Serialized as RFC 3339 in UTC, so devices that send stored positions
-    /// later keep the original time without time zone ambiguity.
+    /// Sent with the Europe/Madrid offset (see `crate::time`). The offset
+    /// keeps the original instant when a device sends stored positions later.
+    #[serde(with = "crate::time::madrid")]
     pub timestamp: DateTime<Utc>,
 }
 
@@ -111,7 +112,7 @@ mod tests {
                 "lat": 36.7213,
                 "lon": -4.4214,
                 "speed": 32.5,
-                "timestamp": "2026-12-11T10:46:00Z"
+                "timestamp": "2026-12-11T11:46:00+01:00"
             })
         );
         assert_eq!(
@@ -197,6 +198,23 @@ mod tests {
         let value = serde_json::to_value(TrackingEvent::Position(malaga_position())).unwrap();
         assert_eq!(value["type"], "position");
         assert_eq!(value["vehicle"], "van-1");
-        assert_eq!(value["timestamp"], "2026-12-11T10:46:00Z");
+        assert_eq!(value["timestamp"], "2026-12-11T11:46:00+01:00");
+    }
+
+    #[test]
+    fn position_accepts_a_utc_timestamp() {
+        let mut value = serde_json::to_value(malaga_position()).unwrap();
+        value["timestamp"] = json!("2026-12-11T10:46:00Z");
+
+        let position: VehiclePosition = serde_json::from_value(value).unwrap();
+        assert_eq!(position, malaga_position());
+    }
+
+    #[test]
+    fn position_without_offset_is_rejected() {
+        let mut value = serde_json::to_value(malaga_position()).unwrap();
+        value["timestamp"] = json!("2026-12-11T11:46:00");
+
+        assert!(serde_json::from_value::<VehiclePosition>(value).is_err());
     }
 }
