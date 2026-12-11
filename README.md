@@ -27,16 +27,17 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-To smoke-test the API and simulator binaries, run:
+To start the API, first follow [Local development services](#local-development-services).
+Then run:
 
 ```text
 cargo run -p api
-cargo run -p simulator
 ```
 
-Both entry points exit immediately at this stage. MySQL and Mailpit setup is
-covered by INF-03. See the [web](web/README.md) and [Android](android/README.md)
-directories for their status.
+The API connects to MySQL before listening on `127.0.0.1:8080`. It prints the
+listener address after connecting. `cargo run -p simulator` checks the simulator
+entry point, which exits at this stage. See the [web](web/README.md) and
+[Android](android/README.md) directories for their status.
 
 ## Documentation
 
@@ -51,7 +52,7 @@ root. MySQL listens on `127.0.0.1:3306`. Open the Mailpit inbox at
 <http://127.0.0.1:8025>; the SMTP port is `1025`.
 
 The default credentials are for local development. Copy `.env.example` to
-`.env` only if you need to override the defaults, and update `DATABASE_URL`
-to match your MySQL settings. The initial database and user are created on the
-first start with an empty volume. Use `docker compose down` to stop the services
-and keep the database volume.
+`.env` for the API, or set `DATABASE_URL` in your shell. If you change the
+MySQL settings, keep `DATABASE_URL` in sync. The initial database and user
+are created on the first start with an empty volume. Use `docker compose down`
+to stop the services and keep the database volume.
