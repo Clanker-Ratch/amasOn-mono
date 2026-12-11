@@ -1,0 +1,158 @@
+//! Employee credential verification against the provisional MariaDB schema.
+
+use std::sync::LazyLock;
+
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+use sqlx::MySqlPool;
+
+const MAX_FAILED_ATTEMPTS: i8 = 5;
+const SEND_POSITIONS: &str = "tracking.positions.send";
+
+static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
+    let salt = SaltString::encode_b64(b"amason-dummy-salt").expect("fixed valid salt");
+    Argon2::default()
+        .hash_password(b"unused dummy credential", &salt)
+        .expect("fixed valid dummy credential")
+        .to_string()
+});
+
+/// Returns the employee's ID if the credentials are valid.
+///
+/// The row lock serializes verification and counter updates for each account.
+pub async fn authenticate_employee(
+    database: &MySqlPool,
+    email: &str,
+    password: String,
+    lock_minutes: u16,
+) -> Result<Option<i32>, sqlx::Error> {
+    let mut transaction = database.begin().await?;
+    let record = sqlx::query_as::<_, (i32, String, i8, bool, bool)>(
+        "SELECT id, password_hash, failed_attempts, locked_until IS NOT NULL,
+                COALESCE(locked_until > UTC_TIMESTAMP(), 0)
+         FROM DEV_app_user
+         WHERE email = ? AND active = 1 AND type IN ('employee', 'admin')
+         FOR UPDATE",
+    )
+    .bind(email)
+    .fetch_optional(&mut *transaction)
+    .await?;
+
+    let Some((id, hash, failures, had_lock, false)) = record else {
+        transaction.rollback().await?;
+        // Use the same verifier for rejected accounts without holding a row lock.
+        verify_password(password, None).await?;
+        return Ok(None);
+    };
+
+    let authenticated = verify_password(password, Some(hash)).await?;
+    let attempts = if authenticated {
+        0
+    } else if had_lock {
+        1
+    } else {
+        failures.clamp(0, MAX_FAILED_ATTEMPTS - 1) + 1
+    };
+
+    sqlx::query(
+        "UPDATE DEV_app_user
+         SET failed_attempts = ?,
+             locked_until = IF(?, TIMESTAMPADD(MINUTE, ?, UTC_TIMESTAMP()), NULL),
+             updated_at = UTC_TIMESTAMP()
+         WHERE id = ?",
+    )
+    .bind(attempts)
+    .bind(attempts == MAX_FAILED_ATTEMPTS)
+    .bind(lock_minutes)
+    .bind(id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+
+    Ok(authenticated.then_some(id))
+}
+
+pub async fn active_employee(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM DEV_app_user
+         WHERE id = ? AND active = 1 AND type IN ('employee', 'admin'))",
+    )
+    .bind(user_id)
+    .fetch_one(database)
+    .await
+}
+
+/// A simulator credential is valid only for an active service account that
+/// has the positions permission and no other application permission.
+pub async fn active_simulator(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM DEV_app_user AS u
+            JOIN DEV_user_role AS ur ON ur.user_id = u.id
+            JOIN DEV_role_permission AS rp ON rp.role_id = ur.role_id
+            JOIN DEV_permission AS p ON p.id = rp.permission_id
+            WHERE u.id = ? AND u.active = 1 AND u.type = 'service'
+            GROUP BY u.id
+            HAVING SUM(p.code = ?) > 0 AND SUM(p.code <> ?) = 0
+         )",
+    )
+    .bind(user_id)
+    .bind(SEND_POSITIONS)
+    .bind(SEND_POSITIONS)
+    .fetch_one(database)
+    .await
+}
+
+async fn verify_password(password: String, hash: Option<String>) -> Result<bool, sqlx::Error> {
+    tokio::task::spawn_blocking(move || {
+        let parsed = hash
+            .as_deref()
+            .and_then(|hash| PasswordHash::new(hash).ok())
+            .filter(|hash| hash.algorithm.as_str() == "argon2id");
+        if let Some(parsed) = parsed {
+            return Argon2::default()
+                .verify_password(password.as_bytes(), &parsed)
+                .is_ok();
+        }
+
+        let dummy = PasswordHash::new(DUMMY_HASH.as_str()).expect("generated valid dummy hash");
+        let _ = Argon2::default().verify_password(password.as_bytes(), &dummy);
+        false
+    })
+    .await
+    .map_err(|error| sqlx::Error::Protocol(format!("password verification task failed: {error}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn verifies_argon2id_and_rejects_missing_or_invalid_hashes() {
+        let salt = SaltString::encode_b64(b"credential-test-salt").unwrap();
+        let hash = Argon2::default()
+            .hash_password(b"known password", &salt)
+            .unwrap()
+            .to_string();
+
+        assert!(
+            verify_password("known password".into(), Some(hash.clone()))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !verify_password("wrong password".into(), Some(hash))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !verify_password("known password".into(), None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !verify_password("known password".into(), Some("broken".into()))
+                .await
+                .unwrap()
+        );
+    }
+}

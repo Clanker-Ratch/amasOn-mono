@@ -1,5 +1,5 @@
-use std::process::ExitCode;
 use std::time::Duration;
+use std::{env, process::ExitCode};
 
 use clap::Parser;
 use simulator::fleet::malaga_fleet;
@@ -24,15 +24,6 @@ struct Cli {
     )]
     url: String,
 
-    /// Token sent as the first WebSocket message.
-    #[arg(
-        long,
-        env = "SIMULATOR_TOKEN",
-        hide_env_values = true,
-        required_unless_present = "stdout"
-    )]
-    token: Option<String>,
-
     /// Print the positions as JSON lines instead of sending them.
     #[arg(long)]
     stdout: bool,
@@ -48,14 +39,20 @@ fn parse_speed(value: &str) -> Result<f64, String> {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
-    let output = match (cli.stdout, cli.token) {
-        (true, _) => Output::Stdout,
-        (false, Some(token)) => Output::WebSocket {
+    let output = if cli.stdout {
+        Output::Stdout
+    } else {
+        let Some(token) = env::var("SIMULATOR_TOKEN")
+            .ok()
+            .filter(|token| !token.is_empty())
+        else {
+            eprintln!("SIMULATOR_TOKEN must contain the JWT issued for the simulator account");
+            return ExitCode::FAILURE;
+        };
+        Output::WebSocket {
             url: cli.url,
             token,
-        },
-        // clap already requires the token when --stdout is missing.
-        (false, None) => unreachable!(),
+        }
     };
 
     match run(&malaga_fleet(), cli.speed, SEND_INTERVAL, output).await {

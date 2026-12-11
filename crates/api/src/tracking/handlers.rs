@@ -10,9 +10,13 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_
 use axum::response::Response;
 use domain::tracking::{AuthMessage, TrackingEvent, VehiclePosition};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
-use crate::AppState;
+use crate::{
+    AppState,
+    credentials::active_simulator,
+    jwt::{Purpose, Session},
+};
 
 /// Time a client has to authenticate before the socket is closed, so idle
 /// unauthenticated connections do not pile up.
@@ -34,15 +38,25 @@ pub async fn tracking(ws: WebSocketUpgrade, State(state): State<AppState>) -> Re
 }
 
 async fn receive_positions(mut socket: WebSocket, state: AppState) {
-    if !authenticate(&mut socket, &state).await {
+    let Some(session) = authenticate(&mut socket, &state, true).await else {
         return;
-    }
+    };
+    let expires = Instant::now() + session.remaining();
 
-    while let Some(Ok(message)) = socket.recv().await {
+    while let Ok(Some(Ok(message))) = timeout_at(expires, socket.recv()).await {
         let Message::Text(text) = message else {
             // Pings are answered by axum; binary frames are not part of the protocol.
             continue;
         };
+        if session.purpose == Purpose::Simulator
+            && !matches!(
+                active_simulator(&state.database, session.user_id).await,
+                Ok(true)
+            )
+        {
+            reject(&mut socket).await;
+            return;
+        }
         // A bad message is dropped without closing the socket, so one faulty
         // reading does not cut the van off the map.
         match serde_json::from_str::<VehiclePosition>(&text) {
@@ -54,17 +68,26 @@ async fn receive_positions(mut socket: WebSocket, state: AppState) {
             Err(error) => eprintln!("rejected malformed position: {error}"),
         }
     }
+    if Instant::now() >= expires {
+        reject(&mut socket).await;
+    }
 }
 
 async fn send_tracking(mut socket: WebSocket, state: AppState) {
-    if !authenticate(&mut socket, &state).await {
+    let Some(session) = authenticate(&mut socket, &state, false).await else {
         return;
-    }
+    };
+    let expiry = sleep(session.remaining());
+    tokio::pin!(expiry);
     // Subscribe after authenticating so a rejected client never buffers events.
     let mut events = state.tracking.subscribe();
 
     loop {
         tokio::select! {
+            () = &mut expiry => {
+                reject(&mut socket).await;
+                return;
+            }
             event = events.recv() => match event {
                 Ok(event) => {
                     let json = serde_json::to_string(&event)
@@ -86,24 +109,41 @@ async fn send_tracking(mut socket: WebSocket, state: AppState) {
     }
 }
 
-/// Reads the first message and checks the token. Closes the socket with a
-/// policy violation and returns `false` when authentication fails.
-async fn authenticate(socket: &mut WebSocket, state: &AppState) -> bool {
-    let token = match timeout(AUTH_TIMEOUT, socket.recv()).await {
+/// A simulator JWT can send positions but cannot subscribe to the panel.
+async fn authenticate(
+    socket: &mut WebSocket,
+    state: &AppState,
+    allow_simulator: bool,
+) -> Option<Session> {
+    let candidate = match timeout(AUTH_TIMEOUT, socket.recv()).await {
         Ok(Some(Ok(Message::Text(text)))) => serde_json::from_str::<AuthMessage>(&text)
             .ok()
-            .map(|auth| auth.token),
+            .and_then(|auth| state.jwt.verify(&auth.token)),
         _ => None,
     };
-    if token.as_deref() == Some(&*state.tracking_token) {
-        return true;
+    if let Some(session) = candidate {
+        match session.purpose {
+            Purpose::Access => return Some(session),
+            Purpose::Simulator if allow_simulator => {
+                if matches!(
+                    active_simulator(&state.database, session.user_id).await,
+                    Ok(true)
+                ) {
+                    return Some(session);
+                }
+            }
+            _ => {}
+        }
     }
+    reject(socket).await;
+    None
+}
 
+async fn reject(socket: &mut WebSocket) {
     let _ = socket
         .send(Message::Close(Some(CloseFrame {
             code: close_code::POLICY,
             reason: "invalid or missing token".into(),
         })))
         .await;
-    false
 }
