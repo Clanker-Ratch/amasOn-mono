@@ -56,3 +56,17 @@ The default credentials are for local development. Copy `.env.example` to
 MySQL settings, keep `DATABASE_URL` in sync. The initial database and user
 are created on the first start with an empty volume. Use `docker compose down`
 to stop the services and keep the database volume.
+
+### Remote MySQL
+
+To run the API against the shared MySQL server at `82.223.102.153:3306`,
+replace the local `DATABASE_URL` in your `.env` or shell with:
+
+```dotenv
+DATABASE_URL=mysql://REMOTE_USER:REMOTE_PASSWORD@82.223.102.153:3306/REMOTE_DATABASE
+```
+
+Fill in the username, password and database name provided for that server.
+URL-encode any reserved characters in the credentials before putting them
+in the URL. If you also need the local mail inbox, run
+`docker compose up -d mailpit`, then start the API with `cargo run -p api`.
