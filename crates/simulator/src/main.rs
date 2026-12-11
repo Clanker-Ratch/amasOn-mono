@@ -20,7 +20,7 @@ struct Cli {
     #[arg(
         long,
         env = "SIMULATOR_WS_URL",
-        default_value = "ws://localhost:3000/ws/posiciones"
+        default_value = "ws://localhost:3000/ws/positions"
     )]
     url: String,
 
