@@ -27,10 +27,25 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-To smoke-test the API binary, run `cargo run -p api`. It exits immediately at
-this stage. MySQL and Mailpit setup is covered by INF-03. See the
+MySQL and Mailpit setup is covered by INF-03. See the
 [web](web/README.md) and [Android](android/README.md) directories for their
 status.
+
+## Run the API
+
+The API listens on `127.0.0.1:3000` (change it with `API_BIND_ADDR`). For now
+it only serves the real-time tracking WebSockets:
+
+- `/ws/posiciones`: the driver app and the simulator send positions.
+- `/ws/seguimiento`: the logistics panel receives them as they arrive.
+
+Both expect `{"token": "..."}` as the first message (see
+[ADR 0003](docs/adr/0003-position-websocket-protocol.md)). Until the login
+exists, the token is the shared value of `API_TRACKING_TOKEN`.
+
+```text
+API_TRACKING_TOKEN=<token> cargo run -p api
+```
 
 ## Run the fleet simulator
 
