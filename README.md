@@ -27,11 +27,20 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-MySQL and Mailpit setup is covered by INF-03. See the
+PostgreSQL and Mailpit setup is covered by INF-03. See the
 [web](web/README.md) and [Android](android/README.md) directories for their
 status.
 
 ## Run the API
+
+Copy `.env.example` to `.env` and set `DATABASE_URL` to the PostgreSQL
+connection string for the Supabase project. Get it from **Connect** in the
+Supabase dashboard. Use the session pooler if the direct endpoint is not
+reachable from your network and keep TLS enabled. Set `API_TRACKING_TOKEN`
+in the same file. Environment variables supplied by the shell take precedence.
+
+The API connects to PostgreSQL before opening its HTTP listener. Supabase
+is used only for the database connection.
 
 The API listens on `127.0.0.1:3000` (change it with `API_BIND_ADDR`). For now
 it only serves the real-time tracking WebSockets:
@@ -44,8 +53,15 @@ Both expect `{"token": "..."}` as the first message (see
 exists, the token is the shared value of `API_TRACKING_TOKEN`.
 
 ```text
-API_TRACKING_TOKEN=<token> cargo run -p api
+cargo run -p api
 ```
+
+## Local mail capture
+
+Run `docker compose up -d --wait` to start Mailpit. Its SMTP port is `1025`
+and the inbox is at <http://127.0.0.1:8025>. Override the host ports through
+`MAILPIT_SMTP_PORT` and `MAILPIT_UI_PORT` if needed. Run `docker compose down`
+to stop it.
 
 ## Run the fleet simulator
 

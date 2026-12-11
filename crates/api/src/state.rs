@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use domain::tracking::TrackingEvent;
+use sqlx::PgPool;
 use tokio::sync::broadcast;
 
 /// Events kept for a panel that falls behind. At one position per van every
@@ -11,6 +12,8 @@ const TRACKING_CAPACITY: usize = 1024;
 
 #[derive(Clone)]
 pub struct AppState {
+    /// Connection pool for backend database access.
+    pub database: PgPool,
     /// Fan-out from the positions socket to every connected panel.
     pub tracking: broadcast::Sender<TrackingEvent>,
     /// Shared development token for the tracking sockets.
@@ -19,9 +22,10 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(tracking_token: impl Into<Arc<str>>) -> Self {
+    pub fn new(tracking_token: impl Into<Arc<str>>, database: PgPool) -> Self {
         let (tracking, _) = broadcast::channel(TRACKING_CAPACITY);
         Self {
+            database,
             tracking,
             tracking_token: tracking_token.into(),
         }

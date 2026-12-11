@@ -6,6 +6,7 @@ use api::{AppState, app};
 use chrono::Utc;
 use domain::tracking::{AuthMessage, TrackingEvent, VehiclePosition};
 use futures_util::{SinkExt, StreamExt};
+use sqlx::postgres::PgPoolOptions;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
@@ -19,7 +20,10 @@ const TOKEN: &str = "test-token";
 const MAX_DELAY: Duration = Duration::from_secs(2);
 
 async fn start_server() -> (String, AppState) {
-    let state = AppState::new(TOKEN);
+    let database = PgPoolOptions::new()
+        .connect_lazy("postgresql://test:test@127.0.0.1:1/test")
+        .unwrap();
+    let state = AppState::new(TOKEN, database);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("ws://{}", listener.local_addr().unwrap());
     tokio::spawn(axum::serve(listener, app(state.clone())).into_future());
