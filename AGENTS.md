@@ -6,6 +6,7 @@ This file is the single source of instructions for any AI working in this reposi
 
 - **amasOn** is a monorepo with several applications: web, app, mobile app, and an integration with an existing ERP.
 - **The stack has not been decided yet.** It will be documented in `docs/adr/0002-*.md`. Until then: do not create applications, do not add `package.json` files or dependencies, do not choose frameworks.
+- **The technical specification is [`docs/specification.md`](docs/specification.md).** It is the source of truth for requirements, the data model, the API and the plan. If it disagrees with an ADR or with an issue, stop and ask.
 - The ERP is an existing product. Its code does not live in this repo: only its configuration (`infra/erp/`) and the integration code (`integrations/erp/`).
 
 ## Language
@@ -15,7 +16,7 @@ This file is the single source of instructions for any AI working in this reposi
 ## Before writing code
 
 1. Read the whole issue, its acceptance criteria and what is **out of scope**.
-2. Read the ADRs in `docs/adr/` that affect the task. They are decisions already made: follow them.
+2. Read the sections of `docs/specification.md` and the ADRs in `docs/adr/` that affect the task. They are decisions already made: follow them.
 3. **Search the whole repo for something similar** (utilities, types, components, endpoints). Reuse before creating.
 4. If the task contradicts an ADR or a rule in this file, or needs a design decision nobody has made: **stop and ask**. Do not decide silently.
 
