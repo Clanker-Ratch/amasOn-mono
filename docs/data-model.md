@@ -2,7 +2,7 @@
 
 This is the team's entity-relationship model for amasOn, transcribed from the ER diagram (`amason_modelo_ER.pdf`).
 
-> **Provisional.** The final database is MariaDB and its tables come from the other team. Until they arrive, we use these tables with a `dev` prefix to tell them apart. The exact prefix format, how the tables are created and whether table, column and value names are translated are still open questions. Until they are answered, names stay exactly as in the diagram (in Spanish).
+> **Provisional.** The final database is MariaDB and its tables come from the other team. Until they arrive, we use these tables with a `dev` prefix to tell them apart. Table, column and enum value names stay in Spanish, exactly as in the diagram. The exact prefix format and how the tables are created are still open questions.
 
 ## Legend
 
