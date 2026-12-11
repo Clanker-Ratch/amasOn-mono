@@ -27,16 +27,28 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-To smoke-test the API and simulator binaries, run:
+To smoke-test the API binary, run `cargo run -p api`. It exits immediately at
+this stage. MySQL and Mailpit setup is covered by INF-03. See the
+[web](web/README.md) and [Android](android/README.md) directories for their
+status.
+
+## Run the fleet simulator
+
+The simulator drives 10 vans on fixed routes in Málaga and sends one position
+per van every 5 seconds. The message format is described in
+[ADR 0003](docs/adr/0003-position-websocket-protocol.md).
 
 ```text
-cargo run -p api
-cargo run -p simulator
+# Print the positions as JSON lines, without the API
+cargo run -p simulator -- --stdout
+
+# Send them to the API WebSocket, 10 times faster than real time
+cargo run -p simulator -- --url ws://localhost:3000/ws/posiciones --token <token> --speed 10
 ```
 
-Both entry points exit immediately at this stage. MySQL and Mailpit setup is
-covered by INF-03. See the [web](web/README.md) and [Android](android/README.md)
-directories for their status.
+`--url` and `--token` can also be set with `SIMULATOR_WS_URL` and
+`SIMULATOR_TOKEN` (see [.env.example](.env.example)). If the API is not
+reachable, the simulator logs the error and retries on the next tick.
 
 ## Documentation
 
