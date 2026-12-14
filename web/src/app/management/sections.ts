@@ -1,4 +1,5 @@
 import { Type } from '@angular/core';
+import { Routes } from '@angular/router';
 
 /** One section of the management web: a menu entry and its page. */
 export interface Section {
@@ -6,7 +7,10 @@ export interface Section {
   readonly label: string;
   /** Permission code the user needs to see and open it. */
   readonly permission: string;
-  readonly loadComponent: () => Promise<Type<unknown>>;
+  /** A one-page section. */
+  readonly loadComponent?: () => Promise<Type<unknown>>;
+  /** A section with several pages. */
+  readonly loadChildren?: () => Promise<Routes>;
 }
 
 const placeholder = () =>
@@ -18,7 +22,12 @@ const placeholder = () =>
  * Each issue replaces the placeholder with its own page.
  */
 export const SECTIONS: readonly Section[] = [
-  { path: 'mail', label: 'Mail', permission: 'mail.read', loadComponent: placeholder }, // WEB-02
+  {
+    path: 'mail',
+    label: 'Mail',
+    permission: 'mail.read',
+    loadChildren: () => import('./mail/mail.routes').then((m) => m.mailRoutes),
+  },
   { path: 'tracking', label: 'Live map', permission: 'tracking.view', loadComponent: placeholder }, // TRK-01
   {
     path: 'shipments',
