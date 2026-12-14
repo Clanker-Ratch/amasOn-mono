@@ -38,8 +38,9 @@ resource "oci_core_instance" "app" {
   }
 
   create_vnic_details {
-    subnet_id        = oci_core_subnet.public.id
-    assign_public_ip = true
+    subnet_id = oci_core_subnet.public.id
+    # The public IP is the reserved one below, which survives recreating the VM.
+    assign_public_ip = false
     hostname_label   = "amason-${each.key}"
   }
 
@@ -50,9 +51,10 @@ resource "oci_core_instance" "app" {
   metadata = {
     ssh_authorized_keys = var.ssh_public_key
     user_data = base64encode(templatefile("${path.module}/cloud-init.yaml", {
-      environment  = each.key
-      vault_ocid   = oci_kms_vault.main.id
-      image_prefix = var.image_prefix
+      environment       = each.key
+      vault_ocid        = oci_kms_vault.main.id
+      image_prefix      = var.image_prefix
+      duckdns_subdomain = lookup(var.duckdns_subdomains, each.key, "")
     }))
   }
 
@@ -62,4 +64,29 @@ resource "oci_core_instance" "app" {
   lifecycle {
     ignore_changes = [source_details[0].source_id, metadata]
   }
+}
+
+# Reserved public IPs keep the same address when a VM is recreated, so the
+# DuckDNS names and the database team's allowlist stay valid. Free Tier
+# accounts have a limit on them; below 2, apply stops with LimitExceeded.
+data "oci_core_vnic_attachments" "app" {
+  for_each = var.environments
+
+  compartment_id = var.compartment_ocid
+  instance_id    = oci_core_instance.app[each.key].id
+}
+
+data "oci_core_private_ips" "app" {
+  for_each = var.environments
+
+  vnic_id = data.oci_core_vnic_attachments.app[each.key].vnic_attachments[0].vnic_id
+}
+
+resource "oci_core_public_ip" "app" {
+  for_each = var.environments
+
+  compartment_id = var.compartment_ocid
+  display_name   = "amason-${each.key}"
+  lifetime       = "RESERVED"
+  private_ip_id  = data.oci_core_private_ips.app[each.key].private_ips[0].id
 }

@@ -33,16 +33,28 @@ resource "oci_core_security_list" "public" {
     protocol    = "all"
   }
 
-  # SSH stays open to the internet because GitHub-hosted runners have no fixed
-  # IPs; only key authentication is accepted (see cloud-init.yaml).
   dynamic "ingress_security_rules" {
-    for_each = toset([22, 80, 443])
+    for_each = toset([80, 443])
     content {
       source   = "0.0.0.0/0"
       protocol = "6" # TCP
       tcp_options {
         min = ingress_security_rules.value
         max = ingress_security_rules.value
+      }
+    }
+  }
+
+  # SSH is closed: nothing deploys over it. To log in, add your own IP to
+  # admin_ssh_cidrs for a while (key authentication only, see cloud-init.yaml).
+  dynamic "ingress_security_rules" {
+    for_each = toset(var.admin_ssh_cidrs)
+    content {
+      source   = ingress_security_rules.value
+      protocol = "6" # TCP
+      tcp_options {
+        min = 22
+        max = 22
       }
     }
   }

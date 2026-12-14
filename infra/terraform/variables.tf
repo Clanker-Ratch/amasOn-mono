@@ -34,6 +34,21 @@ variable "image_prefix" {
   default     = "ghcr.io/clanker-ratch/amason-mono"
 }
 
+variable "duckdns_subdomains" {
+  description = "DuckDNS subdomain of each environment (without .duckdns.org). Without one, the VM uses <ip>.sslip.io."
+  type        = map(string)
+  default = {
+    dev  = "amason-dev"
+    prod = "amason-prod"
+  }
+}
+
+variable "admin_ssh_cidrs" {
+  description = "CIDRs allowed to reach SSH, e.g. [\"203.0.113.10/32\"]. Empty keeps port 22 closed."
+  type        = list(string)
+  default     = []
+}
+
 variable "availability_domain_index" {
   description = "Change it if the first availability domain has no A1 capacity."
   type        = number
