@@ -9,6 +9,9 @@ Angular application for the management and public web.
   the full message (opening it marks it read) and a form to write to one or
   more colleagues. Until the mail API (#17) is merged it uses sample messages
   kept in the browser tab, shared by the sample employees that log in there.
+- **Live map** (`/app/tracking`, TRK-01): one marker per van on an
+  OpenStreetMap map, moved as positions arrive from the API WebSocket
+  `/ws/tracking`. Logistics and administration can open it.
 - **Client preview** (`/preview`, WEB-00): clickable sample pages to send a
   parcel, track a parcel and the driver view. They use sample data in memory,
   so nothing is saved.
@@ -32,6 +35,22 @@ a development login: any department address, such as `sales@amason.com` or
 `logistics@amason.com`, with any password. Each department sees different
 sections. The preview pages are `/preview/send`, `/preview/track` and
 `/preview/driver`; sample tracking codes go from `AMS-100001` to `AMS-100004`.
+
+## Try the live map
+
+The dev server forwards `/ws` to the API on `localhost:3000`
+(`proxy.conf.json`). Until the login API exists (USR-01), the web sends the
+development token `change-me`, so set `API_TRACKING_TOKEN=change-me` in the
+API's `.env` (see [Run the API](../README.md#run-the-api)). From the repository
+root, in two terminals:
+
+```text
+cargo run -p api
+cargo run -p simulator -- --token change-me --speed 10
+```
+
+Then run `npm start` here, log in as `logistics@amason.com` and open
+**Live map**.
 
 ## Add a section to the management web
 
