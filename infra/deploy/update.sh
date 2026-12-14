@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Runs on each VM every 2 minutes (amason-update.timer, see cloud-init.yaml),
+# after the bootstrap copies this folder from the "deploy" image. It brings
+# the VM to the release its environment tag points to.
+# pipefail: a failed oci call must not hide behind base64's success.
+set -euo pipefail
+# shellcheck source=/dev/null # Written by cloud-init.
+. /etc/amason.env
+cd /opt/amason
+umask 077
+
+# One secret of this environment, read from OCI Vault with the VM's instance
+# principal. The policy only lets each VM read amason-<its environment>-*.
+secret() {
+	oci secrets secret-bundle get-secret-bundle-by-name \
+		--auth instance_principal \
+		--vault-id "$VAULT_OCID" \
+		--secret-name "amason-$AMASON_ENV-$1" \
+		--query 'data."secret-bundle-content".content' \
+		--raw-output | base64 -d
+}
+
+required_secret() {
+	if ! value=$(secret "$1") || [ -z "$value" ]; then
+		echo "Could not read amason-$AMASON_ENV-$1: create it in the amason vault (infra/README.md)" >&2
+		exit 1
+	fi
+	printf '%s' "$value"
+}
+
+# Compose expands "$" inside env files, so it is doubled to keep values intact.
+esc() { printf '%s' "$1" | sed 's/\$/$$/g'; }
+
+# Writes the file only when its content changes: Compose then restarts only
+# the containers whose configuration really changed.
+write_if_changed() {
+	cat > "$1.new"
+	if cmp -s "$1.new" "$1"; then rm "$1.new"; else mv "$1.new" "$1"; fi
+}
+
+database_url=$(required_secret database-url)
+jwt_secret=$(required_secret jwt-secret)
+# Optional: the simulator only runs when this secret exists.
+simulator_token=$(secret simulator-token 2> /dev/null || true)
+
+# sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without a domain. The
+# public IP is not in the instance metadata, so it is asked once and kept.
+[ -s public-ip ] || curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]' > public-ip
+site_address="$(tr . - < public-ip).sslip.io"
+
+{
+	echo "IMAGE_PREFIX=$IMAGE_PREFIX"
+	echo "IMAGE_TAG=$AMASON_ENV"
+	echo "SITE_ADDRESS=$site_address"
+	if [ -n "$simulator_token" ]; then
+		echo "COMPOSE_PROFILES=simulator"
+		echo "SIMULATOR_TOKEN=$(esc "$simulator_token")"
+	fi
+} | write_if_changed .env
+
+{
+	echo "DATABASE_URL=$(esc "$database_url")"
+	echo "JWT_SECRET=$(esc "$jwt_secret")"
+} | write_if_changed api.env
+
+docker compose -f docker-compose.prod.yml pull --quiet
+docker compose -f docker-compose.prod.yml up -d --remove-orphans
+docker image prune -f > /dev/null

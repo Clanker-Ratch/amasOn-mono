@@ -24,8 +24,14 @@ variable "compartment_ocid" {
 }
 
 variable "ssh_public_key" {
-  description = "Public half of the deploy key used by GitHub Actions."
+  description = "Public key for logging in to the VMs by hand. Its private half never goes to GitHub."
   type        = string
+}
+
+variable "image_prefix" {
+  description = "GHCR path of the images. They must be public: the VMs pull them without credentials."
+  type        = string
+  default     = "ghcr.io/clanker-ratch/amason-mono"
 }
 
 variable "availability_domain_index" {

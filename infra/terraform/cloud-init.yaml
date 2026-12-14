@@ -6,6 +6,7 @@ packages:
   - ca-certificates
   - curl
   - unattended-upgrades
+  - pipx
 
 ssh_pwauth: false
 
@@ -14,6 +15,44 @@ write_files:
     content: |
       PasswordAuthentication no
       PermitRootLogin no
+  # Rendered by Terraform; read by the updater.
+  - path: /etc/amason.env
+    content: |
+      AMASON_ENV=${environment}
+      VAULT_OCID=${vault_ocid}
+      IMAGE_PREFIX=${image_prefix}
+  # Bootstrap only: everything else comes from the "deploy" image, so changing
+  # the deploy never needs this VM to be recreated.
+  - path: /usr/local/bin/amason-update
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      set -eu
+      . /etc/amason.env
+      bundle="$IMAGE_PREFIX/deploy:$AMASON_ENV"
+      docker pull -q "$bundle" > /dev/null
+      id=$(docker create "$bundle")
+      trap 'docker rm "$id" > /dev/null' EXIT
+      docker cp "$id:/deploy/." /opt/amason/
+      bash /opt/amason/update.sh
+  - path: /etc/systemd/system/amason-update.service
+    content: |
+      [Unit]
+      Description=Pull and start the latest amasOn release
+      After=docker.service network-online.target
+      Wants=network-online.target
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/amason-update
+  - path: /etc/systemd/system/amason-update.timer
+    content: |
+      [Unit]
+      Description=Check for a new amasOn release every 2 minutes
+      [Timer]
+      OnBootSec=1min
+      OnUnitInactiveSec=2min
+      [Install]
+      WantedBy=timers.target
 
 runcmd:
   # Docker Engine and the Compose plugin from Docker's own repository
@@ -34,3 +73,7 @@ runcmd:
   - netfilter-persistent save
   - systemctl restart ssh
   - install -d -o ubuntu -g ubuntu /opt/amason
+  # OCI CLI, used with the instance principal to read the Vault secrets.
+  - PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install oci-cli
+  - systemctl daemon-reload
+  - systemctl enable --now amason-update.timer

@@ -2,15 +2,21 @@
 
 Two environments on Oracle Cloud Always Free (see [ADR 0006](../docs/adr/0006-deploy-on-oracle-cloud-always-free.md)):
 
-| Environment | Branch | VM | Bucket |
-|---|---|---|---|
-| dev | `dev` | `amason-dev`, A1 2 OCPU / 12 GB | `amason-dev-documents` |
-| prod | `main` | `amason-prod`, A1 2 OCPU / 12 GB | `amason-prod-documents` |
+| Environment | Branch | Image tag | VM | Bucket |
+|---|---|---|---|---|
+| dev | `dev` | `dev` | `amason-dev`, A1 2 OCPU / 12 GB | `amason-dev-documents` |
+| prod | `main` | `prod` | `amason-prod`, A1 2 OCPU / 12 GB | `amason-prod-documents` |
 
-- `terraform/`: network, VMs, buckets. Applied by the **Infrastructure** workflow.
-- `deploy/`: the Compose file and Caddyfile each VM runs. Copied by the **Deploy** workflow.
+- `terraform/`: network, VMs, buckets, vault. Applied by the **Infrastructure** workflow.
+- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh`), shipped as the `deploy` image.
 
-Nothing needs to be installed locally: everything runs in GitHub Actions.
+Nothing needs to be installed locally: Terraform runs in GitHub Actions, and the VMs update themselves.
+
+## How a release reaches a VM
+
+1. A push to `dev` or `main` runs **Deploy**: it builds the `api`, `simulator`, `web` and `deploy` images (ARM64) tagged with the commit SHA.
+2. The release job moves the `dev` tag (or `prod`, after approval) to those images.
+3. Every 2 minutes, each VM pulls `deploy:<its environment>`, reads its secrets from OCI Vault and runs `docker compose pull && up -d`. GitHub never connects to the VMs.
 
 ## One-time setup
 
@@ -24,40 +30,52 @@ Nothing needs to be installed locally: everything runs in GitHub Actions.
    ```
 3. An API key for `amason-ci` (*Generate API key pair*), keeping the private key and the fingerprint.
 4. Bucket `amason-tfstate` in `amason`: private, with versioning on. It holds the Terraform state.
+5. Two dynamic groups (*Identity > Domains > Default > Dynamic groups*), **before the first apply**: the policy Terraform creates refers to them.
+   - `amason-dev`: `tag.amason.environment.value = 'dev'`
+   - `amason-prod`: `tag.amason.environment.value = 'prod'`
 
-### Deploy SSH key
+### SSH key (optional, for logging in by hand)
 
-`ssh-keygen -t ed25519 -f amason_deploy -C amason-deploy` (OpenSSH comes with Windows, Linux and macOS).
+`ssh-keygen -t ed25519 -f amason_deploy -C amason-deploy` (OpenSSH comes with Windows, Linux and macOS). Only the `.pub` goes to GitHub; keep the private key on your computer.
 
-### GitHub environments
+### GitHub
 
 | Environment | Protection | Secrets | Variables |
 |---|---|---|---|
 | `infra` | Required reviewer | `OCI_PRIVATE_KEY` | `OCI_TENANCY_OCID`, `OCI_USER_OCID`, `OCI_FINGERPRINT`, `OCI_REGION`, `OCI_COMPARTMENT_OCID`, `OCI_NAMESPACE`, `SSH_PUBLIC_KEY` |
-| `dev` | Branch `dev` | `SSH_PRIVATE_KEY`, `DATABASE_URL`, `JWT_SECRET`, `SIMULATOR_TOKEN` (optional) | `DEPLOY_HOST` |
-| `prod` | Branch `main`, required reviewer | same as `dev` | `DEPLOY_HOST` |
+| `dev` | Branch `dev` | none | none |
+| `prod` | Branch `main`, required reviewer | none | none |
 
-`DATABASE_URL` comes from the database team, one database per environment. `JWT_SECRET` is at least 32 random bytes, different per environment. `SIMULATOR_TOKEN` starts the fleet simulator; issue it on the VM with `docker compose -f docker-compose.prod.yml run --rm api --issue-simulator-token <USER_ID>`.
+After the first Deploy run, make the four packages public (*Packages > amason-mono/&lt;image&gt; > Package settings > Change visibility*): the VMs pull them without credentials.
 
 ## Create or change the infrastructure
 
 1. *Actions > Infrastructure > Run workflow*, action `plan`. Check the plan.
-2. Run it again with `apply`. The run summary lists each VM's IP and hostname.
-3. Put each IP in the `DEPLOY_HOST` variable of its environment, and send them to the database team so they allow the connections.
+2. Run it again with `apply`. The run summary lists each VM's IP and hostname. A first apply can fail with "tag not found" while the new tag propagates: run it again a minute later.
+3. Send the IPs to the database team so they allow the connections.
 
 Sizes stay within Always Free: Terraform rejects a plan that adds up to more than 4 OCPUs, 24 GB of memory or 200 GB of disk. If OCI answers "Out of host capacity", run it again later, or set `availability_domain_index`.
 
-## Deploy
+## App secrets (OCI Vault)
 
-Automatic on every push to `dev` (dev) and to `main` (prod, after approval). It builds the ARM64 images, pushes them to GHCR with the commit SHA as tag, and restarts Compose on the VM. To deploy again without a new commit: *Actions > Deploy > Run workflow* on the branch.
+In *Identity & Security > Vault > amason > Secrets > Create secret*, in compartment `amason`, encryption key `amason-secrets`, plain-text template:
 
-The site is at `https://<ip-with-dashes>.sslip.io`, for example `https://203-0-113-10.sslip.io`.
+| Secret name | Content |
+|---|---|
+| `amason-dev-database-url` | `DATABASE_URL` of the dev database (from the database team) |
+| `amason-dev-jwt-secret` | At least 32 random bytes, for example from `[Convert]::ToBase64String((1..48 \| % { Get-Random -Max 256 }))` in PowerShell |
+| `amason-dev-simulator-token` | Optional: starts the fleet simulator |
+| `amason-prod-...` | The same three for prod, with different values |
+
+To change a secret, add a new version of it; the VM uses it on its next check.
 
 ## On the VM
 
 ```sh
 ssh -i amason_deploy ubuntu@<ip>
-cd /opt/amason
-docker compose -f docker-compose.prod.yml ps
-docker compose -f docker-compose.prod.yml logs -f api
+journalctl -u amason-update -n 50          # last updates and their errors
+cd /opt/amason && sudo docker compose -f docker-compose.prod.yml ps
+sudo docker compose -f docker-compose.prod.yml logs -f api
 ```
+
+A simulator token is issued with `sudo docker compose -f docker-compose.prod.yml run --rm api --issue-simulator-token <USER_ID>`.

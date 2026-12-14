@@ -149,7 +149,7 @@ account blocks new connections and subsequent messages on existing ones.
 
 ## Deploy
 
-The dev and prod environments run on Oracle Cloud Always Free and deploy from GitHub Actions on every push to `dev` and `main`. See [`infra/README.md`](infra/README.md).
+The dev and prod environments run on Oracle Cloud Always Free and update themselves after every push to `dev` and `main`. See [`infra/README.md`](infra/README.md).
 
 ## Documentation
 
