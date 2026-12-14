@@ -49,6 +49,24 @@ jobs:
     # !cancelled() lets this job run on push, where "changes" is skipped.
     if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.outputs.rust == 'true') }}
     runs-on: ubuntu-latest
+    services:
+      # Disposable, empty database for the tests marked #[ignore] that need
+      # MariaDB. The credentials only exist inside this job.
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_auth_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports:
+          - 3306:3306
+        # Wait until the server accepts connections before running the steps.
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - name: Check out the repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -73,6 +91,11 @@ jobs:
 
       - name: Run tests
         run: cargo +stable test --workspace --locked
+
+      - name: Run MariaDB integration tests
+        env:
+          AUTH_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3306/amason_auth_test
+        run: cargo +stable test -p api --locked --test credentials -- --ignored
 
   web:
     name: Web checks

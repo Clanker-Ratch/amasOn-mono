@@ -26,6 +26,16 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+The tests that need MariaDB are marked `#[ignore]`. CI runs them against a
+disposable MariaDB container. To run them locally, start an empty database
+named `amason_auth_test` (never the shared server) and run, in PowerShell:
+
+```text
+docker run -d --rm --name amason-test-db -p 127.0.0.1:3306:3306 -e MARIADB_DATABASE=amason_auth_test -e MARIADB_USER=amason -e MARIADB_PASSWORD=amason -e MARIADB_RANDOM_ROOT_PASSWORD=1 mariadb:11.8
+$env:AUTH_TEST_DATABASE_URL = "mysql://amason:amason@127.0.0.1:3306/amason_auth_test"
+cargo test -p api --test credentials -- --ignored
+```
+
 MariaDB and Mailpit setup is covered by INF-03. See the [web](web/README.md)
 directory for the Angular application.
 
