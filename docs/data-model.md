@@ -1,732 +1,892 @@
-# Provisional data model
+# Data model
 
-This is the team's entity-relationship model for amasOn, transcribed from the ER diagram (`amason_modelo_ER.pdf`) and translated to English.
-
-> **Provisional.** The final database is MariaDB and its tables come from the other team. Until they arrive, the team uses these tables with the `dev_` prefix to tell them apart: the table `user` is created as `dev_user`. Table, column and enum value names are in English. The *ER name* column keeps the original name from the diagram, to map it to the other team's tables later.
+The amasOn database as the database team delivered it in the MySQL Workbench model `BaseDatosAmasonMER.mwb`: schema `amason_db`, 39 tables, all with the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 ## Legend
 
 | Mark | Meaning |
 |---|---|
 | PK | Primary key |
+| UQ | Unique on its own (unique keys over several columns are listed under each table) |
 | FK | Foreign key |
-| UQ | Unique |
 | Required: Yes | `NOT NULL` |
-| Required: No | Optional (nullable) |
+| Required: No | Nullable |
 
-Authorship foreign keys (`created_by`, `issued_by`, `handled_by`, `assigned_by`, `recorded_by`, `confirmed_by`, `reviewed_by`, `updated_by`) point to `user`. The diagram does not draw them.
-
-Money is stored in cents (`*_cents`), weights in grams (`*_g`) and sizes in centimetres (`*_cm`).
-
-The `service` user type is not in the diagram. It comes from the specification, for accounts that are not people, such as the simulator.
+No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 
 ## Tables
 
-| Table | Created as | ER name | Area |
-|---|---|---|---|
-| [`department`](#department) | `dev_department` | `departamento` | Users, roles, permissions and audit |
-| [`user`](#user) | `dev_user` | `usuario` | Users, roles, permissions and audit |
-| [`role`](#role) | `dev_role` | `rol` | Users, roles, permissions and audit |
-| [`permission`](#permission) | `dev_permission` | `permiso` | Users, roles, permissions and audit |
-| [`role_permission`](#role_permission) | `dev_role_permission` | `rol_permiso` | Users, roles, permissions and audit |
-| [`user_role`](#user_role) | `dev_user_role` | `usuario_rol` | Users, roles, permissions and audit |
-| [`audit_log`](#audit_log) | `dev_audit_log` | `auditoria` | Users, roles, permissions and audit |
-| [`setting`](#setting) | `dev_setting` | `configuracion` | Users, roles, permissions and audit |
-| [`customer`](#customer) | `dev_customer` | `cliente` | Customers, suppliers and items |
-| [`supplier`](#supplier) | `dev_supplier` | `proveedor` | Customers, suppliers and items |
-| [`item`](#item) | `dev_item` | `articulo` | Customers, suppliers and items |
-| [`trusted_contact`](#trusted_contact) | `dev_trusted_contact` | `contacto_confianza` | Communication (corporate mail) |
-| [`message`](#message) | `dev_message` | `mensaje` | Communication (corporate mail) |
-| [`message_recipient`](#message_recipient) | `dev_message_recipient` | `mensaje_destinatario` | Communication (corporate mail) |
-| [`message_attachment`](#message_attachment) | `dev_message_attachment` | `mensaje_adjunto` | Communication (corporate mail) |
-| [`order`](#order) | `dev_order` | `pedido` | Orders, delivery notes and invoices |
-| [`order_line`](#order_line) | `dev_order_line` | `pedido_linea` | Orders, delivery notes and invoices |
-| [`delivery_note`](#delivery_note) | `dev_delivery_note` | `albaran` | Orders, delivery notes and invoices |
-| [`invoice`](#invoice) | `dev_invoice` | `factura` | Orders, delivery notes and invoices |
-| [`rate`](#rate) | `dev_rate` | `tarifa` | Logistics: rates, pickup points and shipments |
-| [`pickup_point`](#pickup_point) | `dev_pickup_point` | `punto_recogida` | Logistics: rates, pickup points and shipments |
-| [`shipment`](#shipment) | `dev_shipment` | `envio` | Logistics: rates, pickup points and shipments |
-| [`shipment_status`](#shipment_status) | `dev_shipment_status` | `estado_envio` | Logistics: rates, pickup points and shipments |
-| [`payment`](#payment) | `dev_payment` | `pago` | Logistics: rates, pickup points and shipments |
-| [`commission`](#commission) | `dev_commission` | `comision` | Logistics: rates, pickup points and shipments |
-| [`vehicle`](#vehicle) | `dev_vehicle` | `vehiculo` | Fleet: vehicles, drivers, maintenance and breakdowns |
-| [`driver`](#driver) | `dev_driver` | `repartidor` | Fleet: vehicles, drivers, maintenance and breakdowns |
-| [`vehicle_assignment`](#vehicle_assignment) | `dev_vehicle_assignment` | `asignacion_vehiculo` | Fleet: vehicles, drivers, maintenance and breakdowns |
-| [`vehicle_incident`](#vehicle_incident) | `dev_vehicle_incident` | `incidencia_vehiculo` | Fleet: vehicles, drivers, maintenance and breakdowns |
-| [`vehicle_maintenance`](#vehicle_maintenance) | `dev_vehicle_maintenance` | `mantenimiento_vehiculo` | Fleet: vehicles, drivers, maintenance and breakdowns |
-| [`route`](#route) | `dev_route` | `ruta` | Routes, tracking and delivery |
-| [`stop`](#stop) | `dev_stop` | `parada` | Routes, tracking and delivery |
-| [`position`](#position) | `dev_position` | `posicion` | Routes, tracking and delivery |
-| [`delivery`](#delivery) | `dev_delivery` | `entrega` | Routes, tracking and delivery |
-| [`folder`](#folder) | `dev_folder` | `carpeta` | Document management and claims |
-| [`folder_permission`](#folder_permission) | `dev_folder_permission` | `carpeta_permiso` | Document management and claims |
-| [`document`](#document) | `dev_document` | `documento` | Document management and claims |
-| [`claim`](#claim) | `dev_claim` | `reclamacion` | Document management and claims |
-| [`alert`](#alert) | `dev_alert` | `alerta` | Alerts |
-
-## 1. Users, roles, permissions and audit
+| Table | Columns | References |
+|---|---|---|
+| [`department`](#department) | 6 | `user` |
+| [`user`](#user) | 13 | `department` |
+| [`role`](#role) | 7 | `department`, `user` |
+| [`permission`](#permission) | 4 | `department` |
+| [`role_permission`](#role_permission) | 2 | `permission`, `role` |
+| [`user_role`](#user_role) | 4 | `role`, `user` |
+| [`audit_log`](#audit_log) | 9 | `user` |
+| [`system_setting`](#system_setting) | 7 | `user` |
+| [`customer`](#customer) | 19 | `user` |
+| [`supplier`](#supplier) | 9 | — |
+| [`item`](#item) | 14 | `supplier` |
+| [`trusted_contact`](#trusted_contact) | 10 | `customer`, `supplier`, `user` |
+| [`message`](#message) | 11 | `message`, `trusted_contact`, `user` |
+| [`message_recipient`](#message_recipient) | 7 | `message`, `trusted_contact`, `user` |
+| [`message_attachment`](#message_attachment) | 6 | `message` |
+| [`customer_order`](#customer_order) | 13 | `customer`, `user` |
+| [`order_line`](#order_line) | 6 | `customer_order`, `item` |
+| [`invoice`](#invoice) | 13 | `customer`, `user` |
+| [`delivery_note`](#delivery_note) | 7 | `customer_order`, `invoice` |
+| [`rate`](#rate) | 11 | — |
+| [`pickup_point`](#pickup_point) | 17 | `user` |
+| [`shipment`](#shipment) | 31 | `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `user` |
+| [`payment`](#payment) | 13 | `invoice`, `shipment`, `user` |
+| [`shipment_history`](#shipment_history) | 7 | `shipment`, `user` |
+| [`pickup_commission`](#pickup_commission) | 8 | `pickup_point`, `shipment` |
+| [`vehicle`](#vehicle) | 15 | — |
+| [`driver`](#driver) | 7 | `user` |
+| [`delivery`](#delivery) | 12 | `driver`, `pickup_point`, `shipment` |
+| [`vehicle_assignment`](#vehicle_assignment) | 9 | `driver`, `user`, `vehicle` |
+| [`route`](#route) | 11 | `driver`, `user`, `vehicle` |
+| [`route_stop`](#route_stop) | 12 | `pickup_point`, `route`, `shipment` |
+| [`route_incident`](#route_incident) | 16 | `driver`, `route`, `vehicle` |
+| [`vehicle_position`](#vehicle_position) | 8 | `route`, `vehicle` |
+| [`folder`](#folder) | 8 | `customer`, `department`, `folder`, `user` |
+| [`folder_permission`](#folder_permission) | 4 | `folder`, `role` |
+| [`document`](#document) | 12 | `customer_order`, `folder`, `shipment`, `user` |
+| [`vehicle_maintenance`](#vehicle_maintenance) | 16 | `document`, `route_incident`, `user`, `vehicle` |
+| [`claim`](#claim) | 13 | `customer`, `customer_order`, `document`, `shipment`, `user` |
+| [`alert`](#alert) | 9 | `department`, `user` |
 
 ### `department`
 
-ER name: `departamento`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `name` | `VARCHAR(100)` | Yes |  |  |
+|  | `description` | `TEXT` | No |  |  |
+| UQ, FK | `manager_id` | `INT` | No |  | [`user`](#user)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| UQ | `name` | `VARCHAR(50)` | Yes | `nombre` |
-|  | `description` | `VARCHAR(255)` | No | `descripcion` |
+- Unique key `uq_department_name` (`name`).
+- Unique key `uq_department_manager` (`manager_id`).
+- Foreign key `fk_department_manager`: (`manager_id`) → `user` (`id`).
 
 ### `user`
 
-ER name: `usuario`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `email` | `VARCHAR(150)` | Yes |  |  |
+|  | `password_hash` | `VARCHAR(255)` | Yes |  |  |
+|  | `first_name` | `VARCHAR(100)` | Yes |  |  |
+|  | `last_name` | `VARCHAR(150)` | Yes |  |  |
+|  | `phone` | `VARCHAR(20)` | No |  |  |
+|  | `type` | `ENUM('admin', 'employee', 'collaborator', 'customer')` | Yes |  |  |
+| FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
+|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `failed_login_attempts` | `INT` | Yes | `0` |  |
+|  | `locked_until` | `DATETIME` | No |  |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| UQ | `email` | `VARCHAR(150)` | Yes | `email` |
-|  | `password_hash` | `VARCHAR(255)` | Yes | `hash_contrasena` |
-|  | `name` | `VARCHAR(80)` | Yes | `nombre` |
-|  | `surname` | `VARCHAR(120)` | No | `apellidos` |
-|  | `phone` | `VARCHAR(20)` | No | `telefono` |
-|  | `type` | `ENUM(admin, employee, collaborator, customer, service)` | Yes | `tipo` |
-| FK | `department_id` | `INT` | No | `departamento_id` |
-|  | `is_department_head` | `TINYINT(1)` | Yes | `es_jefe_departamento` |
-|  | `active` | `TINYINT(1)` | Yes | `activo` |
-|  | `failed_attempts` | `TINYINT` | Yes | `intentos_fallidos` |
-|  | `locked_until` | `DATETIME` | No | `bloqueado_hasta` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
-|  | `updated_at` | `DATETIME` | Yes | `modificado_en` |
+- Unique key `uq_user_email` (`email`).
+- Foreign key `fk_user_department`: (`department_id`) → `department` (`id`).
+- Index `fk_user_department` (`department_id`).
 
 ### `role`
 
-ER name: `rol`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+|  | `name` | `VARCHAR(100)` | Yes |  |  |
+|  | `description` | `TEXT` | No |  |  |
+| FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
+| FK | `created_by` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-|  | `name` | `VARCHAR(60)` | Yes | `nombre` |
-| FK | `department_id` | `INT` | No | `departamento_id` |
-|  | `description` | `VARCHAR(255)` | No | `descripcion` |
-| FK | `created_by` | `INT` | Yes | `creado_por` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
+- Unique key `uq_role_dept_name` (`department_id`, `name`).
+- Foreign key `fk_role_department`: (`department_id`) → `department` (`id`).
+- Foreign key `fk_role_created_by`: (`created_by`) → `user` (`id`).
+- Index `fk_role_created_by` (`created_by`).
 
 ### `permission`
 
-ER name: `permiso`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `code` | `VARCHAR(100)` | Yes |  |  |
+|  | `description` | `TEXT` | No |  |  |
+| FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| UQ | `code` | `VARCHAR(80)` | Yes | `codigo` |
-|  | `description` | `VARCHAR(255)` | No | `descripcion` |
-| FK | `department_id` | `INT` | No | `departamento_id` |
+- Unique key `uq_permission_code` (`code`).
+- Foreign key `fk_permission_department`: (`department_id`) → `department` (`id`).
+- Index `fk_permission_department` (`department_id`).
 
 ### `role_permission`
 
-ER name: `rol_permiso`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `role_id` | `INT` | Yes |  | [`role`](#role)`.id` |
+| PK, FK | `permission_id` | `INT` | Yes |  | [`permission`](#permission)`.id` |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK FK | `role_id` | `INT` | Yes | `rol_id` |
-| PK FK | `permission_id` | `INT` | Yes | `permiso_id` |
+- Primary key over (`role_id`, `permission_id`).
+- Foreign key `fk_rp_role`: (`role_id`) → `role` (`id`).
+- Foreign key `fk_rp_permission`: (`permission_id`) → `permission` (`id`).
+- Index `fk_rp_permission` (`permission_id`).
 
 ### `user_role`
 
-ER name: `usuario_rol`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `user_id` | `INT` | Yes |  | [`user`](#user)`.id` |
+| PK, FK | `role_id` | `INT` | Yes |  | [`role`](#role)`.id` |
+| FK | `assigned_by` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `assigned_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK FK | `user_id` | `INT` | Yes | `usuario_id` |
-| PK FK | `role_id` | `INT` | Yes | `rol_id` |
-| FK | `assigned_by` | `INT` | Yes | `asignado_por` |
-|  | `assigned_at` | `DATETIME` | Yes | `asignado_en` |
+- Primary key over (`user_id`, `role_id`).
+- Foreign key `fk_ur_user`: (`user_id`) → `user` (`id`).
+- Foreign key `fk_ur_role`: (`role_id`) → `role` (`id`).
+- Foreign key `fk_ur_assigned_by`: (`assigned_by`) → `user` (`id`).
+- Index `fk_ur_role` (`role_id`).
+- Index `fk_ur_assigned_by` (`assigned_by`).
 
 ### `audit_log`
 
-ER name: `auditoria`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
+| FK | `user_id` | `INT` | No |  | [`user`](#user)`.id` |
+|  | `action` | `ENUM('create', 'update', 'delete', 'read', 'login', 'failed_login', 'download')` | Yes |  |  |
+|  | `target_table` | `VARCHAR(100)` | Yes |  |  |
+|  | `target_record_id` | `VARCHAR(100)` | No |  |  |
+|  | `ip_address` | `VARCHAR(45)` | Yes |  |  |
+|  | `old_data` | `JSON` | No |  |  |
+|  | `new_data` | `JSON` | No |  |  |
+|  | `created_at` | `DATETIME(3)` | Yes | `CURRENT_TIMESTAMP(3)` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `BIGINT` | Yes | `id` |
-| FK | `user_id` | `INT` | No | `usuario_id` |
-|  | `action` | `ENUM(create, update, delete, read, login, login_failed, download)` | Yes | `accion` |
-|  | `entity` | `VARCHAR(50)` | Yes | `entidad` |
-|  | `entity_id` | `BIGINT` | No | `entidad_id` |
-|  | `ip` | `VARCHAR(45)` | No | `ip` |
-|  | `data_before` | `JSON` | No | `datos_antes` |
-|  | `data_after` | `JSON` | No | `datos_despues` |
-|  | `date` | `DATETIME(3)` | Yes | `fecha` |
+- Foreign key `fk_audit_user`: (`user_id`) → `user` (`id`).
+- Index `idx_audit_user_date` (`user_id`, `created_at`).
+- Index `idx_audit_target` (`target_table`, `target_record_id`).
 
-### `setting`
+### `system_setting`
 
-ER name: `configuracion`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `setting_key` | `VARCHAR(100)` | Yes |  |  |
+|  | `setting_value` | `VARCHAR(255)` | Yes |  |  |
+|  | `description` | `TEXT` | No |  |  |
+| FK | `updated_by` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `name` | `VARCHAR(80)` | Yes | `clave` |
-|  | `value` | `VARCHAR(500)` | Yes | `valor` |
-|  | `description` | `VARCHAR(255)` | No | `descripcion` |
-| FK | `updated_by` | `INT` | No | `modificado_por` |
-|  | `updated_at` | `DATETIME` | Yes | `modificado_en` |
-
-## 2. Customers, suppliers and items
+- Unique key `uq_setting_key` (`setting_key`).
+- Foreign key `fk_setting_updated_by`: (`updated_by`) → `user` (`id`).
+- Index `fk_setting_updated_by` (`updated_by`).
 
 ### `customer`
 
-ER name: `cliente`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+|  | `type` | `ENUM('individual', 'company')` | Yes |  |  |
+| UQ | `tax_id` | `VARCHAR(20)` | Yes |  |  |
+|  | `name` | `VARCHAR(200)` | Yes |  |  |
+|  | `email` | `VARCHAR(150)` | Yes |  |  |
+|  | `phone` | `VARCHAR(20)` | Yes |  |  |
+|  | `address` | `VARCHAR(255)` | Yes |  |  |
+|  | `postal_code` | `VARCHAR(10)` | Yes |  |  |
+|  | `city` | `VARCHAR(100)` | Yes |  |  |
+|  | `province` | `VARCHAR(100)` | Yes |  |  |
+|  | `latitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `longitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `payment_mode` | `ENUM('immediate', 'monthly_fixed')` | Yes |  |  |
+|  | `payment_day` | `TINYINT` | No |  |  |
+|  | `max_installments` | `ENUM('1', '2', '3')` | Yes | `'1'` |  |
+| UQ, FK | `user_id` | `INT` | No |  | [`user`](#user)`.id` |
+|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-|  | `type` | `ENUM(individual, business)` | Yes | `tipo` |
-| UQ | `tax_id` | `VARCHAR(15)` | Yes | `nif` |
-|  | `name` | `VARCHAR(150)` | Yes | `nombre` |
-|  | `email` | `VARCHAR(150)` | No | `email` |
-|  | `phone` | `VARCHAR(20)` | No | `telefono` |
-|  | `address` | `VARCHAR(200)` | No | `direccion` |
-|  | `postal_code` | `CHAR(5)` | No | `codigo_postal` |
-|  | `city` | `VARCHAR(80)` | No | `ciudad` |
-|  | `province` | `VARCHAR(80)` | No | `provincia` |
-|  | `latitude` | `DECIMAL(9,6)` | No | `latitud` |
-|  | `longitude` | `DECIMAL(9,6)` | No | `longitud` |
-|  | `billing_mode` | `ENUM(immediate, fixed_date)` | Yes | `modo_cobro` |
-|  | `billing_day` | `TINYINT` | No | `dia_cobro` |
-|  | `max_instalments` | `TINYINT` | Yes | `plazos_max` |
-| FK UQ | `user_id` | `INT` | No | `usuario_id` |
-|  | `active` | `TINYINT(1)` | Yes | `activo` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
-|  | `updated_at` | `DATETIME` | Yes | `modificado_en` |
+- Unique key `uq_customer_tax_id` (`tax_id`).
+- Unique key `uq_customer_user` (`user_id`).
+- Foreign key `fk_customer_user`: (`user_id`) → `user` (`id`).
+- Index `idx_customer_name` (`name`).
 
 ### `supplier`
 
-ER name: `proveedor`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `tax_id` | `VARCHAR(20)` | Yes |  |  |
+|  | `name` | `VARCHAR(200)` | Yes |  |  |
+|  | `email` | `VARCHAR(150)` | Yes |  |  |
+|  | `phone` | `VARCHAR(20)` | Yes |  |  |
+|  | `address` | `VARCHAR(255)` | Yes |  |  |
+|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| UQ | `tax_id` | `VARCHAR(15)` | Yes | `nif` |
-|  | `name` | `VARCHAR(150)` | Yes | `nombre` |
-|  | `email` | `VARCHAR(150)` | No | `email` |
-|  | `phone` | `VARCHAR(20)` | No | `telefono` |
-|  | `address` | `VARCHAR(200)` | No | `direccion` |
-|  | `active` | `TINYINT(1)` | Yes | `activo` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
-|  | `updated_at` | `DATETIME` | Yes | `modificado_en` |
+- Unique key `uq_supplier_tax_id` (`tax_id`).
 
 ### `item`
 
-ER name: `articulo`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `reference` | `VARCHAR(50)` | Yes |  |  |
+|  | `name` | `VARCHAR(200)` | Yes |  |  |
+|  | `description` | `TEXT` | No |  |  |
+|  | `is_own` | `TINYINT` | Yes |  |  |
+|  | `price_cents` | `INT` | No |  |  |
+|  | `vat_rate` | `DECIMAL(5,2)` | No |  |  |
+|  | `stock` | `INT` | No |  |  |
+|  | `min_stock` | `INT` | No |  |  |
+|  | `weight_grams` | `INT` | Yes |  |  |
+| FK | `supplier_id` | `INT` | No |  | [`supplier`](#supplier)`.id` |
+|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK | `supplier_id` | `INT` | No | `proveedor_id` |
-| UQ | `reference` | `VARCHAR(40)` | Yes | `referencia` |
-|  | `name` | `VARCHAR(150)` | Yes | `nombre` |
-|  | `description` | `TEXT` | No | `descripcion` |
-|  | `own` | `TINYINT(1)` | Yes | `propio` |
-|  | `price_cents` | `INT` | No | `precio_centimos` |
-|  | `vat_rate` | `DECIMAL(5,2)` | Yes | `tipo_iva` |
-|  | `weight_g` | `INT` | No | `peso_g` |
-|  | `stock` | `INT` | No | `stock` |
-|  | `min_stock` | `INT` | No | `stock_minimo` |
-|  | `active` | `TINYINT(1)` | Yes | `activo` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
-|  | `updated_at` | `DATETIME` | Yes | `modificado_en` |
-
-## 3. Communication (corporate mail)
+- Unique key `uq_item_reference` (`reference`).
+- Foreign key `fk_item_supplier`: (`supplier_id`) → `supplier` (`id`).
+- Index `fk_item_supplier` (`supplier_id`).
 
 ### `trusted_contact`
 
-ER name: `contacto_confianza`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `email` | `VARCHAR(150)` | Yes |  |  |
+|  | `name` | `VARCHAR(150)` | Yes |  |  |
+| FK | `customer_id` | `INT` | No |  | [`customer`](#customer)`.id` |
+| FK | `supplier_id` | `INT` | No |  | [`supplier`](#supplier)`.id` |
+|  | `status` | `ENUM('pending', 'approved', 'rejected')` | Yes | `'pending'` |  |
+| FK | `reviewed_by` | `INT` | No |  | [`user`](#user)`.id` |
+|  | `reviewed_at` | `DATETIME` | No |  |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| UQ | `email` | `VARCHAR(150)` | Yes | `email` |
-|  | `name` | `VARCHAR(150)` | Yes | `nombre` |
-| FK | `customer_id` | `INT` | No | `cliente_id` |
-| FK | `supplier_id` | `INT` | No | `proveedor_id` |
-|  | `status` | `ENUM(requested, approved, rejected)` | Yes | `estado` |
-| FK | `reviewed_by` | `INT` | No | `revisado_por` |
-|  | `reviewed_at` | `DATETIME` | No | `revisado_en` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
+- Unique key `uq_trusted_contact_email` (`email`).
+- Foreign key `fk_tc_customer`: (`customer_id`) → `customer` (`id`).
+- Foreign key `fk_tc_supplier`: (`supplier_id`) → `supplier` (`id`).
+- Foreign key `fk_tc_reviewed_by`: (`reviewed_by`) → `user` (`id`).
+- Index `fk_tc_customer` (`customer_id`).
+- Index `fk_tc_supplier` (`supplier_id`).
+- Index `fk_tc_reviewed_by` (`reviewed_by`).
 
 ### `message`
 
-ER name: `mensaje`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+|  | `is_external` | `TINYINT` | Yes |  |  |
+|  | `subject` | `VARCHAR(255)` | Yes |  |  |
+|  | `body` | `MEDIUMTEXT` | Yes |  |  |
+|  | `status` | `ENUM('draft', 'sent', 'error')` | Yes | `'draft'` |  |
+|  | `sent_at` | `DATETIME` | No |  |  |
+| FK | `sender_user_id` | `INT` | No |  | [`user`](#user)`.id` |
+| FK | `sender_contact_id` | `INT` | No |  | [`trusted_contact`](#trusted_contact)`.id` |
+| FK | `parent_message_id` | `INT` | No |  | [`message`](#message)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `BIGINT` | Yes | `id` |
-| FK | `sender_id` | `INT` | No | `remitente_id` |
-| FK | `sender_contact_id` | `INT` | No | `remitente_contacto_id` |
-| FK | `reply_to_id` | `BIGINT` | No | `respuesta_a_id` |
-|  | `type` | `ENUM(internal, external)` | Yes | `tipo` |
-|  | `subject` | `VARCHAR(200)` | Yes | `asunto` |
-|  | `body` | `MEDIUMTEXT` | Yes | `cuerpo` |
-|  | `status` | `ENUM(draft, sent, error)` | Yes | `estado` |
-|  | `sent_at` | `DATETIME` | No | `enviado_en` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
+- Foreign key `fk_msg_sender_user`: (`sender_user_id`) → `user` (`id`).
+- Foreign key `fk_msg_sender_contact`: (`sender_contact_id`) → `trusted_contact` (`id`).
+- Foreign key `fk_msg_parent`: (`parent_message_id`) → `message` (`id`).
+- Index `fk_msg_sender_user` (`sender_user_id`).
+- Index `fk_msg_sender_contact` (`sender_contact_id`).
+- Index `fk_msg_parent` (`parent_message_id`).
 
 ### `message_recipient`
 
-ER name: `mensaje_destinatario`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `message_id` | `INT` | Yes |  | [`message`](#message)`.id` |
+| FK | `recipient_user_id` | `INT` | No |  | [`user`](#user)`.id` |
+| FK | `recipient_contact_id` | `INT` | No |  | [`trusted_contact`](#trusted_contact)`.id` |
+|  | `type` | `ENUM('to', 'cc')` | Yes |  |  |
+|  | `read_at` | `DATETIME` | No |  |  |
+|  | `is_archived` | `TINYINT` | Yes | `FALSE` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `BIGINT` | Yes | `id` |
-| FK | `message_id` | `BIGINT` | Yes | `mensaje_id` |
-| FK | `user_id` | `INT` | No | `usuario_id` |
-| FK | `contact_id` | `INT` | No | `contacto_id` |
-|  | `type` | `ENUM(to, cc)` | Yes | `tipo` |
-|  | `read_at` | `DATETIME` | No | `leido_en` |
-|  | `archived` | `TINYINT(1)` | Yes | `archivado` |
+- Foreign key `fk_mr_message`: (`message_id`) → `message` (`id`).
+- Foreign key `fk_mr_user`: (`recipient_user_id`) → `user` (`id`).
+- Foreign key `fk_mr_contact`: (`recipient_contact_id`) → `trusted_contact` (`id`).
+- Index `fk_mr_message` (`message_id`).
+- Index `fk_mr_user` (`recipient_user_id`).
+- Index `fk_mr_contact` (`recipient_contact_id`).
 
 ### `message_attachment`
 
-ER name: `mensaje_adjunto`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `message_id` | `INT` | Yes |  | [`message`](#message)`.id` |
+|  | `file_name` | `VARCHAR(255)` | Yes |  |  |
+|  | `file_path` | `VARCHAR(500)` | Yes |  |  |
+|  | `mime_type` | `VARCHAR(100)` | Yes |  |  |
+|  | `file_size` | `BIGINT` | Yes |  |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `BIGINT` | Yes | `id` |
-| FK | `message_id` | `BIGINT` | Yes | `mensaje_id` |
-|  | `name` | `VARCHAR(255)` | Yes | `nombre` |
-|  | `file_path` | `VARCHAR(255)` | Yes | `ruta_fichero` |
-|  | `mime_type` | `VARCHAR(100)` | Yes | `tipo_mime` |
-|  | `size_bytes` | `BIGINT` | Yes | `tamano_bytes` |
+- Foreign key `fk_ma_message`: (`message_id`) → `message` (`id`).
+- Index `fk_ma_message` (`message_id`).
 
-## 4. Orders, delivery notes and invoices
+### `customer_order`
 
-### `order`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `order_number` | `VARCHAR(50)` | Yes |  |  |
+| FK | `customer_id` | `INT` | Yes |  | [`customer`](#customer)`.id` |
+| FK | `registered_by` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `order_date` | `DATETIME` | Yes |  |  |
+|  | `channel` | `ENUM('phone', 'email', 'web')` | Yes |  |  |
+|  | `subtotal_cents` | `INT` | Yes |  |  |
+|  | `tax_cents` | `INT` | Yes |  |  |
+|  | `total_cents` | `INT` | Yes |  |  |
+|  | `notes` | `TEXT` | No |  |  |
+|  | `status` | `ENUM('registered', 'in_logistics', 'delivered', 'cancelled', 'returned')` | Yes | `'registered'` |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-ER name: `pedido`
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| UQ | `number` | `VARCHAR(20)` | Yes | `numero` |
-| FK | `customer_id` | `INT` | Yes | `cliente_id` |
-|  | `date` | `DATE` | Yes | `fecha` |
-|  | `channel` | `ENUM(phone, email, web)` | Yes | `canal` |
-|  | `net_cents` | `INT` | Yes | `base_centimos` |
-|  | `tax_cents` | `INT` | Yes | `impuestos_centimos` |
-|  | `total_cents` | `INT` | Yes | `total_centimos` |
-|  | `status` | `ENUM(registered, in_logistics, delivered, cancelled, returned)` | Yes | `estado` |
-| FK | `handled_by` | `INT` | Yes | `gestionado_por` |
-|  | `notes` | `VARCHAR(500)` | No | `observaciones` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
-|  | `updated_at` | `DATETIME` | Yes | `modificado_en` |
+- Unique key `uq_order_number` (`order_number`).
+- Foreign key `fk_order_customer`: (`customer_id`) → `customer` (`id`).
+- Foreign key `fk_order_registered_by`: (`registered_by`) → `user` (`id`).
+- Index `fk_order_customer` (`customer_id`).
+- Index `fk_order_registered_by` (`registered_by`).
 
 ### `order_line`
 
-ER name: `pedido_linea`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `order_id` | `INT` | Yes |  | [`customer_order`](#customer_order)`.id` |
+| FK | `item_id` | `INT` | Yes |  | [`item`](#item)`.id` |
+|  | `quantity` | `INT` | Yes |  |  |
+|  | `unit_price_cents` | `INT` | Yes |  |  |
+|  | `vat_rate` | `DECIMAL(5,2)` | Yes |  |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK | `order_id` | `INT` | Yes | `pedido_id` |
-| FK | `item_id` | `INT` | Yes | `articulo_id` |
-|  | `quantity` | `INT` | Yes | `cantidad` |
-|  | `unit_price_cents` | `INT` | Yes | `precio_unitario_centimos` |
-|  | `vat_rate` | `DECIMAL(5,2)` | Yes | `tipo_iva` |
-
-### `delivery_note`
-
-ER name: `albaran`
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| UQ | `number` | `VARCHAR(20)` | Yes | `numero` |
-| FK UQ | `order_id` | `INT` | Yes | `pedido_id` |
-| FK | `invoice_id` | `INT` | No | `factura_id` |
-|  | `delivery_date` | `DATE` | No | `fecha_entrega` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
+- Foreign key `fk_ol_order`: (`order_id`) → `customer_order` (`id`).
+- Foreign key `fk_ol_item`: (`item_id`) → `item` (`id`).
+- Index `fk_ol_order` (`order_id`).
+- Index `fk_ol_item` (`item_id`).
 
 ### `invoice`
 
-ER name: `factura`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `invoice_number` | `VARCHAR(50)` | Yes |  |  |
+| FK | `customer_id` | `INT` | Yes |  | [`customer`](#customer)`.id` |
+| FK | `created_by` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `issue_date` | `DATE` | Yes |  |  |
+|  | `due_date` | `DATE` | Yes |  |  |
+|  | `subtotal_cents` | `INT` | Yes |  |  |
+|  | `tax_cents` | `INT` | Yes |  |  |
+|  | `total_cents` | `INT` | Yes |  |  |
+|  | `installments_count` | `TINYINT` | Yes | `1` |  |
+|  | `status` | `ENUM('pending', 'paid', 'overdue', 'voided')` | Yes | `'pending'` |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| UQ | `number` | `VARCHAR(20)` | Yes | `numero` |
-| FK | `customer_id` | `INT` | Yes | `cliente_id` |
-|  | `issue_date` | `DATE` | Yes | `fecha_emision` |
-|  | `due_date` | `DATE` | Yes | `fecha_vencimiento` |
-|  | `net_cents` | `INT` | Yes | `base_centimos` |
-|  | `tax_cents` | `INT` | Yes | `impuestos_centimos` |
-|  | `total_cents` | `INT` | Yes | `total_centimos` |
-|  | `instalments` | `TINYINT` | Yes | `num_plazos` |
-|  | `status` | `ENUM(pending, paid, overdue, cancelled)` | Yes | `estado` |
-| FK | `issued_by` | `INT` | Yes | `emitida_por` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
+- Unique key `uq_invoice_number` (`invoice_number`).
+- Foreign key `fk_invoice_customer`: (`customer_id`) → `customer` (`id`).
+- Foreign key `fk_invoice_created_by`: (`created_by`) → `user` (`id`).
+- Index `fk_invoice_customer` (`customer_id`).
+- Index `fk_invoice_created_by` (`created_by`).
 
-## 5. Logistics: rates, pickup points and shipments
+### `delivery_note`
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `note_number` | `VARCHAR(50)` | Yes |  |  |
+| UQ, FK | `order_id` | `INT` | Yes |  | [`customer_order`](#customer_order)`.id` |
+|  | `delivery_date` | `DATETIME` | Yes |  |  |
+| FK | `invoice_id` | `INT` | No |  | [`invoice`](#invoice)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+
+- Unique key `uq_dn_number` (`note_number`).
+- Unique key `uq_dn_order` (`order_id`).
+- Foreign key `fk_dn_order`: (`order_id`) → `customer_order` (`id`).
+- Foreign key `fk_dn_invoice`: (`invoice_id`) → `invoice` (`id`).
+- Index `fk_dn_invoice` (`invoice_id`).
 
 ### `rate`
 
-ER name: `tarifa`
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-|  | `type` | `ENUM(letter, parcel)` | Yes | `tipo` |
-|  | `name` | `VARCHAR(80)` | Yes | `nombre` |
-|  | `max_weight_g` | `INT` | Yes | `peso_max_g` |
-|  | `max_length_cm` | `SMALLINT` | No | `largo_max_cm` |
-|  | `max_width_cm` | `SMALLINT` | No | `ancho_max_cm` |
-|  | `max_height_cm` | `SMALLINT` | No | `alto_max_cm` |
-|  | `price_cents` | `INT` | Yes | `precio_centimos` |
-|  | `active` | `TINYINT(1)` | Yes | `activo` |
-|  | `updated_at` | `DATETIME` | Yes | `modificado_en` |
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+|  | `type` | `ENUM('letter', 'parcel')` | Yes |  |  |
+|  | `name` | `VARCHAR(100)` | Yes |  |  |
+|  | `max_weight_grams` | `INT` | Yes |  |  |
+|  | `max_length_cm` | `INT` | Yes |  |  |
+|  | `max_width_cm` | `INT` | Yes |  |  |
+|  | `max_height_cm` | `INT` | Yes |  |  |
+|  | `price_cents` | `INT` | Yes |  |  |
+|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
 ### `pickup_point`
 
-ER name: `punto_recogida`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+|  | `is_own` | `TINYINT` | Yes |  |  |
+|  | `name` | `VARCHAR(150)` | Yes |  |  |
+|  | `tax_id` | `VARCHAR(20)` | Yes |  |  |
+|  | `phone` | `VARCHAR(20)` | Yes |  |  |
+|  | `email` | `VARCHAR(150)` | Yes |  |  |
+|  | `address` | `VARCHAR(255)` | Yes |  |  |
+|  | `postal_code` | `VARCHAR(10)` | Yes |  |  |
+|  | `city` | `VARCHAR(100)` | Yes |  |  |
+|  | `latitude` | `DECIMAL(9,6)` | Yes |  |  |
+|  | `longitude` | `DECIMAL(9,6)` | Yes |  |  |
+|  | `schedule` | `VARCHAR(255)` | Yes |  |  |
+|  | `commission_rate` | `DECIMAL(5,2)` | Yes |  |  |
+|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+| UQ, FK | `user_id` | `INT` | No |  | [`user`](#user)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-|  | `name` | `VARCHAR(150)` | Yes | `nombre` |
-|  | `type` | `ENUM(own, external)` | Yes | `tipo` |
-|  | `tax_id` | `VARCHAR(15)` | No | `nif` |
-|  | `phone` | `VARCHAR(20)` | No | `telefono` |
-|  | `email` | `VARCHAR(150)` | No | `email` |
-|  | `address` | `VARCHAR(200)` | Yes | `direccion` |
-|  | `postal_code` | `CHAR(5)` | Yes | `codigo_postal` |
-|  | `city` | `VARCHAR(80)` | Yes | `ciudad` |
-|  | `latitude` | `DECIMAL(9,6)` | Yes | `latitud` |
-|  | `longitude` | `DECIMAL(9,6)` | Yes | `longitud` |
-|  | `opening_hours` | `VARCHAR(200)` | No | `horario` |
-|  | `commission_pct` | `DECIMAL(5,2)` | Yes | `comision_pct` |
-| FK UQ | `user_id` | `INT` | No | `usuario_id` |
-|  | `active` | `TINYINT(1)` | Yes | `activo` |
-| FK | `created_by` | `INT` | Yes | `creado_por` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
+- Unique key `uq_pp_user` (`user_id`).
+- Foreign key `fk_pp_user`: (`user_id`) → `user` (`id`).
 
 ### `shipment`
 
-ER name: `envio`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `tracking_code` | `VARCHAR(50)` | Yes |  |  |
+| UQ | `qr_code` | `VARCHAR(100)` | Yes |  |  |
+| FK | `customer_id` | `INT` | Yes |  | [`customer`](#customer)`.id` |
+| FK | `order_id` | `INT` | No |  | [`customer_order`](#customer_order)`.id` |
+| FK | `rate_id` | `INT` | Yes |  | [`rate`](#rate)`.id` |
+|  | `sender_name` | `VARCHAR(150)` | Yes |  |  |
+|  | `sender_address` | `VARCHAR(255)` | Yes |  |  |
+|  | `recipient_name` | `VARCHAR(150)` | Yes |  |  |
+|  | `recipient_email` | `VARCHAR(150)` | No |  |  |
+|  | `recipient_phone` | `VARCHAR(20)` | Yes |  |  |
+|  | `recipient_address` | `VARCHAR(255)` | No |  |  |
+|  | `recipient_postal_code` | `VARCHAR(10)` | No |  |  |
+|  | `recipient_city` | `VARCHAR(100)` | No |  |  |
+|  | `recipient_latitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `recipient_longitude` | `DECIMAL(9,6)` | No |  |  |
+| FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
+|  | `weight_grams` | `INT` | Yes |  |  |
+|  | `length_cm` | `INT` | Yes |  |  |
+|  | `width_cm` | `INT` | Yes |  |  |
+|  | `height_cm` | `INT` | Yes |  |  |
+|  | `amount_cents` | `INT` | Yes |  |  |
+|  | `declared_value_cents` | `INT` | Yes | `0` |  |
+|  | `pin_hash` | `VARCHAR(255)` | No |  |  |
+|  | `status` | `ENUM('registered', 'paid', 'in_warehouse', 'assigned', 'out_for_delivery', 'at_pickup_point', 'delivered', 'cancelled', 'incident')` | Yes | `'registered'` |  |
+|  | `estimated_arrival` | `DATETIME` | No |  |  |
+| FK | `created_by` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `is_return` | `TINYINT` | Yes | `FALSE` |  |
+| FK | `original_shipment_id` | `INT` | No |  | [`shipment`](#shipment)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| UQ | `tracking_code` | `VARCHAR(20)` | Yes | `codigo_seguimiento` |
-| UQ | `qr_code` | `VARCHAR(64)` | Yes | `codigo_qr` |
-| FK | `business_customer_id` | `INT` | Yes | `empresa_cliente_id` |
-| FK | `order_id` | `INT` | No | `pedido_id` |
-| FK | `original_shipment_id` | `INT` | No | `envio_original_id` |
-|  | `is_return` | `TINYINT(1)` | Yes | `es_devolucion` |
-| FK | `rate_id` | `INT` | Yes | `tarifa_id` |
-|  | `sender_name` | `VARCHAR(150)` | Yes | `remitente_nombre` |
-|  | `sender_address` | `VARCHAR(200)` | Yes | `remitente_direccion` |
-|  | `recipient_name` | `VARCHAR(150)` | Yes | `destinatario_nombre` |
-|  | `recipient_email` | `VARCHAR(150)` | No | `destinatario_email` |
-|  | `recipient_phone` | `VARCHAR(20)` | No | `destinatario_telefono` |
-|  | `recipient_address` | `VARCHAR(200)` | Yes | `destinatario_direccion` |
-|  | `recipient_postal_code` | `CHAR(5)` | Yes | `destinatario_cp` |
-|  | `recipient_city` | `VARCHAR(80)` | Yes | `destinatario_ciudad` |
-|  | `destination_latitude` | `DECIMAL(9,6)` | No | `destino_latitud` |
-|  | `destination_longitude` | `DECIMAL(9,6)` | No | `destino_longitud` |
-| FK | `pickup_point_id` | `INT` | No | `punto_recogida_id` |
-|  | `weight_g` | `INT` | Yes | `peso_g` |
-|  | `length_cm` | `SMALLINT` | No | `largo_cm` |
-|  | `width_cm` | `SMALLINT` | No | `ancho_cm` |
-|  | `height_cm` | `SMALLINT` | No | `alto_cm` |
-|  | `amount_cents` | `INT` | Yes | `importe_centimos` |
-|  | `declared_value_cents` | `INT` | No | `valor_declarado_centimos` |
-|  | `pin_hash` | `VARCHAR(255)` | No | `pin_hash` |
-|  | `status` | `ENUM(registered, paid, in_warehouse, assigned, out_for_delivery, at_pickup_point, delivered, cancelled, incident)` | Yes | `estado` |
-|  | `estimated_at` | `DATETIME` | No | `hora_estimada` |
-| FK | `created_by` | `INT` | No | `creado_por` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
-|  | `updated_at` | `DATETIME` | Yes | `modificado_en` |
-
-### `shipment_status`
-
-ER name: `estado_envio`
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `BIGINT` | Yes | `id` |
-| FK | `shipment_id` | `INT` | Yes | `envio_id` |
-|  | `status` | `ENUM(registered, paid, in_warehouse, assigned, out_for_delivery, at_pickup_point, delivered, cancelled, incident)` | Yes | `estado` |
-| FK | `user_id` | `INT` | No | `usuario_id` |
-|  | `latitude` | `DECIMAL(9,6)` | No | `latitud` |
-|  | `longitude` | `DECIMAL(9,6)` | No | `longitud` |
-|  | `comment` | `VARCHAR(255)` | No | `comentario` |
-|  | `date` | `DATETIME` | Yes | `fecha` |
+- Unique key `uq_shipment_tracking` (`tracking_code`).
+- Unique key `uq_shipment_qr` (`qr_code`).
+- Foreign key `fk_shipment_customer`: (`customer_id`) → `customer` (`id`).
+- Foreign key `fk_shipment_order`: (`order_id`) → `customer_order` (`id`).
+- Foreign key `fk_shipment_rate`: (`rate_id`) → `rate` (`id`).
+- Foreign key `fk_shipment_pp`: (`pickup_point_id`) → `pickup_point` (`id`).
+- Foreign key `fk_shipment_created_by`: (`created_by`) → `user` (`id`).
+- Foreign key `fk_shipment_original`: (`original_shipment_id`) → `shipment` (`id`).
+- Index `idx_shipment_status` (`status`).
+- Index `fk_shipment_customer` (`customer_id`).
+- Index `fk_shipment_order` (`order_id`).
+- Index `fk_shipment_rate` (`rate_id`).
+- Index `fk_shipment_pp` (`pickup_point_id`).
+- Index `fk_shipment_created_by` (`created_by`).
+- Index `fk_shipment_original` (`original_shipment_id`).
 
 ### `payment`
 
-ER name: `pago`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `invoice_id` | `INT` | No |  | [`invoice`](#invoice)`.id` |
+| FK | `shipment_id` | `INT` | No |  | [`shipment`](#shipment)`.id` |
+|  | `amount_cents` | `INT` | Yes |  |  |
+|  | `method` | `ENUM('cash', 'card', 'redsys', 'transfer')` | Yes |  |  |
+|  | `installment_number` | `TINYINT` | Yes | `1` |  |
+|  | `status` | `ENUM('pending', 'collected', 'failed', 'refunded')` | Yes | `'pending'` |  |
+|  | `due_date` | `DATE` | Yes |  |  |
+|  | `paid_at` | `DATETIME` | No |  |  |
+| FK | `registered_by` | `INT` | Yes |  | [`user`](#user)`.id` |
+| UQ | `redsys_reference` | `VARCHAR(100)` | No |  |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK | `invoice_id` | `INT` | No | `factura_id` |
-| FK | `shipment_id` | `INT` | No | `envio_id` |
-|  | `amount_cents` | `INT` | Yes | `importe_centimos` |
-|  | `method` | `ENUM(cash, card, redsys, bank_transfer)` | Yes | `metodo` |
-|  | `instalment_number` | `TINYINT` | Yes | `num_plazo` |
-|  | `status` | `ENUM(pending, collected, failed, refunded)` | Yes | `estado` |
-| UQ | `redsys_reference` | `VARCHAR(40)` | No | `referencia_redsys` |
-|  | `due_date` | `DATE` | No | `fecha_prevista` |
-|  | `paid_at` | `DATETIME` | No | `fecha_cobro` |
-| FK | `recorded_by` | `INT` | No | `registrado_por` |
+- Unique key `uq_payment_redsys` (`redsys_reference`).
+- Foreign key `fk_payment_invoice`: (`invoice_id`) → `invoice` (`id`).
+- Foreign key `fk_payment_shipment`: (`shipment_id`) → `shipment` (`id`).
+- Foreign key `fk_payment_registered_by`: (`registered_by`) → `user` (`id`).
+- Index `fk_payment_invoice` (`invoice_id`).
+- Index `fk_payment_shipment` (`shipment_id`).
+- Index `fk_payment_registered_by` (`registered_by`).
 
-### `commission`
+### `shipment_history`
 
-ER name: `comision`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `shipment_id` | `INT` | Yes |  | [`shipment`](#shipment)`.id` |
+|  | `status` | `ENUM('registered', 'paid', 'in_warehouse', 'assigned', 'out_for_delivery', 'at_pickup_point', 'delivered', 'cancelled', 'incident')` | Yes |  |  |
+|  | `changed_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+| FK | `changed_by` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `location` | `VARCHAR(255)` | No |  |  |
+|  | `comment` | `TEXT` | No |  |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK | `pickup_point_id` | `INT` | Yes | `punto_recogida_id` |
-| FK | `shipment_id` | `INT` | Yes | `envio_id` |
-|  | `amount_cents` | `INT` | Yes | `importe_centimos` |
-|  | `settled` | `TINYINT(1)` | Yes | `liquidada` |
-|  | `date` | `DATE` | Yes | `fecha` |
+- Foreign key `fk_sh_shipment`: (`shipment_id`) → `shipment` (`id`).
+- Foreign key `fk_sh_changed_by`: (`changed_by`) → `user` (`id`).
+- Index `fk_sh_shipment` (`shipment_id`).
+- Index `fk_sh_changed_by` (`changed_by`).
 
-## 6. Fleet: vehicles, drivers, maintenance and breakdowns
+### `pickup_commission`
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `shipment_id` | `INT` | Yes |  | [`shipment`](#shipment)`.id` |
+| FK | `pickup_point_id` | `INT` | Yes |  | [`pickup_point`](#pickup_point)`.id` |
+|  | `amount_cents` | `INT` | Yes |  |  |
+|  | `earned_at` | `DATETIME` | Yes |  |  |
+|  | `is_paid` | `TINYINT` | Yes | `FALSE` |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+
+- Unique key `uq_pc_shipment_pp` (`shipment_id`, `pickup_point_id`).
+- Foreign key `fk_pc_shipment`: (`shipment_id`) → `shipment` (`id`).
+- Foreign key `fk_pc_pp`: (`pickup_point_id`) → `pickup_point` (`id`).
+- Index `fk_pc_pp` (`pickup_point_id`).
 
 ### `vehicle`
 
-ER name: `vehiculo`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `license_plate` | `VARCHAR(15)` | Yes |  |  |
+|  | `type` | `ENUM('motorcycle', 'van', 'truck')` | Yes |  |  |
+|  | `brand` | `VARCHAR(50)` | Yes |  |  |
+|  | `model` | `VARCHAR(50)` | Yes |  |  |
+|  | `max_load_kg` | `INT` | Yes |  |  |
+|  | `max_volume_m3` | `DECIMAL(6,2)` | Yes |  |  |
+|  | `required_license` | `ENUM('A', 'B', 'C')` | Yes |  |  |
+|  | `mileage` | `INT` | Yes |  |  |
+|  | `itv_date` | `DATE` | Yes |  |  |
+|  | `next_maintenance_date` | `DATE` | Yes |  |  |
+|  | `notes` | `TEXT` | No |  |  |
+|  | `status` | `ENUM('active', 'broken_down', 'in_workshop', 'decommissioned')` | Yes | `'active'` |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| UQ | `plate` | `VARCHAR(10)` | Yes | `matricula` |
-|  | `type` | `ENUM(motorbike, van, truck)` | Yes | `tipo` |
-|  | `make_model` | `VARCHAR(80)` | No | `marca_modelo` |
-|  | `max_load_kg` | `DECIMAL(7,2)` | Yes | `carga_max_kg` |
-|  | `max_volume_m3` | `DECIMAL(6,2)` | No | `volumen_max_m3` |
-|  | `required_licence` | `ENUM(A, B, C)` | Yes | `permiso_requerido` |
-|  | `mileage_km` | `INT` | Yes | `kilometraje` |
-|  | `mot_date` | `DATE` | No | `fecha_itv` |
-|  | `next_service_date` | `DATE` | No | `fecha_proxima_revision` |
-|  | `status` | `ENUM(active, broken_down, in_workshop, retired)` | Yes | `estado` |
-|  | `notes` | `VARCHAR(255)` | No | `notas` |
+- Unique key `uq_vehicle_plate` (`license_plate`).
 
 ### `driver`
 
-ER name: `repartidor`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ, FK | `user_id` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `licenses` | `SET('A', 'B', 'C')` | Yes |  |  |
+|  | `is_available` | `TINYINT` | Yes | `TRUE` |  |
+|  | `unavailability_reason` | `VARCHAR(255)` | No |  |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK UQ | `user_id` | `INT` | Yes | `usuario_id` |
-|  | `driving_licences` | `SET(A, B, C)` | Yes | `permisos_conducir` |
-|  | `available` | `TINYINT(1)` | Yes | `disponible` |
-|  | `unavailable_reason` | `VARCHAR(100)` | No | `motivo_no_disponible` |
-
-### `vehicle_assignment`
-
-ER name: `asignacion_vehiculo`
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK | `vehicle_id` | `INT` | Yes | `vehiculo_id` |
-| FK | `driver_id` | `INT` | Yes | `repartidor_id` |
-|  | `date` | `DATE` | Yes | `fecha` |
-|  | `origin` | `ENUM(automatic, manual, rescue)` | Yes | `origen` |
-|  | `status` | `ENUM(proposed, confirmed, cancelled)` | Yes | `estado` |
-| FK | `confirmed_by` | `INT` | No | `confirmada_por` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
-
-### `vehicle_incident`
-
-ER name: `incidencia_vehiculo`
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK | `vehicle_id` | `INT` | Yes | `vehiculo_id` |
-| FK | `driver_id` | `INT` | No | `repartidor_id` |
-| FK | `route_id` | `INT` | No | `ruta_id` |
-|  | `type` | `ENUM(breakdown, puncture, accident, out_of_fuel, other)` | Yes | `tipo` |
-|  | `origin` | `ENUM(app_button, automatic_detection, manager)` | Yes | `origen` |
-|  | `description` | `VARCHAR(500)` | No | `descripcion` |
-|  | `latitude` | `DECIMAL(9,6)` | No | `latitud` |
-|  | `longitude` | `DECIMAL(9,6)` | No | `longitud` |
-|  | `status` | `ENUM(open, rescue_in_progress, resolved)` | Yes | `estado` |
-| FK | `rescue_route_id` | `INT` | No | `ruta_rescate_id` |
-| FK | `rescue_vehicle_id` | `INT` | No | `vehiculo_rescate_id` |
-|  | `reported_at` | `DATETIME` | Yes | `notificada_en` |
-|  | `resolved_at` | `DATETIME` | No | `resuelta_en` |
-
-### `vehicle_maintenance`
-
-ER name: `mantenimiento_vehiculo`
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK | `vehicle_id` | `INT` | Yes | `vehiculo_id` |
-|  | `type` | `ENUM(service, mot, repair)` | Yes | `tipo` |
-| FK | `incident_id` | `INT` | No | `incidencia_id` |
-|  | `description` | `VARCHAR(500)` | No | `descripcion` |
-|  | `workshop` | `VARCHAR(150)` | No | `taller` |
-|  | `start_date` | `DATE` | Yes | `fecha_inicio` |
-|  | `expected_end_date` | `DATE` | No | `fecha_fin_prevista` |
-|  | `end_date` | `DATE` | No | `fecha_fin` |
-|  | `mileage_km` | `INT` | No | `kilometraje` |
-|  | `cost_cents` | `INT` | No | `coste_centimos` |
-| FK | `document_id` | `INT` | No | `documento_id` |
-|  | `status` | `ENUM(scheduled, in_workshop, finished, cancelled)` | Yes | `estado` |
-| FK | `recorded_by` | `INT` | Yes | `registrado_por` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
-
-## 7. Routes, tracking and delivery
-
-### `route`
-
-ER name: `ruta`
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-|  | `date` | `DATE` | Yes | `fecha` |
-| FK | `vehicle_id` | `INT` | Yes | `vehiculo_id` |
-| FK | `driver_id` | `INT` | Yes | `repartidor_id` |
-|  | `status` | `ENUM(proposed, confirmed, in_progress, closed)` | Yes | `estado` |
-|  | `deviation_threshold_m` | `INT` | Yes | `umbral_desvio_m` |
-|  | `geometry` | `JSON` | No | `geometria` |
-| FK | `confirmed_by` | `INT` | No | `confirmada_por` |
-|  | `confirmed_at` | `DATETIME` | No | `confirmada_en` |
-
-### `stop`
-
-ER name: `parada`
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK | `route_id` | `INT` | Yes | `ruta_id` |
-|  | `sequence` | `SMALLINT` | Yes | `orden` |
-|  | `type` | `ENUM(delivery, pickup, pickup_point)` | Yes | `tipo` |
-| FK | `shipment_id` | `INT` | No | `envio_id` |
-| FK | `pickup_point_id` | `INT` | No | `punto_recogida_id` |
-|  | `estimated_at` | `DATETIME` | No | `hora_estimada` |
-|  | `actual_at` | `DATETIME` | No | `hora_real` |
-|  | `status` | `ENUM(pending, done, cancelled, failed, reassigned)` | Yes | `estado` |
-| FK | `reassigned_from_route_id` | `INT` | No | `reasignada_desde_ruta_id` |
-
-### `position`
-
-ER name: `posicion`
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `BIGINT` | Yes | `id` |
-| FK | `vehicle_id` | `INT` | Yes | `vehiculo_id` |
-| FK | `route_id` | `INT` | No | `ruta_id` |
-|  | `latitude` | `DECIMAL(9,6)` | Yes | `latitud` |
-|  | `longitude` | `DECIMAL(9,6)` | Yes | `longitud` |
-|  | `speed_kmh` | `DECIMAL(5,1)` | No | `velocidad_kmh` |
-|  | `simulated` | `TINYINT(1)` | Yes | `simulada` |
-|  | `recorded_at` | `DATETIME(3)` | Yes | `registrada_en` |
+- Unique key `uq_driver_user` (`user_id`).
+- Foreign key `fk_driver_user`: (`user_id`) → `user` (`id`).
 
 ### `delivery`
 
-ER name: `entrega`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ, FK | `shipment_id` | `INT` | Yes |  | [`shipment`](#shipment)`.id` |
+| FK | `driver_id` | `INT` | No |  | [`driver`](#driver)`.id` |
+| FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
+|  | `recipient_name` | `VARCHAR(150)` | Yes |  |  |
+|  | `recipient_id_doc` | `VARCHAR(20)` | Yes |  |  |
+|  | `is_id_valid` | `TINYINT` | Yes |  |  |
+|  | `signature_path` | `VARCHAR(500)` | Yes |  |  |
+|  | `is_pin_verified` | `TINYINT` | Yes | `FALSE` |  |
+|  | `latitude` | `DECIMAL(9,6)` | Yes |  |  |
+|  | `longitude` | `DECIMAL(9,6)` | Yes |  |  |
+|  | `delivered_at` | `DATETIME` | Yes |  |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK UQ | `shipment_id` | `INT` | Yes | `envio_id` |
-| FK | `driver_id` | `INT` | No | `repartidor_id` |
-| FK | `pickup_point_id` | `INT` | No | `punto_recogida_id` |
-|  | `receiver_name` | `VARCHAR(150)` | Yes | `receptor_nombre` |
-|  | `receiver_id_number` | `VARCHAR(9)` | Yes | `receptor_dni` |
-|  | `id_number_valid` | `TINYINT(1)` | Yes | `dni_valido` |
-|  | `signature_path` | `VARCHAR(255)` | Yes | `firma_ruta` |
-|  | `pin_verified` | `TINYINT(1)` | No | `pin_verificado` |
-|  | `latitude` | `DECIMAL(9,6)` | No | `latitud` |
-|  | `longitude` | `DECIMAL(9,6)` | No | `longitud` |
-|  | `delivered_at` | `DATETIME` | Yes | `entregado_en` |
+- Unique key `uq_delivery_shipment` (`shipment_id`).
+- Foreign key `fk_delivery_shipment`: (`shipment_id`) → `shipment` (`id`).
+- Foreign key `fk_delivery_driver`: (`driver_id`) → `driver` (`id`).
+- Foreign key `fk_delivery_pp`: (`pickup_point_id`) → `pickup_point` (`id`).
+- Index `fk_delivery_driver` (`driver_id`).
+- Index `fk_delivery_pp` (`pickup_point_id`).
 
-## 8. Document management and claims
+### `vehicle_assignment`
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `vehicle_id` | `INT` | Yes |  | [`vehicle`](#vehicle)`.id` |
+| FK | `driver_id` | `INT` | Yes |  | [`driver`](#driver)`.id` |
+|  | `assignment_date` | `DATE` | Yes |  |  |
+|  | `origin` | `ENUM('automatic', 'manual', 'rescue')` | Yes |  |  |
+|  | `status` | `ENUM('proposed', 'confirmed', 'cancelled')` | Yes | `'proposed'` |  |
+| FK | `confirmed_by` | `INT` | No |  | [`user`](#user)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+
+- Foreign key `fk_va_vehicle`: (`vehicle_id`) → `vehicle` (`id`).
+- Foreign key `fk_va_driver`: (`driver_id`) → `driver` (`id`).
+- Foreign key `fk_va_confirmed_by`: (`confirmed_by`) → `user` (`id`).
+- Index `fk_va_vehicle` (`vehicle_id`).
+- Index `fk_va_driver` (`driver_id`).
+- Index `fk_va_confirmed_by` (`confirmed_by`).
+
+### `route`
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+|  | `route_date` | `DATE` | Yes |  |  |
+| FK | `vehicle_id` | `INT` | Yes |  | [`vehicle`](#vehicle)`.id` |
+| FK | `driver_id` | `INT` | Yes |  | [`driver`](#driver)`.id` |
+|  | `status` | `ENUM('proposed', 'confirmed', 'in_progress', 'closed')` | Yes | `'proposed'` |  |
+|  | `deviation_threshold_meters` | `INT` | Yes | `2000` |  |
+|  | `geojson_trace` | `JSON` | No |  |  |
+| FK | `confirmed_by` | `INT` | No |  | [`user`](#user)`.id` |
+|  | `confirmed_at` | `DATETIME` | No |  |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+
+- Foreign key `fk_route_vehicle`: (`vehicle_id`) → `vehicle` (`id`).
+- Foreign key `fk_route_driver`: (`driver_id`) → `driver` (`id`).
+- Foreign key `fk_route_confirmed_by`: (`confirmed_by`) → `user` (`id`).
+- Index `fk_route_vehicle` (`vehicle_id`).
+- Index `fk_route_driver` (`driver_id`).
+- Index `fk_route_confirmed_by` (`confirmed_by`).
+
+### `route_stop`
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `route_id` | `INT` | Yes |  | [`route`](#route)`.id` |
+|  | `stop_order` | `INT` | Yes |  |  |
+|  | `type` | `ENUM('delivery', 'pickup', 'pickup_point_visit')` | Yes |  |  |
+| FK | `shipment_id` | `INT` | No |  | [`shipment`](#shipment)`.id` |
+| FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
+|  | `estimated_time` | `DATETIME` | Yes |  |  |
+|  | `actual_time` | `DATETIME` | No |  |  |
+|  | `status` | `ENUM('pending', 'completed', 'cancelled', 'failed', 'reassigned')` | Yes | `'pending'` |  |
+| FK | `reassigned_from_route_id` | `INT` | No |  | [`route`](#route)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+
+- Unique key `uq_rs_route_order` (`route_id`, `stop_order`).
+- Foreign key `fk_rs_route`: (`route_id`) → `route` (`id`).
+- Foreign key `fk_rs_shipment`: (`shipment_id`) → `shipment` (`id`).
+- Foreign key `fk_rs_pp`: (`pickup_point_id`) → `pickup_point` (`id`).
+- Foreign key `fk_rs_reassigned_from`: (`reassigned_from_route_id`) → `route` (`id`).
+- Index `fk_rs_shipment` (`shipment_id`).
+- Index `fk_rs_pp` (`pickup_point_id`).
+- Index `fk_rs_reassigned_from` (`reassigned_from_route_id`).
+
+### `route_incident`
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `vehicle_id` | `INT` | Yes |  | [`vehicle`](#vehicle)`.id` |
+| FK | `driver_id` | `INT` | Yes |  | [`driver`](#driver)`.id` |
+| FK | `route_id` | `INT` | Yes |  | [`route`](#route)`.id` |
+|  | `type` | `ENUM('breakdown', 'flat_tire', 'accident', 'out_of_fuel', 'other')` | Yes |  |  |
+|  | `origin` | `ENUM('driver', 'system', 'manager')` | Yes |  |  |
+|  | `description` | `TEXT` | Yes |  |  |
+|  | `latitude` | `DECIMAL(9,6)` | Yes |  |  |
+|  | `longitude` | `DECIMAL(9,6)` | Yes |  |  |
+|  | `status` | `ENUM('open', 'rescue_in_progress', 'resolved')` | Yes | `'open'` |  |
+|  | `notified_at` | `DATETIME` | Yes |  |  |
+|  | `resolved_at` | `DATETIME` | No |  |  |
+| FK | `rescue_vehicle_id` | `INT` | No |  | [`vehicle`](#vehicle)`.id` |
+| FK | `rescue_route_id` | `INT` | No |  | [`route`](#route)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+
+- Foreign key `fk_ri_vehicle`: (`vehicle_id`) → `vehicle` (`id`).
+- Foreign key `fk_ri_driver`: (`driver_id`) → `driver` (`id`).
+- Foreign key `fk_ri_route`: (`route_id`) → `route` (`id`).
+- Foreign key `fk_ri_rescue_vehicle`: (`rescue_vehicle_id`) → `vehicle` (`id`).
+- Foreign key `fk_ri_rescue_route`: (`rescue_route_id`) → `route` (`id`).
+- Index `fk_ri_vehicle` (`vehicle_id`).
+- Index `fk_ri_driver` (`driver_id`).
+- Index `fk_ri_route` (`route_id`).
+- Index `fk_ri_rescue_vehicle` (`rescue_vehicle_id`).
+- Index `fk_ri_rescue_route` (`rescue_route_id`).
+
+### `vehicle_position`
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
+| FK | `vehicle_id` | `INT` | Yes |  | [`vehicle`](#vehicle)`.id` |
+| FK | `route_id` | `INT` | No |  | [`route`](#route)`.id` |
+|  | `latitude` | `DECIMAL(9,6)` | Yes |  |  |
+|  | `longitude` | `DECIMAL(9,6)` | Yes |  |  |
+|  | `speed_kmh` | `DECIMAL(5,2)` | Yes |  |  |
+|  | `is_simulated` | `TINYINT` | Yes | `FALSE` |  |
+|  | `recorded_at` | `DATETIME(3)` | Yes |  |  |
+
+- Foreign key `fk_vp_vehicle`: (`vehicle_id`) → `vehicle` (`id`).
+- Foreign key `fk_vp_route`: (`route_id`) → `route` (`id`).
+- Index `idx_position_vehicle_date` (`vehicle_id`, `recorded_at`).
+- Index `fk_vp_route` (`route_id`).
 
 ### `folder`
 
-ER name: `carpeta`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `parent_folder_id` | `INT` | No |  | [`folder`](#folder)`.id` |
+| FK | `department_id` | `INT` | Yes |  | [`department`](#department)`.id` |
+| FK | `customer_id` | `INT` | No |  | [`customer`](#customer)`.id` |
+| FK | `owner_id` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `name` | `VARCHAR(150)` | Yes |  |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-|  | `name` | `VARCHAR(150)` | Yes | `nombre` |
-| FK | `parent_folder_id` | `INT` | No | `carpeta_padre_id` |
-| FK | `department_id` | `INT` | No | `departamento_id` |
-| FK | `customer_id` | `INT` | No | `cliente_id` |
-| FK | `owner_id` | `INT` | Yes | `propietario_id` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
+- Unique key `uq_folder_parent_name` (`parent_folder_id`, `name`).
+- Foreign key `fk_folder_parent`: (`parent_folder_id`) → `folder` (`id`).
+- Foreign key `fk_folder_dept`: (`department_id`) → `department` (`id`).
+- Foreign key `fk_folder_customer`: (`customer_id`) → `customer` (`id`).
+- Foreign key `fk_folder_owner`: (`owner_id`) → `user` (`id`).
+- Index `fk_folder_dept` (`department_id`).
+- Index `fk_folder_customer` (`customer_id`).
+- Index `fk_folder_owner` (`owner_id`).
 
 ### `folder_permission`
 
-ER name: `carpeta_permiso`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `folder_id` | `INT` | Yes |  | [`folder`](#folder)`.id` |
+| PK, FK | `role_id` | `INT` | Yes |  | [`role`](#role)`.id` |
+|  | `can_view` | `TINYINT` | Yes | `FALSE` |  |
+|  | `can_edit` | `TINYINT` | Yes | `FALSE` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK FK | `folder_id` | `INT` | Yes | `carpeta_id` |
-| PK FK | `role_id` | `INT` | Yes | `rol_id` |
-|  | `level` | `ENUM(view, edit)` | Yes | `nivel` |
+- Primary key over (`folder_id`, `role_id`).
+- Foreign key `fk_fp_folder`: (`folder_id`) → `folder` (`id`).
+- Foreign key `fk_fp_role`: (`role_id`) → `role` (`id`).
+- Index `fk_fp_role` (`role_id`).
 
 ### `document`
 
-ER name: `documento`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `folder_id` | `INT` | Yes |  | [`folder`](#folder)`.id` |
+|  | `name` | `VARCHAR(255)` | Yes |  |  |
+|  | `file_path` | `VARCHAR(500)` | Yes |  |  |
+|  | `mime_type` | `VARCHAR(100)` | Yes |  |  |
+|  | `file_size` | `BIGINT` | Yes |  |  |
+| FK | `owner_id` | `INT` | Yes |  | [`user`](#user)`.id` |
+| FK | `order_id` | `INT` | No |  | [`customer_order`](#customer_order)`.id` |
+| FK | `shipment_id` | `INT` | No |  | [`shipment`](#shipment)`.id` |
+|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK | `folder_id` | `INT` | Yes | `carpeta_id` |
-|  | `name` | `VARCHAR(255)` | Yes | `nombre` |
-|  | `file_path` | `VARCHAR(255)` | Yes | `ruta_fichero` |
-|  | `mime_type` | `VARCHAR(100)` | Yes | `tipo_mime` |
-|  | `size_bytes` | `BIGINT` | Yes | `tamano_bytes` |
-| FK | `owner_id` | `INT` | Yes | `propietario_id` |
-| FK | `order_id` | `INT` | No | `pedido_id` |
-| FK | `shipment_id` | `INT` | No | `envio_id` |
-|  | `active` | `TINYINT(1)` | Yes | `activo` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
-|  | `updated_at` | `DATETIME` | Yes | `modificado_en` |
+- Foreign key `fk_doc_folder`: (`folder_id`) → `folder` (`id`).
+- Foreign key `fk_doc_owner`: (`owner_id`) → `user` (`id`).
+- Foreign key `fk_doc_order`: (`order_id`) → `customer_order` (`id`).
+- Foreign key `fk_doc_shipment`: (`shipment_id`) → `shipment` (`id`).
+- Index `fk_doc_folder` (`folder_id`).
+- Index `fk_doc_owner` (`owner_id`).
+- Index `fk_doc_order` (`order_id`).
+- Index `fk_doc_shipment` (`shipment_id`).
+
+### `vehicle_maintenance`
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `vehicle_id` | `INT` | Yes |  | [`vehicle`](#vehicle)`.id` |
+|  | `type` | `ENUM('inspection', 'itv', 'repair')` | Yes |  |  |
+|  | `description` | `TEXT` | Yes |  |  |
+|  | `workshop` | `VARCHAR(150)` | Yes |  |  |
+|  | `start_date` | `DATE` | Yes |  |  |
+|  | `expected_end_date` | `DATE` | No |  |  |
+|  | `actual_end_date` | `DATE` | No |  |  |
+|  | `mileage` | `INT` | Yes |  |  |
+|  | `cost_cents` | `INT` | No |  |  |
+| FK | `document_id` | `INT` | No |  | [`document`](#document)`.id` |
+| FK | `incident_id` | `INT` | No |  | [`route_incident`](#route_incident)`.id` |
+|  | `status` | `ENUM('scheduled', 'in_workshop', 'completed', 'cancelled')` | Yes | `'scheduled'` |  |
+| FK | `registered_by` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+
+- Foreign key `fk_vm_vehicle`: (`vehicle_id`) → `vehicle` (`id`).
+- Foreign key `fk_vm_document`: (`document_id`) → `document` (`id`).
+- Foreign key `fk_vm_incident`: (`incident_id`) → `route_incident` (`id`).
+- Foreign key `fk_vm_registered_by`: (`registered_by`) → `user` (`id`).
+- Index `fk_vm_vehicle` (`vehicle_id`).
+- Index `fk_vm_document` (`document_id`).
+- Index `fk_vm_incident` (`incident_id`).
+- Index `fk_vm_registered_by` (`registered_by`).
 
 ### `claim`
 
-ER name: `reclamacion`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `customer_id` | `INT` | Yes |  | [`customer`](#customer)`.id` |
+| FK | `shipment_id` | `INT` | No |  | [`shipment`](#shipment)`.id` |
+| FK | `order_id` | `INT` | No |  | [`customer_order`](#customer_order)`.id` |
+| FK | `registered_by` | `INT` | Yes |  | [`user`](#user)`.id` |
+|  | `channel` | `ENUM('phone', 'email')` | Yes |  |  |
+|  | `description` | `TEXT` | Yes |  |  |
+|  | `status` | `ENUM('open', 'in_progress', 'resolved', 'rejected')` | Yes | `'open'` |  |
+| FK | `document_id` | `INT` | No |  | [`document`](#document)`.id` |
+|  | `opened_at` | `DATETIME` | Yes |  |  |
+|  | `closed_at` | `DATETIME` | No |  |  |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `INT` | Yes | `id` |
-| FK | `customer_id` | `INT` | Yes | `cliente_id` |
-| FK | `shipment_id` | `INT` | No | `envio_id` |
-| FK | `order_id` | `INT` | No | `pedido_id` |
-|  | `channel` | `ENUM(phone, email)` | Yes | `canal` |
-|  | `description` | `TEXT` | Yes | `descripcion` |
-|  | `status` | `ENUM(open, in_progress, resolved, rejected)` | Yes | `estado` |
-| FK | `document_id` | `INT` | No | `documento_id` |
-| FK | `handled_by` | `INT` | Yes | `atendida_por` |
-|  | `created_at` | `DATETIME` | Yes | `creado_en` |
-|  | `closed_at` | `DATETIME` | No | `cerrada_en` |
-
-## 9. Alerts
+- Foreign key `fk_claim_customer`: (`customer_id`) → `customer` (`id`).
+- Foreign key `fk_claim_shipment`: (`shipment_id`) → `shipment` (`id`).
+- Foreign key `fk_claim_order`: (`order_id`) → `customer_order` (`id`).
+- Foreign key `fk_claim_registered_by`: (`registered_by`) → `user` (`id`).
+- Foreign key `fk_claim_document`: (`document_id`) → `document` (`id`).
+- Index `fk_claim_customer` (`customer_id`).
+- Index `fk_claim_shipment` (`shipment_id`).
+- Index `fk_claim_order` (`order_id`).
+- Index `fk_claim_registered_by` (`registered_by`).
+- Index `fk_claim_document` (`document_id`).
 
 ### `alert`
 
-ER name: `alerta`
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+|  | `type` | `ENUM('low_stock', 'unpaid', 'pending_invoice', 'route_deviation', 'invalid_id', 'cancelled_order_in_delivery', 'pending_return_pickup', 'data_modified', 'vehicle_breakdown', 'vehicle_stopped', 'upcoming_vehicle_maintenance')` | Yes |  |  |
+|  | `target_table` | `VARCHAR(100)` | Yes |  |  |
+|  | `target_record_id` | `INT` | Yes |  |  |
+|  | `message` | `TEXT` | Yes |  |  |
+|  | `is_read` | `TINYINT` | Yes | `FALSE` |  |
+| FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
+| FK | `user_id` | `INT` | No |  | [`user`](#user)`.id` |
+|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
 
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `BIGINT` | Yes | `id` |
-|  | `type` | `ENUM(low_stock, unpaid, pending_invoice, route_deviation, invalid_id_number, delivery_cancelled, pending_return, data_changed, vehicle_breakdown, vehicle_stopped, vehicle_service)` | Yes | `tipo` |
-|  | `entity` | `VARCHAR(50)` | Yes | `entidad` |
-|  | `entity_id` | `BIGINT` | Yes | `entidad_id` |
-|  | `message` | `VARCHAR(255)` | Yes | `mensaje` |
-| FK | `department_id` | `INT` | No | `departamento_id` |
-| FK | `user_id` | `INT` | No | `usuario_id` |
-|  | `is_read` | `TINYINT(1)` | Yes | `leida` |
-|  | `created_at` | `DATETIME` | Yes | `creada_en` |
+- Foreign key `fk_alert_department`: (`department_id`) → `department` (`id`).
+- Foreign key `fk_alert_user`: (`user_id`) → `user` (`id`).
+- Index `idx_alert_dept_unread` (`department_id`, `is_read`).
+- Index `fk_alert_user` (`user_id`).

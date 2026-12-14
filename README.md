@@ -106,5 +106,5 @@ account blocks new connections and subsequent messages on existing ones.
 - [Contributing](CONTRIBUTING.md): workflow, commits, PRs and code review.
 - [AI rules](AGENTS.md): shared instructions for every AI tool.
 - [Technical specification](docs/specification.md): requirements, data model, API and plan.
-- [Data model](docs/data-model.md): provisional ER model, table by table.
+- [Data model](docs/data-model.md): the database delivered by the database team, table by table.
 - [Architecture decisions](docs/adr/README.md).
