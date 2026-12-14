@@ -1,0 +1,12 @@
+<header class="topbar">
+  <h1>Today's route</h1>
+  <button type="button" class="secondary" (click)="logout()">Log out</button>
+</header>
+
+<main>
+  <p class="account">{{ user()?.email }}</p>
+  <section class="card empty">
+    <h2>No route yet</h2>
+    <p class="hint">Your stops will appear here once the manager confirms today's route.</p>
+  </section>
+</main>
