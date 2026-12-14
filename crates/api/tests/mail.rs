@@ -1,6 +1,7 @@
 //! Internal mail API (COM-01), driven through the router as a client would.
 
 use api::auth::DEV_USER_HEADER;
+use api::jwt::Jwt;
 use api::{AppState, app};
 use axum::Router;
 use axum::body::Body;
@@ -19,7 +20,7 @@ fn router() -> Router {
     let database = MySqlPoolOptions::new()
         .connect_lazy("mysql://test:test@127.0.0.1:1/test")
         .unwrap();
-    app(AppState::new("test-token", database))
+    app(AppState::new(Jwt::new(&[5; 32]).unwrap(), database))
 }
 
 async fn call(

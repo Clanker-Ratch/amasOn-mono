@@ -1,7 +1,10 @@
 //! amasOn HTTP and WebSocket API.
 
 pub mod auth;
+pub mod credentials;
 pub mod error;
+pub mod jwt;
+mod login;
 pub mod mail;
 pub mod state;
 pub mod tracking;
@@ -15,6 +18,7 @@ pub use state::AppState;
 pub fn app(state: AppState) -> Router {
     Router::new()
         .merge(tracking::routes())
+        .merge(login::routes())
         .merge(mail::routes())
         .with_state(state)
 }
