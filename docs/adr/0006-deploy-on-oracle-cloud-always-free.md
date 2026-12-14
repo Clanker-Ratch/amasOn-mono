@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-14
-- **Issue:** #121, #123
+- **Issue:** #121, #123, #127
 
 ## Context
 
@@ -10,7 +10,7 @@ The project is delivered on Dec 18 running on a real server, and it must cost no
 
 ## Decision
 
-Both environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.Standard.A1.Flex` VM each (2 ARM OCPUs and 12 GB, together exactly the free 4 OCPUs and 24 GB), described with **Terraform** in `infra/terraform` and applied from GitHub Actions. Each VM runs **Docker Compose** with Caddy (HTTPS and WebSockets), the API, the web and NATS JetStream, using ARM64 images built in Actions and stored in GHCR. Each environment also gets a private Object Storage bucket.
+Both environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.Standard.A1.Flex` VM each (1 ARM OCPU and 6 GB, because the tenancy's A1 limit is 2 OCPUs and 12 GB, below the Always Free 4 and 24), described with **Terraform** in `infra/terraform` and applied from GitHub Actions. Each VM runs **Docker Compose** with Caddy (HTTPS and WebSockets), the API, the web and NATS JetStream, using ARM64 images built in Actions and stored in GHCR. Each environment also gets a private Object Storage bucket.
 
 - **No domain:** the hostname is `<ip-with-dashes>.sslip.io`, which resolves to the VM's IP, so Caddy can get a Let's Encrypt certificate.
 - **Free tier guard:** the shape is fixed in the code, and Terraform validation rejects sizes that add up to more than the Always Free limits.
@@ -21,7 +21,7 @@ Both environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.St
 ## Alternatives considered
 
 - **Kubernetes (k3s on the same VMs).** Gives the same result for four containers per environment, with much more to learn and operate in four days.
-- **Other free tiers (Render, Fly.io, Railway, Azure for Students).** Too little memory, sleeping services, or accounts the team could not open. None offers two always-on ARM VMs with 12 GB.
+- **Other free tiers (Render, Fly.io, Railway, Azure for Students).** Too little memory, sleeping services, or accounts the team could not open. None offers two always-on VMs with several GB of memory.
 - **OCI Resource Manager instead of Actions.** Keeps state in OCI, but plans are run and reviewed in the OCI console, away from the PRs where the team works.
 - **Push-based deploy over SSH from Actions.** It was the first version, but it needs an SSH private key in GitHub.
 - **Building images on the VM.** Compiling Rust there takes long and competes with the running app; GHCR and native ARM runners are free for a public repository.

@@ -48,8 +48,10 @@ variable "environments" {
     boot_volume_gb = number
   }))
   default = {
-    dev  = { ocpus = 2, memory_in_gbs = 12, boot_volume_gb = 50 }
-    prod = { ocpus = 2, memory_in_gbs = 12, boot_volume_gb = 50 }
+    # The tenancy's A1 limit is 2 OCPU / 12 GB in total (Limits page), below
+    # the Always Free 4 / 24. The whole stack uses well under 1 GB of RAM.
+    dev  = { ocpus = 1, memory_in_gbs = 6, boot_volume_gb = 50 }
+    prod = { ocpus = 1, memory_in_gbs = 6, boot_volume_gb = 50 }
   }
 
   # Always Free limits for the tenancy: 4 A1 OCPUs, 24 GB of memory and

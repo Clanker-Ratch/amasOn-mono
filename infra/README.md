@@ -4,8 +4,8 @@ Two environments on Oracle Cloud Always Free (see [ADR 0006](../docs/adr/0006-de
 
 | Environment | Branch | Image tag | VM | Bucket |
 |---|---|---|---|---|
-| dev | `dev` | `dev` | `amason-dev`, A1 2 OCPU / 12 GB | `amason-dev-documents` |
-| prod | `main` | `prod` | `amason-prod`, A1 2 OCPU / 12 GB | `amason-prod-documents` |
+| dev | `dev` | `dev` | `amason-dev`, A1 1 OCPU / 6 GB | `amason-dev-documents` |
+| prod | `main` | `prod` | `amason-prod`, A1 1 OCPU / 6 GB | `amason-prod-documents` |
 
 - `terraform/`: network, VMs, buckets, vault. Applied by the **Infrastructure** workflow.
 - `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh`), shipped as the `deploy` image.
