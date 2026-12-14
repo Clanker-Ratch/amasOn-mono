@@ -1,9 +1,10 @@
 use std::marker::PhantomData;
 
 use axum::extract::FromRequestParts;
-use axum::http::{header, request::Parts};
+use axum::http::request::Parts;
 
-use crate::{AppState, credentials::active_employee, error::AppError, jwt::Purpose};
+use super::access_user_id;
+use crate::{AppState, credentials::active_employee, error::AppError};
 
 /// A currently active employee or administrator identified by an access JWT.
 pub struct EmployeeAccess {
@@ -14,26 +15,16 @@ impl FromRequestParts<AppState> for EmployeeAccess {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let session = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.split_once(' '))
-            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-            .and_then(|(_, token)| state.jwt.verify(token))
-            .filter(|session| session.purpose == Purpose::Access)
-            .ok_or(AppError::Unauthenticated)?;
+        let user_id = access_user_id(&parts.headers, state)?;
 
-        if !active_employee(&state.database, session.user_id)
+        if !active_employee(&state.database, user_id)
             .await
             .map_err(|_| AppError::Internal("Employee lookup for permission check failed".into()))?
         {
             return Err(AppError::Unauthenticated);
         }
 
-        Ok(Self {
-            user_id: session.user_id,
-        })
+        Ok(Self { user_id })
     }
 }
 

@@ -1,5 +1,7 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { AuthService } from '../../../auth/auth.service';
+import { REVIEW_CONTACTS_PERMISSION } from '../trusted-contacts.service';
 import { formatSentAt, MailService, MessageSummary } from '../mail.service';
 
 @Component({
@@ -17,6 +19,10 @@ export class Inbox {
   protected readonly messages = signal<MessageSummary[] | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly formatSentAt = formatSentAt;
+  /** Only managers see the link to the contact requests. */
+  protected readonly canReviewContacts = inject(AuthService).hasPermission(
+    REVIEW_CONTACTS_PERMISSION,
+  );
 
   constructor() {
     this.mail.inbox().then(

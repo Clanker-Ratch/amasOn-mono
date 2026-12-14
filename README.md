@@ -26,8 +26,8 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-The tests that need MariaDB are marked `#[ignore]`. CI runs the login tests against a
-disposable MariaDB container. To run the login tests locally, start an empty database
+The login and internal-mail integration tests are marked `#[ignore]`. CI runs
+them against a disposable MariaDB container. To run them locally, start an empty database
 named `amason_auth_test` (never the shared server) and run, in PowerShell:
 
 ```text
@@ -76,6 +76,16 @@ access JWT. The simulator JWT is accepted only on `/ws/positions`.
 ```text
 cargo run -p api
 ```
+
+### Document storage
+
+Set `DOCUMENT_STORAGE_DIR` to a persistent directory writable only by the API
+process. The local default is `var/documents`. Keep this directory outside any
+web server's published paths. Uploads are limited to 10 MiB per file.
+
+To run the document integration test, point `DOCUMENTS_TEST_DATABASE_URL` at an
+empty disposable MariaDB database named `amason_documents_test` and run
+`cargo test -p api --test documents -- --ignored`.
 
 ### Employee login
 

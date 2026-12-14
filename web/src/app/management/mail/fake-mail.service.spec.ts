@@ -2,7 +2,9 @@ import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeMailService } from './fake-mail.service';
-import { MessageNotFoundError } from './mail.service';
+import { FakeTrustedContactsService } from './fake-trusted-contacts.service';
+import { MessageNotFoundError, RecipientNotApprovedError } from './mail.service';
+import { TrustedContactsService } from './trusted-contacts.service';
 
 describe('FakeMailService', () => {
   let auth: AuthService;
@@ -11,7 +13,11 @@ describe('FakeMailService', () => {
   beforeEach(() => {
     sessionStorage.clear();
     TestBed.configureTestingModule({
-      providers: [{ provide: AuthService, useClass: FakeAuthService }, FakeMailService],
+      providers: [
+        { provide: AuthService, useClass: FakeAuthService },
+        { provide: TrustedContactsService, useClass: FakeTrustedContactsService },
+        FakeMailService,
+      ],
     });
     auth = TestBed.inject(AuthService);
     mail = TestBed.inject(FakeMailService);
@@ -54,5 +60,18 @@ describe('FakeMailService', () => {
 
     expect(colleagues).toContain('logistics@amason.com');
     expect(colleagues).not.toContain('sales@amason.com');
+  });
+
+  it('sends external email only to approved contacts', async () => {
+    await auth.login('sales@amason.com', 'secret');
+    const email = { subject: 'Your order', body: 'It leaves today.' };
+
+    await expect(
+      mail.sendExternal({ ...email, to: ['orders@ferreteria-lopez.es', 'admin@bodegas-jerez.es'] }),
+    ).rejects.toEqual(new RecipientNotApprovedError(['admin@bodegas-jerez.es']));
+
+    await mail.sendExternal({ ...email, to: ['orders@ferreteria-lopez.es'] });
+    await auth.login('administration@amason.com', 'secret');
+    expect((await mail.inbox()).map((message) => message.subject)).not.toContain('Your order');
   });
 });
