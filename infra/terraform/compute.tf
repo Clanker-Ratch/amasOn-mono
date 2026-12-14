@@ -1,15 +1,16 @@
 locals {
-  # The only Always Free shape with several GB of memory per VM. Fixed here on
+  # Always Free AMD shape: 1/8 OCPU (can burst) and 1 GB per VM, up to 2 per
+  # tenancy. The A1 (ARM) shape had no capacity in eu-madrid-1. Fixed here on
   # purpose: it must not become a variable that someone changes to a paid one.
-  shape = "VM.Standard.A1.Flex"
+  shape = "VM.Standard.E2.1.Micro"
 }
 
 data "oci_identity_availability_domains" "all" {
   compartment_id = var.tenancy_ocid
 }
 
-# Latest Ubuntu 24.04 image built for ARM (A1).
-data "oci_core_images" "ubuntu_arm" {
+# Latest Ubuntu 24.04 image (x86) that runs on the Micro shape.
+data "oci_core_images" "ubuntu" {
   compartment_id           = var.compartment_ocid
   operating_system         = "Canonical Ubuntu"
   operating_system_version = "24.04"
@@ -26,14 +27,9 @@ resource "oci_core_instance" "app" {
   display_name        = "amason-${each.key}"
   shape               = local.shape
 
-  shape_config {
-    ocpus         = each.value.ocpus
-    memory_in_gbs = each.value.memory_in_gbs
-  }
-
   source_details {
     source_type             = "image"
-    source_id               = data.oci_core_images.ubuntu_arm.images[0].id
+    source_id               = data.oci_core_images.ubuntu.images[0].id
     boot_volume_size_in_gbs = each.value.boot_volume_gb
   }
 
