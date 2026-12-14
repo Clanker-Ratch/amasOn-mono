@@ -1,7 +1,7 @@
 use axum::{
     Json, Router,
     extract::{State, rejection::JsonRejection},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
     routing::post,
 };
@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppState,
     credentials::{active_employee, authenticate_employee},
+    error::AppError,
     jwt::{ACCESS_SECONDS, Purpose, REFRESH_SECONDS},
 };
 
@@ -52,44 +53,11 @@ struct Tokens {
     refresh_token: Option<String>,
 }
 
-enum LoginError {
-    BadRequest,
-    Rejected,
-    Internal,
-}
-
-impl IntoResponse for LoginError {
-    fn into_response(self) -> Response {
-        let (status, code, message) = match self {
-            Self::BadRequest => (
-                StatusCode::BAD_REQUEST,
-                "PETICION_INVALIDA",
-                "Invalid request",
-            ),
-            Self::Rejected => (
-                StatusCode::UNAUTHORIZED,
-                "NO_AUTENTICADO",
-                "Authentication failed",
-            ),
-            Self::Internal => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "ERROR_INTERNO",
-                "Authentication could not be completed",
-            ),
-        };
-        (
-            status,
-            Json(serde_json::json!({ "codigo": code, "mensaje": message })),
-        )
-            .into_response()
-    }
-}
-
 async fn login(
     State(state): State<AppState>,
     request: Result<Json<LoginRequest>, JsonRejection>,
-) -> Result<Response, LoginError> {
-    let Json(request) = request.map_err(|_| LoginError::BadRequest)?;
+) -> Result<Response, AppError> {
+    let Json(request) = request.map_err(|_| AppError::InvalidRequest("Invalid request".into()))?;
     let email = request.email.trim();
     let valid_email = email.split_once('@').is_some_and(|(local, domain)| {
         !local.is_empty() && !domain.is_empty() && !domain.contains('@')
@@ -100,22 +68,22 @@ async fn login(
         || request.password.is_empty()
         || request.password.len() > 1024
     {
-        return Err(LoginError::BadRequest);
+        return Err(AppError::InvalidRequest("Invalid request".into()));
     }
 
     let user_id = authenticate_employee(&state.database, email, request.password, LOCK_MINUTES)
         .await
-        .map_err(|_| LoginError::Internal)?
-        .ok_or(LoginError::Rejected)?;
+        .map_err(|_| AppError::Internal("Employee authentication failed".into()))?
+        .ok_or(AppError::Unauthenticated)?;
 
     let access_token = state
         .jwt
         .issue(user_id, Purpose::Access)
-        .map_err(|_| LoginError::Internal)?;
+        .map_err(|_| AppError::Internal("Access token issuance failed".into()))?;
     let refresh_token = state
         .jwt
         .issue(user_id, Purpose::Refresh)
-        .map_err(|_| LoginError::Internal)?;
+        .map_err(|_| AppError::Internal("Refresh token issuance failed".into()))?;
     let mut headers = no_store();
     let refresh_token = match request.client {
         Client::Mobile => Some(refresh_token),
@@ -125,7 +93,8 @@ async fn login(
             );
             headers.insert(
                 header::SET_COOKIE,
-                HeaderValue::from_str(&cookie).map_err(|_| LoginError::Internal)?,
+                HeaderValue::from_str(&cookie)
+                    .map_err(|_| AppError::Internal("Refresh cookie construction failed".into()))?,
             );
             None
         }
@@ -146,30 +115,30 @@ async fn refresh(
     State(state): State<AppState>,
     headers: HeaderMap,
     request: Result<Option<Json<RefreshRequest>>, JsonRejection>,
-) -> Result<Response, LoginError> {
-    let request = request.map_err(|_| LoginError::BadRequest)?;
+) -> Result<Response, AppError> {
+    let request = request.map_err(|_| AppError::InvalidRequest("Invalid request".into()))?;
     let token = request
         .as_ref()
         .map(|body| body.refresh_token.as_str())
         .or_else(|| refresh_cookie(&headers))
-        .ok_or(LoginError::Rejected)?;
+        .ok_or(AppError::Unauthenticated)?;
     let session = state
         .jwt
         .verify(token)
         .filter(|session| session.purpose == Purpose::Refresh)
-        .ok_or(LoginError::Rejected)?;
+        .ok_or(AppError::Unauthenticated)?;
 
     if !active_employee(&state.database, session.user_id)
         .await
-        .map_err(|_| LoginError::Internal)?
+        .map_err(|_| AppError::Internal("Employee session lookup failed".into()))?
     {
-        return Err(LoginError::Rejected);
+        return Err(AppError::Unauthenticated);
     }
 
     let access_token = state
         .jwt
         .issue(session.user_id, Purpose::Access)
-        .map_err(|_| LoginError::Internal)?;
+        .map_err(|_| AppError::Internal("Access token issuance failed".into()))?;
     Ok((
         no_store(),
         Json(Tokens {
