@@ -10,8 +10,3 @@ output "hostname" {
     : "${replace(google_compute_address.dev.address, ".", "-")}.sslip.io"
   )
 }
-
-output "secrets" {
-  description = "Add a value to each one in Cloud Shell (see infra/gcp/README.md)."
-  value       = [for s in google_secret_manager_secret.app : s.secret_id]
-}

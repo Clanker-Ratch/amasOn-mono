@@ -48,6 +48,23 @@ fi
 gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.workloadIdentityUser \
 	--member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/$REPO_ID" > /dev/null
 
+# The app secrets. The containers are created here, not by Terraform, so the
+# values can be added before the first apply. Terraform only lets the VM
+# read them.
+for name in database-url jwt-secret duckdns-token simulator-token; do
+	secret="amason-dev-$name"
+	if ! gcloud secrets describe "$secret" > /dev/null 2>&1; then
+		gcloud secrets create "$secret" --replication-policy=user-managed --locations="$REGION"
+	fi
+	# read -s: the value is neither shown nor kept in the shell history.
+	read -rsp "Value for $secret (Enter keeps the current one): " value
+	echo
+	if [ -n "$value" ]; then
+		printf '%s' "$value" | gcloud secrets versions add "$secret" --data-file=- > /dev/null
+		echo "  saved"
+	fi
+done
+
 echo
 echo "Done. Add these repository variables in GitHub (Settings > Secrets and variables > Actions > Variables):"
 echo "  GCP_PROJECT_ID=$PROJECT_ID"

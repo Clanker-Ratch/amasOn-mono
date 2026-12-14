@@ -3,8 +3,8 @@
 locals {
   environment = "dev"
   name        = "amason-${local.environment}"
-  # Secrets the VM reads. The values are added by hand in Cloud Shell, so they
-  # never pass through Terraform or GitHub (see infra/gcp/README.md).
+  # Secrets the VM reads. setup.sh creates them and asks for the values in
+  # Cloud Shell, so they never pass through Terraform or GitHub.
   secrets = ["database-url", "jwt-secret", "duckdns-token", "simulator-token"]
 }
 
@@ -63,24 +63,12 @@ resource "google_service_account" "vm" {
   display_name = "amasOn ${local.environment} VM"
 }
 
-resource "google_secret_manager_secret" "app" {
+# The secrets themselves are created by setup.sh, so their values can be
+# added before the first apply. Terraform only lets the VM read them.
+resource "google_secret_manager_secret_iam_member" "vm" {
   for_each = toset(local.secrets)
 
   secret_id = "${local.name}-${each.key}"
-
-  replication {
-    user_managed {
-      replicas {
-        location = var.region
-      }
-    }
-  }
-}
-
-resource "google_secret_manager_secret_iam_member" "vm" {
-  for_each = google_secret_manager_secret.app
-
-  secret_id = each.value.id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.vm.email}"
 }

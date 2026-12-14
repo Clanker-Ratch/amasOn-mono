@@ -25,7 +25,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Clanker-Ratch/amasOn-mono/de
 ```
 
 [`setup.sh`](setup.sh) enables the APIs, creates the state bucket, the
-`amason-terraform` account and the trust. It is safe to run again. At the end
+`amason-terraform` account, the trust and the app secrets. It is safe to run
+again. At the end
 it prints `GCP_PROJECT_ID` and `GCP_PROJECT_NUMBER`.
 
 Then add both values as repository variables in GitHub (*Settings > Secrets
@@ -38,18 +39,11 @@ and variables > Actions > Variables*). They are not secret.
 
 ## Secrets
 
-After the first apply, add each value in Cloud Shell. `read -s` keeps it out
-of the screen and the shell history; it never goes through GitHub.
-
-```sh
-for s in database-url jwt-secret duckdns-token; do
-  read -rsp "amason-dev-$s: " v; echo
-  printf '%s' "$v" | gcloud secrets versions add "amason-dev-$s" --data-file=-
-done
-```
-
+`setup.sh` creates `amason-dev-database-url`, `-jwt-secret`, `-duckdns-token`
+and `-simulator-token` and asks for each value with a hidden prompt, so they
+never go through GitHub or a chat. Enter keeps the current value; run it
+again to change one, and the VM picks it up within 2 minutes.
 `simulator-token` is optional: the simulator only runs when it has a value.
-To change a secret, add a new version; the VM picks it up within 2 minutes.
 
 ## Look inside the VM
 
