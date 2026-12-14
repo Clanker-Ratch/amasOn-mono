@@ -1,0 +1,351 @@
+use argon2::{
+    Argon2, PasswordHasher,
+    password_hash::{SaltString, rand_core::OsRng},
+};
+use axum::{
+    Json, Router,
+    extract::{Path, State, rejection::JsonRejection},
+    http::StatusCode,
+    routing::get,
+};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::json;
+
+use crate::{AppState, auth::EmployeeAccess, error::AppError};
+
+mod repo;
+use repo::{Manager, Role, User};
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/users", get(list_users).post(create_user))
+        .route(
+            "/api/v1/users/{id}",
+            get(get_user).patch(edit_user).delete(deactivate_user),
+        )
+        .route(
+            "/api/v1/users/{id}/roles/{role_id}",
+            axum::routing::put(assign_role).delete(revoke_role),
+        )
+        .route("/api/v1/roles", get(list_roles))
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum UserType {
+    Admin,
+    #[default]
+    Employee,
+    Collaborator,
+    Customer,
+}
+
+impl UserType {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Admin => "admin",
+            Self::Employee => "employee",
+            Self::Collaborator => "collaborator",
+            Self::Customer => "customer",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewUser {
+    email: String,
+    name: String,
+    last_name: Option<String>,
+    phone: Option<String>,
+    department_id: Option<i32>,
+    #[serde(default, rename = "type")]
+    kind: UserType,
+    password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UserPatch {
+    email: Option<String>,
+    name: Option<String>,
+    #[serde(default, deserialize_with = "explicit_null")]
+    last_name: Option<Option<String>>,
+    #[serde(default, deserialize_with = "explicit_null")]
+    phone: Option<Option<String>>,
+    #[serde(default, deserialize_with = "explicit_null")]
+    department_id: Option<Option<i32>>,
+}
+
+fn explicit_null<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
+}
+
+#[derive(Serialize)]
+struct UserWithRoles {
+    #[serde(flatten)]
+    user: User,
+    role_ids: Vec<i32>,
+}
+
+async fn list_users(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+) -> Result<Json<Vec<User>>, AppError> {
+    let mut tx = state.database.begin().await.map_err(repo::db_error)?;
+    let actor = Manager::lock(&mut tx, caller.user_id).await?;
+    let result = repo::list_users(&mut tx, actor.department).await?;
+    tx.commit().await.map_err(repo::db_error)?;
+    Ok(Json(result))
+}
+
+async fn get_user(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    Path(id): Path<i32>,
+) -> Result<Json<UserWithRoles>, AppError> {
+    let mut tx = state.database.begin().await.map_err(repo::db_error)?;
+    let actor = Manager::lock(&mut tx, caller.user_id).await?;
+    let user = User::lock(&mut tx, id).await?;
+    actor.check_target(&user)?;
+    let role_ids = repo::role_ids(&mut tx, id).await?;
+    tx.commit().await.map_err(repo::db_error)?;
+    Ok(Json(UserWithRoles { user, role_ids }))
+}
+
+async fn list_roles(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+) -> Result<Json<Vec<Role>>, AppError> {
+    let mut tx = state.database.begin().await.map_err(repo::db_error)?;
+    let actor = Manager::lock(&mut tx, caller.user_id).await?;
+    let roles = repo::list_roles(&mut tx, actor.department).await?;
+    tx.commit().await.map_err(repo::db_error)?;
+    Ok(Json(roles))
+}
+
+async fn create_user(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    body: Result<Json<NewUser>, JsonRejection>,
+) -> Result<(StatusCode, Json<User>), AppError> {
+    let Json(input) = body.map_err(|_| AppError::InvalidRequest("Invalid user request".into()))?;
+    let mut user = User {
+        id: 0,
+        email: input.email.trim().to_ascii_lowercase(),
+        name: input.name.trim().to_owned(),
+        last_name: input.last_name,
+        phone: input.phone,
+        kind: input.kind.as_str().into(),
+        department_id: input.department_id,
+        active: true,
+    };
+    validate(&user)?;
+    if input.password.is_empty() || input.password.len() > 1024 {
+        return Err(AppError::InvalidRequest("Invalid password length".into()));
+    }
+
+    let mut tx = state.database.begin().await.map_err(repo::db_error)?;
+    let actor = Manager::lock(&mut tx, caller.user_id).await?;
+    actor.check_target(&user)?;
+    repo::check_department(&mut tx, user.department_id).await?;
+    let hash = tokio::task::spawn_blocking(move || {
+        let salt = SaltString::generate(OsRng);
+        Argon2::default()
+            .hash_password(input.password.as_bytes(), &salt)
+            .map(|hash| hash.to_string())
+    })
+    .await
+    .map_err(|_| AppError::Internal("Password hashing task failed".into()))?
+    .map_err(|_| AppError::Internal("Password hashing failed".into()))?;
+
+    user.id = repo::insert_user(&mut tx, &user, &hash).await?;
+    repo::audit(
+        &mut tx,
+        actor.id,
+        "create",
+        "user",
+        user.id,
+        None,
+        Some(json!(user)),
+    )
+    .await?;
+    tx.commit().await.map_err(repo::db_error)?;
+    Ok((StatusCode::CREATED, Json(user)))
+}
+
+async fn edit_user(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    Path(id): Path<i32>,
+    body: Result<Json<UserPatch>, JsonRejection>,
+) -> Result<Json<User>, AppError> {
+    let Json(patch) = body.map_err(|_| AppError::InvalidRequest("Invalid user request".into()))?;
+    let mut tx = state.database.begin().await.map_err(repo::db_error)?;
+    let actor = Manager::lock(&mut tx, caller.user_id).await?;
+    let previous = User::lock(&mut tx, id).await?;
+    actor.check_target(&previous)?;
+    let user = User {
+        email: patch.email.map_or_else(
+            || previous.email.clone(),
+            |email| email.trim().to_ascii_lowercase(),
+        ),
+        name: patch
+            .name
+            .map_or_else(|| previous.name.clone(), |name| name.trim().to_owned()),
+        last_name: patch
+            .last_name
+            .unwrap_or_else(|| previous.last_name.clone()),
+        phone: patch.phone.unwrap_or_else(|| previous.phone.clone()),
+        department_id: patch.department_id.unwrap_or(previous.department_id),
+        ..previous.clone()
+    };
+    actor.check_target(&user)?;
+    validate(&user)?;
+    if user != previous {
+        if user.department_id != previous.department_id {
+            repo::check_department(&mut tx, user.department_id).await?;
+            repo::check_department_transfer(&mut tx, &user).await?;
+        }
+        repo::update_user(&mut tx, &user).await?;
+        repo::audit(
+            &mut tx,
+            actor.id,
+            "update",
+            "user",
+            id,
+            Some(json!(previous)),
+            Some(json!(user)),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(repo::db_error)?;
+    Ok(Json(user))
+}
+
+async fn deactivate_user(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    Path(id): Path<i32>,
+) -> Result<StatusCode, AppError> {
+    let mut tx = state.database.begin().await.map_err(repo::db_error)?;
+    let actor = Manager::lock(&mut tx, caller.user_id).await?;
+    let mut user = User::lock(&mut tx, id).await?;
+    actor.check_target(&user)?;
+    if user.active {
+        let before = json!(user);
+        user.active = false;
+        repo::update_user(&mut tx, &user).await?;
+        repo::audit(
+            &mut tx,
+            actor.id,
+            "delete",
+            "user",
+            id,
+            Some(before),
+            Some(json!(user)),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(repo::db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn assign_role(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    Path((id, role_id)): Path<(i32, i32)>,
+) -> Result<StatusCode, AppError> {
+    change_role(&state, caller.user_id, id, role_id, true).await
+}
+
+async fn revoke_role(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    Path((id, role_id)): Path<(i32, i32)>,
+) -> Result<StatusCode, AppError> {
+    change_role(&state, caller.user_id, id, role_id, false).await
+}
+
+async fn change_role(
+    state: &AppState,
+    caller_id: i32,
+    id: i32,
+    role_id: i32,
+    assign: bool,
+) -> Result<StatusCode, AppError> {
+    let mut tx = state.database.begin().await.map_err(repo::db_error)?;
+    let actor = Manager::lock(&mut tx, caller_id).await?;
+    let user = User::lock(&mut tx, id).await?;
+    actor.check_target(&user)?;
+    let role = Role::lock(&mut tx, role_id).await?;
+    actor.check_role(&role)?;
+    if assign
+        && (!user.active
+            || role.department_id.is_some() && user.department_id != role.department_id)
+    {
+        return Err(AppError::Unprocessable {
+            code: "INVALID_ROLE_ASSIGNMENT",
+            message: "The user must be active and eligible for the role's department".into(),
+        });
+    }
+    let before = repo::role_grant(&mut tx, id, role_id).await?;
+    if assign && before.is_none() {
+        repo::assign_role(&mut tx, actor.id, id, role_id).await?;
+        repo::audit(
+            &mut tx,
+            actor.id,
+            "create",
+            "user_role",
+            id,
+            None,
+            Some(json!({"role_id": role_id, "assigned_by": actor.id})),
+        )
+        .await?;
+    } else if !assign && let Some(previous_actor) = before {
+        repo::revoke_role(&mut tx, id, role_id).await?;
+        repo::audit(
+            &mut tx,
+            actor.id,
+            "delete",
+            "user_role",
+            id,
+            Some(json!({"role_id": role_id, "assigned_by": previous_actor})),
+            None,
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(repo::db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn validate(user: &User) -> Result<(), AppError> {
+    let valid_email = user.email.split_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+    });
+    if !valid_email
+        || user.email.chars().count() > 150
+        || user
+            .email
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+        || user.name.is_empty()
+        || user.name.chars().count() > 80
+        || user
+            .last_name
+            .as_ref()
+            .is_some_and(|value| value.chars().count() > 120)
+        || user
+            .phone
+            .as_ref()
+            .is_some_and(|value| value.chars().count() > 20)
+        || user.department_id.is_some_and(|id| id <= 0)
+    {
+        return Err(AppError::InvalidRequest("Invalid user details".into()));
+    }
+    Ok(())
+}

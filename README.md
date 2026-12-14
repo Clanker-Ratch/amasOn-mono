@@ -26,6 +26,15 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+To run the authorization and user-management integration tests, create empty
+disposable MariaDB databases named `amason_permissions_test` and
+`amason_users_test`. Point `PERMISSIONS_TEST_DATABASE_URL` and
+`USERS_TEST_DATABASE_URL` at them, then run:
+
+```bash
+cargo test -p api --test permissions --test user_management -- --ignored
+```
+
 MariaDB and Mailpit setup is covered by INF-03. See the [web](web/README.md)
 directory for the Angular application.
 
