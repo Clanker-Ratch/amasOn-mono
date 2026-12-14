@@ -33,6 +33,14 @@ always, and the API and the fleet simulator when `.env` exists and
 which is enough for the screens that use sample data. Close a window to stop
 that part.
 
+For the driver part of the demo, `./scripts/start-driver-demo.ps1` starts
+the web the same way and, once it answers, opens the client preview
+(`/preview/send`, whose menu leads to the driver view and to tracking) and the
+driver app (`/driver`). If Rust is installed, it also opens a window where the
+simulator prints the positions of the 10 vans without needing the API. The
+preview keeps its sample data in one tab, so move between its pages with its
+menu.
+
 ## Start the Rust workspace
 
 Install a stable Rust toolchain with Cargo that supports Rust 2024. From the
