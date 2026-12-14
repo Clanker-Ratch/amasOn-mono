@@ -1,0 +1,72 @@
+# Runs one environment (dev or prod) on its VM. The deploy workflow copies
+# this folder to /opt/amason and writes .env and api.env next to it.
+# The database is not here: it is the shared MariaDB server (DATABASE_URL).
+
+name: amason
+
+x-logging: &logging
+  # Caps the logs so they cannot fill the 50 GB boot volume.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set by the deploy workflow}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api, web]
+    logging: *logging
+
+  api:
+    image: ${IMAGE_PREFIX:?}/api:${IMAGE_TAG:?}
+    restart: unless-stopped
+    env_file: api.env
+    environment:
+      API_BIND_ADDR: 0.0.0.0:3000
+      DOCUMENT_STORAGE_DIR: /var/lib/amason/documents
+    volumes:
+      - documents:/var/lib/amason/documents
+    logging: *logging
+
+  web:
+    image: ${IMAGE_PREFIX:?}/web:${IMAGE_TAG:?}
+    restart: unless-stopped
+    logging: *logging
+
+  nats:
+    image: nats:2.15-alpine
+    restart: unless-stopped
+    # JetStream on, stored in a volume. No published port: only reachable
+    # from the containers of this Compose project.
+    command: ["--jetstream", "--store_dir", "/data"]
+    volumes:
+      - nats-data:/data
+    logging: *logging
+
+  simulator:
+    image: ${IMAGE_PREFIX:?}/simulator:${IMAGE_TAG:?}
+    # Only started when the environment has a SIMULATOR_TOKEN.
+    profiles: [simulator]
+    restart: unless-stopped
+    environment:
+      SIMULATOR_WS_URL: ws://api:3000/ws/positions
+      SIMULATOR_TOKEN: ${SIMULATOR_TOKEN:-}
+    depends_on: [api]
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:
+  documents:
+  nats-data:

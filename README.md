@@ -147,6 +147,10 @@ The API operator can then issue an eight-hour simulator JWT with
 `SIMULATOR_TOKEN`; only the API process needs `JWT_SECRET`. Disabling the
 account blocks new connections and subsequent messages on existing ones.
 
+## Deploy
+
+The dev and prod environments run on Oracle Cloud Always Free and deploy from GitHub Actions on every push to `dev` and `main`. See [`infra/README.md`](infra/README.md).
+
 ## Documentation
 
 - [Contributing](CONTRIBUTING.md): workflow, commits, PRs and code review.
