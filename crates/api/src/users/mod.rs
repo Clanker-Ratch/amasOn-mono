@@ -164,7 +164,7 @@ async fn create_user(
     .map_err(|_| AppError::Internal("Password hashing failed".into()))?;
 
     user.id = repo::insert_user(&mut tx, &user, &hash).await?;
-    repo::audit(
+    crate::audit::record(
         &mut tx,
         actor.id,
         "create",
@@ -212,7 +212,7 @@ async fn edit_user(
             repo::check_department_transfer(&mut tx, &user).await?;
         }
         repo::update_user(&mut tx, &user).await?;
-        repo::audit(
+        crate::audit::record(
             &mut tx,
             actor.id,
             "update",
@@ -240,7 +240,7 @@ async fn deactivate_user(
         let before = json!(user);
         user.active = false;
         repo::update_user(&mut tx, &user).await?;
-        repo::audit(
+        crate::audit::record(
             &mut tx,
             actor.id,
             "delete",
@@ -296,7 +296,7 @@ async fn change_role(
     let before = repo::role_grant(&mut tx, id, role_id).await?;
     if assign && before.is_none() {
         repo::assign_role(&mut tx, actor.id, id, role_id).await?;
-        repo::audit(
+        crate::audit::record(
             &mut tx,
             actor.id,
             "create",
@@ -308,7 +308,7 @@ async fn change_role(
         .await?;
     } else if !assign && let Some(previous_actor) = before {
         repo::revoke_role(&mut tx, id, role_id).await?;
-        repo::audit(
+        crate::audit::record(
             &mut tx,
             actor.id,
             "delete",

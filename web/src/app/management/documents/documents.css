@@ -1,0 +1,112 @@
+.documents-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) 3fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+.folder-tree ul {
+  margin: 0;
+  padding-left: 1rem;
+  list-style: none;
+}
+
+.folder-tree > ul {
+  padding-left: 0;
+}
+
+button.folder {
+  display: block;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+button.folder:hover {
+  background: var(--background);
+}
+
+/* The open folder: bold and a bar, not only colour. */
+button.folder.open {
+  font-weight: 700;
+  box-shadow: inset 3px 0 var(--brand);
+  background: #e4ebf3;
+}
+
+.folder-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.folder-header h2 {
+  margin: 0;
+}
+
+.drop-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  padding: 1.25rem;
+  border: 2px dashed var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.drop-zone.dragging {
+  border-color: var(--brand);
+  background: #e4ebf3;
+}
+
+.drop-zone p {
+  margin: 0;
+}
+
+.success-text {
+  color: var(--success);
+}
+
+.document-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.document-list th,
+.document-list td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  /* Long names wrap only when they do not fit; sizes, dates and buttons never. */
+  overflow-wrap: break-word;
+}
+
+.document-list td:nth-child(2),
+.document-list td:nth-child(4),
+.document-list td:last-child {
+  white-space: nowrap;
+}
+
+.document-list th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 48rem) {
+  .documents-layout {
+    grid-template-columns: 1fr;
+  }
+}

@@ -44,7 +44,7 @@ export const SECTIONS: readonly Section[] = [
     path: 'documents',
     label: 'Documents',
     permission: 'documents.view',
-    loadComponent: placeholder,
+    loadComponent: () => import('./documents/documents').then((m) => m.Documents),
   },
   {
     path: 'master-data',
