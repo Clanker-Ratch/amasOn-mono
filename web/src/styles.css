@@ -184,3 +184,16 @@ button.secondary {
   background: #fbe3e1;
   color: var(--danger);
 }
+
+/* Printing a shipping label (WEB-06) leaves out the menu and the buttons. */
+@media print {
+  body:has(.shipping-label) .topbar,
+  body:has(.shipping-label) nav,
+  .no-print {
+    display: none !important;
+  }
+
+  body:has(.shipping-label) {
+    background: #fff;
+  }
+}

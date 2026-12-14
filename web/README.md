@@ -9,6 +9,13 @@ Angular application for the management and public web.
   the full message (opening it marks it read) and a form to write to one or
   more colleagues. Until the mail API (#17) is merged it uses sample messages
   kept in the browser tab, shared by the sample employees that log in there.
+- **Shipments** (`/app/shipments`, WEB-06): the list of shipments filtered by
+  status, a form to register one that shows its price from the rate as the
+  weight and size are typed, the page of a shipment with its status history,
+  and its printable label with the QR code (`/app/shipments/{id}/label`).
+  Logistics and administration can register shipments. Until the shipments API
+  (#32, #33) exists, it uses sample rates, customers and shipments kept in the
+  browser tab.
 - **Live map** (`/app/tracking`, TRK-01): one marker per van on an
   OpenStreetMap map, moved as positions arrive from the API WebSocket
   `/ws/tracking`. Logistics and administration can open it.

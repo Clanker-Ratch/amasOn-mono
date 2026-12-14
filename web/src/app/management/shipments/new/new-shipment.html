@@ -1,0 +1,110 @@
+<a routerLink="/app/shipments">← Back to the shipments</a>
+<h1>New shipment</h1>
+
+@if (customers() === null && !error()) {
+  <p class="hint">Loading customers…</p>
+}
+
+<form class="shipment-form" [formGroup]="form" (ngSubmit)="submit()">
+  <fieldset class="card">
+    <legend>Parcel</legend>
+    <label>
+      Customer company
+      <select formControlName="customer_id">
+        <option [ngValue]="0" disabled>Pick the customer</option>
+        @for (customer of customers() ?? []; track customer.id) {
+          <option [ngValue]="customer.id">{{ customer.name }}</option>
+        }
+      </select>
+    </label>
+    <div class="fields">
+      <label>
+        Type
+        <select formControlName="type">
+          <option value="parcel">Parcel</option>
+          <option value="letter">Letter</option>
+        </select>
+      </label>
+      <label>
+        Weight (kg)
+        <input type="number" formControlName="weight_kg" min="0" step="0.001" />
+      </label>
+      <label>
+        Length (cm)
+        <input type="number" formControlName="length_cm" min="0" />
+      </label>
+      <label>
+        Width (cm)
+        <input type="number" formControlName="width_cm" min="0" />
+      </label>
+      <label>
+        Height (cm)
+        <input type="number" formControlName="height_cm" min="0" />
+      </label>
+    </div>
+
+    <p class="price" role="status">
+      @if (rate(); as rate) {
+        <span>{{ rate.name }}</span>
+        <strong>{{ formatPrice(rate.price_cents) }}</strong>
+      } @else if (started()) {
+        <span class="error">No rate takes this weight and size.</span>
+      } @else {
+        <span class="hint">The price appears when you enter the weight and size.</span>
+      }
+    </p>
+  </fieldset>
+
+  <fieldset class="card">
+    <legend>Sender</legend>
+    <label>
+      Name
+      <input type="text" formControlName="sender_name" />
+    </label>
+    <label>
+      Address
+      <input type="text" formControlName="sender_address" />
+    </label>
+  </fieldset>
+
+  <fieldset class="card">
+    <legend>Recipient</legend>
+    <div class="fields">
+      <label>
+        Name
+        <input type="text" formControlName="recipient_name" />
+      </label>
+      <label>
+        Phone
+        <input type="tel" formControlName="recipient_phone" />
+      </label>
+      <label>
+        Email (optional)
+        <input type="email" formControlName="recipient_email" />
+      </label>
+    </div>
+    <label>
+      Address
+      <input type="text" formControlName="recipient_address" />
+    </label>
+    <div class="fields">
+      <label>
+        Postal code
+        <input type="text" formControlName="recipient_postal_code" inputmode="numeric" />
+      </label>
+      <label>
+        City
+        <input type="text" formControlName="recipient_city" />
+      </label>
+    </div>
+  </fieldset>
+
+  @if (error(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+  <div class="actions">
+    <button type="submit" [disabled]="busy()">
+      {{ busy() ? 'Registering…' : 'Register shipment' }}
+    </button>
+  </div>
+</form>

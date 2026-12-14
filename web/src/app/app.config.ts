@@ -6,6 +6,8 @@ import { AuthService } from './auth/auth.service';
 import { FakeAuthService } from './auth/fake-auth.service';
 import { FakeMailService } from './management/mail/fake-mail.service';
 import { MailService } from './management/mail/mail.service';
+import { FakeShipmentsService } from './management/shipments/fake-shipments.service';
+import { ShipmentsService } from './management/shipments/shipments.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -15,6 +17,8 @@ export const appConfig: ApplicationConfig = {
     { provide: AuthService, useClass: FakeAuthService },
     // TODO(#17): switch to the API implementation when the mail API is merged.
     { provide: MailService, useClass: FakeMailService },
+    // TODO(#32, #33): switch to the API implementation when the shipments API exists.
+    { provide: ShipmentsService, useClass: FakeShipmentsService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,
     // so the dev server always serves fresh files instead of a cached copy.
     provideServiceWorker('ngsw-worker.js', {

@@ -1,0 +1,135 @@
+/* Shared by the shipment pages (WEB-06). */
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.status-filter {
+  max-width: 16rem;
+  margin-bottom: 1rem;
+}
+
+.shipment-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.shipment-table th,
+.shipment-table td {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.shipment-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.shipment-form {
+  display: grid;
+  max-width: 50rem;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+}
+
+.price {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.price strong {
+  font-size: 1.4rem;
+  color: var(--brand);
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.detail-grid h2 {
+  margin-top: 0;
+  font-size: 1.1rem;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.4rem 1rem;
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.history {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.history span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* About 10 × 7 cm, a common thermal label size. */
+.shipping-label {
+  width: 10cm;
+  margin-top: 1rem;
+  padding: 0.5cm;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+}
+
+.shipping-label header,
+.shipping-label footer {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.85rem;
+}
+
+.label-body {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.label-body p {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+}
+
+.label-body .tracking-code {
+  font-size: 1.3rem;
+}
+
+.label-caption {
+  display: block;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+}

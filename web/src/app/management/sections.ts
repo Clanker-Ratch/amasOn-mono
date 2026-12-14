@@ -38,7 +38,7 @@ export const SECTIONS: readonly Section[] = [
     path: 'shipments',
     label: 'Shipments',
     permission: 'shipments.view',
-    loadComponent: placeholder,
+    loadChildren: () => import('./shipments/shipments.routes').then((m) => m.shipmentRoutes),
   },
   {
     path: 'documents',
