@@ -8,6 +8,8 @@ import { FakeMailService } from './management/mail/fake-mail.service';
 import { MailService } from './management/mail/mail.service';
 import { FakeTrustedContactsService } from './management/mail/fake-trusted-contacts.service';
 import { TrustedContactsService } from './management/mail/trusted-contacts.service';
+import { FakeShipmentsService } from './management/shipments/fake-shipments.service';
+import { ShipmentsService } from './management/shipments/shipments.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -19,6 +21,8 @@ export const appConfig: ApplicationConfig = {
     { provide: MailService, useClass: FakeMailService },
     // TODO(#26): switch to the API implementation when the trusted contacts API exists.
     { provide: TrustedContactsService, useClass: FakeTrustedContactsService },
+    // TODO(#32, #33): switch to the API implementation when the shipments API exists.
+    { provide: ShipmentsService, useClass: FakeShipmentsService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,
     // so the dev server always serves fresh files instead of a cached copy.
     provideServiceWorker('ngsw-worker.js', {
