@@ -1,10 +1,10 @@
 //! State shared by every request handler.
 
-use std::sync::Arc;
-
 use domain::tracking::TrackingEvent;
 use sqlx::MySqlPool;
 use tokio::sync::broadcast;
+
+use crate::jwt::Jwt;
 
 /// Events kept for a panel that falls behind. At one position per van every
 /// 5 seconds this is several ticks of a large fleet; older ones are dropped.
@@ -16,18 +16,16 @@ pub struct AppState {
     pub database: MySqlPool,
     /// Fan-out from the positions socket to every connected panel.
     pub tracking: broadcast::Sender<TrackingEvent>,
-    /// Shared development token for the tracking sockets.
-    // TODO(#14): replace with JWT validation when the login exists.
-    pub tracking_token: Arc<str>,
+    pub jwt: Jwt,
 }
 
 impl AppState {
-    pub fn new(tracking_token: impl Into<Arc<str>>, database: MySqlPool) -> Self {
+    pub fn new(jwt: Jwt, database: MySqlPool) -> Self {
         let (tracking, _) = broadcast::channel(TRACKING_CAPACITY);
         Self {
             database,
             tracking,
-            tracking_token: tracking_token.into(),
+            jwt,
         }
     }
 }

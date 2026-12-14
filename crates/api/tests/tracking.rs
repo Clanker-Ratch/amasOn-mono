@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use api::jwt::{Jwt, Purpose};
 use api::{AppState, app};
 use chrono::{SubsecRound, Utc};
 use domain::tracking::{AuthMessage, TrackingEvent, VehiclePosition};
@@ -15,7 +16,6 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-const TOKEN: &str = "test-token";
 /// Acceptance criterion of TRK-01.
 const MAX_DELAY: Duration = Duration::from_secs(2);
 
@@ -23,7 +23,7 @@ async fn start_server() -> (String, AppState) {
     let database = MySqlPoolOptions::new()
         .connect_lazy("mysql://test:test@127.0.0.1:1/test")
         .unwrap();
-    let state = AppState::new(TOKEN, database);
+    let state = AppState::new(Jwt::new(&[5; 32]).unwrap(), database);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("ws://{}", listener.local_addr().unwrap());
     tokio::spawn(axum::serve(listener, app(state.clone())).into_future());
@@ -79,9 +79,10 @@ async fn send_position(socket: &mut Socket, position: &VehiclePosition) {
 #[tokio::test]
 async fn panel_receives_positions_in_under_two_seconds() {
     let (base, state) = start_server().await;
-    let mut panel = connect(&base, "/ws/tracking", TOKEN).await;
+    let token = state.jwt.issue(1, Purpose::Access).unwrap();
+    let mut panel = connect(&base, "/ws/tracking", &token).await;
     wait_for_panels(&state, 1).await;
-    let mut van = connect(&base, "/ws/positions", TOKEN).await;
+    let mut van = connect(&base, "/ws/positions", &token).await;
 
     let sent = position("van-1", 36.7213);
     let start = Instant::now();
@@ -96,9 +97,10 @@ async fn panel_receives_positions_in_under_two_seconds() {
 #[tokio::test]
 async fn invalid_positions_are_dropped_without_closing_the_socket() {
     let (base, state) = start_server().await;
-    let mut panel = connect(&base, "/ws/tracking", TOKEN).await;
+    let token = state.jwt.issue(1, Purpose::Access).unwrap();
+    let mut panel = connect(&base, "/ws/tracking", &token).await;
     wait_for_panels(&state, 1).await;
-    let mut van = connect(&base, "/ws/positions", TOKEN).await;
+    let mut van = connect(&base, "/ws/positions", &token).await;
 
     van.send(Message::text("not json")).await.unwrap();
     send_position(&mut van, &position("van-1", 123.0)).await;
