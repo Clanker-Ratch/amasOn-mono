@@ -4,12 +4,14 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use domain::mail::{Folder, NewMessage};
 
+use crate::auth::CurrentUser;
 use crate::error::AppError;
 
 /// A message as stored, with every recipient's read state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredMessage {
     pub id: u64,
+    pub sender_id: i32,
     pub from: String,
     pub to: Vec<Recipient>,
     pub subject: String,
@@ -21,6 +23,7 @@ pub struct StoredMessage {
 /// `mensaje_destinatario.leido_en` in the data model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recipient {
+    pub user_id: i32,
     pub email: String,
     pub read_at: Option<DateTime<Utc>>,
 }
@@ -32,7 +35,8 @@ pub trait MessageRepo: Send + Sync + 'static {
     /// Stores a validated message and returns it with its new id.
     fn insert(
         &self,
-        from: &str,
+        from: &CurrentUser,
+        recipients: Vec<Recipient>,
         message: NewMessage,
         sent_at: DateTime<Utc>,
     ) -> impl Future<Output = Result<StoredMessage, AppError>> + Send;
@@ -40,7 +44,7 @@ pub trait MessageRepo: Send + Sync + 'static {
     /// Messages in a user's folder, newest first.
     fn list(
         &self,
-        user: &str,
+        user: i32,
         folder: Folder,
     ) -> impl Future<Output = Result<Vec<StoredMessage>, AppError>> + Send;
 
@@ -51,7 +55,7 @@ pub trait MessageRepo: Send + Sync + 'static {
     fn set_read_at(
         &self,
         id: u64,
-        recipient: &str,
+        recipient: i32,
         read_at: Option<DateTime<Utc>>,
     ) -> impl Future<Output = Result<Option<StoredMessage>, AppError>> + Send;
 }
@@ -75,22 +79,17 @@ impl InMemoryMessages {
 impl MessageRepo for InMemoryMessages {
     async fn insert(
         &self,
-        from: &str,
+        from: &CurrentUser,
+        recipients: Vec<Recipient>,
         message: NewMessage,
         sent_at: DateTime<Utc>,
     ) -> Result<StoredMessage, AppError> {
         let mut messages = self.lock();
         let stored = StoredMessage {
             id: messages.len() as u64 + 1,
-            from: from.to_owned(),
-            to: message
-                .to
-                .into_iter()
-                .map(|email| Recipient {
-                    email,
-                    read_at: None,
-                })
-                .collect(),
+            sender_id: from.id,
+            from: from.email.clone(),
+            to: recipients,
             subject: message.subject,
             body: message.body,
             sent_at,
@@ -99,14 +98,14 @@ impl MessageRepo for InMemoryMessages {
         Ok(stored)
     }
 
-    async fn list(&self, user: &str, folder: Folder) -> Result<Vec<StoredMessage>, AppError> {
+    async fn list(&self, user: i32, folder: Folder) -> Result<Vec<StoredMessage>, AppError> {
         Ok(self
             .lock()
             .iter()
             .rev()
             .filter(|message| match folder {
-                Folder::Inbox => message.to.iter().any(|recipient| recipient.email == user),
-                Folder::Sent => message.from == user,
+                Folder::Inbox => message.to.iter().any(|recipient| recipient.user_id == user),
+                Folder::Sent => message.sender_id == user,
             })
             .cloned()
             .collect())
@@ -119,14 +118,14 @@ impl MessageRepo for InMemoryMessages {
     async fn set_read_at(
         &self,
         id: u64,
-        recipient: &str,
+        recipient: i32,
         read_at: Option<DateTime<Utc>>,
     ) -> Result<Option<StoredMessage>, AppError> {
         let mut messages = self.lock();
         let Some(message) = messages.iter_mut().find(|message| message.id == id) else {
             return Ok(None);
         };
-        let Some(entry) = message.to.iter_mut().find(|to| to.email == recipient) else {
+        let Some(entry) = message.to.iter_mut().find(|to| to.user_id == recipient) else {
             return Ok(None);
         };
         entry.read_at = read_at;
