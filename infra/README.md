@@ -4,8 +4,8 @@ Two environments on Oracle Cloud Always Free (see [ADR 0006](../docs/adr/0006-de
 
 | Environment | Branch | Image tag | VM | Bucket |
 |---|---|---|---|---|
-| dev | `dev` | `dev` | `amason-dev`, A1 1 OCPU / 6 GB | `amason-dev-documents` |
-| prod | `main` | `prod` | `amason-prod`, A1 1 OCPU / 6 GB | `amason-prod-documents` |
+| dev | `dev` | `dev` | `amason-dev`, E2.1.Micro (x86, 1/8 OCPU, 1 GB + 2 GB swap) | `amason-dev-documents` |
+| prod | `main` | `prod` | `amason-prod`, E2.1.Micro (x86, 1/8 OCPU, 1 GB + 2 GB swap) | `amason-prod-documents` |
 
 - `terraform/`: network, VMs, buckets, vault. Applied by the **Infrastructure** workflow.
 - `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh`), shipped as the `deploy` image.
@@ -15,7 +15,7 @@ Nothing needs to be installed locally: Terraform runs in GitHub Actions, and the
 ## How a release reaches a VM
 
 1. A push to `dev` or `main` runs **Deploy**. A newer push to the same branch cancels the running one.
-2. Each image (`api`, `simulator`, `web`, `deploy`, ARM64) is tagged `src-<hash of its sources>` (`.github/scripts/image-source-hash.sh`). It is only built when that tag does not exist yet, so a web-only change does not rebuild the Rust images, and a change from a cancelled run is built by the next one.
+2. Each image (`api`, `simulator`, `web`, `deploy`, amd64 and arm64) is tagged `src-<hash of its sources>` (`.github/scripts/image-source-hash.sh`). It is only built when that tag does not exist yet, so a web-only change does not rebuild the Rust images, and a change from a cancelled run is built by the next one.
 3. The release job moves the `dev` tag (or `prod`, after approval) to the `src-` images of that commit.
 4. Every 2 minutes, each VM pulls `deploy:<its environment>`, reads its secrets from OCI Vault and runs `docker compose pull && up -d`. GitHub never connects to the VMs.
 
@@ -62,7 +62,7 @@ After the first Deploy run, make the four packages public (*Packages > amason-mo
 2. Run it again with `apply`. The run summary lists each VM's IP and hostname. The IPs are reserved: they stay the same even if a VM is recreated. A first apply can fail with "tag not found" while the new tag propagates: run it again a minute later.
 3. Send the IPs to the database team so they allow the connections.
 
-Sizes stay within Always Free: Terraform rejects a plan that adds up to more than 2 OCPUs, 12 GB of memory or 200 GB of disk. If OCI answers "Out of host capacity", `apply` retries by itself every 5 minutes for up to 5 hours; start a new run (*Run workflow*, not *Re-run*, which repeats the old commit) if it gives up.
+Sizes stay within Always Free: Terraform rejects more than 2 environments (Always Free includes 2 E2.1.Micro VMs) or more than 200 GB of disk. If OCI answers "Out of host capacity", `apply` retries by itself every 5 minutes for up to 5 hours; start a new run (*Run workflow*, not *Re-run*, which repeats the old commit) if it gives up.
 
 ## App secrets (OCI Vault)
 
