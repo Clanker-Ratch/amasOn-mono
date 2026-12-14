@@ -32,7 +32,6 @@ The `service` user type is not in the diagram. It comes from the specification, 
 | [`user_role`](#user_role) | `dev_user_role` | `usuario_rol` | Users, roles, permissions and audit |
 | [`audit_log`](#audit_log) | `dev_audit_log` | `auditoria` | Users, roles, permissions and audit |
 | [`setting`](#setting) | `dev_setting` | `configuracion` | Users, roles, permissions and audit |
-| [`event`](#event) | `dev_event` | — | Users, roles, permissions and audit |
 | [`customer`](#customer) | `dev_customer` | `cliente` | Customers, suppliers and items |
 | [`supplier`](#supplier) | `dev_supplier` | `proveedor` | Customers, suppliers and items |
 | [`item`](#item) | `dev_item` | `articulo` | Customers, suppliers and items |
@@ -169,18 +168,6 @@ ER name: `configuracion`
 |  | `description` | `VARCHAR(255)` | No | `descripcion` |
 | FK | `updated_by` | `INT` | No | `modificado_por` |
 |  | `updated_at` | `DATETIME` | Yes | `modificado_en` |
-
-### `event`
-
-Not in the ER diagram: it comes from [ADR 0005](adr/0005-domain-event-bus.md). The event recorder appends every domain event; rows are never updated or deleted. An index on (`type`, `occurred_at`) serves the daily summary.
-
-| Key | Column | Type | Required | ER name |
-|---|---|---|---|---|
-| PK | `id` | `BIGINT` | Yes | — |
-|  | `type` | `VARCHAR(64)` | Yes | — |
-|  | `data` | `JSON` | Yes | — |
-|  | `actor` | `VARCHAR(150)` | No | — |
-|  | `occurred_at` | `DATETIME(3)` | Yes | — |
 
 ## 2. Customers, suppliers and items
 
