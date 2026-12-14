@@ -14,9 +14,10 @@ Nothing needs to be installed locally: Terraform runs in GitHub Actions, and the
 
 ## How a release reaches a VM
 
-1. A push to `dev` or `main` runs **Deploy**: it builds the `api`, `simulator`, `web` and `deploy` images (ARM64) tagged with the commit SHA.
-2. The release job moves the `dev` tag (or `prod`, after approval) to those images.
-3. Every 2 minutes, each VM pulls `deploy:<its environment>`, reads its secrets from OCI Vault and runs `docker compose pull && up -d`. GitHub never connects to the VMs.
+1. A push to `dev` or `main` runs **Deploy**. A newer push to the same branch cancels the running one.
+2. Each image (`api`, `simulator`, `web`, `deploy`, ARM64) is tagged `src-<hash of its sources>` (`.github/scripts/image-source-hash.sh`). It is only built when that tag does not exist yet, so a web-only change does not rebuild the Rust images, and a change from a cancelled run is built by the next one.
+3. The release job moves the `dev` tag (or `prod`, after approval) to the `src-` images of that commit.
+4. Every 2 minutes, each VM pulls `deploy:<its environment>`, reads its secrets from OCI Vault and runs `docker compose pull && up -d`. GitHub never connects to the VMs.
 
 ## One-time setup
 

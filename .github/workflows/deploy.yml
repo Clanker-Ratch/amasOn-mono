@@ -1,7 +1,7 @@
 name: Deploy
 
-# Builds the images of every push to dev or main and points the environment's
-# tag at them: "dev" for dev, "prod" for main after approval in the "prod"
+# Builds the images whose sources changed in a push to dev or main and points
+# the environment's tag at them: "dev" for dev, "prod" for main after approval in the "prod"
 # environment. The VMs pull their tag on their own every 2 minutes
 # (infra/deploy/update.sh), so this workflow holds no key to reach them.
 on:
@@ -12,10 +12,12 @@ on:
 permissions:
   contents: read
 
-# A newer push waits for the running release instead of cutting it halfway.
+# The team merges many PRs in a row: a newer push cancels the running Deploy
+# of the same branch. Nothing is lost, because images are tagged by the hash
+# of their sources and the next run builds whatever is still missing.
 concurrency:
   group: deploy-${{ github.ref_name }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -53,10 +55,9 @@ jobs:
 
       - name: Name the image
         # GHCR only accepts lowercase paths, and the organization has capitals.
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.image }}" >> "$GITHUB_ENV"
-
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.image }}" >> "$GITHUB_ENV"
+          echo "SOURCE_TAG=src-$(.github/scripts/image-source-hash.sh ${{ matrix.image }})" >> "$GITHUB_ENV"
 
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -65,7 +66,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check whether these sources are already built
+        id: existing
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$SOURCE_TAG" > /dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "$IMAGE:$SOURCE_TAG already exists, skipping the build" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Set up Buildx
+        if: steps.existing.outputs.found != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Build and push
+        if: steps.existing.outputs.found != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
@@ -73,8 +87,8 @@ jobs:
           build-args: ${{ matrix.build-args }}
           platforms: linux/arm64
           push: true
-          # Only the commit tag here: the environment tag moves in "release".
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          # Only the source tag here: the environment tag moves in "release".
+          tags: ${{ env.IMAGE }}:${{ env.SOURCE_TAG }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,scope=${{ matrix.image }},mode=max
 
@@ -91,6 +105,11 @@ jobs:
     env:
       TARGET: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
     steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -102,11 +121,12 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Point the environment tag at this commit
-        # Retags the images already built, so what runs is exactly what was
-        # built for this commit.
+        # Retags the images built from this commit's sources. An unchanged
+        # image keeps the same digest, so the VM does not restart it.
         run: |
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
           for image in api simulator web deploy; do
-            docker buildx imagetools create --tag "$prefix/$image:$TARGET" "$prefix/$image:$GITHUB_SHA"
+            source_tag="src-$(.github/scripts/image-source-hash.sh "$image")"
+            docker buildx imagetools create --tag "$prefix/$image:$TARGET" "$prefix/$image:$source_tag"
           done
           echo "Released $GITHUB_SHA as $TARGET. The VM picks it up within 2 minutes." >> "$GITHUB_STEP_SUMMARY"
