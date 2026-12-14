@@ -5,7 +5,7 @@ This file is the single source of instructions for any AI working in this reposi
 ## Context
 
 - **amasOn** is a monorepo with several applications: web, app, mobile app, and an integration with an existing ERP.
-- **The stack has not been decided yet.** It will be documented in `docs/adr/0002-*.md`. Until then: do not create applications, do not add `package.json` files or dependencies, do not choose frameworks.
+- **The stack is recorded in [ADR 0002](docs/adr/0002-record-the-application-stack.md):** Rust with Axum for the API and the simulator, one Angular application for every client (the driver app is a PWA) and MariaDB. A new main library or framework needs a new ADR.
 - **The technical specification is [`docs/specification.md`](docs/specification.md).** It is the source of truth for requirements, the data model, the API and the plan. If it disagrees with an ADR or with an issue, stop and ask.
 - The ERP is an existing product. Its code does not live in this repo: only its configuration (`infra/erp/`) and the integration code (`integrations/erp/`).
 

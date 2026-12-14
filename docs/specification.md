@@ -4,18 +4,18 @@ Version 2 · December 11, 2026 · Tore
 
 ## Changes from the December 10 version
 
-- **Database:** PostgreSQL on **Supabase** (cloud) instead of MySQL 8. Supabase is used **only as the database**: login, files and real time stay in the Rust API. Another team still builds the database.
+- **Database:** **MariaDB** on a shared server. Another team still builds the database. Login, files and real time stay in the Rust API.
 - **Web apps:** **Angular** instead of React + Vite.
 - **Dates:** ISO 8601 text with seconds precision and the Madrid UTC offset (for example, `2026-12-11T11:46:00+01:00`).
 - **WebSocket:** the first message is `{"token": "<jwt>"}`. The simulator reads its token from the `SIMULATOR_TOKEN` variable. That token belongs to a **service account** whose role can only send positions.
 - **Plan:** 3 two-day sprints with the final delivery on December 18, instead of 10 sprints.
 - **Language:** the document is now in English, and so are the API and WebSocket routes (for example, `/api/v1/shipments`). Table, field and state names keep their original form, as in the December 10 version.
 
-> **Still to decide:** who owns the Supabase project and how the backend receives the connection string; and which backups the chosen Supabase plan includes.
+> **Still to decide:** who backs up the shared MariaDB server, and how often.
 
 ## Rust feasibility
 
-Rust is a good fit for the backend and the van simulator, but not for the mobile app, and it does not pay off for the web apps. The decision is made per component, not for the whole system.
+Rust is a good fit for the backend and the van simulator, but it does not pay off for the web and mobile clients. The decision is made per component, not for the whole system.
 
 With about 50 internal users and 200–300 customers a month, the load is small: any modern backend handles it on a modest server. The real advantage of Rust here is something else: low memory use (a binary of a few tens of MB instead of hundreds with a runtime), instant start-up, good performance with thousands of open WebSocket connections for real-time tracking, and errors caught at compile time. The cost is the learning curve (ownership, lifetimes, async) and long compile times, which matter in two-day sprints.
 
@@ -23,12 +23,12 @@ With about 50 internal users and 200–300 customers a month, the load is small:
 |---------------------|----------------------------------------------------------|---------------------------------------------------------------------------------------|
 | API (backend)       | Rust: Axum 0.8 + Tokio + SQLx                            | A single binary, low resource use, native WebSockets                                  |
 | Van simulator       | Rust (shares types with the API)                         | Many simulated vans with little resource use                                          |
-| Database            | PostgreSQL on Supabase (cloud), built by another team    | Managed database with no server of our own to maintain; SQLx supports it natively     |
+| Database            | MariaDB on a shared server, built by another team        | The database team delivers it; SQLx reaches it through its MySQL driver               |
 | Management web      | TypeScript + Angular                                     | A framework the team already knows, with built-in forms, routing and HTTP client      |
 | Public customer web | TypeScript + Angular (same project, another entry point) | Shares components and the API client                                                  |
-| Driver app          | Kotlin + Jetpack Compose (Android)                       | Native GPS, camera for QR codes and touch signature; it is what the DAM course covers |
+| Driver app          | Angular PWA (same project, another entry point)          | Browser GPS, camera for QR codes and touch signature, with no second codebase         |
 
-The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembly), but the ecosystem of components and maps is much smaller and brings no noticeable efficiency to users. An Android app in Rust is not practical.
+The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembly), but the ecosystem of components and maps is much smaller and brings no noticeable efficiency to users. [ADR 0002](adr/0002-record-the-application-stack.md) records why the driver app is a PWA and not a native Kotlin app.
 
 ## Overall architecture
 
@@ -36,9 +36,9 @@ A single Rust backend holds the logic, the permissions and the database access. 
 
 - Management web (administration, purchasing, sales, accounting, logistics): REST and the tracking WebSocket.
 - Public web (customers): REST for tracking without an account, pickup points and the customer area.
-- Driver app (Android): REST for the route and deliveries, WebSocket to send positions and receive alerts.
+- Driver PWA (drivers' phones): REST for the route and deliveries, WebSocket to send positions and receive alerts.
 - Van simulator: sends positions through the same WebSocket as the app.
-- PostgreSQL database on Supabase, built by the database team; only the backend connects to it. The web apps and the mobile app do not use the Supabase clients or API.
+- MariaDB database on a shared server, built by the database team; only the backend connects to it.
 - External services: SMTP (Mailpit in development), Redsys in sandbox, OSRM for route times and OpenStreetMap tiles for the maps.
 
 ## Technology stack
@@ -50,7 +50,7 @@ The backend uses stable Rust (2024 edition) with Tokio as the async runtime and 
 | Async runtime         | tokio                                 | Server, periodic jobs (monthly billing, alerts)                                     |
 | HTTP and WebSockets   | axum 0.8 (`ws` feature), axum-extra   | REST routes, real-time tracking channel                                             |
 | Middleware            | tower-http                            | CORS, compression, traces, static files, upload limit                               |
-| Database              | sqlx (postgres, chrono, migrate, TLS) | Queries checked at compile time against the Supabase database; encrypted connection |
+| Database              | sqlx (mysql, TLS)                     | MariaDB access through the MySQL driver; encrypted connection                       |
 | Serialization         | serde, serde_json                     | API JSON                                                                            |
 | Identifiers and dates | uuid, chrono, chrono-tz               | Keys and ISO 8601 timestamps in the Europe/Madrid zone                              |
 | Passwords             | argon2                                | Password hashing                                                                    |
@@ -65,7 +65,7 @@ The backend uses stable Rust (2024 edition) with Tokio as the async runtime and 
 | API documentation     | utoipa + utoipa-swagger-ui            | OpenAPI generated from the code, used by the web and the app                        |
 | Configuration         | dotenvy                               | Environment variables per environment                                               |
 
-On the web client: Angular with its router and HTTP client, Leaflet with OpenStreetMap for maps, and a TypeScript client generated from the OpenAPI. On Android: Jetpack Compose, Retrofit + OkHttp (REST and WebSocket), CameraX + ML Kit to read QR codes, FusedLocationProvider for GPS and a Compose Canvas for the signature.
+On the web client: Angular with its router and HTTP client, Leaflet with OpenStreetMap for maps, and a TypeScript client generated from the OpenAPI. For the driver PWA: Angular's service worker and web app manifest to install it, the browser's Geolocation API for GPS, the camera through `getUserMedia` with a QR decoding library, and an HTML canvas for the signature.
 
 Shared tools: Git and GitHub (backlog and PRs), Docker Compose for local services, `cargo fmt` and `cargo clippy` required before every PR, GitHub Actions to build and run tests.
 
@@ -76,7 +76,7 @@ A single repository (monorepo) with a Cargo workspace for everything in Rust and
 ```text
 amason/
 ├── Cargo.toml              # workspace
-├── docker-compose.yml      # mailpit, osrm (the database is on Supabase)
+├── docker-compose.yml      # mailpit, osrm (the database is on a shared MariaDB server)
 ├── crates/
 │   ├── domain/             # shared types: Envio, EstadoEnvio, Posicion, DTOs
 │   ├── api/                # Axum server
@@ -95,8 +95,7 @@ amason/
 │   │       ├── tracking/   # positions, WebSocket, deviation alarms
 │   │       └── tareas/     # periodic jobs (charges, alerts)
 │   └── simulator/          # binary that moves fake vans
-├── web/                    # Angular (management and public web)
-└── android/                # driver app (Kotlin)
+└── web/                    # Angular (management web, public web and driver PWA)
 ```
 
 Every backend module follows the same four layers, in separate files:
@@ -110,9 +109,9 @@ The shared Axum state (`AppState`) holds the connection pool, the configuration 
 
 ## Data model
 
-Another team builds the database from this model and the ER diagram that comes with it (39 tables in 9 areas). The provisional ER model, table by table, is in [`data-model.md`](data-model.md). It is PostgreSQL hosted on Supabase (cloud). Primary keys are automatically generated integers (`GENERATED ALWAYS AS IDENTITY`). Every table has `creado_en` (created at) and, when modified, `modificado_en` (modified at), of type `timestamptz`. Soft delete (`activo = false`) is used instead of deleting rows, so no history is lost. Amounts are stored in cents (`integer`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`numeric(9,6)`), and distances are calculated in the backend.
+Another team builds the database from this model and the ER diagram that comes with it (39 tables in 9 areas). The provisional ER model, table by table, is in [`data-model.md`](data-model.md). It is MariaDB on a shared server; until the final tables arrive, the team works on the provisional ones with the `dev_` prefix. Primary keys are auto-increment integers. Every table has `created_at` and, when modified, `updated_at`, of type `DATETIME`. Soft delete (`active = 0`) is used instead of deleting rows, so no history is lost. Amounts are stored in cents (`INT`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
 
-What the database team must deliver: a PostgreSQL creation script loaded into the Supabase project, made-up test data, and a database role for the application without `UPDATE` or `DELETE` permissions on `auditoria`.
+What the database team must deliver: the tables loaded on the shared MariaDB server, made-up test data, and a database user for the application without `UPDATE` or `DELETE` permissions on the audit log.
 
 | Table                                        | Key fields                                                                                                                                                              | Relationship                                                 |
 |----------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------|
@@ -157,7 +156,7 @@ The API is REST with JSON under `/api/v1`, documented with OpenAPI at `/api/docs
 
 ### Date format
 
-Every date and time sent through the API and the WebSockets is ISO 8601 text with seconds precision and the Madrid UTC offset (Europe/Madrid zone): `2026-12-11T11:46:00+01:00` in winter and `+02:00` in summer. The backend always accepts and returns this format, and the database stores them as `timestamptz`.
+Every date and time sent through the API and the WebSockets is ISO 8601 text with seconds precision and the Madrid UTC offset (Europe/Madrid zone): `2026-12-11T11:46:00+01:00` in winter and `+02:00` in summer. The backend always accepts and returns this format, and the database stores them as `DATETIME` in UTC.
 
 | Method and route                                                                                                          | Use                                                                        | Permission                  |
 |---------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|-----------------------------|
@@ -184,26 +183,26 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 
 When any WebSocket opens, the client's first message is a JSON text with its token: `{"token": "<jwt>"}`. If the token is missing or invalid, the server closes the connection. The simulator reads its token from the `SIMULATOR_TOKEN` environment variable.
 
-- `/ws/positions` (in): the driver app or the simulator sends `{vehicle, lat, lon, speed, timestamp}` every 5 seconds, with `timestamp` in the date format above. The exact protocol is in [ADR 0003](adr/0003-position-websocket-protocol.md).
+- `/ws/positions` (in): the driver PWA or the simulator sends `{vehicle, lat, lon, speed, timestamp}` every 5 seconds, with `timestamp` in the date format above. The exact protocol is in [ADR 0003](adr/0003-position-websocket-protocol.md).
 - `/ws/tracking` (out): the logistics dashboard receives positions, deviation alarms and status changes.
-- `/ws/driver` (out): urgent alerts to the driver, such as an order cancelled during delivery or a new return to pick up.
+- `/ws/driver` (out): urgent alerts to the driver PWA, such as an order cancelled during delivery or a new return to pick up.
 - The public web polls tracking over REST every 30 seconds; it does not need a WebSocket.
 
-If the app loses its connection, it stores positions and deliveries locally and sends them when it reconnects, with the original time in the same format.
+If the PWA loses its connection, it keeps positions and deliveries in the browser (IndexedDB) and sends them when it reconnects, with the original time in the same format.
 
 **Simulator token.** The simulator uses a service account (`usuario` of type `servicio`) with a role that only has the permission to send positions. The backend issues its token, which is stored in `SIMULATOR_TOKEN`. What it sends is recorded in the audit log under that account, and if the token leaks it is enough to deactivate the account.
 
 ## Security, permissions and audit
 
-Permissions are always checked in the backend, never only in the interface. Every route declares the permission it needs, and an Axum extractor (`UsuarioAutenticado`) rejects the request with 403 if the user does not have it. Login and permissions belong to the API: Supabase Auth is not used.
+Permissions are always checked in the backend, never only in the interface. Every route declares the permission it needs, and an Axum extractor (`UsuarioAutenticado`) rejects the request with 403 if the user does not have it. Login and permissions belong to the API.
 
-- **Authentication.** Passwords with Argon2id. A 15-minute JWT access token and an 8-hour refresh token (one working day), stored in an HttpOnly, Secure cookie on the web and in encrypted storage on Android. Temporary lock after 5 failed attempts.
+- **Authentication.** Passwords with Argon2id. A 15-minute JWT access token and an 8-hour refresh token (one working day), stored in an HttpOnly, Secure cookie on the web and in the driver PWA. Temporary lock after 5 failed attempts.
 - **Permissions.** User → roles → permissions model. No permission is granted automatically: the administrator creates the roles and each head of department assigns the roles of their department. The backend prevents a head from granting permissions over another department's data.
 - **Department rule.** Sales cannot access accounting's billing documents. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
 - **Collaborators.** A pickup point can only receive shipments, register returns, charge for them and print labels.
 - **Audit.** Each module's service writes to `auditoria` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). Heads of department can query it.
-- **Database.** Only the backend has the Supabase credentials, which live in environment variables and never in the code or the repository. The web apps and the mobile app receive no Supabase key.
-- **Documents.** Files are stored on the API server, outside the public folder, with a UUID name (Supabase Storage is not used). They are only downloaded through the API, which checks the folder permission and logs the access.
+- **Database.** Only the backend has the database credentials, which live in environment variables and never in the code or the repository.
+- **Documents.** Files are stored on the API server, outside the public folder, with a UUID name. They are only downloaded through the API, which checks the folder permission and logs the access.
 - **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. ID numbers and signatures only visible to logistics and administration. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
 - **ID validation.** The letter of the Spanish ID (DNI, also NIE) is checked with the modulo 23 algorithm. If it does not match, an alert is created and the delivery is not closed.
 - **High-value shipments.** Above a configurable threshold, the shipment has a 6-digit PIN that is emailed to the recipient. The driver enters it in the app to close the delivery.
@@ -218,9 +217,9 @@ Every external integration sits behind a Rust trait with two implementations: th
 
 **Maps and routes.** Maps with Leaflet and OpenStreetMap tiles. Addresses are converted to coordinates (geocoding) only once, when the customer or the shipment is created, with Nominatim, respecting its limit of one request per second, and the result is stored. Distances and times between stops are calculated with OSRM in our own container with the Andalusia map, at no cost per request.
 
-**Warehouse scanners.** QR scanners that work as a keyboard (USB or Bluetooth) type the code into a field of the management web. They need no specific integration. On mobile, the camera reads the QR code with ML Kit.
+**Warehouse scanners.** QR scanners that work as a keyboard (USB or Bluetooth) type the code into a field of the management web. They need no specific integration. In the driver PWA, the phone's camera reads the QR code through the browser.
 
-**Excel import (optional).** An `amason-importar` command reads Excel files with the `calamine` crate and creates customers and items. It is in sprint 3 with low priority and depends on the customer sending a sample Excel file and confirming that they want to migrate.
+**Excel import (optional).** An `amason-importar` command reads Excel files with the `calamine` crate and creates customers and items. It is in the product backlog and depends on the customer sending a sample Excel file and confirming that they want to migrate.
 
 ## Routes, assignment and simulator
 
@@ -245,19 +244,19 @@ The system proposes and a person confirms. This meets both what logistics asked 
 
 - **Daily assignment.** Every morning the system proposes a vehicle for each available driver, based on their driving licence (A motorbike, B van, C truck) and the expected load. The manager confirms or changes it, and everything is kept in the assignment history.
 - **Stranded driver.** Detected in two ways: the driver presses "I'm stranded" in the app, or the vehicle has been stopped for more than X minutes away from a stop (X configurable) and the app asks the driver. The vehicle becomes broken down, shows in red on the dashboard map and the manager receives an alert.
-- **Automatic rescue.** The system picks the nearest available vehicle with capacity, hands it the pending stops, recalculates its route and the estimated times customers see, and alerts the rescue driver in the app. It also opens the repair of the broken-down vehicle. The manager sees everything on the dashboard and can change or undo it.
+- **Automatic rescue.** The system picks the nearest available vehicle with capacity, hands it the pending stops, recalculates its route and the estimated times customers see, and alerts the rescue driver in the PWA. The broken-down vehicle stays out of service until the manager returns it to service. The manager sees everything on the dashboard and can change or undo it.
 
 The rescue is the only exception to the rule "the system proposes, the person confirms": with parcels stuck in the street, waiting for a confirmation would delay every delivery on that route.
 
 ## Deployment, environments and performance
 
-The API, the web and the supporting services fit on a single small server with Docker Compose. The database is not on that server: it is on Supabase.
+The API, the web and the supporting services fit on a single small server with Docker Compose. The database is not on that server: it is on the shared MariaDB server.
 
 **Environments.**
 
-- **Development:** `docker compose up` starts Mailpit and OSRM. The API connects to the Supabase database through `DATABASE_URL`. The API runs with `cargo run` and the web with the Angular development server (`ng serve`). A seed script fills the database with made-up data (customers, items, 10 vans, shipments).
-- **Demo:** the same Compose on a server, with the API built in release mode, the web built as static files served by Caddy (which also handles HTTPS) and Redsys in sandbox. The database stays on Supabase.
-- **Production (if adopted):** same as the demo, with daily backups of the documents folder kept for 30 days. Database backups depend on the chosen Supabase plan **(to decide)**.
+- **Development:** `docker compose up` starts Mailpit and OSRM. The API connects to the shared MariaDB server through `DATABASE_URL`. The API runs with `cargo run` and the web with the Angular development server (`ng serve`). A seed script fills the database with made-up data (customers, items, 10 vans, shipments).
+- **Demo:** the same Compose on a server, with the API built in release mode, the web built as static files served by Caddy (which also handles HTTPS) and Redsys in sandbox. The database stays on the shared MariaDB server.
+- **Production (if adopted):** same as the demo, with daily backups of the documents folder kept for 30 days. Database backups depend on whoever runs the shared MariaDB server **(to decide)**.
 
 **Recommended server.** 2 vCPU, 4 GB of RAM and 40 GB of disk. The Rust API uses about 30–50 MB of RAM; OSRM with the Andalusia map is what uses the most memory. The API's Docker image is built in two stages and the final one has no compiler, so it weighs a few tens of MB.
 
@@ -270,9 +269,9 @@ The API, the web and the supporting services fit on a single small server with D
 | Proposal of the day's routes (10 vehicles) | \< 5 s                                                     |
 | Concurrent users                           | 50 employees + customers checking tracking                 |
 | Management web                             | Usable on a basic laptop with a current browser            |
-| Driver app                                 | Android 8.0 (API 26) or later, with GPS and a touch screen |
+| Driver PWA                                 | Current Chrome on Android or Safari on iOS, with GPS and a touch screen, over HTTPS |
 
-**Quality.** Service tests with a PostgreSQL test database (`#[sqlx::test]` creates a clean database per test). GitHub Actions runs `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` on every PR; if it fails, it is not merged.
+**Quality.** Service tests run against in-memory repositories behind a trait, as the mail module does, and against MariaDB once the `dev_` tables are reachable. GitHub Actions runs `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` on every PR; if it fails, it is not merged.
 
 ## Implementation plan and risks
 
@@ -280,16 +279,18 @@ Three two-day sprints, 5 people, with the final delivery on December 18, 2026. P
 
 | Sprint | Dates              | Goal                                                                                                                                                                                                                                                  |
 |--------|--------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 1      | December 11 and 14 | Foundation: Cargo workspace, Docker Compose, Supabase connection, login, roles and permissions, and test data. An employee logs in on the web and the app with their role, uses internal mail, and the dashboard shows the simulated vans on the map. |
-| 2      | December 15 and 16 | Logistics creates a shipment with its QR code, the customer tracks it on the public web without an account, and external mail, documents, audit log, alerts and orders work.                                                                          |
-| 3      | December 17 and 18 | Final demo deployed: confirmed routes, delivery with signature and ID, fleet breakdowns and rescue, Redsys payments and invoicing.                                                                                                                    |
+| 1      | December 11 and 14 | Foundation: Cargo workspace, Docker Compose, MariaDB connection, login, roles and permissions, and test data. An employee logs in on the web with their role, uses internal mail, and the dashboard shows the simulated vans on the map. |
+| 2      | December 15 and 16 | Logistics creates a shipment with its QR code, the customer tracks it on the public web without an account, and external mail, documents and the audit log work. |
+| 3      | December 17 and 18 | Final demo deployed: confirmed routes, delivery with signature and ID in the driver PWA, and fleet breakdowns with automatic rescue. |
+
+Payments with Redsys, invoicing, commissions, reports, vehicle maintenance, alerts and everything marked *could* wait in the product backlog: they come back only if a sprint finishes early.
 
 | Risk                                                                    | Effect                                                  | Mitigation                                                                                                               |
 |-------------------------------------------------------------------------|---------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
 | Rust learning curve                                                     | The backend falls behind and blocks the web and the app | First sprint with a complete module template the rest copy; OpenAPI and a fake server so the web and the app do not wait |
 | Slow compilation                                                        | Fewer iterations in two-day sprints                     | `cargo check` day to day, build cache in CI, small modules                                                               |
 | Load of sprints 2 and 3                                                 | Not everything fits before December 18                  | Re-plan with the real velocity of sprint 1; low-priority issues go first                                                 |
-| Cloud database                                                          | Without internet access there is no development or demo | Check the classroom network before the demo; tests use their own PostgreSQL database                                     |
+| Shared database server                                                  | Without access to it there is no development or demo    | Check the classroom network before the demo; tests use in-memory repositories                                            |
 | Customer ambiguities (migration, automation, delivery note and invoice) | Work that has to be redone                              | The three questions go to the next meeting; the design supports both answers                                             |
 | Unknown geographic scope                                                | OSRM and routes sized wrongly                           | Start with Málaga and Andalusia; ask whether there are national or international shipments                               |
 | Redsys                                                                  | Complex integration                                     | Sandbox only; a trait with a fake implementation until sprint 3                                                          |
