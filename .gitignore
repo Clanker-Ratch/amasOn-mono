@@ -45,3 +45,4 @@ desktop.ini
 # Claude Code: personal settings stay local, shared ones are committed
 .claude/settings.local.json
 CLAUDE.local.md
+/var/documents/

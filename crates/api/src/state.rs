@@ -1,5 +1,6 @@
 //! State shared by every request handler.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use domain::tracking::TrackingEvent;
@@ -22,6 +23,7 @@ pub struct AppState {
     /// Fan-out from the positions socket to every connected panel.
     pub tracking: broadcast::Sender<TrackingEvent>,
     pub jwt: Jwt,
+    pub(crate) document_root: PathBuf,
     /// Employees the API accepts as callers.
     // TODO(#14): replace with the user table when the login exists.
     pub users: Arc<UserDirectory>,
@@ -39,9 +41,16 @@ impl AppState {
             database,
             tracking,
             jwt,
+            document_root: std::env::var_os("DOCUMENT_STORAGE_DIR")
+                .map_or_else(|| PathBuf::from("var/documents"), PathBuf::from),
             mail: Arc::new(MailService::new(InMemoryMessages::default(), users.clone())),
             users,
             events: EventBus::new(),
         }
+    }
+
+    pub fn with_document_root(mut self, root: PathBuf) -> Self {
+        self.document_root = root;
+        self
     }
 }

@@ -73,6 +73,16 @@ access JWT. The simulator JWT is accepted only on `/ws/positions`.
 cargo run -p api
 ```
 
+### Document storage
+
+Set `DOCUMENT_STORAGE_DIR` to a persistent directory writable only by the API
+process. The local default is `var/documents`. Keep this directory outside any
+web server's published paths. Uploads are limited to 10 MiB per file.
+
+To run the document integration test, point `DOCUMENTS_TEST_DATABASE_URL` at an
+empty disposable MariaDB database named `amason_documents_test` and run
+`cargo test -p api --test documents -- --ignored`.
+
 ### Employee login
 
 Send `email` and `password` as JSON to `POST /api/v1/auth/login`.
