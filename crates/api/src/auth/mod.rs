@@ -13,6 +13,10 @@ use axum::http::request::Parts;
 use crate::AppState;
 use crate::error::AppError;
 
+mod permissions;
+
+pub use permissions::{EmployeeAccess, RequirePermission, RoutePermission};
+
 /// Header that names the caller until JWT exists.
 pub const DEV_USER_HEADER: &str = "x-user-email";
 

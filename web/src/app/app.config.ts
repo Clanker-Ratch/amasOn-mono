@@ -6,8 +6,8 @@ import { AuthService } from './auth/auth.service';
 import { FakeAuthService } from './auth/fake-auth.service';
 import { FakeMailService } from './management/mail/fake-mail.service';
 import { MailService } from './management/mail/mail.service';
-import { DocumentsService } from './management/documents/documents.service';
-import { FakeDocumentsService } from './management/documents/fake-documents.service';
+import { FakeTrustedContactsService } from './management/mail/fake-trusted-contacts.service';
+import { TrustedContactsService } from './management/mail/trusted-contacts.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [

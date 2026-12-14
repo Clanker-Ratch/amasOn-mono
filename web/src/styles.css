@@ -92,10 +92,16 @@ button:hover,
   background: var(--brand-dark);
 }
 
-button.secondary {
+button.secondary,
+.button.secondary {
   background: transparent;
   color: var(--brand);
   border: 1px solid var(--brand);
+}
+
+button.secondary:hover,
+.button.secondary:hover {
+  background: #e4ebf3;
 }
 
 .actions {

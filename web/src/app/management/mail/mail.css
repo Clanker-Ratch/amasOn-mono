@@ -101,3 +101,34 @@
     gap: 0.25rem;
   }
 }
+
+/* External mail (WEB-03). */
+.mail-header .actions {
+  justify-content: end;
+}
+
+.warning {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--danger);
+  border-radius: 6px;
+  background: #fbe3e1;
+}
+
+.contacts {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.contacts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.contacts p {
+  margin: 0.25rem 0 0;
+}
