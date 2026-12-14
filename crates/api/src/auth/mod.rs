@@ -1,25 +1,18 @@
-//! Who is calling the API.
-//!
-//! TODO(#14): this is a development stand-in until the login (USR-01) exists.
-//! The caller says who they are in the `X-User-Email` header and the API
-//! trusts it, so anyone can act as any listed employee. It must not be
-//! deployed. USR-01 replaces `CurrentUser` with JWT validation and
-//! `UserDirectory` with the user table; the modules that use them stay as
-//! they are.
+//! Employee identity verified through an access JWT.
 
 use axum::extract::FromRequestParts;
-use axum::http::request::Parts;
+use axum::http::{HeaderMap, header, request::Parts};
 
-use crate::AppState;
-use crate::error::AppError;
+use crate::{AppState, error::AppError, jwt::Purpose};
 
-/// Header that names the caller until JWT exists.
-pub const DEV_USER_HEADER: &str = "x-user-email";
+mod permissions;
 
-/// The employee making the request.
+pub use permissions::{EmployeeAccess, RequirePermission, RoutePermission};
+
+/// Identity plus the current email for HTTP services that display it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurrentUser {
-    /// Corporate email, lowercase.
+    pub id: i32,
     pub email: String,
 }
 
@@ -27,46 +20,30 @@ impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let email = parts
-            .headers
-            .get(DEV_USER_HEADER)
-            .and_then(|value| value.to_str().ok())
-            .map(|value| value.trim().to_lowercase())
-            .ok_or(AppError::Unauthenticated)?;
-        if !state.users.contains(&email) {
-            return Err(AppError::Unauthenticated);
-        }
-        Ok(Self { email })
+        let id = access_user_id(&parts.headers, state)?;
+        let email: String = sqlx::query_scalar(
+            "SELECT email FROM DEV_app_user WHERE id = ? AND active = 1 AND type IN ('employee', 'admin')",
+        )
+        .bind(id)
+        .fetch_optional(&state.database)
+        .await
+        .map_err(|_| AppError::Internal("Employee identity lookup failed".into()))?
+        .ok_or(AppError::Unauthenticated)?;
+        Ok(Self {
+            id,
+            email: email.to_lowercase(),
+        })
     }
 }
 
-/// The employees the API knows about.
-#[derive(Debug, Clone)]
-pub struct UserDirectory {
-    emails: Vec<String>,
-}
-
-impl UserDirectory {
-    /// One made-up employee per department, as the provisional seed data
-    /// (BD-02) will have.
-    pub fn sample() -> Self {
-        let departments = [
-            "purchasing",
-            "sales",
-            "accounting",
-            "administration",
-            "logistics",
-            "delivery",
-        ];
-        Self {
-            emails: departments
-                .iter()
-                .map(|department| format!("{department}@amason.com"))
-                .collect(),
-        }
-    }
-
-    pub fn contains(&self, email: &str) -> bool {
-        self.emails.iter().any(|known| known == email)
-    }
+fn access_user_id(headers: &HeaderMap, state: &AppState) -> Result<i32, AppError> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .and_then(|(_, token)| state.jwt.verify(token))
+        .filter(|session| session.purpose == Purpose::Access)
+        .map(|session| session.user_id)
+        .ok_or(AppError::Unauthenticated)
 }

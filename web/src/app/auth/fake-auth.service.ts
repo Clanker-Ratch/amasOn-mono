@@ -11,8 +11,10 @@ export const SAMPLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   purchasing: ['mail.read', 'documents.view', 'master-data.view'],
   sales: ['mail.read', 'documents.view', 'master-data.view', 'shipments.view'],
   accounting: ['mail.read', 'documents.view', 'shipments.view'],
+  // Administration stands in for the manager who reviews contact requests (COM-02).
   administration: [
     'mail.read',
+    'trusted-contacts.review',
     'documents.view',
     'master-data.view',
     'shipments.view',

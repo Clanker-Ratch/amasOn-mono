@@ -7,8 +7,11 @@ import {
   MessageNotFoundError,
   MessageSummary,
   NewMessage,
+  RecipientNotApprovedError,
 } from './mail.service';
+import { TrustedContactsService } from './trusted-contacts.service';
 
+// TODO(#27): sendExternal calls the external mail API of COM-03 once it exists.
 // TODO(#17): replace with an implementation that calls /api/v1/messages once
 // the mail API is merged. The API needs a way to list the colleagues a user
 // can write to; until then they are the sample employees.
@@ -49,6 +52,7 @@ const SAMPLE_MESSAGES: readonly StoredMessage[] = [
 @Injectable()
 export class FakeMailService extends MailService {
   private readonly auth = inject(AuthService);
+  private readonly contacts = inject(TrustedContactsService);
 
   async inbox(): Promise<MessageSummary[]> {
     const me = this.me();
@@ -71,7 +75,21 @@ export class FakeMailService extends MailService {
     }
   }
 
-  async send({ to, subject, body }: NewMessage): Promise<void> {
+  async send(message: NewMessage): Promise<void> {
+    this.store(message);
+  }
+
+  async sendExternal(message: NewMessage): Promise<void> {
+    const approved = (await this.contacts.list())
+      .filter((contact) => contact.status === 'approved')
+      .map((contact) => contact.email);
+    const refused = message.to.filter((address) => !approved.includes(address));
+    if (refused.length > 0) throw new RecipientNotApprovedError(refused);
+    // Nothing leaves the browser: the API sends it over SMTP (Mailpit in development).
+    this.store(message);
+  }
+
+  private store({ to, subject, body }: NewMessage): void {
     const messages = load();
     messages.push({
       id: Math.max(0, ...messages.map((message) => message.id)) + 1,

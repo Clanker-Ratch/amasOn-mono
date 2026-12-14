@@ -21,6 +21,9 @@ use tokio_tungstenite::{
 };
 use tower::ServiceExt;
 
+#[path = "fixtures/mail.rs"]
+mod mail;
+
 const TEST_JWT_SECRET: &str = "amason-isolated-integration-test-key";
 
 #[tokio::test]
@@ -84,7 +87,7 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
          VALUES (1, ?, ?, 'employee', 1, UTC_TIMESTAMP())",
     )
     .bind(email)
-    .bind(hash)
+    .bind(&hash)
     .execute(&pool)
     .await
     .unwrap();
@@ -127,6 +130,7 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
     let state = AppState::new(Jwt::new(TEST_JWT_SECRET.as_bytes()).unwrap(), pool);
     check_login_and_refresh(&state, email).await;
     check_simulator_authorization(&state).await;
+    mail::check(&state, &hash).await;
 }
 
 async fn request(
