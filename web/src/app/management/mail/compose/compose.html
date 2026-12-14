@@ -1,0 +1,47 @@
+<a routerLink="/app/mail">← Back to the inbox</a>
+<h1>New message</h1>
+
+<form class="compose" [formGroup]="form" (ngSubmit)="submit()">
+  <fieldset class="card">
+    <legend>To</legend>
+    <p class="hint">{{ selected().length ? selected().join(', ') : 'Nobody picked yet.' }}</p>
+    <label>
+      Search colleagues
+      <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" />
+    </label>
+    @if (colleagues() === null) {
+      <p class="hint">Loading colleagues…</p>
+    } @else if (matches().length === 0) {
+      <p class="hint">No colleague matches.</p>
+    }
+    <div class="colleagues">
+      @for (address of matches(); track address) {
+        <label>
+          <input
+            type="checkbox"
+            [checked]="selected().includes(address)"
+            (change)="toggle(address)"
+          />
+          {{ address }}
+        </label>
+      }
+    </div>
+  </fieldset>
+
+  <label>
+    Subject
+    <input type="text" formControlName="subject" [maxlength]="maxSubject" />
+  </label>
+  <label>
+    Message
+    <textarea formControlName="body" rows="8"></textarea>
+  </label>
+
+  @if (error(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+
+  <div class="actions">
+    <button type="submit" [disabled]="busy()">{{ busy() ? 'Sending…' : 'Send' }}</button>
+  </div>
+</form>

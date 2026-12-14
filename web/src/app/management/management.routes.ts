@@ -20,6 +20,7 @@ export const managementRoutes: Routes = [
         data: { label: section.label },
         canActivate: [permissionGuard(section.permission)],
         loadComponent: section.loadComponent,
+        loadChildren: section.loadChildren,
       })),
     ],
   },
