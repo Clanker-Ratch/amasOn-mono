@@ -1,0 +1,15 @@
+# Edge proxy: HTTPS (automatic Let's Encrypt certificate for the sslip.io
+# hostname) and routing. WebSocket upgrades are proxied without extra config.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+	handle /ws/* {
+		reverse_proxy api:3000
+	}
+	handle {
+		reverse_proxy web:8080
+	}
+}
