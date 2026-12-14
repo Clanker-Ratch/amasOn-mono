@@ -28,7 +28,12 @@ export const SECTIONS: readonly Section[] = [
     permission: 'mail.read',
     loadChildren: () => import('./mail/mail.routes').then((m) => m.mailRoutes),
   },
-  { path: 'tracking', label: 'Live map', permission: 'tracking.view', loadComponent: placeholder }, // TRK-01
+  {
+    path: 'tracking',
+    label: 'Live map',
+    permission: 'tracking.view',
+    loadComponent: () => import('./tracking/tracking-map').then((m) => m.TrackingMap),
+  },
   {
     path: 'shipments',
     label: 'Shipments',
