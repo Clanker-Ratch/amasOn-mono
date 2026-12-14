@@ -1,0 +1,65 @@
+<a routerLink="/app/shipments">← Back to the shipments</a>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+} @else if (shipment(); as shipment) {
+  @if (created()) {
+    <p class="card success" role="status">
+      Shipment registered. Print its label and stick it on the parcel.
+    </p>
+  }
+  <header class="page-header">
+    <h1>{{ shipment.tracking_code }}</h1>
+    <a class="button" routerLink="label">Print label</a>
+  </header>
+
+  <div class="detail-grid">
+    <section class="card">
+      <h2>Shipment</h2>
+      <dl class="facts">
+        <dt>Status</dt>
+        <dd>{{ labels[shipment.status] }}</dd>
+        <dt>Customer</dt>
+        <dd>{{ shipment.customer.name }}</dd>
+        <dt>Rate</dt>
+        <dd>{{ shipment.rate.name }} · {{ formatPrice(shipment.amount_cents) }}</dd>
+        <dt>Weight and size</dt>
+        <dd>
+          {{ shipment.weight_grams / 1000 }} kg · {{ shipment.length_cm }} ×
+          {{ shipment.width_cm }} × {{ shipment.height_cm }} cm
+        </dd>
+        <dt>Sender</dt>
+        <dd>{{ shipment.sender_name }}, {{ shipment.sender_address }}</dd>
+        <dt>Recipient</dt>
+        <dd>
+          {{ shipment.recipient_name }}, {{ shipment.recipient_address }},
+          {{ shipment.recipient_postal_code }} {{ shipment.recipient_city }} ·
+          {{ shipment.recipient_phone }}
+        </dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>Status history</h2>
+      <ol class="history">
+        @for (change of shipment.history; track $index) {
+          <li>
+            <strong>{{ labels[change.status] }}</strong>
+            <span>
+              <time [attr.datetime]="change.changed_at">{{ formatDate(change.changed_at) }}</time>
+              · {{ change.changed_by }}
+              @if (change.location) {
+                · {{ change.location }}
+              }
+            </span>
+            @if (change.comment) {
+              <span>{{ change.comment }}</span>
+            }
+          </li>
+        }
+      </ol>
+    </section>
+  </div>
+} @else {
+  <p class="hint">Loading shipment…</p>
+}

@@ -8,6 +8,8 @@ import { FakeMailService } from './management/mail/fake-mail.service';
 import { MailService } from './management/mail/mail.service';
 import { FakeTrustedContactsService } from './management/mail/fake-trusted-contacts.service';
 import { TrustedContactsService } from './management/mail/trusted-contacts.service';
+import { FakeShipmentsService } from './management/shipments/fake-shipments.service';
+import { ShipmentsService } from './management/shipments/shipments.service';
 import { DocumentsService } from './management/documents/documents.service';
 import { FakeDocumentsService } from './management/documents/fake-documents.service';
 
@@ -21,6 +23,8 @@ export const appConfig: ApplicationConfig = {
     { provide: MailService, useClass: FakeMailService },
     // TODO(#26): switch to the API implementation when the trusted contacts API exists.
     { provide: TrustedContactsService, useClass: FakeTrustedContactsService },
+    // TODO(#32, #33): switch to the API implementation when the shipments API exists.
+    { provide: ShipmentsService, useClass: FakeShipmentsService },
     // TODO(#29): switch to the API implementation when the documents API exists.
     { provide: DocumentsService, useClass: FakeDocumentsService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,
