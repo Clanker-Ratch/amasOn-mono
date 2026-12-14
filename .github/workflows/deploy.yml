@@ -1,7 +1,9 @@
 name: Deploy
 
-# dev deploys the dev VM; main deploys prod, after approval in the "prod"
-# environment. The VMs are created by the Infrastructure workflow.
+# Builds the images of every push to dev or main and points the environment's
+# tag at them: "dev" for dev, "prod" for main after approval in the "prod"
+# environment. The VMs pull their tag on their own every 2 minutes
+# (infra/deploy/update.sh), so this workflow holds no key to reach them.
 on:
   push:
     branches: [dev, main]
@@ -10,7 +12,7 @@ on:
 permissions:
   contents: read
 
-# A newer push waits for the running deploy instead of cutting it halfway.
+# A newer push waits for the running release instead of cutting it halfway.
 concurrency:
   group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
@@ -38,6 +40,10 @@ jobs:
           - image: web
             context: web
             file: web/Dockerfile
+            build-args: ""
+          - image: deploy
+            context: infra/deploy
+            file: infra/deploy/Dockerfile
             build-args: ""
     steps:
       - name: Check out the repository
@@ -67,93 +73,40 @@ jobs:
           build-args: ${{ matrix.build-args }}
           platforms: linux/arm64
           push: true
-          # The commit tag is the one deployed; the branch tag is for humans.
-          tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:${{ github.ref_name }}
+          # Only the commit tag here: the environment tag moves in "release".
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,scope=${{ matrix.image }},mode=max
 
-  deploy:
-    name: Deploy to ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+  release:
+    name: Release to ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
     needs: build
     runs-on: ubuntu-latest
+    # "prod" asks for approval before this job starts; both environments only
+    # accept their own branch.
     environment: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
     permissions:
       contents: read
-      # The VM pulls the images with this job's token, so no long-lived
-      # registry credential is stored on it.
-      packages: read
+      packages: write
     env:
-      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-      REMOTE: ubuntu@${{ vars.DEPLOY_HOST }}
+      TARGET: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          persist-credentials: false
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Set up SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Point the environment tag at this commit
+        # Retags the images already built, so what runs is exactly what was
+        # built for this commit.
         run: |
-          if [ -z "$DEPLOY_HOST" ]; then
-            echo "::error::Set the DEPLOY_HOST variable of this environment (see infra/README.md)"
-            exit 1
-          fi
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          # The host key is trusted on first use: the VMs are recreated by
-          # Terraform, so there is no fixed key to pin in the repository.
-          ssh-keyscan -t ed25519 "$DEPLOY_HOST" >> ~/.ssh/known_hosts
-
-      - name: Copy the Compose files
-        run: |
-          # The first deploy can arrive while cloud-init is still installing Docker.
-          # Its exit code is not used: it is non-zero for harmless warnings.
-          ssh "$REMOTE" 'cloud-init status --wait > /dev/null; docker compose version'
-          scp infra/deploy/docker-compose.prod.yml infra/deploy/Caddyfile "$REMOTE:/opt/amason/"
-
-      - name: Write the configuration
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          JWT_SECRET: ${{ secrets.JWT_SECRET }}
-          SIMULATOR_TOKEN: ${{ secrets.SIMULATOR_TOKEN }}
-        run: |
-          # Compose expands "$" inside env files, so it is doubled to keep
-          # passwords intact. Values travel through stdin, never as arguments.
-          esc() { printf '%s' "${1//\$/\$\$}"; }
-          {
-            echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}"
-            echo "IMAGE_TAG=$GITHUB_SHA"
-            # sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without a domain.
-            echo "SITE_ADDRESS=${DEPLOY_HOST//./-}.sslip.io"
-            if [ -n "$SIMULATOR_TOKEN" ]; then
-              echo "COMPOSE_PROFILES=simulator"
-              echo "SIMULATOR_TOKEN=$(esc "$SIMULATOR_TOKEN")"
-            fi
-          } | ssh "$REMOTE" 'umask 077 && cat > /opt/amason/.env'
-          {
-            echo "DATABASE_URL=$(esc "$DATABASE_URL")"
-            echo "JWT_SECRET=$(esc "$JWT_SECRET")"
-          } | ssh "$REMOTE" 'umask 077 && cat > /opt/amason/api.env'
-
-      - name: Start the new version
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          printf '%s' "$GITHUB_TOKEN" | ssh "$REMOTE" "
-            set -e
-            docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin > /dev/null
-            trap 'docker logout ghcr.io > /dev/null' EXIT
-            cd /opt/amason
-            docker compose -f docker-compose.prod.yml pull --quiet
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
-            docker image prune -f > /dev/null
-          "
-          echo "Deployed to https://${DEPLOY_HOST//./-}.sslip.io" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Remove the SSH key
-        if: always()
-        run: rm -f ~/.ssh/id_ed25519
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for image in api simulator web deploy; do
+            docker buildx imagetools create --tag "$prefix/$image:$TARGET" "$prefix/$image:$GITHUB_SHA"
+          done
+          echo "Released $GITHUB_SHA as $TARGET. The VM picks it up within 2 minutes." >> "$GITHUB_STEP_SUMMARY"
