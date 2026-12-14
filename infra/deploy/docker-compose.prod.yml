@@ -4,6 +4,9 @@
 
 name: amason
 
+# Memory limits keep the whole stack around 600 MB on a 1 GB VM (Always Free
+# E2.1.Micro, with 2 GB of swap): a leak in one service cannot starve the rest.
+
 x-logging: &logging
   # Caps the logs so they cannot fill the 50 GB boot volume.
   driver: json-file
@@ -15,6 +18,7 @@ services:
   caddy:
     image: caddy:2.11-alpine
     restart: unless-stopped
+    mem_limit: 128m
     ports:
       - "80:80"
       - "443:443"
@@ -31,6 +35,7 @@ services:
   api:
     image: ${IMAGE_PREFIX:?}/api:${IMAGE_TAG:?}
     restart: unless-stopped
+    mem_limit: 256m
     env_file: api.env
     environment:
       API_BIND_ADDR: 0.0.0.0:3000
@@ -42,11 +47,16 @@ services:
   web:
     image: ${IMAGE_PREFIX:?}/web:${IMAGE_TAG:?}
     restart: unless-stopped
+    mem_limit: 64m
     logging: *logging
 
   nats:
     image: nats:2.15-alpine
     restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      # Makes the Go runtime collect garbage before reaching mem_limit.
+      GOMEMLIMIT: 100MiB
     # JetStream on, stored in a volume. No published port: only reachable
     # from the containers of this Compose project.
     command: ["--jetstream", "--store_dir", "/data"]
@@ -59,6 +69,7 @@ services:
     # Only started when the environment has a SIMULATOR_TOKEN.
     profiles: [simulator]
     restart: unless-stopped
+    mem_limit: 64m
     environment:
       SIMULATOR_WS_URL: ws://api:3000/ws/positions
       SIMULATOR_TOKEN: ${SIMULATOR_TOKEN:-}
