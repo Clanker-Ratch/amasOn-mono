@@ -117,6 +117,9 @@ jobs:
         # so one approved run is enough; any other error fails at once. Each
         # try plans again, so a VM created by an earlier try is not repeated.
         run: |
+          # Without "shell: bash", Actions runs "bash -e" with no pipefail, so
+          # "tee" would hide a failed apply and end the loop as a success.
+          set -o pipefail
           deadline=$((SECONDS + 5 * 3600))
           until terraform apply -input=false -auto-approve -no-color 2>&1 | tee apply.log; do
             if ! grep -q "Out of host capacity" apply.log; then
