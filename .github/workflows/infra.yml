@@ -1,0 +1,124 @@
+name: Infrastructure
+
+on:
+  # Checks the Terraform code of a PR, without credentials.
+  pull_request:
+    paths:
+      - "infra/terraform/**"
+      - ".github/workflows/infra.yml"
+  # plan or apply on Oracle Cloud, by hand. The "infra" environment holds the
+  # OCI credentials and asks for approval before the job starts.
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "plan only shows the changes; apply makes them"
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  contents: read
+
+# Terraform also locks the state, but two runs queued in Actions are clearer.
+concurrency:
+  group: infra
+  cancel-in-progress: false
+
+env:
+  TERRAFORM_VERSION: 1.17.3
+
+jobs:
+  validate:
+    name: Terraform checks
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+
+      - name: Validate
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+  terraform:
+    name: Terraform ${{ inputs.action }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: infra
+    defaults:
+      run:
+        working-directory: infra/terraform
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_VAR_tenancy_ocid: ${{ vars.OCI_TENANCY_OCID }}
+      TF_VAR_user_ocid: ${{ vars.OCI_USER_OCID }}
+      TF_VAR_fingerprint: ${{ vars.OCI_FINGERPRINT }}
+      TF_VAR_region: ${{ vars.OCI_REGION }}
+      TF_VAR_compartment_ocid: ${{ vars.OCI_COMPARTMENT_OCID }}
+      TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
+      TF_VAR_private_key_path: ${{ runner.temp }}/oci_api_key.pem
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          # Plain output, so "terraform output" can be piped.
+          terraform_wrapper: false
+
+      - name: Write the OCI API key
+        env:
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$OCI_PRIVATE_KEY" > "$TF_VAR_private_key_path"
+
+      - name: Init
+        run: >
+          terraform init -input=false
+          -backend-config="namespace=${{ vars.OCI_NAMESPACE }}"
+          -backend-config="region=$TF_VAR_region"
+          -backend-config="auth=APIKey"
+          -backend-config="tenancy_ocid=$TF_VAR_tenancy_ocid"
+          -backend-config="user_ocid=$TF_VAR_user_ocid"
+          -backend-config="fingerprint=$TF_VAR_fingerprint"
+          -backend-config="private_key_path=$TF_VAR_private_key_path"
+
+      - name: Plan
+        run: terraform plan -input=false -out=tfplan
+
+      - name: Apply
+        if: inputs.action == 'apply'
+        run: terraform apply -input=false tfplan
+
+      - name: Show the hosts
+        if: inputs.action == 'apply'
+        run: |
+          {
+            echo "## Hosts"
+            echo
+            echo "Set each IP as the DEPLOY_HOST variable of its GitHub environment."
+            echo
+            echo '```json'
+            terraform output -json public_ips
+            terraform output -json hostnames
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
