@@ -2,7 +2,7 @@
 
 Monorepo for the amasOn project: web, app, mobile app and an ERP integration.
 
-> **Status:** initial setup. The proposed stack is documented in [ADR 0002](docs/adr/0002-record-the-application-stack.md).
+> **Status:** initial setup. The stack is recorded in [ADR 0002](docs/adr/0002-record-the-application-stack.md).
 
 ## Repository structure
 
@@ -10,8 +10,7 @@ Monorepo for the amasOn project: web, app, mobile app and an ERP integration.
 crates/domain/     Shared Rust business types and rules
 crates/api/        Rust HTTP API
 crates/simulator/  Rust fleet simulator
-web/               Management and public web application
-android/           Driver application
+web/               Angular application: management web, public web and driver PWA
 integrations/      Connections to external systems (ERP)
 infra/             Deployment and local services (Docker, ERP configuration)
 docs/              Documentation and architecture decisions (docs/adr/)
@@ -27,9 +26,8 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-MariaDB and Mailpit setup is covered by INF-03. See the
-[web](web/README.md) and [Android](android/README.md) directories for their
-status.
+MariaDB and Mailpit setup is covered by INF-03. See the [web](web/README.md)
+directory for the Angular application.
 
 ## Run the API
 
