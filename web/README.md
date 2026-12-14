@@ -17,6 +17,12 @@ Angular application for the management and public web.
   `administration@amason.com`. Until the trusted contacts API (#26) and the
   external mail API (#27) exist, it uses sample contacts kept in the browser
   tab.
+- **Documents** (`/app/documents`, WEB-04): the tree of folders the user can
+  view and the documents of the open folder, with a download button. In folders
+  the user can edit, files are uploaded by dragging them onto the page or
+  choosing them. Until the documents API (#29) exists, it uses sample folders
+  with per-department permissions (sales cannot see accounting's invoices), and
+  uploaded files only last until the page is reloaded.
 - **Live map** (`/app/tracking`, TRK-01): one marker per van on an
   OpenStreetMap map, moved as positions arrive from the API WebSocket
   `/ws/tracking`. Logistics and administration can open it.
