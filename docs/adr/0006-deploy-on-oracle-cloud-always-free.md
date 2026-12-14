@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-14
-- **Issue:** #121, #123, #127
+- **Issue:** #121, #123, #127, #133
 
 ## Context
 
@@ -12,7 +12,8 @@ The project is delivered on Dec 18 running on a real server, and it must cost no
 
 Both environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.Standard.A1.Flex` VM each (1 ARM OCPU and 6 GB, together exactly the Always Free A1 allowance of 2 OCPUs and 12 GB), described with **Terraform** in `infra/terraform` and applied from GitHub Actions. Each VM runs **Docker Compose** with Caddy (HTTPS and WebSockets), the API, the web and NATS JetStream, using ARM64 images built in Actions and stored in GHCR. Each environment also gets a private Object Storage bucket.
 
-- **No domain:** the hostname is `<ip-with-dashes>.sslip.io`, which resolves to the VM's IP, so Caddy can get a Let's Encrypt certificate.
+- **No paid domain:** each environment has a free DuckDNS name (`amason-dev.duckdns.org`, `amason-prod.duckdns.org`) that the VM points at its own IP, and Caddy gets a Let's Encrypt certificate for it. Without a DuckDNS token, it falls back to `<ip-with-dashes>.sslip.io`.
+- **Network:** one VCN with a public subnet; only 80 and 443 are open. SSH is closed unless an admin CIDR is added for a while. Each VM has a reserved public IP, so its address survives recreating the VM.
 - **Free tier guard:** the shape is fixed in the code, and Terraform validation rejects sizes that add up to more than the Always Free limits.
 - **State:** in a private, versioned bucket, with Terraform's native `oci` backend (locking included).
 - **Pull-based deploy:** Actions builds the images and moves the `dev` or `prod` tag; it never connects to the VMs. Each VM checks its tag every 2 minutes and restarts what changed. Moving `prod` needs the Scrum Master's approval.
@@ -32,6 +33,6 @@ Both environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.St
 - The images in GHCR must be public, because the VMs pull them without credentials. The code is already public, and no secret is baked into an image.
 - Changing a secret is done in the OCI console; the VMs pick it up on their next check.
 - A1 capacity in a region can run out. Creating a VM can then fail with "Out of host capacity" until it is retried or another availability domain is used.
-- Each VM has an ephemeral public IP. It survives reboots but changes if Terraform recreates the VM, and then the database team's allowlist must be updated.
+- The reserved IPs keep the database team's allowlist and the DuckDNS names valid when a VM is recreated. A VM boots without internet for a minute or two, until Terraform attaches its reserved IP; cloud-init waits for it.
 - NATS JetStream runs but nothing uses it yet: moving the event bus to it replaces ADR 0005 in its own ADR and issue. The same applies to storing documents in the buckets with presigned URLs; until then they stay in a Docker volume on the VM.
 - Data that only lives on the VM (documents volume, NATS streams) has no backup yet.

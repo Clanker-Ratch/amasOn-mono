@@ -1,11 +1,17 @@
 output "public_ips" {
   description = "Send them to the database team so they allow the connections."
-  value       = { for env, vm in oci_core_instance.app : env => vm.public_ip }
+  value       = { for env, ip in oci_core_public_ip.app : env => ip.ip_address }
 }
 
 output "hostnames" {
-  description = "HTTPS hostnames without a paid domain (sslip.io resolves them to the IP)."
-  value       = { for env, vm in oci_core_instance.app : env => "${replace(vm.public_ip, ".", "-")}.sslip.io" }
+  description = "HTTPS hostname of each environment: its DuckDNS name, or <ip>.sslip.io without one."
+  value = {
+    for env, ip in oci_core_public_ip.app : env => (
+      lookup(var.duckdns_subdomains, env, "") != ""
+      ? "${var.duckdns_subdomains[env]}.duckdns.org"
+      : "${replace(ip.ip_address, ".", "-")}.sslip.io"
+    )
+  }
 }
 
 output "buckets" {

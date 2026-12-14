@@ -39,6 +39,13 @@ Nothing needs to be installed locally: Terraform runs in GitHub Actions, and the
 
 `ssh-keygen -t ed25519 -f amason_deploy -C amason-deploy` (OpenSSH comes with Windows, Linux and macOS). Only the `.pub` goes to GitHub; keep the private key on your computer.
 
+Port 22 is closed. To log in, set `admin_ssh_cidrs = ["<your-ip>/32"]` in `terraform/variables.tf` through a PR, apply, and remove it again when done.
+
+### DuckDNS (free hostnames)
+
+1. Sign in at [duckdns.org](https://www.duckdns.org) and create the subdomains `amason-dev` and `amason-prod` (if you pick others, change `duckdns_subdomains` in `terraform/variables.tf` before the first apply).
+2. Keep the account token for the vault (see *App secrets*). Each VM points its name at its reserved IP by itself.
+
 ### GitHub
 
 | Environment | Protection | Secrets | Variables |
@@ -52,7 +59,7 @@ After the first Deploy run, make the four packages public (*Packages > amason-mo
 ## Create or change the infrastructure
 
 1. *Actions > Infrastructure > Run workflow*, action `plan`. Check the plan.
-2. Run it again with `apply`. The run summary lists each VM's IP and hostname. A first apply can fail with "tag not found" while the new tag propagates: run it again a minute later.
+2. Run it again with `apply`. The run summary lists each VM's IP and hostname. The IPs are reserved: they stay the same even if a VM is recreated. A first apply can fail with "tag not found" while the new tag propagates: run it again a minute later.
 3. Send the IPs to the database team so they allow the connections.
 
 Sizes stay within Always Free: Terraform rejects a plan that adds up to more than 2 OCPUs, 12 GB of memory or 200 GB of disk. If OCI answers "Out of host capacity", `apply` retries by itself every 5 minutes for up to 5 hours; start a new run (*Run workflow*, not *Re-run*, which repeats the old commit) if it gives up.
@@ -66,7 +73,8 @@ In *Identity & Security > Vault > amason > Secrets > Create secret*, in compartm
 | `amason-dev-database-url` | `DATABASE_URL` of the dev database (from the database team) |
 | `amason-dev-jwt-secret` | At least 32 random bytes, for example from `[Convert]::ToBase64String((1..48 \| % { Get-Random -Max 256 }))` in PowerShell |
 | `amason-dev-simulator-token` | Optional: starts the fleet simulator |
-| `amason-prod-...` | The same three for prod, with different values |
+| `amason-dev-duckdns-token` | DuckDNS account token. Without it, the VM serves `<ip>.sslip.io` |
+| `amason-prod-...` | The same four for prod (different values, except the DuckDNS token) |
 
 To change a secret, add a new version of it; the VM uses it on its next check.
 

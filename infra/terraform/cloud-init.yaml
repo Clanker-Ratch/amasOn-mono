@@ -1,5 +1,12 @@
 #cloud-config
 # Runs once, on the first boot of each VM.
+
+# The VM boots without a public IP: Terraform attaches the reserved one a
+# minute or two later. Wait for internet before installing packages (up to
+# 10 minutes; on later boots this returns at once).
+bootcmd:
+  - timeout 600 sh -c 'until curl -fsS -o /dev/null https://download.docker.com; do sleep 5; done' || true
+
 package_update: true
 package_upgrade: true
 packages:
@@ -21,6 +28,7 @@ write_files:
       AMASON_ENV=${environment}
       VAULT_OCID=${vault_ocid}
       IMAGE_PREFIX=${image_prefix}
+      DUCKDNS_SUBDOMAIN=${duckdns_subdomain}
   # Bootstrap only: everything else comes from the "deploy" image, so changing
   # the deploy never needs this VM to be recreated.
   - path: /usr/local/bin/amason-update
