@@ -51,6 +51,29 @@ describe('Login', () => {
     expect(navigate).toHaveBeenCalledWith('/app');
   });
 
+  it('goes back to the driver app', async () => {
+    const { element, fixture, navigate } = await render('/driver');
+    fill(element, 'email', 'delivery@amason.com');
+    fill(element, 'password', 'secret');
+
+    await submit(fixture, element);
+
+    expect(navigate).toHaveBeenCalledWith('/driver');
+  });
+
+  it.each(['//evil.example/driver', '/driverx', '/preview/driver'])(
+    'does not treat %s as the driver app',
+    async (returnUrl) => {
+      const { element, fixture, navigate } = await render(returnUrl);
+      fill(element, 'email', 'delivery@amason.com');
+      fill(element, 'password', 'secret');
+
+      await submit(fixture, element);
+
+      expect(navigate).toHaveBeenCalledWith('/app');
+    },
+  );
+
   it('shows an error for a wrong email or password', async () => {
     const { element, fixture, navigate } = await render();
     fill(element, 'email', 'nobody@amason.com');

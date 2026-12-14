@@ -24,6 +24,33 @@ use tower::ServiceExt;
 const TEST_JWT_SECRET: &str = "amason-isolated-integration-test-key";
 
 #[tokio::test]
+async fn malformed_login_and_missing_refresh_use_common_errors() {
+    let pool = MySqlPoolOptions::new()
+        .connect_lazy("mysql://test:test@127.0.0.1:1/test")
+        .unwrap();
+    let state = AppState::new(Jwt::new(TEST_JWT_SECRET.as_bytes()).unwrap(), pool);
+
+    let malformed = request(
+        &state,
+        "login",
+        Some(json!({"email": "employee@amason.test", "password": ["sensitive input"]})),
+        None,
+    )
+    .await;
+    assert_eq!(malformed.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        json_body(malformed).await,
+        json!({"code": "INVALID_REQUEST", "message": "Invalid request"})
+    );
+
+    let missing = request(&state, "refresh", None, None).await;
+    assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
+    let missing = json_body(missing).await;
+    assert_eq!(missing["code"], "UNAUTHENTICATED");
+    assert!(missing["message"].is_string());
+}
+
+#[tokio::test]
 #[ignore = "requires a disposable MariaDB database named amason_auth_test"]
 async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
     let url = env::var("AUTH_TEST_DATABASE_URL").expect("set the disposable test database URL");
@@ -154,7 +181,7 @@ async fn check_login_and_refresh(state: &AppState, email: &str) {
     )
     .await;
     assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(json_body(rejected).await["codigo"], "NO_AUTENTICADO");
+    assert_eq!(json_body(rejected).await["code"], "UNAUTHENTICATED");
 
     let refreshed = request(
         state,
