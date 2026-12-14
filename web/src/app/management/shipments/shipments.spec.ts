@@ -1,0 +1,149 @@
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { routes } from '../../app.routes';
+import { AuthService } from '../../auth/auth.service';
+import { FakeAuthService } from '../../auth/fake-auth.service';
+import { FakeShipmentsService } from './fake-shipments.service';
+import { ShipmentsService } from './shipments.service';
+
+describe('Shipment pages', () => {
+  let harness: RouterTestingHarness;
+
+  beforeEach(async () => {
+    sessionStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(routes, withComponentInputBinding()),
+        { provide: AuthService, useClass: FakeAuthService },
+        { provide: ShipmentsService, useClass: FakeShipmentsService },
+      ],
+    });
+    harness = await RouterTestingHarness.create();
+  });
+
+  async function openAs(email: string, url: string): Promise<HTMLElement> {
+    await TestBed.inject(AuthService).logout();
+    await harness.navigateByUrl('/login');
+    await TestBed.inject(AuthService).login(email, 'secret');
+    await harness.navigateByUrl(url);
+    return settle();
+  }
+
+  async function settle(): Promise<HTMLElement> {
+    await vi.waitFor(() => {
+      expect(harness.routeNativeElement?.textContent).not.toMatch(/Loading/);
+    });
+    await harness.fixture.whenStable();
+    return harness.routeNativeElement!;
+  }
+
+  const codes = (page: HTMLElement) =>
+    Array.from(page.querySelectorAll('.shipment-table tbody td:first-child')).map((cell) =>
+      cell.textContent!.trim(),
+    );
+
+  function set(page: HTMLElement, name: string, value: string): void {
+    const field = page.querySelector<HTMLInputElement | HTMLSelectElement>(
+      `[formControlName=${name}]`,
+    )!;
+    field.value = value;
+    field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input'));
+  }
+
+  it('lists the shipments newest first and filters them by status', async () => {
+    let page = await openAs('logistics@amason.com', '/app/shipments');
+    expect(codes(page)).toEqual(['AMS-100004', 'AMS-100003', 'AMS-100002', 'AMS-100001']);
+
+    const select = page.querySelector<HTMLSelectElement>('.status-filter select')!;
+    select.value = 'incident';
+    select.dispatchEvent(new Event('change'));
+
+    await vi.waitFor(() =>
+      expect(TestBed.inject(Router).url).toBe('/app/shipments?status=incident'),
+    );
+    page = await settle();
+    expect(codes(page)).toEqual(['AMS-100003']);
+  });
+
+  it('shows the price from the rate while the form is filled in', async () => {
+    const page = await openAs('logistics@amason.com', '/app/shipments/new');
+    const price = () => page.querySelector('.price')!.textContent!;
+    expect(price()).toContain('appears when you enter');
+
+    set(page, 'weight_kg', '1.2');
+    set(page, 'length_cm', '30');
+    set(page, 'width_cm', '20');
+    set(page, 'height_cm', '10');
+    await harness.fixture.whenStable();
+    expect(price()).toContain('Small parcel');
+    expect(price()).toContain('€4.90');
+
+    set(page, 'weight_kg', '50');
+    await harness.fixture.whenStable();
+    expect(price()).toContain('No rate takes');
+  });
+
+  it('registers a shipment and opens it', async () => {
+    const page = await openAs('logistics@amason.com', '/app/shipments/new');
+    // Bodegas Jerez, after the disabled placeholder and Ferretería López.
+    const customer = page.querySelector<HTMLSelectElement>('[formControlName=customer_id]')!;
+    customer.selectedIndex = 2;
+    customer.dispatchEvent(new Event('change'));
+    for (const [name, value] of Object.entries({
+      weight_kg: '1.2',
+      length_cm: '30',
+      width_cm: '20',
+      height_cm: '10',
+      sender_name: 'Bodegas Jerez',
+      sender_address: 'Calle Larga 12, Jerez',
+      recipient_name: 'Rosa Vega',
+      recipient_phone: '600 111 222',
+      recipient_address: 'Calle Feria 3',
+      recipient_postal_code: '41003',
+      recipient_city: 'Sevilla',
+    })) {
+      set(page, name, value);
+    }
+    page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/shipments/5?created=1'));
+    const detail = await settle();
+    expect(detail.querySelector('h1')!.textContent).toContain('AMS-100005');
+    expect(detail.textContent).toContain('Bodegas Jerez');
+    expect(detail.textContent).toContain('Shipment registered');
+  });
+
+  it('shows the status history of a shipment', async () => {
+    const page = await openAs('logistics@amason.com', '/app/shipments/3');
+
+    const history = Array.from(page.querySelectorAll('.history li')).map((item) =>
+      item.querySelector('strong')!.textContent!.trim(),
+    );
+    expect(history).toEqual(['Registered', 'Paid', 'Out for delivery', 'Incident']);
+    expect(page.querySelector('.history')!.textContent).toContain('Nobody at home.');
+    expect(page.querySelector('.history')!.textContent).toContain('South district');
+  });
+
+  it('prints a label with the QR code of the shipment', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const page = await openAs('logistics@amason.com', '/app/shipments/2/label');
+
+    const qr = page.querySelector<HTMLImageElement>('.shipping-label img')!;
+    expect(qr.src).toMatch(/^data:image\/svg\+xml/);
+    expect(qr.alt).toBe('QR code AMS-100002');
+    expect(page.querySelector('.shipping-label')!.textContent).toContain('Luis Pérez');
+
+    page.querySelector<HTMLButtonElement>('.no-print button')!.click();
+    expect(print).toHaveBeenCalledOnce();
+    print.mockRestore();
+  });
+
+  it('lets only logistics and administration register shipments', async () => {
+    const page = await openAs('sales@amason.com', '/app/shipments');
+    expect(page.textContent).not.toContain('New shipment');
+
+    await harness.navigateByUrl('/app/shipments/new');
+    expect(TestBed.inject(Router).url).toBe('/app');
+  });
+});

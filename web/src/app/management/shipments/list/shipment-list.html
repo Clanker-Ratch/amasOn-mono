@@ -1,0 +1,62 @@
+<header class="page-header">
+  <h1>Shipments</h1>
+  @if (canCreate) {
+    <a class="button" routerLink="new">New shipment</a>
+  }
+</header>
+
+<label class="status-filter">
+  Status
+  <select (change)="filter($any($event.target).value)">
+    <option value="" [selected]="!status()">All statuses</option>
+    @for (option of statuses; track option[0]) {
+      <option [value]="option[0]" [selected]="status() === option[0]">{{ option[1] }}</option>
+    }
+  </select>
+</label>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+} @else if (shipments(); as shipments) {
+  @if (shipments.length === 0) {
+    <p class="hint">No shipment has this status.</p>
+  } @else {
+    <table class="shipment-table">
+      <thead>
+        <tr>
+          <th scope="col">Tracking code</th>
+          <th scope="col">Customer</th>
+          <th scope="col">Recipient</th>
+          <th scope="col">Status</th>
+          <th scope="col">Registered</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (shipment of shipments; track shipment.id) {
+          <tr>
+            <td>
+              <a [routerLink]="[shipment.id]">{{ shipment.tracking_code }}</a>
+            </td>
+            <td>{{ shipment.customer.name }}</td>
+            <td>{{ shipment.recipient_name }}, {{ shipment.recipient_city }}</td>
+            <td>
+              <span
+                class="badge"
+                [class.delivered]="shipment.status === 'delivered'"
+                [class.incident]="shipment.status === 'incident' || shipment.status === 'cancelled'"
+                >{{ labels[shipment.status] }}</span
+              >
+            </td>
+            <td>
+              <time [attr.datetime]="shipment.created_at">{{
+                formatDate(shipment.created_at)
+              }}</time>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+} @else {
+  <p class="hint">Loading shipments…</p>
+}
