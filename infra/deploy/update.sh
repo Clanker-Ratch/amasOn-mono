@@ -43,10 +43,29 @@ jwt_secret=$(required_secret jwt-secret)
 # Optional: the simulator only runs when this secret exists.
 simulator_token=$(secret simulator-token 2> /dev/null || true)
 
-# sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without a domain. The
-# public IP is not in the instance metadata, so it is asked once and kept.
+# The public IP (reserved, so it does not change) is not in the instance
+# metadata, so it is asked once and kept.
 [ -s public-ip ] || curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]' > public-ip
-site_address="$(tr . - < public-ip).sslip.io"
+public_ip=$(cat public-ip)
+duckdns_token=$(secret duckdns-token 2> /dev/null || true)
+
+if [ -n "${DUCKDNS_SUBDOMAIN:-}" ] && [ -n "$duckdns_token" ]; then
+	# Point the DuckDNS name at this VM, once per IP. The URL holding the token
+	# goes through stdin (-K -), so it never shows up in the process list.
+	if [ "$(cat duckdns-ip 2> /dev/null)" != "$public_ip" ]; then
+		answer=$(printf 'url = "https://www.duckdns.org/update?domains=%s&token=%s&ip=%s"\n' \
+			"$DUCKDNS_SUBDOMAIN" "$duckdns_token" "$public_ip" | curl -fsS -K -)
+		if [ "$answer" != "OK" ]; then
+			echo "DuckDNS did not accept the update: check the subdomain and amason-$AMASON_ENV-duckdns-token" >&2
+			exit 1
+		fi
+		echo "$public_ip" > duckdns-ip
+	fi
+	site_address="$DUCKDNS_SUBDOMAIN.duckdns.org"
+else
+	# sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without any domain.
+	site_address="$(tr . - < public-ip).sslip.io"
+fi
 
 {
 	echo "IMAGE_PREFIX=$IMAGE_PREFIX"
