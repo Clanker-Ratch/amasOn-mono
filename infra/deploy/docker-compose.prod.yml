@@ -1,5 +1,5 @@
-# Runs one environment (dev or prod) on its VM. The deploy workflow copies
-# this folder to /opt/amason and writes .env and api.env next to it.
+# Runs one environment (dev or prod) on its VM. update.sh writes .env and
+# api.env next to it, with the secrets read from OCI Vault.
 # The database is not here: it is the shared MariaDB server (DATABASE_URL).
 
 name: amason
