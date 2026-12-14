@@ -1,0 +1,35 @@
+<header class="mail-header">
+  <h1>Mail</h1>
+  <a class="button" routerLink="new">New message</a>
+</header>
+
+@if (sent()) {
+  <p class="card success" role="status">Message sent.</p>
+}
+
+@if (error(); as message) {
+  <p class="error" role="alert">{{ message }}</p>
+} @else if (messages(); as messages) {
+  @if (messages.length === 0) {
+    <p class="hint">Your inbox is empty.</p>
+  } @else {
+    <ul class="inbox" aria-label="Inbox">
+      @for (message of messages; track message.id) {
+        <li>
+          <a [routerLink]="[message.id]" [class.unread]="!message.read">
+            <span>{{ message.from }}</span>
+            <span>
+              @if (!message.read) {
+                <span class="badge">New</span>
+              }
+              {{ message.subject }}
+            </span>
+            <time [attr.datetime]="message.sent_at">{{ formatSentAt(message.sent_at) }}</time>
+          </a>
+        </li>
+      }
+    </ul>
+  }
+} @else {
+  <p class="hint">Loading messages…</p>
+}

@@ -1,0 +1,22 @@
+<a routerLink="/app/mail">← Back to the inbox</a>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+} @else if (message(); as message) {
+  <article class="card">
+    <h1>{{ message.subject }}</h1>
+    <dl class="message-meta">
+      <dt>From</dt>
+      <dd>{{ message.from }}</dd>
+      <dt>To</dt>
+      <dd>{{ message.to.join(', ') }}</dd>
+      <dt>Sent</dt>
+      <dd>
+        <time [attr.datetime]="message.sent_at">{{ formatSentAt(message.sent_at) }}</time>
+      </dd>
+    </dl>
+    <p class="message-body">{{ message.body }}</p>
+  </article>
+} @else {
+  <p class="hint">Loading message…</p>
+}
