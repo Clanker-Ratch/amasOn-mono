@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-14
-- **Issue:** #121
+- **Issue:** #121, #123
 
 ## Context
 
@@ -15,19 +15,23 @@ Both environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.St
 - **No domain:** the hostname is `<ip-with-dashes>.sslip.io`, which resolves to the VM's IP, so Caddy can get a Let's Encrypt certificate.
 - **Free tier guard:** the shape is fixed in the code, and Terraform validation rejects sizes that add up to more than the Always Free limits.
 - **State:** in a private, versioned bucket, with Terraform's native `oci` backend (locking included).
-- **Secrets:** only in GitHub environments (`infra`, `dev`, `prod`). `prod` and `infra` need approval from the Scrum Master. The deploy writes them to files readable only by the VM user, never into the repository or the images.
+- **Pull-based deploy:** Actions builds the images and moves the `dev` or `prod` tag; it never connects to the VMs. Each VM checks its tag every 2 minutes and restarts what changed. Moving `prod` needs the Scrum Master's approval.
+- **Secrets:** the app secrets are typed in an OCI Vault (DEFAULT vault, software key, both Always Free) and never pass through GitHub. Each VM reads only its own environment's with its instance principal (dynamic group matched by a tag). GitHub only keeps the OCI API key of the Terraform user, in the `infra` environment, which needs approval.
 
 ## Alternatives considered
 
 - **Kubernetes (k3s on the same VMs).** Gives the same result for four containers per environment, with much more to learn and operate in four days.
 - **Other free tiers (Render, Fly.io, Railway, Azure for Students).** Too little memory, sleeping services, or accounts the team could not open. None offers two always-on ARM VMs with 12 GB.
 - **OCI Resource Manager instead of Actions.** Keeps state in OCI, but plans are run and reviewed in the OCI console, away from the PRs where the team works.
+- **Push-based deploy over SSH from Actions.** It was the first version, but it needs an SSH private key in GitHub.
 - **Building images on the VM.** Compiling Rust there takes long and competes with the running app; GHCR and native ARM runners are free for a public repository.
 
 ## Consequences
 
-- Deploying is a push to `dev` or a merge to `main`. Changing the infrastructure is a PR plus a manual run of the Infrastructure workflow.
+- Deploying is a push to `dev` or a merge to `main`; the VM is updated within about 2 minutes. Changing the infrastructure is a PR plus a manual run of the Infrastructure workflow.
+- The images in GHCR must be public, because the VMs pull them without credentials. The code is already public, and no secret is baked into an image.
+- Changing a secret is done in the OCI console; the VMs pick it up on their next check.
 - A1 capacity in a region can run out. Creating a VM can then fail with "Out of host capacity" until it is retried or another availability domain is used.
-- Each VM has an ephemeral public IP. It survives reboots but changes if Terraform recreates the VM, and then `DEPLOY_HOST` and the database team's allowlist must be updated.
+- Each VM has an ephemeral public IP. It survives reboots but changes if Terraform recreates the VM, and then the database team's allowlist must be updated.
 - NATS JetStream runs but nothing uses it yet: moving the event bus to it replaces ADR 0005 in its own ADR and issue. The same applies to storing documents in the buckets with presigned URLs; until then they stay in a Docker volume on the VM.
 - Data that only lives on the VM (documents volume, NATS streams) has no backup yet.
