@@ -48,20 +48,23 @@ variable "environments" {
     boot_volume_gb = number
   }))
   default = {
-    dev  = { ocpus = 2, memory_in_gbs = 12, boot_volume_gb = 50 }
-    prod = { ocpus = 2, memory_in_gbs = 12, boot_volume_gb = 50 }
+    # Together they use the whole Always Free A1 allowance (2 OCPU / 12 GB).
+    # The whole stack uses well under 1 GB of RAM per VM.
+    dev  = { ocpus = 1, memory_in_gbs = 6, boot_volume_gb = 50 }
+    prod = { ocpus = 1, memory_in_gbs = 6, boot_volume_gb = 50 }
   }
 
-  # Always Free limits for the tenancy: 4 A1 OCPUs, 24 GB of memory and
-  # 200 GB of block storage (boot volumes included). Going over is billed on
+  # Always Free limits for the tenancy: 2 A1 OCPUs and 12 GB of memory
+  # (halved by Oracle in 2026, it was 4 / 24) and 200 GB of block storage
+  # (boot volumes included). Going over is billed on
   # a Pay As You Go account, so the plan must fail instead.
   validation {
-    condition     = sum([for env in values(var.environments) : env.ocpus]) <= 4
-    error_message = "The A1 OCPUs of all environments must add up to 4 or fewer (Always Free)."
+    condition     = sum([for env in values(var.environments) : env.ocpus]) <= 2
+    error_message = "The A1 OCPUs of all environments must add up to 2 or fewer (Always Free)."
   }
   validation {
-    condition     = sum([for env in values(var.environments) : env.memory_in_gbs]) <= 24
-    error_message = "The memory of all environments must add up to 24 GB or less (Always Free)."
+    condition     = sum([for env in values(var.environments) : env.memory_in_gbs]) <= 12
+    error_message = "The memory of all environments must add up to 12 GB or less (Always Free)."
   }
   validation {
     condition     = sum([for env in values(var.environments) : env.boot_volume_gb]) <= 200

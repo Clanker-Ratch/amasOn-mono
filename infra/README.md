@@ -4,8 +4,8 @@ Two environments on Oracle Cloud Always Free (see [ADR 0006](../docs/adr/0006-de
 
 | Environment | Branch | Image tag | VM | Bucket |
 |---|---|---|---|---|
-| dev | `dev` | `dev` | `amason-dev`, A1 2 OCPU / 12 GB | `amason-dev-documents` |
-| prod | `main` | `prod` | `amason-prod`, A1 2 OCPU / 12 GB | `amason-prod-documents` |
+| dev | `dev` | `dev` | `amason-dev`, A1 1 OCPU / 6 GB | `amason-dev-documents` |
+| prod | `main` | `prod` | `amason-prod`, A1 1 OCPU / 6 GB | `amason-prod-documents` |
 
 - `terraform/`: network, VMs, buckets, vault. Applied by the **Infrastructure** workflow.
 - `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh`), shipped as the `deploy` image.
@@ -55,7 +55,7 @@ After the first Deploy run, make the four packages public (*Packages > amason-mo
 2. Run it again with `apply`. The run summary lists each VM's IP and hostname. A first apply can fail with "tag not found" while the new tag propagates: run it again a minute later.
 3. Send the IPs to the database team so they allow the connections.
 
-Sizes stay within Always Free: Terraform rejects a plan that adds up to more than 4 OCPUs, 24 GB of memory or 200 GB of disk. If OCI answers "Out of host capacity", run it again later, or set `availability_domain_index`.
+Sizes stay within Always Free: Terraform rejects a plan that adds up to more than 2 OCPUs, 12 GB of memory or 200 GB of disk. If OCI answers "Out of host capacity", run it again later, or set `availability_domain_index`.
 
 ## App secrets (OCI Vault)
 

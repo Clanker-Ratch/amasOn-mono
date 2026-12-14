@@ -1,5 +1,5 @@
 locals {
-  # The only Always Free shape that fits 2 OCPU / 12 GB per VM. Fixed here on
+  # The only Always Free shape with several GB of memory per VM. Fixed here on
   # purpose: it must not become a variable that someone changes to a paid one.
   shape = "VM.Standard.A1.Flex"
 }
