@@ -1,6 +1,8 @@
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::{env, io, time::Duration};
 
+use api::events::{InMemoryEventLog, spawn_recorder};
 use api::{AppState, app};
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tokio::net::TcpListener;
@@ -48,7 +50,11 @@ async fn main() -> ExitCode {
     };
     println!("API listening on {addr}");
 
-    match axum::serve(listener, app(AppState::new(token, database))).await {
+    let state = AppState::new(token, database);
+    // Kept in memory until the event table exists (EVT-02).
+    spawn_recorder(&state.events, Arc::new(InMemoryEventLog::default()));
+
+    match axum::serve(listener, app(state)).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("API stopped: {error}");

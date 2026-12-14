@@ -84,6 +84,7 @@ amason/
 │   │   └── src/
 │   │       ├── main.rs     # start-up, config, router
 │   │       ├── error.rs    # AppError → HTTP response
+│   │       ├── events/     # event bus and event recorder (ADR 0005)
 │   │       ├── auth/       # login, JWT, user and permission extractor
 │   │       ├── auditoria/  # audit log
 │   │       ├── correo/     # mail
@@ -106,7 +107,7 @@ Every backend module follows the same four layers, in separate files:
 3.  `servicio.rs`: business rules (for example, that an invoice groups delivery notes from the same customer) and writes to the audit log.
 4.  `repo.rs`: SQLx queries. It is the only place that touches the database.
 
-The shared Axum state (`AppState`) holds the connection pool, the configuration and a `tokio::sync::broadcast` channel for real-time tracking. The first prototype only needs the `auth`, `correo` and `envios` modules; the rest are created when their sprint arrives.
+The shared Axum state (`AppState`) holds the connection pool, the configuration, a `tokio::sync::broadcast` channel for real-time tracking and the domain event bus (see [Domain events](#domain-events)). The first prototype only needs the `auth`, `correo` and `envios` modules; the rest are created when their sprint arrives.
 
 ## Data model
 
@@ -146,6 +147,7 @@ What the database team must deliver: a PostgreSQL creation script loaded into th
 | entrega (delivery)                           | shipment, signature (image), ID number, name, date, location                                                                                                            | 1–1 with a delivered shipment                                |
 | alerta (alert)                               | type (low stock, unpaid, deviation, invalid ID, cancellation, breakdown, stopped vehicle, upcoming service), entity, read                                               | addressed to a role                                          |
 | configuracion (configuration)                | key, value                                                                                                                                                              | thresholds, default terms, opening hours                     |
+| event (event log)                            | type, data (JSON), actor, date                                                                                                                                          | inserts only; written by the event recorder (ADR 0005)       |
 
 The `servicio` (service) type of `usuario` is for accounts that are not people, such as the simulator. It does not log in with a password.
 
@@ -192,6 +194,40 @@ When any WebSocket opens, the client's first message is a JSON text with its tok
 If the app loses its connection, it stores positions and deliveries locally and sends them when it reconnects, with the original time in the same format.
 
 **Simulator token.** The simulator uses a service account (`usuario` of type `servicio`) with a role that only has the permission to send positions. The backend issues its token, which is stored in `SIMULATOR_TOKEN`. What it sends is recorded in the audit log under that account, and if the token leaks it is enough to deactivate the account.
+
+## Domain events
+
+Modules talk to each other through domain events on the API's in-process bus ([ADR 0005](adr/0005-domain-event-bus.md)). A module publishes an event once something has happened, any module subscribes to the events it needs, and a recorder keeps every event in the event log (the `event` table). Events are defined once in `domain::events`. Vehicle positions are not events: they keep their own channel ([ADR 0003](adr/0003-position-websocket-protocol.md)).
+
+Every event has this shape, with the date format above:
+
+```json
+{
+  "type": "shipment.status_changed",
+  "data": {"shipment_id": 42, "from": "in_warehouse", "to": "out_for_delivery"},
+  "actor": "logistics@amason.com",
+  "occurred_at": "2026-12-14T11:45:00+01:00"
+}
+```
+
+`actor` is the email of the user or service account that caused the event, or `null` when the system acts on its own. Ids are the database ids of the records involved.
+
+| Type                      | Data                                                                                                 | Published by                    | Listened to by                                                              |
+|---------------------------|------------------------------------------------------------------------------------------------------|---------------------------------|-----------------------------------------------------------------------------|
+| `user.logged_in`          | none                                                                                                 | login (USR-01)                  | event log                                                                   |
+| `user.login_failed`       | `email`                                                                                              | login (USR-01)                  | event log                                                                   |
+| `message.sent`            | `message_id`, `from`, `to`                                                                           | mail (COM-01, COM-03)           | event log                                                                   |
+| `document.downloaded`     | `document_id`                                                                                        | documents (DOC-01)              | event log                                                                   |
+| `shipment.registered`     | `shipment_id`, `tracking_code`                                                                       | shipments (ENV-01)              | event log                                                                   |
+| `shipment.status_changed` | `shipment_id`, `from`, `to` (values of the shipment `status` column)                                 | shipments (ENV-02)              | event log, logistics panel (`/ws/tracking`)                                 |
+| `shipment.cancelled`      | `shipment_id`, `during_delivery`                                                                     | shipments (ENV-02)              | event log, routes (remove the stop), driver PWA (`/ws/driver`, APP-04)      |
+| `route.confirmed`         | `route_id`, `vehicle`, `driver`                                                                      | routes (RUT-02)                 | event log, driver PWA                                                       |
+| `vehicle.deviated`        | `vehicle`, `route_id`, `distance_m`                                                                  | tracking (TRK-02)               | event log, logistics panel                                                  |
+| `vehicle.broke_down`      | `vehicle`, `route_id`, `lat`, `lon`, `origin` (`app_button`, `automatic_detection` or `manager`)     | fleet incidents (FLT-03)        | event log, automatic rescue (FLT-04), logistics panel                       |
+| `route.rescued`           | `route_id`, `rescue_route_id`, `rescue_vehicle`, `stops_moved`                                       | automatic rescue (FLT-04)       | event log, logistics panel, the rescue driver's PWA                         |
+| `delivery.completed`      | `shipment_id`                                                                                        | deliveries (APP-03)             | event log, shipments (status to `delivered`)                                |
+
+A new event is added to this table and to `domain::events` in the same PR.
 
 ## Security, permissions and audit
 
