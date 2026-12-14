@@ -44,7 +44,10 @@ export class Login {
   }
 }
 
-/** Only management pages: the query parameter must not send users elsewhere. */
+/**
+ * Only management pages or the driver app: the query parameter must not send
+ * users elsewhere.
+ */
 function safeReturnUrl(url: string | undefined): string {
-  return url && /^\/app(\/|$|\?)/.test(url) ? url : '/app';
+  return url && /^\/(app|driver)(\/|$|\?)/.test(url) ? url : '/app';
 }

@@ -52,6 +52,24 @@ describe('App routes', () => {
     expect(harness.routeNativeElement?.textContent).toContain('Live map');
   });
 
+  it('sends a driver without a session to the login page and back to the driver app', async () => {
+    const harness = await RouterTestingHarness.create();
+
+    await harness.navigateByUrl('/driver');
+
+    expect(TestBed.inject(Router).url).toBe('/login?returnUrl=%2Fdriver');
+  });
+
+  it('opens the driver app for a logged-in employee', async () => {
+    await TestBed.inject(AuthService).login('delivery@amason.com', 'secret');
+    const harness = await RouterTestingHarness.create();
+
+    await harness.navigateByUrl('/driver');
+
+    expect(TestBed.inject(Router).url).toBe('/driver');
+    expect(harness.routeNativeElement?.textContent).toContain("Today's route");
+  });
+
   it('keeps the client preview public', async () => {
     const harness = await RouterTestingHarness.create();
 

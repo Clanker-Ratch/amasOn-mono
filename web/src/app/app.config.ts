@@ -1,5 +1,6 @@
-import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+import { ApplicationConfig, isDevMode, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { provideServiceWorker } from '@angular/service-worker';
 import { routes } from './app.routes';
 import { AuthService } from './auth/auth.service';
 import { FakeAuthService } from './auth/fake-auth.service';
@@ -14,5 +15,11 @@ export const appConfig: ApplicationConfig = {
     { provide: AuthService, useClass: FakeAuthService },
     // TODO(#17): switch to the API implementation when the mail API is merged.
     { provide: MailService, useClass: FakeMailService },
+    // Makes the web installable as the driver app (APP-01). Off with `npm start`,
+    // so the dev server always serves fresh files instead of a cached copy.
+    provideServiceWorker('ngsw-worker.js', {
+      enabled: !isDevMode(),
+      registrationStrategy: 'registerWhenStable:30000',
+    }),
   ],
 };
