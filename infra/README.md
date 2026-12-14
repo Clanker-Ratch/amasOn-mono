@@ -9,6 +9,7 @@ Two environments on Oracle Cloud Always Free (see [ADR 0006](../docs/adr/0006-de
 
 - `terraform/`: network, VMs, buckets, vault. Applied by the **Infrastructure** workflow.
 - `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh`), shipped as the `deploy` image.
+- `gcp/`: dev on one Google Cloud VM while Oracle has no A1 capacity (see [gcp/README.md](gcp/README.md)).
 
 Nothing needs to be installed locally: Terraform runs in GitHub Actions, and the VMs update themselves.
 

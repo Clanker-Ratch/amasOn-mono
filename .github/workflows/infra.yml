@@ -5,11 +5,17 @@ on:
   pull_request:
     paths:
       - "infra/terraform/**"
+      - "infra/gcp/**"
       - ".github/workflows/infra.yml"
-  # plan or apply on Oracle Cloud, by hand. The "infra" environment holds the
-  # OCI credentials and asks for approval before the job starts.
+  # plan or apply, by hand. The "infra" environment holds the credentials and
+  # asks for approval before the job starts.
   workflow_dispatch:
     inputs:
+      cloud:
+        description: "oracle runs infra/terraform; gcp runs infra/gcp (dev only)"
+        type: choice
+        options: [oracle, gcp]
+        default: oracle
       action:
         description: "plan only shows the changes; apply makes them"
         type: choice
@@ -20,8 +26,10 @@ permissions:
   contents: read
 
 # Terraform also locks the state, but two runs queued in Actions are clearer.
+# One queue per cloud: a long Oracle apply (capacity retries) does not hold
+# back GCP.
 concurrency:
-  group: infra
+  group: infra-${{ inputs.cloud || 'checks' }}
   cancel-in-progress: false
 
 env:
@@ -54,9 +62,19 @@ jobs:
           terraform init -backend=false -input=false
           terraform validate
 
+      - name: Check formatting (GCP)
+        working-directory: infra/gcp
+        run: terraform fmt -check -recursive
+
+      - name: Validate (GCP)
+        working-directory: infra/gcp
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
   terraform:
     name: Terraform ${{ inputs.action }}
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.cloud == 'oracle'
     runs-on: ubuntu-latest
     environment: infra
     # Room for the capacity retries of "Apply" (GitHub stops jobs at 6 hours).
@@ -144,5 +162,63 @@ jobs:
             echo '```json'
             terraform output -json public_ips
             terraform output -json hostnames
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  gcp:
+    name: Terraform ${{ inputs.action }} (GCP)
+    if: github.event_name == 'workflow_dispatch' && inputs.cloud == 'gcp'
+    runs-on: ubuntu-latest
+    environment: infra
+    timeout-minutes: 30
+    # Workload Identity Federation: GitHub's OIDC token is exchanged for a
+    # short-lived GCP token, so no key is stored anywhere.
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/gcp
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to GCP
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/${{ vars.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/amason-mono
+          service_account: amason-terraform@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Init
+        run: terraform init -input=false -backend-config="bucket=$TF_VAR_project_id-tfstate"
+
+      - name: Plan
+        run: terraform plan -input=false -out=tfplan
+
+      - name: Apply
+        if: inputs.action == 'apply'
+        run: terraform apply -input=false -auto-approve tfplan
+
+      - name: Show the host
+        if: inputs.action == 'apply'
+        run: |
+          {
+            echo "## dev on GCP"
+            echo
+            echo "Send the IP to the database team so they allow the connections."
+            echo
+            echo '```json'
+            terraform output -json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
