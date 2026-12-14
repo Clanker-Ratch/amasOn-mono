@@ -9,6 +9,7 @@ mod login;
 pub mod mail;
 pub mod state;
 pub mod tracking;
+mod users;
 
 use axum::Router;
 
@@ -21,5 +22,6 @@ pub fn app(state: AppState) -> Router {
         .merge(tracking::routes())
         .merge(login::routes())
         .merge(mail::routes())
+        .merge(users::routes())
         .with_state(state)
 }

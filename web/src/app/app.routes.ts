@@ -15,6 +15,14 @@ export const routes: Routes = [
     loadChildren: () => import('./management/management.routes').then((m) => m.managementRoutes),
   },
   {
+    // Driver app (APP-01), the page the installed PWA opens. For now any
+    // logged-in employee can open it.
+    path: 'driver',
+    title: "Today's route · amasOn",
+    canActivate: [authGuard],
+    loadComponent: () => import('./driver/driver-home').then((m) => m.DriverHome),
+  },
+  {
     // Client preview (WEB-00): public sample pages.
     path: 'preview',
     loadChildren: () => import('./preview/preview.routes').then((m) => m.previewRoutes),
