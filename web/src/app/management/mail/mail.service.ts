@@ -14,6 +14,13 @@ export abstract class MailService {
 
   abstract send(message: NewMessage): Promise<void>;
 
+  /**
+   * Sends an email outside the company (COM-03), only to approved trusted
+   * contacts. Rejects with `RecipientNotApprovedError` when one is not
+   * approved, as the API answers 409. The message stays in the sent folder.
+   */
+  abstract sendExternal(message: NewMessage): Promise<void>;
+
   /** Addresses the user can write to, without their own. */
   abstract colleagues(): Promise<string[]>;
 }
@@ -47,6 +54,14 @@ export class MessageNotFoundError extends Error {
   constructor() {
     super('This message does not exist.');
     this.name = 'MessageNotFoundError';
+  }
+}
+
+/** The API answered 409: some recipients are not approved contacts. */
+export class RecipientNotApprovedError extends Error {
+  constructor(readonly recipients: readonly string[]) {
+    super(`Not approved contacts: ${recipients.join(', ')}.`);
+    this.name = 'RecipientNotApprovedError';
   }
 }
 

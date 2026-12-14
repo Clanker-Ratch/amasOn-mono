@@ -1,30 +1,83 @@
 //! Internal mail API (COM-01), driven through the router as a client would.
 
-use api::auth::DEV_USER_HEADER;
-use api::jwt::Jwt;
+use api::jwt::Purpose;
 use api::{AppState, app};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use sqlx::mysql::MySqlPoolOptions;
+use std::collections::HashMap;
+
 use tower::ServiceExt;
 
 const SALES: &str = "sales@amason.com";
 const LOGISTICS: &str = "logistics@amason.com";
 const ACCOUNTING: &str = "accounting@amason.com";
 
-fn router() -> Router {
-    // Mail does not touch the database yet; the pool never connects.
-    let database = MySqlPoolOptions::new()
-        .connect_lazy("mysql://test:test@127.0.0.1:1/test")
+struct MailFixture {
+    router: Router,
+    tokens: HashMap<&'static str, String>,
+}
+
+impl MailFixture {
+    fn fresh(&self, state: &AppState) -> Self {
+        Self {
+            router: app(AppState::new(state.jwt.clone(), state.database.clone())),
+            tokens: self.tokens.clone(),
+        }
+    }
+}
+
+pub(super) async fn check(state: &AppState, password_hash: &str) {
+    for (id, email) in [(10, SALES), (11, LOGISTICS), (12, ACCOUNTING)] {
+        sqlx::query(
+            "INSERT INTO DEV_app_user (id, email, password_hash, type, active, updated_at)
+                     VALUES (?, ?, ?, 'employee', 1, UTC_TIMESTAMP())",
+        )
+        .bind(id)
+        .bind(email)
+        .bind(password_hash)
+        .execute(&state.database)
+        .await
         .unwrap();
-    app(AppState::new(Jwt::new(&[5; 32]).unwrap(), database))
+    }
+
+    let router = app(state.clone());
+    let mut tokens = HashMap::new();
+    for email in [SALES, LOGISTICS, ACCOUNTING] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"email": email, "password": "correct password"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        tokens.insert(email, body["access_token"].as_str().unwrap().to_owned());
+    }
+    let fixture = MailFixture { router, tokens };
+    sends_a_message_to_several_colleagues(fixture.fresh(state)).await;
+    inbox_and_sent_folders_hold_the_right_messages(fixture.fresh(state)).await;
+    folders_list_the_newest_message_first(fixture.fresh(state)).await;
+    a_recipient_marks_a_message_as_read_and_unread(fixture.fresh(state)).await;
+    opening_a_message_does_not_mark_it_read(fixture.fresh(state)).await;
+    an_employee_never_sees_other_peoples_messages(fixture.fresh(state)).await;
+    only_a_recipient_can_mark_a_message_read(fixture.fresh(state)).await;
+    rejects_callers_who_are_not_known_employees(fixture.fresh(state)).await;
+    rejects_invalid_messages_with_the_common_error_format(fixture.fresh(state)).await;
+    checks_token_purpose_and_keeps_mail_with_its_account(state, fixture.fresh(state)).await;
 }
 
 async fn call(
-    router: &Router,
+    router: &MailFixture,
     method: Method,
     uri: &str,
     user: Option<&str>,
@@ -32,7 +85,11 @@ async fn call(
 ) -> (StatusCode, Value) {
     let mut request = Request::builder().method(method).uri(uri);
     if let Some(user) = user {
-        request = request.header(DEV_USER_HEADER, user);
+        let token = router
+            .tokens
+            .get(user)
+            .map_or("invalid-token", String::as_str);
+        request = request.header("authorization", format!("Bearer {token}"));
     }
     let request = match body {
         Some(body) => request
@@ -42,7 +99,7 @@ async fn call(
     }
     .unwrap();
 
-    let response = router.clone().oneshot(request).await.unwrap();
+    let response = router.router.clone().oneshot(request).await.unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let json = if bytes.is_empty() {
@@ -53,7 +110,7 @@ async fn call(
     (status, json)
 }
 
-async fn send(router: &Router, from: &str, to: &[&str], subject: &str) -> Value {
+async fn send(router: &MailFixture, from: &str, to: &[&str], subject: &str) -> Value {
     let (status, message) = call(
         router,
         Method::POST,
@@ -66,10 +123,7 @@ async fn send(router: &Router, from: &str, to: &[&str], subject: &str) -> Value 
     message
 }
 
-#[tokio::test]
-async fn sends_a_message_to_several_colleagues() {
-    let router = router();
-
+async fn sends_a_message_to_several_colleagues(router: MailFixture) {
     let message = send(&router, SALES, &[LOGISTICS, ACCOUNTING], "Stock check").await;
 
     assert_eq!(message["from"], SALES);
@@ -101,9 +155,7 @@ async fn sends_a_message_to_several_colleagues() {
     }
 }
 
-#[tokio::test]
-async fn inbox_and_sent_folders_hold_the_right_messages() {
-    let router = router();
+async fn inbox_and_sent_folders_hold_the_right_messages(router: MailFixture) {
     let first = send(&router, SALES, &[LOGISTICS], "First").await;
     let reply = send(&router, LOGISTICS, &[SALES], "Reply").await;
 
@@ -130,9 +182,7 @@ async fn inbox_and_sent_folders_hold_the_right_messages() {
     assert_eq!(sent[0]["id"], first["id"]);
 }
 
-#[tokio::test]
-async fn folders_list_the_newest_message_first() {
-    let router = router();
+async fn folders_list_the_newest_message_first(router: MailFixture) {
     send(&router, SALES, &[LOGISTICS], "Older").await;
     send(&router, SALES, &[LOGISTICS], "Newer").await;
 
@@ -149,9 +199,7 @@ async fn folders_list_the_newest_message_first() {
     assert_eq!(inbox[1]["subject"], "Older");
 }
 
-#[tokio::test]
-async fn a_recipient_marks_a_message_as_read_and_unread() {
-    let router = router();
+async fn a_recipient_marks_a_message_as_read_and_unread(router: MailFixture) {
     let message = send(&router, SALES, &[LOGISTICS, ACCOUNTING], "Read me").await;
     let uri = format!("/api/v1/messages/{}", message["id"]);
 
@@ -181,9 +229,7 @@ async fn a_recipient_marks_a_message_as_read_and_unread() {
     assert_eq!(unread["read"], false);
 }
 
-#[tokio::test]
-async fn opening_a_message_does_not_mark_it_read() {
-    let router = router();
+async fn opening_a_message_does_not_mark_it_read(router: MailFixture) {
     let message = send(&router, SALES, &[LOGISTICS], "Open me").await;
     let uri = format!("/api/v1/messages/{}", message["id"]);
 
@@ -194,9 +240,7 @@ async fn opening_a_message_does_not_mark_it_read() {
     assert_eq!(opened["read"], false);
 }
 
-#[tokio::test]
-async fn an_employee_never_sees_other_peoples_messages() {
-    let router = router();
+async fn an_employee_never_sees_other_peoples_messages(router: MailFixture) {
     let message = send(&router, SALES, &[LOGISTICS], "Private").await;
     let uri = format!("/api/v1/messages/{}", message["id"]);
 
@@ -243,9 +287,7 @@ async fn an_employee_never_sees_other_peoples_messages() {
     assert_eq!(get_body, missing_body);
 }
 
-#[tokio::test]
-async fn only_a_recipient_can_mark_a_message_read() {
-    let router = router();
+async fn only_a_recipient_can_mark_a_message_read(router: MailFixture) {
     let message = send(&router, SALES, &[LOGISTICS], "Mine to read").await;
     let uri = format!("/api/v1/messages/{}", message["id"]);
 
@@ -262,10 +304,7 @@ async fn only_a_recipient_can_mark_a_message_read() {
     assert_eq!(error["code"], "NOT_A_RECIPIENT");
 }
 
-#[tokio::test]
-async fn rejects_callers_who_are_not_known_employees() {
-    let router = router();
-
+async fn rejects_callers_who_are_not_known_employees(router: MailFixture) {
     let (missing, error) = call(&router, Method::GET, "/api/v1/messages", None, None).await;
     let (unknown, _) = call(
         &router,
@@ -281,9 +320,7 @@ async fn rejects_callers_who_are_not_known_employees() {
     assert_eq!(error["code"], "UNAUTHENTICATED");
 }
 
-#[tokio::test]
-async fn rejects_invalid_messages_with_the_common_error_format() {
-    let router = router();
+async fn rejects_invalid_messages_with_the_common_error_format(router: MailFixture) {
     let post = |body: Value| {
         call(
             &router,
@@ -333,4 +370,58 @@ async fn rejects_invalid_messages_with_the_common_error_format() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+async fn checks_token_purpose_and_keeps_mail_with_its_account(
+    state: &AppState,
+    mut fixture: MailFixture,
+) {
+    let old_mail = send(&fixture, SALES, &[LOGISTICS], "Stays with account").await;
+    let uri = format!("/api/v1/messages/{}", old_mail["id"]);
+    let original = fixture.tokens[LOGISTICS].clone();
+
+    for purpose in [Purpose::Refresh, Purpose::Simulator] {
+        fixture
+            .tokens
+            .insert(LOGISTICS, state.jwt.issue(11, purpose).unwrap());
+        let (status, error) = call(&fixture, Method::GET, &uri, Some(LOGISTICS), None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(error["code"], "UNAUTHENTICATED");
+    }
+    let response = fixture
+        .router
+        .clone()
+        .oneshot(
+            Request::get(&uri)
+                .header("x-user-email", LOGISTICS)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    sqlx::query("UPDATE DEV_app_user SET email = 'renamed@amason.com' WHERE id = 11")
+        .execute(&state.database)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE DEV_app_user SET email = ? WHERE id = 12")
+        .bind(LOGISTICS)
+        .execute(&state.database)
+        .await
+        .unwrap();
+
+    fixture.tokens.insert(LOGISTICS, original);
+    assert_eq!(
+        call(&fixture, Method::GET, &uri, Some(LOGISTICS), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&fixture, Method::GET, &uri, Some(ACCOUNTING), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
 }

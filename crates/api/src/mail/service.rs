@@ -1,22 +1,21 @@
-use std::sync::Arc;
-
 use chrono::Utc;
 use domain::mail::{Folder, Message, MessageSummary, NewMessage};
+use sqlx::MySqlPool;
 
-use super::repo::{MessageRepo, StoredMessage};
-use crate::auth::{CurrentUser, UserDirectory};
+use super::repo::{MessageRepo, Recipient, StoredMessage};
+use crate::auth::CurrentUser;
 use crate::error::AppError;
 
 /// Rules of internal mail. The main one: an employee only ever sees
 /// messages they sent or received.
 pub struct MailService<R> {
     repo: R,
-    users: Arc<UserDirectory>,
+    database: MySqlPool,
 }
 
 impl<R: MessageRepo> MailService<R> {
-    pub fn new(repo: R, users: Arc<UserDirectory>) -> Self {
-        Self { repo, users }
+    pub fn new(repo: R, database: MySqlPool) -> Self {
+        Self { repo, database }
     }
 
     pub async fn send(&self, user: &CurrentUser, message: NewMessage) -> Result<Message, AppError> {
@@ -26,13 +25,29 @@ impl<R: MessageRepo> MailService<R> {
                 code: "INVALID_MESSAGE",
                 message: error.to_string(),
             })?;
-        if let Some(unknown) = message.to.iter().find(|email| !self.users.contains(email)) {
-            return Err(AppError::Unprocessable {
+        let mut recipients = Vec::with_capacity(message.to.len());
+        for email in &message.to {
+            let user_id = sqlx::query_scalar(
+                "SELECT id FROM DEV_app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin')",
+            )
+            .bind(email)
+            .fetch_optional(&self.database)
+            .await
+            .map_err(|_| AppError::Internal("Mail recipient lookup failed".into()))?
+            .ok_or_else(|| AppError::Unprocessable {
                 code: "UNKNOWN_RECIPIENT",
-                message: format!("{unknown} is not an employee"),
+                message: format!("{email} is not an employee"),
+            })?;
+            recipients.push(Recipient {
+                user_id,
+                email: email.clone(),
+                read_at: None,
             });
         }
-        let stored = self.repo.insert(&user.email, message, Utc::now()).await?;
+        let stored = self
+            .repo
+            .insert(user, recipients, message, Utc::now())
+            .await?;
         Ok(view(&stored, user))
     }
 
@@ -41,7 +56,7 @@ impl<R: MessageRepo> MailService<R> {
         user: &CurrentUser,
         folder: Folder,
     ) -> Result<Vec<MessageSummary>, AppError> {
-        let messages = self.repo.list(&user.email, folder).await?;
+        let messages = self.repo.list(user.id, folder).await?;
         Ok(messages
             .iter()
             .map(|message| view(message, user).summary)
@@ -71,7 +86,7 @@ impl<R: MessageRepo> MailService<R> {
             });
         }
         let read_at = read.then(Utc::now);
-        match self.repo.set_read_at(id, &user.email, read_at).await? {
+        match self.repo.set_read_at(id, user.id, read_at).await? {
             Some(message) => Ok(view(&message, user)),
             None => Err(AppError::NotFound("message")),
         }
@@ -79,7 +94,7 @@ impl<R: MessageRepo> MailService<R> {
 }
 
 fn is_participant(message: &StoredMessage, user: &CurrentUser) -> bool {
-    message.from == user.email || message.to.iter().any(|to| to.email == user.email)
+    message.sender_id == user.id || message.to.iter().any(|to| to.user_id == user.id)
 }
 
 /// The message as `user` sees it: `read` is their own read state.
@@ -87,7 +102,7 @@ fn view(message: &StoredMessage, user: &CurrentUser) -> Message {
     let read = message
         .to
         .iter()
-        .find(|to| to.email == user.email)
+        .find(|to| to.user_id == user.id)
         .map(|to| to.read_at.is_some());
     Message {
         summary: MessageSummary {

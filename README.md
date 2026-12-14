@@ -26,8 +26,8 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-The tests that need MariaDB are marked `#[ignore]`. CI runs the login tests against a
-disposable MariaDB container. To run the login tests locally, start an empty database
+The login and internal-mail integration tests are marked `#[ignore]`. CI runs
+them against a disposable MariaDB container. To run them locally, start an empty database
 named `amason_auth_test` (never the shared server) and run, in PowerShell:
 
 ```text
