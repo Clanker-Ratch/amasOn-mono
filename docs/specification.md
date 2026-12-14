@@ -281,7 +281,7 @@ Permissions are always checked in the backend, never only in the interface. Ever
 
 Every external integration sits behind a Rust trait with two implementations: the real one and a fake one for development and tests. This way the team works without depending on external services.
 
-**Corporate mail.** Internal mail never leaves the system: it is the `message` table, with addresses such as name@amason.com. External mail is sent over SMTP with `lettre`, only if the recipient is approved in `trusted_contact`. If not, the API returns 409. In development, SMTP points to Mailpit, which captures emails and shows them in a web page without sending them. Receiving external email (IMAP) is left for a later phase. Until then, requests for new contacts come in through a form on the public web.
+**Corporate mail.** Internal mail never leaves the system: it is the `message` table, with addresses such as name@amason.com. External mail is sent over SMTP with `lettre`, only if the recipient is approved in `trusted_contact`. If not, the API returns 409. In development, SMTP points to Mailpit, which captures emails and shows them in a web page without sending them. Receiving external email in the corporate mailbox is required by the client (sprint 1 review, December 14). How it is received is **still to be decided**. Until then, requests for new contacts come in through a form on the public web.
 
 **Payments with Redsys.** The Redsys test environment (sandbox) is used for the whole project. The backend creates the payment request, signs it with HMAC-SHA256 (key derived with 3DES from the order number, as Redsys requires) and redirects to the POS. Redsys confirms the payment by calling `/payments/redsys/notification`. The backend verifies the signature before marking the payment as collected. It is used to pay for shipments, returns and the payment links of pending invoices.
 
@@ -347,7 +347,7 @@ The API, the web and the supporting services fit on a single small server with D
 
 ## Implementation plan and risks
 
-Three two-day sprints, 5 people, with the final delivery on December 18, 2026. Product Owner: Carlosmr-10. Scrum Master: Tore. The whole team develops. The full backlog is on GitHub, split by milestones.
+Three two-day sprints, 5 people, with the final delivery on December 18, 2026. Product Owner: Tore (7or3h). Scrum Master: jgargal98. The whole team develops. The full backlog is on GitHub, split by milestones.
 
 | Sprint | Dates              | Goal                                                                                                                                                                                                                                                  |
 |--------|--------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
