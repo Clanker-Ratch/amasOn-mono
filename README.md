@@ -16,6 +16,23 @@ infra/             Deployment and local services (Docker, ERP configuration)
 docs/              Documentation and architecture decisions (docs/adr/)
 ```
 
+## Start the demo
+
+On Windows, from the repository root:
+
+```text
+./scripts/start-demo.ps1
+```
+
+It installs what is missing (Node.js and Rust with winget, the web packages
+with `npm ci` when the lockfile changed, Mailpit with Docker when Docker is
+running) and opens one window per part: the web on http://localhost:4200
+always, and the API and the fleet simulator when `.env` exists and
+`SIMULATOR_TOKEN` is set in the shell. Rust on Windows also needs the
+"Desktop development with C++" workload of Visual Studio Build Tools. Use `-WebOnly` to start only the web,
+which is enough for the screens that use sample data. Close a window to stop
+that part.
+
 ## Start the Rust workspace
 
 Install a stable Rust toolchain with Cargo that supports Rust 2024. From the
