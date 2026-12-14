@@ -1,0 +1,158 @@
+use axum::{
+    Json, Router,
+    extract::{Query, State, rejection::QueryRejection},
+    routing::get,
+};
+use chrono::{DateTime, NaiveDateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::{MySql, Transaction};
+
+use crate::{AppState, auth::EmployeeAccess, error::AppError};
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new().route("/api/v1/audit-log", get(list))
+}
+
+/// Keep the audit insert in the same transaction as the domain operation.
+pub(crate) async fn record(
+    tx: &mut Transaction<'_, MySql>,
+    actor: i32,
+    action: &str,
+    entity: &str,
+    id: i32,
+    before: Option<Value>,
+    after: Option<Value>,
+) -> Result<(), AppError> {
+    sqlx::query("INSERT INTO DEV_audit_log (user_id, action, entity, entity_id, data_before, data_after, occurred_at)
+                 VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))")
+        .bind(actor)
+        .bind(action)
+        .bind(entity)
+        .bind(i64::from(id))
+        .bind(before.map(|value| value.to_string()))
+        .bind(after.map(|value| value.to_string()))
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Filters {
+    user: Option<i32>,
+    entity: Option<String>,
+    from: Option<String>,
+    before: Option<String>,
+    limit: Option<u16>,
+    offset: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct Entry {
+    id: i64,
+    user_id: i32,
+    action: String,
+    entity: String,
+    entity_id: Option<i64>,
+    #[serde(with = "domain::time::madrid")]
+    occurred_at: DateTime<Utc>,
+}
+
+async fn list(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    filters: Result<Query<Filters>, QueryRejection>,
+) -> Result<Json<Vec<Entry>>, AppError> {
+    let Query(filters) = filters?;
+    let limit = filters.limit.unwrap_or(50);
+    if limit == 0
+        || limit > 100
+        || filters.user.is_some_and(|id| id <= 0)
+        || filters
+            .entity
+            .as_ref()
+            .is_some_and(|value| value.is_empty() || value.chars().count() > 50)
+    {
+        return Err(AppError::InvalidRequest("Invalid audit filters".into()));
+    }
+    let from = date_filter(filters.from.as_deref())?;
+    let before = date_filter(filters.before.as_deref())?;
+    if matches!((&from, &before), (Some(from), Some(before)) if from >= before) {
+        return Err(AppError::InvalidRequest("Invalid audit date range".into()));
+    }
+
+    let department: i32 = sqlx::query_scalar(
+        "SELECT department_id FROM DEV_app_user WHERE id = ? AND active = 1
+         AND is_department_head = 1 AND department_id IS NOT NULL",
+    )
+    .bind(caller.user_id)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(db_error)?
+    .ok_or(AppError::Forbidden)?;
+
+    // Expose activity metadata without disclosing the stored record snapshots.
+    let rows = sqlx::query_as::<_, (i64, i32, String, String, Option<i64>, String)>(
+        "SELECT a.id, a.user_id, CAST(a.action AS CHAR), a.entity, a.entity_id,
+                DATE_FORMAT(a.occurred_at, '%Y-%m-%d %H:%i:%s.%f')
+         FROM DEV_audit_log AS a
+         JOIN DEV_app_user AS actor ON actor.id = a.user_id
+         WHERE actor.department_id = ? AND (? IS NULL OR a.user_id = ?)
+           AND (? IS NULL OR a.entity = ?) AND (? IS NULL OR a.occurred_at >= ?)
+           AND (? IS NULL OR a.occurred_at < ?)
+         ORDER BY a.occurred_at DESC, a.id DESC LIMIT ? OFFSET ?",
+    )
+    .bind(department)
+    .bind(filters.user)
+    .bind(filters.user)
+    .bind(&filters.entity)
+    .bind(&filters.entity)
+    .bind(&from)
+    .bind(&from)
+    .bind(&before)
+    .bind(&before)
+    .bind(u32::from(limit))
+    .bind(filters.offset.unwrap_or_default())
+    .fetch_all(&state.database)
+    .await
+    .map_err(db_error)?;
+
+    rows.into_iter()
+        .map(|(id, user_id, action, entity, entity_id, instant)| {
+            let occurred_at = NaiveDateTime::parse_from_str(&instant, "%Y-%m-%d %H:%M:%S%.f")
+                .map_err(|_| AppError::Internal("Invalid audit timestamp in the database".into()))?
+                .and_utc();
+            Ok(Entry {
+                id,
+                user_id,
+                action,
+                entity,
+                entity_id,
+                occurred_at,
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Json)
+}
+
+fn date_filter(value: Option<&str>) -> Result<Option<String>, AppError> {
+    value
+        .map(|value| {
+            DateTime::parse_from_rfc3339(value)
+                .map(|date| {
+                    date.with_timezone(&Utc)
+                        .format("%Y-%m-%d %H:%M:%S%.6f")
+                        .to_string()
+                })
+                .map_err(|_| {
+                    AppError::InvalidRequest("Audit dates must be ISO 8601 with an offset".into())
+                })
+        })
+        .transpose()
+}
+
+fn db_error(_: sqlx::Error) -> AppError {
+    AppError::Internal("Audit database operation failed".into())
+}

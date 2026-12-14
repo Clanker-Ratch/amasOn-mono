@@ -1,5 +1,4 @@
 use serde::Serialize;
-use serde_json::Value;
 use sqlx::{FromRow, MySql, Row, Transaction, mysql::MySqlRow};
 
 use crate::error::AppError;
@@ -287,29 +286,6 @@ pub(super) async fn revoke_role(tx: &mut Tx<'_>, id: i32, role_id: i32) -> Resul
     sqlx::query("DELETE FROM DEV_user_role WHERE user_id = ? AND role_id = ?")
         .bind(id)
         .bind(role_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(db_error)?;
-    Ok(())
-}
-
-pub(super) async fn audit(
-    tx: &mut Tx<'_>,
-    actor: i32,
-    action: &str,
-    entity: &str,
-    id: i32,
-    before: Option<Value>,
-    after: Option<Value>,
-) -> Result<(), AppError> {
-    sqlx::query("INSERT INTO DEV_audit_log (user_id, action, entity, entity_id, data_before, data_after, occurred_at)
-                 VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))")
-        .bind(actor)
-        .bind(action)
-        .bind(entity)
-        .bind(i64::from(id))
-        .bind(before.map(|value| value.to_string()))
-        .bind(after.map(|value| value.to_string()))
         .execute(&mut **tx)
         .await
         .map_err(db_error)?;

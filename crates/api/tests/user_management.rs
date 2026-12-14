@@ -176,6 +176,53 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
             .all(|value| !value.contains("password"))
     );
 
+    sqlx::query(
+        "INSERT INTO DEV_audit_log (user_id, action, entity, entity_id, occurred_at)
+                 VALUES (3,'update','user',3,UTC_TIMESTAMP())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let response = call(
+        &state,
+        1,
+        Method::GET,
+        "/api/v1/audit-log?entity=user&from=2000-01-01T00:00:00Z&limit=2",
+        None,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let records = body(response).await;
+    let records = records.as_array().unwrap();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["action"], "delete");
+    assert_eq!(records[1]["action"], "update");
+    assert!(
+        records
+            .iter()
+            .all(|record| record["user_id"] == 1 && record.get("data_after").is_none())
+    );
+    let other_department = call(&state, 1, Method::GET, "/api/v1/audit-log?user=3", None).await;
+    assert_eq!(body(other_department).await, json!([]));
+    assert_eq!(
+        call(&state, 2, Method::GET, "/api/v1/audit-log", None)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(
+            &state,
+            1,
+            Method::GET,
+            "/api/v1/audit-log?from=2026-12-14",
+            None
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+
     sqlx::query("ALTER TABLE DEV_audit_log ADD CONSTRAINT reject_audit_updates CHECK (action <> 'rollback')")
         .execute(&pool).await.unwrap();
     sqlx::query(
