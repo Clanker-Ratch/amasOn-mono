@@ -8,6 +8,7 @@ pub mod events;
 pub mod jwt;
 mod login;
 pub mod mail;
+mod master_data;
 pub mod state;
 pub mod tracking;
 mod users;
@@ -23,6 +24,7 @@ pub fn app(state: AppState) -> Router {
         .merge(tracking::routes())
         .merge(login::routes())
         .merge(mail::routes())
+        .merge(master_data::routes())
         .merge(users::routes())
         .merge(audit::routes())
         .with_state(state)

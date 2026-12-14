@@ -48,6 +48,10 @@ cargo test -p api --test permissions --test user_management -- --ignored
 MariaDB and Mailpit setup is covered by INF-03. See the [web](web/README.md)
 directory for the Angular application.
 
+To run the master-data integration test, point `MASTER_TEST_DATABASE_URL` at an
+empty disposable MariaDB database named `amason_master_test` and run
+`cargo test -p api --test master_data -- --ignored`.
+
 ## Run the API
 
 Copy `.env.example` to `.env` and fill in `DATABASE_URL` with the host, port,
