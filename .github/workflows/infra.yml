@@ -59,6 +59,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: infra
+    # Room for the capacity retries of "Apply" (GitHub stops jobs at 6 hours).
+    timeout-minutes: 330
     defaults:
       run:
         working-directory: infra/terraform
@@ -110,7 +112,23 @@ jobs:
 
       - name: Apply
         if: inputs.action == 'apply'
-        run: terraform apply -input=false tfplan
+        # eu-madrid-1 has one availability domain and often no free A1 hosts.
+        # "Out of host capacity" is retried every 5 minutes for up to 5 hours,
+        # so one approved run is enough; any other error fails at once. Each
+        # try plans again, so a VM created by an earlier try is not repeated.
+        run: |
+          deadline=$((SECONDS + 5 * 3600))
+          until terraform apply -input=false -auto-approve -no-color 2>&1 | tee apply.log; do
+            if ! grep -q "Out of host capacity" apply.log; then
+              exit 1
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Still no A1 capacity after 5 hours. Run the workflow again later."
+              exit 1
+            fi
+            echo "::warning::No A1 capacity in the region yet, trying again in 5 minutes"
+            sleep 300
+          done
 
       - name: Show the hosts
         if: inputs.action == 'apply'
@@ -118,7 +136,7 @@ jobs:
           {
             echo "## Hosts"
             echo
-            echo "Set each IP as the DEPLOY_HOST variable of its GitHub environment."
+            echo "Send each IP to the database team so they allow the connections."
             echo
             echo '```json'
             terraform output -json public_ips

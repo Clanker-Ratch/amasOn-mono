@@ -55,7 +55,7 @@ After the first Deploy run, make the four packages public (*Packages > amason-mo
 2. Run it again with `apply`. The run summary lists each VM's IP and hostname. A first apply can fail with "tag not found" while the new tag propagates: run it again a minute later.
 3. Send the IPs to the database team so they allow the connections.
 
-Sizes stay within Always Free: Terraform rejects a plan that adds up to more than 2 OCPUs, 12 GB of memory or 200 GB of disk. If OCI answers "Out of host capacity", run it again later, or set `availability_domain_index`.
+Sizes stay within Always Free: Terraform rejects a plan that adds up to more than 2 OCPUs, 12 GB of memory or 200 GB of disk. If OCI answers "Out of host capacity", `apply` retries by itself every 5 minutes for up to 5 hours; start a new run (*Run workflow*, not *Re-run*, which repeats the old commit) if it gives up.
 
 ## App secrets (OCI Vault)
 
