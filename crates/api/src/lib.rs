@@ -28,5 +28,6 @@ pub fn app(state: AppState) -> Router {
         .merge(master_data::routes())
         .merge(users::routes())
         .merge(audit::routes())
+        .merge(documents::routes())
         .with_state(state)
 }
