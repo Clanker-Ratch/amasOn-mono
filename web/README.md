@@ -12,6 +12,9 @@ Angular application for the management and public web.
 - **Live map** (`/app/tracking`, TRK-01): one marker per van on an
   OpenStreetMap map, moved as positions arrive from the API WebSocket
   `/ws/tracking`. Logistics and administration can open it.
+- **Driver app** (`/driver`, APP-01): the progressive web app (PWA) drivers
+  install from the phone's browser. It opens on today's route, still empty, with
+  a log out button. Any logged-in employee can open it for now.
 - **Client preview** (`/preview`, WEB-00): clickable sample pages to send a
   parcel, track a parcel and the driver view. They use sample data in memory,
   so nothing is saved.
@@ -51,6 +54,26 @@ cargo run -p simulator -- --token change-me --speed 10
 
 Then run `npm start` here, log in as `logistics@amason.com` and open
 **Live map**.
+
+## Try the driver app
+
+The service worker that makes the web installable only runs in a production
+build, never with `npm start`. Browsers only allow it over HTTPS or on
+`localhost`. Build and serve the output locally:
+
+```text
+npm run build
+npx http-server dist/amason-web/browser -p 8080 -c-1 --proxy http://localhost:8080?
+```
+
+Open http://localhost:8080/driver, log in as `delivery@amason.com` with any
+password, and install the app from the browser menu. In the browser's
+developer tools, **Application** shows the manifest and the service worker.
+The `--proxy` option sends every page to `index.html`, as the server will.
+
+The service worker caches the whole web, the management pages too. After a new
+version is deployed, the next page load downloads it and the one after that
+uses it.
 
 ## Add a section to the management web
 
