@@ -43,13 +43,22 @@ resource "oci_core_instance" "app" {
     hostname_label   = "amason-${each.key}"
   }
 
+  defined_tags = {
+    "${oci_identity_tag_namespace.amason.name}.${oci_identity_tag.environment.name}" = each.key
+  }
+
   metadata = {
     ssh_authorized_keys = var.ssh_public_key
-    user_data           = base64encode(file("${path.module}/cloud-init.yaml"))
+    user_data = base64encode(templatefile("${path.module}/cloud-init.yaml", {
+      environment  = each.key
+      vault_ocid   = oci_kms_vault.main.id
+      image_prefix = var.image_prefix
+    }))
   }
 
   # A newer Ubuntu image or an edited cloud-init must not destroy a running
   # VM: its ephemeral public IP would change. Recreate it on purpose instead.
+  # The app itself is updated by the VM (see infra/deploy/update.sh).
   lifecycle {
     ignore_changes = [source_details[0].source_id, metadata]
   }
