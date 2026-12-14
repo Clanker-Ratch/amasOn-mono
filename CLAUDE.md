@@ -1,4 +1,4 @@
-# amasOn
+# amaSón
 
 @AGENTS.md
 

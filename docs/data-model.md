@@ -1,6 +1,6 @@
 # Data model
 
-The amasOn database as the database team delivered it in the MySQL Workbench model `BaseDatosAmasonMER.mwb`: schema `amason_db`, 39 tables, all with the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The amaSón database as the database team delivered it in the MySQL Workbench model `BaseDatosAmasonMER.mwb`: schema `amason_db`, 39 tables, all with the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 ## Legend
 

@@ -1,6 +1,15 @@
 # Technical specification – amaSón management software
 
-Version 2 · December 11, 2026 · Tore
+Version 3 · December 14, 2026 · Tore
+
+## Changes from version 2 (December 11)
+
+- **Product:** one Rust backend and one Angular application with four parts: the management web (a modular ERP with one module per department), the public web, the online store and the driver PWA. Two sibling brands: **amaSón Logistics** (management and delivery) and **amaSón store** (online store). There is no external ERP.
+- **Driver app:** an Angular PWA, as recorded in [ADR 0002](adr/0002-record-the-application-stack.md). There is no native Android app.
+- **Language:** every identifier is in English: tables, columns, states, code, permission codes and error keys.
+- **Data model:** the reference is the final database in [`data-model.md`](data-model.md). Until it is in use, the team works on provisional tables with the same names and the `dev_` prefix.
+- **Errors:** `{"code", "message"}`, as in [ADR 0004](adr/0004-api-error-format.md).
+- **Permissions:** a catalog of permission codes in the form `module.action` (see [Permission catalog](#permission-catalog)).
 
 ## Changes from the December 10 version
 
@@ -9,7 +18,7 @@ Version 2 · December 11, 2026 · Tore
 - **Dates:** ISO 8601 text with seconds precision and the Madrid UTC offset (for example, `2026-12-11T11:46:00+01:00`).
 - **WebSocket:** the first message is `{"token": "<jwt>"}`. The simulator reads its token from the `SIMULATOR_TOKEN` variable. That token belongs to a **service account** whose role can only send positions.
 - **Plan:** 3 two-day sprints with the final delivery on December 18, instead of 10 sprints.
-- **Language:** the document is now in English, and so are the API and WebSocket routes (for example, `/api/v1/shipments`). Table, field and state names keep their original form, as in the December 10 version.
+- **Language:** the document is now in English, and so are the API and WebSocket routes (for example, `/api/v1/shipments`). Table, field and state names kept their Spanish form in version 2; version 3 moves them to English.
 
 > **Still to decide:** who backs up the shared MariaDB server, and how often.
 
@@ -34,8 +43,9 @@ The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembl
 
 A single Rust backend holds the logic, the permissions and the database access. Every other part only talks to it:
 
-- Management web (administration, purchasing, sales, accounting, logistics): REST and the tracking WebSocket.
+- Management web, under the **amaSón Logistics** brand: a modular ERP with one module per department (administration, purchasing, sales, accounting, logistics). REST and the tracking WebSocket.
 - Public web (customers): REST for tracking without an account, pickup points and the customer area.
+- Online store, under the **amaSón store** brand: the public shop. Its requirements are **still to be defined**.
 - Driver PWA (drivers' phones): REST for the route and deliveries, WebSocket to send positions and receive alerts.
 - Van simulator: sends positions through the same WebSocket as the app.
 - MariaDB database on a shared server, built by the database team; only the backend connects to it.
@@ -78,83 +88,83 @@ amason/
 ├── Cargo.toml              # workspace
 ├── docker-compose.yml      # mailpit, osrm (the database is on a shared MariaDB server)
 ├── crates/
-│   ├── domain/             # shared types: Envio, EstadoEnvio, Posicion, DTOs
+│   ├── domain/             # shared types: Shipment, ShipmentStatus, Position, DTOs
 │   ├── api/                # Axum server
-│   │   ├── migrations/     # sqlx SQL, numbered
+│   │   ├── migrations/     # sqlx SQL for the provisional dev_ tables, numbered
 │   │   └── src/
 │   │       ├── main.rs     # start-up, config, router
 │   │       ├── error.rs    # AppError → HTTP response
 │   │       ├── events/     # event bus and event recorder (ADR 0005)
 │   │       ├── auth/       # login, JWT, user and permission extractor
-│   │       ├── auditoria/  # audit log
-│   │       ├── correo/     # mail
-│   │       ├── documentos/ # documents
-│   │       ├── maestros/   # customers, suppliers, items, vehicles, points
-│   │       ├── pedidos/    # orders, delivery notes, invoices, payments
-│   │       ├── envios/     # shipments, QR, states, rates, returns
-│   │       ├── rutas/      # route assignment and calculation
+│   │       ├── audit/      # audit log
+│   │       ├── mail/       # mail
+│   │       ├── documents/  # documents
+│   │       ├── master_data/ # customers, suppliers, items, vehicles, points
+│   │       ├── orders/     # orders, delivery notes, invoices, payments
+│   │       ├── shipments/  # shipments, QR, states, rates, returns
+│   │       ├── routes/     # route assignment and calculation
 │   │       ├── tracking/   # positions, WebSocket, deviation alarms
-│   │       └── tareas/     # periodic jobs (charges, alerts)
+│   │       └── jobs/       # periodic jobs (charges, alerts)
 │   └── simulator/          # binary that moves fake vans
 └── web/                    # Angular (management web, public web and driver PWA)
 ```
 
 Every backend module follows the same four layers, in separate files:
 
-1.  `rutas.rs`: declares the module's endpoints and the permission each one requires.
+1.  `routes.rs`: declares the module's endpoints and the permission each one requires.
 2.  `handlers.rs`: reads the request, calls the service and returns JSON. No business logic.
-3.  `servicio.rs`: business rules (for example, that an invoice groups delivery notes from the same customer) and writes to the audit log.
+3.  `service.rs`: business rules (for example, that an invoice groups delivery notes from the same customer) and writes to the audit log.
 4.  `repo.rs`: SQLx queries. It is the only place that touches the database.
 
-The shared Axum state (`AppState`) holds the connection pool, the configuration, a `tokio::sync::broadcast` channel for real-time tracking and the domain event bus (see [Domain events](#domain-events)). The first prototype only needs the `auth`, `correo` and `envios` modules; the rest are created when their sprint arrives.
+The shared Axum state (`AppState`) holds the connection pool, the configuration, a `tokio::sync::broadcast` channel for real-time tracking and the domain event bus (see [Domain events](#domain-events)). The first prototype only needs the `auth`, `mail` and `shipments` modules; the rest are created when their sprint arrives.
 
 ## Data model
 
-Another team builds the database from this model and the ER diagram that comes with it (39 tables in 9 areas). The provisional ER model, table by table, is in [`data-model.md`](data-model.md). It is MariaDB on a shared server; until the final tables arrive, the team works on the provisional ones with the `dev_` prefix. Primary keys are auto-increment integers. Every table has `created_at` and, when modified, `updated_at`, of type `DATETIME`. Soft delete (`active = 0`) is used instead of deleting rows, so no history is lost. Amounts are stored in cents (`INT`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
+Another team builds the database from this model: MariaDB on a shared server. The final database (`amason_db`), table by table, is in [`data-model.md`](data-model.md), and it is the reference for table and column names. Until the API switches to it, the team works on provisional tables with the same names and the `dev_` prefix (for example, `dev_shipment`), created by our own SQLx migrations in `crates/api/migrations/` and filled by our seed script. The final tables have no prefix. Primary keys are auto-increment integers. Every table has `created_at` and, when modified, `updated_at`, of type `DATETIME`. Soft delete (`is_active = 0`) is used instead of deleting rows, so no history is lost. Amounts are stored in cents (`INT`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
 
-What the database team must deliver: the tables loaded on the shared MariaDB server, made-up test data, and a database user for the application without `UPDATE` or `DELETE` permissions on the audit log.
+What the database team must deliver: the final tables loaded on the shared MariaDB server, made-up test data, and a database user for the application without `UPDATE` or `DELETE` permissions on the audit log.
 
 | Table                                        | Key fields                                                                                                                                                              | Relationship                                                 |
 |----------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------|
-| departamento (department)                    | name (purchasing, sales, accounting, administration, logistics, delivery)                                                                                               | —                                                            |
-| usuario (user)                               | corporate email, password hash, type (admin, employee, collaborator, customer, service), active                                                                         | belongs to a department (if an employee)                     |
-| rol (role)                                   | name, department                                                                                                                                                        | created by the administrator                                 |
-| permiso (permission)                         | code (`envios.crear`, `facturas.ver`…)                                                                                                                                  | role N–N permission; user N–N role                           |
-| auditoria (audit log)                        | user, action, entity, entity id, IP, date, data before, data after (JSON)                                                                                               | inserts only, never modified                                 |
-| mensaje (message)                            | sender, subject, body, type (internal, external), delivery status                                                                                                       | N recipients (mensaje_destinatario)                          |
-| contacto_confianza (trusted contact)         | email, name, status (requested, approved, rejected)                                                                                                                     | points to a customer or supplier                             |
-| carpeta / documento (folder / document)      | name, path on disk, size, MIME type, owner                                                                                                                              | hierarchical folders; permissions per folder and role        |
-| cliente (customer)                           | tax ID / national ID, name, type (individual, company), billing mode (immediate, fixed date), billing day, max. instalments (1–3)                                       | 1–N orders and shipments                                     |
-| proveedor (supplier)                         | tax ID, name, contact                                                                                                                                                   | 1–N items                                                    |
-| articulo (item)                              | name, price, weight, stock, minimum stock, own product                                                                                                                  | from a supplier                                              |
-| pedido (order)                               | customer, date, net amount, taxes, total, status                                                                                                                        | N lines (pedido_linea: item, quantity, price)                |
-| albaran (delivery note)                      | number, delivery date                                                                                                                                                   | 1–1 with an order                                            |
-| factura (invoice)                            | number, date, total, status (pending, paid, overdue)                                                                                                                    | groups N delivery notes from one customer                    |
-| pago (payment)                               | amount, method (cash, card, Redsys, instalment), instalment number, date                                                                                                | of an invoice or a shipment                                  |
-| tarifa (rate)                                | type (letter, parcel), max. weight, max. size, price                                                                                                                    | configured from administration                               |
-| punto_recogida (pickup point)                | name, address, location, own or external, commission %, active                                                                                                          | created by the super admin                                   |
-| envio (shipment)                             | tracking code, QR, customer company, sender, recipient, weight, size, amount to collect on delivery, PIN (if high value)                                                | optional: order; return → envio_original                     |
-| estado_envio (shipment status)               | status, date, user, location, comment                                                                                                                                   | N per shipment (full history)                                |
-| vehiculo (vehicle)                           | plate, type (motorbike, van, truck), max. load kg, max. volume, required licence, mileage, MOT and next service, status (active, broken down, in the workshop, retired) | —                                                            |
-| repartidor (driver)                          | user, driving licences (A, B, C), available                                                                                                                             | N vehicle assignments                                        |
-| asignacion_vehiculo (vehicle assignment)     | vehicle, driver, date, origin (automatic, manual, rescue), status (proposed, confirmed, cancelled)                                                                      | history of who drives each vehicle each day                  |
-| mantenimiento_vehiculo (vehicle maintenance) | type (service, MOT, repair), workshop, start and end dates, mileage, cost, invoice (document), status (scheduled, in the workshop, finished, cancelled)                 | of a vehicle; optional: the incident that caused it          |
-| incidencia_vehiculo (vehicle incident)       | type (breakdown, puncture, accident, out of fuel, other), origin (app button, automatic detection, manager), location, status (open, rescue in progress, resolved)      | vehicle, driver and affected route; rescue route and vehicle |
-| ruta (route)                                 | date, vehicle, driver, status (proposed, confirmed, in progress, closed), deviation threshold in metres                                                                 | N stops                                                      |
-| parada (stop)                                | order, shipment or pickup point, estimated time, actual time, original route if reassigned                                                                              | of a route                                                   |
-| posicion (position)                          | vehicle, location, speed, date                                                                                                                                          | many per route; purged after 30 days                         |
-| entrega (delivery)                           | shipment, signature (image), ID number, name, date, location                                                                                                            | 1–1 with a delivered shipment                                |
-| alerta (alert)                               | type (low stock, unpaid, deviation, invalid ID, cancellation, breakdown, stopped vehicle, upcoming service), entity, read                                               | addressed to a role                                          |
-| configuracion (configuration)                | key, value                                                                                                                                                              | thresholds, default terms, opening hours                     |
-| event (event log)                            | type, data (JSON), actor, date                                                                                                                                          | inserts only; written by the event recorder (ADR 0005)       |
+| `department`                                 | name (purchasing, sales, accounting, administration, logistics, delivery)                                                                                               | —                                                            |
+| `user`                                       | corporate email, password hash, type (admin, employee, collaborator, customer, service), active                                                                         | belongs to a department (if an employee)                     |
+| `role`                                       | name, department                                                                                                                                                        | created by the administrator                                 |
+| `permission`                                 | code (`shipments.create`, `invoices.read`…, see the [Permission catalog](#permission-catalog))                                                                                                                                  | role N–N permission; user N–N role                           |
+| `audit_log`                                  | user, action, entity, entity id, IP, date, data before, data after (JSON)                                                                                               | inserts only, never modified                                 |
+| `message`                                    | sender, subject, body, type (internal, external), delivery status                                                                                                       | N recipients (`message_recipient`)                          |
+| `trusted_contact`                            | email, name, status (requested, approved, rejected)                                                                                                                     | points to a customer or supplier                             |
+| `folder / document`                          | name, path on disk, size, MIME type, owner                                                                                                                              | hierarchical folders; permissions per folder and role        |
+| `customer`                                   | tax ID / national ID, name, type (individual, company), billing mode (immediate, fixed date), billing day, max. instalments (1–3)                                       | 1–N orders and shipments                                     |
+| `supplier`                                   | tax ID, name, contact                                                                                                                                                   | 1–N items                                                    |
+| `item`                                       | name, price, weight, stock, minimum stock, own product                                                                                                                  | from a supplier                                              |
+| `customer_order`                               | customer, date, net amount, taxes, total, status                                                                                                                        | N lines (`order_line`: item, quantity, price)                |
+| `delivery_note`                              | number, delivery date                                                                                                                                                   | 1–1 with an order                                            |
+| `invoice`                                    | number, date, total, status (pending, paid, overdue)                                                                                                                    | groups N delivery notes from one customer                    |
+| `payment`                                    | amount, method (cash, card, Redsys, instalment), instalment number, date                                                                                                | of an invoice or a shipment                                  |
+| `rate`                                       | type (letter, parcel), max. weight, max. size, price                                                                                                                    | configured from administration                               |
+| `pickup_point`                               | name, address, location, own or external, commission %, active                                                                                                          | created by the super admin                                   |
+| `shipment`                                   | tracking code, QR, customer company, sender, recipient, weight, size, amount to collect on delivery, PIN (if high value)                                                | optional: order; a return points to the original shipment                     |
+| `shipment_history`                           | status, date, user, location, comment                                                                                                                                   | N per shipment (full history)                                |
+| `vehicle`                                    | plate, type (motorbike, van, truck), max. load kg, max. volume, required licence, mileage, MOT and next service, status (active, broken down, in the workshop, retired) | —                                                            |
+| `driver`                                     | user, driving licences (A, B, C), available                                                                                                                             | N vehicle assignments                                        |
+| `vehicle_assignment`                         | vehicle, driver, date, origin (automatic, manual, rescue), status (proposed, confirmed, cancelled)                                                                      | history of who drives each vehicle each day                  |
+| `vehicle_maintenance`                        | type (service, MOT, repair), workshop, start and end dates, mileage, cost, invoice (document), status (scheduled, in the workshop, finished, cancelled)                 | of a vehicle; optional: the incident that caused it          |
+| `route_incident`                             | type (breakdown, puncture, accident, out of fuel, other), origin (app button, automatic detection, manager), location, status (open, rescue in progress, resolved)      | vehicle, driver and affected route; rescue route and vehicle |
+| `route`                                      | date, vehicle, driver, status (proposed, confirmed, in progress, closed), deviation threshold in metres                                                                 | N stops                                                      |
+| `route_stop`                                 | order, shipment or pickup point, estimated time, actual time, original route if reassigned                                                                              | of a route                                                   |
+| `vehicle_position`                           | vehicle, location, speed, date                                                                                                                                          | many per route; purged after 30 days                         |
+| `delivery`                                   | shipment, signature (image), ID number, name, date, location                                                                                                            | 1–1 with a delivered shipment                                |
+| `alert`                                      | type (low stock, unpaid, deviation, invalid ID, cancellation, breakdown, stopped vehicle, upcoming service), entity, read                                               | addressed to a role                                          |
+| `system_setting`                             | key, value                                                                                                                                                              | thresholds, default terms, opening hours                     |
+| `event`                                      | type, data (JSON), actor, date                                                                                                                                          | inserts only; written by the event recorder (ADR 0005)       |
 
-The `servicio` (service) type of `usuario` is for accounts that are not people, such as the simulator. It does not log in with a password.
+The `service` type of `user` is for accounts that are not people, such as the simulator. It does not log in with a password.
 
-Shipment states, proposed by the team: `registrado → pagado → en_almacen → asignado → en_reparto → entregado` (registered → paid → in the warehouse → assigned → out for delivery → delivered), with exits to `en_punto_recogida` (at a pickup point), `cancelado` (cancelled) and `incidencia` (incident). A return is a new shipment with its own QR code and a reference to the original one.
+Shipment states: `registered → paid → in_warehouse → assigned → out_for_delivery → delivered`, with exits to `at_pickup_point`, `cancelled` and `incident`, as in the `status` column of `shipment`. A return is a new shipment with its own QR code and a reference to the original one.
 
 ## REST API and WebSockets
 
-The API is REST with JSON under `/api/v1`, documented with OpenAPI at `/api/docs`. Every route requires a token except login, public tracking, active pickup points and the Redsys notification. Errors follow one format: `{ "codigo": "PERMISO_DENEGADO", "mensaje": "…" }` with the matching HTTP status code (400, 401, 403, 404, 409, 422, 500).
+The API is REST with JSON under `/api/v1`, documented with OpenAPI at `/api/docs`. Every route requires a token except login, public tracking, active pickup points and the Redsys notification. Errors follow one format, recorded in [ADR 0004](adr/0004-api-error-format.md): `{ "code": "PERMISSION_DENIED", "message": "…" }` with the matching HTTP status code (400, 401, 403, 404, 409, 422, 500).
 
 ### Date format
 
@@ -181,6 +191,30 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET/POST /fleet/vehicles/{id}/maintenance · POST /fleet/assignments/propose?date= · PATCH /fleet/assignments/{id} | Maintenance, MOT and daily vehicle assignment                              | logistics manager           |
 | POST /incidents · PATCH /incidents/{id}/rescue                                                                       | Breakdown report from the app and adjustment or cancellation of the rescue | driver · logistics manager  |
 
+### Permission catalog
+
+Every route declares one permission code. A code is `module.action`, in English, with one of these actions: `read`, `create`, `update`, `delete` or `send`. The column "Permission" of the table above says which roles usually get it; the administrator and the heads of department decide the actual grants.
+
+| Code | Routes |
+|---|---|
+| `users.read`, `users.create`, `users.update` | `/users`, `/roles`, `/permissions` |
+| `audit.read` | `GET /audit-log` |
+| `mail.read`, `mail.send` | `GET /messages`, `GET /messages/{id}` · `POST /messages` |
+| `trusted_contacts.create`, `trusted_contacts.update` | `POST /trusted-contacts` · `PATCH /trusted-contacts/{id}` |
+| `documents.read`, `documents.create` | Folders and documents, on top of the folder permission |
+| `customers.*`, `suppliers.*`, `items.*`, `vehicles.*`, `pickup_points.*` | Master data CRUD (`read`, `create`, `update`, `delete`) |
+| `orders.read`, `orders.create`, `orders.update`, `orders.delete` | `/orders` and delivery notes |
+| `invoices.read`, `invoices.create` | `/invoices` and payment links |
+| `shipments.read`, `shipments.create`, `shipments.update` | `/shipments`, cancellation, returns and `POST /warehouse/scan` |
+| `routes.read`, `routes.create`, `routes.update` | `/routes`: propose, confirm and reorder |
+| `deliveries.read`, `deliveries.create` | `GET /driver/todays-route` · `POST /deliveries` |
+| `fleet.read`, `fleet.create`, `fleet.update` | `/fleet/...`: maintenance and vehicle assignment |
+| `incidents.create`, `incidents.update` | `POST /incidents` · `PATCH /incidents/{id}/rescue` |
+| `alerts.read`, `dashboard.read` | `GET /alerts` · `GET /dashboard/today` |
+| `tracking.read`, `tracking.send` | `/ws/tracking` · `/ws/positions` |
+
+A new route adds its code to this table in the same PR.
+
 ### Real time over WebSocket
 
 When any WebSocket opens, the client's first message is a JSON text with its token: `{"token": "<jwt>"}`. If the token is missing or invalid, the server closes the connection. The simulator reads its token from the `SIMULATOR_TOKEN` environment variable.
@@ -192,7 +226,7 @@ When any WebSocket opens, the client's first message is a JSON text with its tok
 
 If the PWA loses its connection, it keeps positions and deliveries in the browser (IndexedDB) and sends them when it reconnects, with the original time in the same format.
 
-**Simulator token.** The simulator uses a service account (`usuario` of type `servicio`) with a role that only has the permission to send positions. The backend issues its token, which is stored in `SIMULATOR_TOKEN`. What it sends is recorded in the audit log under that account, and if the token leaks it is enough to deactivate the account.
+**Simulator token.** The simulator uses a service account (`user` of type `service`) with a role that only has the permission to send positions. The backend issues its token, which is stored in `SIMULATOR_TOKEN`. What it sends is recorded in the audit log under that account, and if the token leaks it is enough to deactivate the account.
 
 ## Domain events
 
@@ -230,13 +264,13 @@ A new event is added to this table and to `domain::events` in the same PR.
 
 ## Security, permissions and audit
 
-Permissions are always checked in the backend, never only in the interface. Every route declares the permission it needs, and an Axum extractor (`UsuarioAutenticado`) rejects the request with 403 if the user does not have it. Login and permissions belong to the API.
+Permissions are always checked in the backend, never only in the interface. Every route declares the permission it needs, and an Axum extractor (`RequirePermission`) rejects the request with 403 if the user does not have it. Login and permissions belong to the API.
 
 - **Authentication.** Passwords with Argon2id. A 15-minute JWT access token and an 8-hour refresh token (one working day), stored in an HttpOnly, Secure cookie on the web and in the driver PWA. Temporary lock after 5 failed attempts.
 - **Permissions.** User → roles → permissions model. No permission is granted automatically: the administrator creates the roles and each head of department assigns the roles of their department. The backend prevents a head from granting permissions over another department's data.
 - **Department rule.** Sales cannot access accounting's billing documents. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
 - **Collaborators.** A pickup point can only receive shipments, register returns, charge for them and print labels.
-- **Audit.** Each module's service writes to `auditoria` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). Heads of department can query it.
+- **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). Heads of department can query it.
 - **Database.** Only the backend has the database credentials, which live in environment variables and never in the code or the repository.
 - **Documents.** Files are stored on the API server, outside the public folder, with a UUID name. They are only downloaded through the API, which checks the folder permission and logs the access.
 - **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. ID numbers and signatures only visible to logistics and administration. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
@@ -247,7 +281,7 @@ Permissions are always checked in the backend, never only in the interface. Ever
 
 Every external integration sits behind a Rust trait with two implementations: the real one and a fake one for development and tests. This way the team works without depending on external services.
 
-**Corporate mail.** Internal mail never leaves the system: it is the `mensaje` table, with addresses such as name@amason.com. External mail is sent over SMTP with `lettre`, only if the recipient is approved in `contacto_confianza`. If not, the API returns 409. In development, SMTP points to Mailpit, which captures emails and shows them in a web page without sending them. Receiving external email (IMAP) is left for a later phase. Until then, requests for new contacts come in through a form on the public web.
+**Corporate mail.** Internal mail never leaves the system: it is the `message` table, with addresses such as name@amason.com. External mail is sent over SMTP with `lettre`, only if the recipient is approved in `trusted_contact`. If not, the API returns 409. In development, SMTP points to Mailpit, which captures emails and shows them in a web page without sending them. Receiving external email (IMAP) is left for a later phase. Until then, requests for new contacts come in through a form on the public web.
 
 **Payments with Redsys.** The Redsys test environment (sandbox) is used for the whole project. The backend creates the payment request, signs it with HMAC-SHA256 (key derived with 3DES from the order number, as Redsys requires) and redirects to the POS. Redsys confirms the payment by calling `/payments/redsys/notification`. The backend verifies the signature before marking the payment as collected. It is used to pay for shipments, returns and the payment links of pending invoices.
 
@@ -255,7 +289,7 @@ Every external integration sits behind a Rust trait with two implementations: th
 
 **Warehouse scanners.** QR scanners that work as a keyboard (USB or Bluetooth) type the code into a field of the management web. They need no specific integration. In the driver PWA, the phone's camera reads the QR code through the browser.
 
-**Excel import (optional).** An `amason-importar` command reads Excel files with the `calamine` crate and creates customers and items. It is in the product backlog and depends on the customer sending a sample Excel file and confirming that they want to migrate.
+**Excel import (optional).** An `amason-import` command reads Excel files with the `calamine` crate and creates customers and items. It is in the product backlog and depends on the customer sending a sample Excel file and confirming that they want to migrate.
 
 ## Routes, assignment and simulator
 
@@ -272,9 +306,11 @@ The system proposes and a person confirms. This meets both what logistics asked 
 
 **Deviation alarm.** With each position received, the backend calculates the distance to the route line (`geo` crate). If it exceeds the route's threshold (2 km by default, configurable up to 10 km) for more than 2 minutes in a row, an alert is created and sent to the logistics dashboard. The minimum time avoids false alarms caused by poor GPS.
 
-**Cancellation during delivery.** When a shipment in the `en_reparto` state is cancelled, its stop is removed from the route and an urgent alert is sent through `/ws/driver`. The app shows it full screen with a sound and blocks the delivery of that QR code.
+**Cancellation during delivery.** When a shipment in the `out_for_delivery` state is cancelled, its stop is removed from the route and an urgent alert is sent through `/ws/driver`. The app shows it full screen with a sound and blocks the delivery of that QR code.
 
 **Simulator.** The `simulator` binary of the workspace. It reads the day's confirmed routes from the API and, for each vehicle, moves along the OSRM geometry at a realistic speed, sending its position to `/ws/positions` every 5 seconds, just like the real app, authenticated with `SIMULATOR_TOKEN`. Options: `--vehicles 10`, `--speed 10` to speed up time and `--deviation van-3` to force a deviation and show the alarm. It is the first thing logistics wants to see, so it is built from sprint 1, with fixed routes while route calculation does not exist.
+
+> **Today:** the simulator drives 10 vans on fixed routes in Málaga and has the options `--stdout` (print positions as JSON lines without the API), `--url` and `--speed`. Reading the confirmed routes, `--vehicles` and `--deviation` arrive with route calculation.
 
 **Fleet and breakdowns.** The system keeps each vehicle's record (mileage, MOT and next service) and its maintenance history. A vehicle in the workshop or broken down cannot be assigned, and the manager is alerted a few days before each service or MOT.
 

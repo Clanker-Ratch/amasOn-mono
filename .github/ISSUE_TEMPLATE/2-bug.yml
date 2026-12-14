@@ -32,11 +32,12 @@ body:
       label: Where it happens
       multiple: true
       options:
-        - Web
-        - App
-        - Mobile
+        - Management web
+        - Public web
+        - Online store
+        - Driver PWA
         - API
-        - ERP / integration
+        - Simulator
         - Not sure
     validations:
       required: true

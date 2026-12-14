@@ -16,3 +16,6 @@ An accepted ADR is not edited to change the decision: a new ADR **supersedes** i
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-record-the-application-stack.md) | Record the application stack | Accepted |
+| [0003](0003-position-websocket-protocol.md) | Position WebSocket protocol | Accepted |
+| [0004](0004-api-error-format.md) | API error format | Accepted |
+| [0005](0005-domain-event-bus.md) | In-process domain event bus | Accepted |

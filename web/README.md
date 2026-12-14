@@ -52,7 +52,7 @@ sections. The preview pages are `/preview/send`, `/preview/track` and
 The dev server forwards `/ws` to the API on `localhost:3000`
 (`proxy.conf.json`). Until the login API exists (USR-01), the web sends the
 development token `change-me`, so set `API_TRACKING_TOKEN=change-me` in the
-API's `.env` (see [Run the API](../README.md#run-the-api)). From the repository
+API's `.env`. From the repository
 root, in two terminals:
 
 ```text
