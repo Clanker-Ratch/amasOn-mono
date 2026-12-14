@@ -49,6 +49,17 @@ variable "admin_ssh_cidrs" {
   default     = []
 }
 
+variable "vm_environments" {
+  description = "Environments that get a VM. Only dev for now: eu-madrid-1 has had little A1 capacity, and one VM is easier to place. Add prod when there is capacity."
+  type        = list(string)
+  default     = ["dev"]
+
+  validation {
+    condition     = length(var.vm_environments) == length(distinct(var.vm_environments))
+    error_message = "List each environment once."
+  }
+}
+
 variable "availability_domain_index" {
   description = "Change it if the first availability domain has no A1 capacity."
   type        = number

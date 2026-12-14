@@ -2,6 +2,10 @@ locals {
   # The only Always Free shape with several GB of memory per VM. Fixed here on
   # purpose: it must not become a variable that someone changes to a paid one.
   shape = "VM.Standard.A1.Flex"
+
+  # Environments that get a VM now. The others keep their bucket and vault
+  # policy, so adding a VM later changes nothing else.
+  vm_environments = { for env, cfg in var.environments : env => cfg if contains(var.vm_environments, env) }
 }
 
 data "oci_identity_availability_domains" "all" {
@@ -19,7 +23,7 @@ data "oci_core_images" "ubuntu_arm" {
 }
 
 resource "oci_core_instance" "app" {
-  for_each = var.environments
+  for_each = local.vm_environments
 
   compartment_id      = var.compartment_ocid
   availability_domain = data.oci_identity_availability_domains.all.availability_domains[var.availability_domain_index].name
@@ -70,20 +74,20 @@ resource "oci_core_instance" "app" {
 # DuckDNS names and the database team's allowlist stay valid. Free Tier
 # accounts have a limit on them; below 2, apply stops with LimitExceeded.
 data "oci_core_vnic_attachments" "app" {
-  for_each = var.environments
+  for_each = local.vm_environments
 
   compartment_id = var.compartment_ocid
   instance_id    = oci_core_instance.app[each.key].id
 }
 
 data "oci_core_private_ips" "app" {
-  for_each = var.environments
+  for_each = local.vm_environments
 
   vnic_id = data.oci_core_vnic_attachments.app[each.key].vnic_attachments[0].vnic_id
 }
 
 resource "oci_core_public_ip" "app" {
-  for_each = var.environments
+  for_each = local.vm_environments
 
   compartment_id = var.compartment_ocid
   display_name   = "amason-${each.key}"
