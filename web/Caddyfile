@@ -1,0 +1,14 @@
+# Static server for the built Angular app, behind the edge Caddy.
+:8080 {
+	root * /srv
+	encode zstd gzip
+
+	# The service worker and the entry page must always be revalidated, or
+	# browsers keep running an old release after a deploy.
+	@revalidate path /index.html /ngsw.json /ngsw-worker.js
+	header @revalidate Cache-Control "no-cache"
+
+	# Client-side routes (/app/tracking...) fall back to index.html.
+	try_files {path} /index.html
+	file_server
+}
