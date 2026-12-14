@@ -17,6 +17,9 @@ pub enum AppError {
     /// No user, or one the API does not know.
     #[error("missing or unknown user")]
     Unauthenticated,
+    /// The caller is authenticated but lacks permission to perform the action.
+    #[error("permission denied")]
+    Forbidden,
     /// The resource does not exist or the caller may not see it. Both give
     /// the same answer so a caller cannot probe for other people's data.
     #[error("{0} not found")]
@@ -40,6 +43,7 @@ impl AppError {
         match self {
             Self::InvalidRequest(_) => (StatusCode::BAD_REQUEST, "INVALID_REQUEST"),
             Self::Unauthenticated => (StatusCode::UNAUTHORIZED, "UNAUTHENTICATED"),
+            Self::Forbidden => (StatusCode::FORBIDDEN, "PERMISSION_DENIED"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
             Self::Unprocessable { code, .. } => (StatusCode::UNPROCESSABLE_ENTITY, code),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
