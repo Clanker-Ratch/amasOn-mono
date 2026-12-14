@@ -70,7 +70,6 @@ jobs:
       TF_VAR_region: ${{ vars.OCI_REGION }}
       TF_VAR_compartment_ocid: ${{ vars.OCI_COMPARTMENT_OCID }}
       TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
-      TF_VAR_private_key_path: ${{ runner.temp }}/oci_api_key.pem
     steps:
       - name: Check out the repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -88,8 +87,12 @@ jobs:
         env:
           OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
         run: |
+          # The runner context is not available in job-level env, so the
+          # path is exported here for the next steps.
+          key_path="$RUNNER_TEMP/oci_api_key.pem"
           umask 077
-          printf '%s\n' "$OCI_PRIVATE_KEY" > "$TF_VAR_private_key_path"
+          printf '%s\n' "$OCI_PRIVATE_KEY" > "$key_path"
+          echo "TF_VAR_private_key_path=$key_path" >> "$GITHUB_ENV"
 
       - name: Init
         run: >
