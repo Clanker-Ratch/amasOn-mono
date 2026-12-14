@@ -57,7 +57,7 @@ foreach ($page in 'preview/send', 'driver') {
 
 Write-Host ''
 Write-Host 'Driver demo ready:' -ForegroundColor Green
-Write-Host '  1. Preview tab, 'Send a parcel': send one and note its AMS-... code.'
-Write-Host '  2. Same tab, 'Driver view': mark it out for delivery, then delivered.'
-Write-Host '  3. Same tab, 'Track a parcel': search the code and show the new status.'
+Write-Host '  1. Preview tab, "Send a parcel": send one and note its AMS-... code.'
+Write-Host '  2. Same tab, "Driver view": mark it out for delivery, then delivered.'
+Write-Host '  3. Same tab, "Track a parcel": search the code and show the new status.'
 Write-Host '  4. Other tab, /driver: log in as delivery@amason.com to show the real driver app.'
