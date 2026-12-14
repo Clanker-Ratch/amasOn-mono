@@ -1,5 +1,6 @@
 //! State shared by every request handler.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use domain::tracking::TrackingEvent;
@@ -25,6 +26,8 @@ pub struct AppState {
     pub mail: Arc<MailService<InMemoryMessages>>,
     /// Domain events between modules (ADR 0005).
     pub events: EventBus,
+    /// Private storage for uploaded documents.
+    pub(crate) document_root: PathBuf,
 }
 
 impl AppState {
@@ -39,6 +42,13 @@ impl AppState {
             tracking,
             jwt,
             events: EventBus::new(),
+            document_root: std::env::var_os("DOCUMENT_STORAGE_DIR")
+                .map_or_else(|| PathBuf::from("var/documents"), PathBuf::from),
         }
+    }
+
+    pub fn with_document_root(mut self, root: PathBuf) -> Self {
+        self.document_root = root;
+        self
     }
 }

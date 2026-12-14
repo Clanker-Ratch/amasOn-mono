@@ -3,6 +3,7 @@
 mod audit;
 pub mod auth;
 pub mod credentials;
+mod documents;
 pub mod error;
 pub mod events;
 pub mod jwt;
@@ -25,5 +26,6 @@ pub fn app(state: AppState) -> Router {
         .merge(mail::routes())
         .merge(users::routes())
         .merge(audit::routes())
+        .merge(documents::routes())
         .with_state(state)
 }
