@@ -7,6 +7,7 @@ use sqlx::MySqlPool;
 use tokio::sync::broadcast;
 
 use crate::auth::UserDirectory;
+use crate::events::EventBus;
 use crate::jwt::Jwt;
 use crate::mail::{InMemoryMessages, MailService};
 
@@ -26,6 +27,8 @@ pub struct AppState {
     pub users: Arc<UserDirectory>,
     /// Internal mail, kept in memory until the provisional tables exist (BD-02).
     pub mail: Arc<MailService<InMemoryMessages>>,
+    /// Domain events between modules (ADR 0005).
+    pub events: EventBus,
 }
 
 impl AppState {
@@ -38,6 +41,7 @@ impl AppState {
             jwt,
             mail: Arc::new(MailService::new(InMemoryMessages::default(), users.clone())),
             users,
+            events: EventBus::new(),
         }
     }
 }

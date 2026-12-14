@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod credentials;
 pub mod error;
+pub mod events;
 pub mod jwt;
 mod login;
 pub mod mail;
