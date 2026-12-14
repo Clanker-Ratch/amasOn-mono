@@ -1,6 +1,8 @@
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::{env, io, time::Duration};
 
+use api::events::{InMemoryEventLog, spawn_recorder};
 use api::{
     AppState, app,
     credentials::active_simulator,
@@ -86,7 +88,11 @@ async fn main() -> ExitCode {
     };
     println!("API listening on {addr}");
 
-    match axum::serve(listener, app(AppState::new(jwt, database))).await {
+    let state = AppState::new(jwt, database);
+    // Kept in memory until the event table exists (EVT-02).
+    spawn_recorder(&state.events, Arc::new(InMemoryEventLog::default()));
+
+    match axum::serve(listener, app(state)).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("API stopped: {error}");
