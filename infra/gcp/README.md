@@ -21,41 +21,12 @@ The provider only accepts tokens from this repository (by its id, so a rename
 does not break it).
 
 ```sh
-PROJECT_ID=amason-juan-2026
-REPO_ID=1490975970   # Clanker-Ratch/amasOn-mono
-gcloud config set project "$PROJECT_ID"
-PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
-
-gcloud services enable compute.googleapis.com secretmanager.googleapis.com \
-  iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com
-
-# Terraform state
-gcloud storage buckets create "gs://$PROJECT_ID-tfstate" --location=europe-southwest1 \
-  --uniform-bucket-level-access --public-access-prevention
-gcloud storage buckets update "gs://$PROJECT_ID-tfstate" --versioning
-
-# Account used by Terraform
-gcloud iam service-accounts create amason-terraform --display-name="Terraform from GitHub Actions"
-SA="amason-terraform@$PROJECT_ID.iam.gserviceaccount.com"
-for role in roles/compute.admin roles/iam.serviceAccountAdmin \
-  roles/iam.serviceAccountUser roles/secretmanager.admin; do
-  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" \
-    --role="$role" --condition=None --quiet > /dev/null
-done
-gcloud storage buckets add-iam-policy-binding "gs://$PROJECT_ID-tfstate" \
-  --member="serviceAccount:$SA" --role=roles/storage.objectAdmin
-
-# GitHub -> GCP trust
-gcloud iam workload-identity-pools create github --location=global --display-name="GitHub Actions"
-gcloud iam workload-identity-pools providers create-oidc amason-mono --location=global \
-  --workload-identity-pool=github --issuer-uri=https://token.actions.githubusercontent.com \
-  --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id" \
-  --attribute-condition="assertion.repository_id=='$REPO_ID'"
-gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.workloadIdentityUser \
-  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/$REPO_ID"
-
-echo "GCP_PROJECT_ID=$PROJECT_ID  GCP_PROJECT_NUMBER=$PROJECT_NUMBER"
+bash <(curl -fsSL https://raw.githubusercontent.com/Clanker-Ratch/amasOn-mono/dev/infra/gcp/setup.sh) <project-id>
 ```
+
+[`setup.sh`](setup.sh) enables the APIs, creates the state bucket, the
+`amason-terraform` account and the trust. It is safe to run again. At the end
+it prints `GCP_PROJECT_ID` and `GCP_PROJECT_NUMBER`.
 
 Then add both values as repository variables in GitHub (*Settings > Secrets
 and variables > Actions > Variables*). They are not secret.
