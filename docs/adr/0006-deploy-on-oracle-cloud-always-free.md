@@ -10,7 +10,7 @@ The project is delivered on Dec 18 running on a real server, and it must cost no
 
 ## Decision
 
-Both environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.Standard.A1.Flex` VM each (1 ARM OCPU and 6 GB, because the tenancy's A1 limit is 2 OCPUs and 12 GB, below the Always Free 4 and 24), described with **Terraform** in `infra/terraform` and applied from GitHub Actions. Each VM runs **Docker Compose** with Caddy (HTTPS and WebSockets), the API, the web and NATS JetStream, using ARM64 images built in Actions and stored in GHCR. Each environment also gets a private Object Storage bucket.
+Both environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.Standard.A1.Flex` VM each (1 ARM OCPU and 6 GB, together exactly the Always Free A1 allowance of 2 OCPUs and 12 GB), described with **Terraform** in `infra/terraform` and applied from GitHub Actions. Each VM runs **Docker Compose** with Caddy (HTTPS and WebSockets), the API, the web and NATS JetStream, using ARM64 images built in Actions and stored in GHCR. Each environment also gets a private Object Storage bucket.
 
 - **No domain:** the hostname is `<ip-with-dashes>.sslip.io`, which resolves to the VM's IP, so Caddy can get a Let's Encrypt certificate.
 - **Free tier guard:** the shape is fixed in the code, and Terraform validation rejects sizes that add up to more than the Always Free limits.
