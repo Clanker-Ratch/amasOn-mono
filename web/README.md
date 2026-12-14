@@ -5,6 +5,10 @@ Angular application for the management and public web.
 - **Management web** (`/app`, WEB-01): login, header and a side menu that only
   shows the sections the employee has permission for. The sections are still
   placeholders; each issue replaces its own.
+- **Mail** (`/app/mail`, WEB-02): inbox with unread messages highlighted,
+  the full message (opening it marks it read) and a form to write to one or
+  more colleagues. Until the mail API (#17) is merged it uses sample messages
+  kept in the browser tab, shared by the sample employees that log in there.
 - **Client preview** (`/preview`, WEB-00): clickable sample pages to send a
   parcel, track a parcel and the driver view. They use sample data in memory,
   so nothing is saved.
