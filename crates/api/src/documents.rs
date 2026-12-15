@@ -1,5 +1,3 @@
-use std::io::ErrorKind;
-
 use axum::{
     Json, Router,
     body::{Body, Bytes},
@@ -17,8 +15,10 @@ use domain::events::DomainEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{MySql, Transaction};
-use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
+
+pub(crate) mod storage;
+use storage::DocumentStorage;
 
 use crate::{AppState, audit, auth::EmployeeAccess, error::AppError};
 
@@ -353,31 +353,13 @@ async fn upload(
     let mut tx = state.database.begin().await.map_err(database_error)?;
     lock_folder(&mut tx, input.folder_id).await?;
     require_folder(&mut tx, caller.user_id, input.folder_id, true).await?;
-    let key = Uuid::new_v4().to_string();
-    let path = state.document_root.join(&key);
-    tokio::fs::create_dir_all(&state.document_root)
-        .await
-        .map_err(storage_error)?;
-    let mut file = tokio::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .await
-        .map_err(storage_error)?;
-    let written = async {
-        file.write_all(&input.file).await?;
-        file.sync_all().await
-    }
-    .await;
-    drop(file);
-    let created = match written {
-        Ok(()) => insert_document(&mut tx, caller.user_id, &input, &key).await,
-        Err(error) => Err(storage_error(error)),
-    };
+    let key = Uuid::new_v4();
+    state.document_storage.store(key, &input.file).await?;
+    let created = insert_document(&mut tx, caller.user_id, &input, &key.to_string()).await;
     let document = match created {
         Ok(document) => document,
         Err(error) => {
-            let _ = tokio::fs::remove_file(&path).await;
+            let _ = state.document_storage.remove(key).await;
             return Err(error);
         }
     };
@@ -399,15 +381,9 @@ async fn download(
     require_folder(&mut tx, caller.user_id, document.folder_id, false).await?;
     let key = Uuid::parse_str(&key)
         .map_err(|_| AppError::Internal("Invalid stored document key".into()))?;
-    let file = tokio::fs::read(state.document_root.join(key.to_string()))
-        .await
-        .map_err(|error| {
-            if error.kind() == ErrorKind::NotFound {
-                AppError::NotFound("Document file")
-            } else {
-                storage_error(error)
-            }
-        })?;
+    let expected = usize::try_from(document.size)
+        .map_err(|_| AppError::Internal("Invalid stored document size".into()))?;
+    let file = state.document_storage.read(key, expected).await?;
     let email: String = sqlx::query_scalar("SELECT email FROM DEV_app_user WHERE id = ?")
         .bind(caller.user_id)
         .fetch_one(&mut *tx)
@@ -601,9 +577,6 @@ fn invalid(message: &str) -> AppError {
 }
 fn database_error(_: sqlx::Error) -> AppError {
     AppError::Internal("Document database operation failed".into())
-}
-fn storage_error(_: std::io::Error) -> AppError {
-    AppError::Internal("Document storage operation failed".into())
 }
 fn write_error(error: sqlx::Error) -> AppError {
     if error

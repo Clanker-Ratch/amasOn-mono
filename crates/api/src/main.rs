@@ -88,7 +88,13 @@ async fn main() -> ExitCode {
     };
     println!("API listening on {addr}");
 
-    let state = AppState::new(jwt, database);
+    let state = match AppState::new(jwt, database).with_configured_document_storage() {
+        Ok(state) => state,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
     // Kept in memory until the event table exists (EVT-02).
     spawn_recorder(&state.events, Arc::new(InMemoryEventLog::default()));
 

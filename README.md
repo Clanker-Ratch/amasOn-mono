@@ -100,9 +100,19 @@ Set `DOCUMENT_STORAGE_DIR` to a persistent directory writable only by the API
 process. The local default is `var/documents`. Keep this directory outside any
 web server's published paths. Uploads are limited to 10 MiB per file.
 
+For FTP storage, set `DOCUMENT_STORAGE_BACKEND=ftp` and provide the host,
+username and password in the API process configuration. Explicit FTPS uses the
+system trust store. Set `DOCUMENT_FTP_TLS_NAME` if the hostname on the server
+certificate differs from the internal address. See [the document storage decision](docs/adr/0007-document-storage-over-ftps.md)
+and the placeholders in `.env.example`.
+
 To run the document integration test, point `DOCUMENTS_TEST_DATABASE_URL` at an
 empty disposable MariaDB database named `amason_documents_test` and run
 `cargo test -p api --test documents -- --ignored`.
+
+To exercise the same HTTP workflow against an FTP or FTPS server, set
+`DOCUMENTS_TEST_FTP=1` and configure the FTP backend for a dedicated test
+server and test database.
 
 ### Employee login
 
