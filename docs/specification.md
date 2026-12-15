@@ -367,11 +367,13 @@ The online store (amaSón store) is also a **marketplace**: besides the company'
 
 | Kind | Who | Admission | Decided by |
 |---|---|---|---|
-| Logistics collaborator | A driver or a pickup point | The collaborator applies for each service (`driver` or `pickup_point`) and logistics reviews the application | Logistics manager |
+| Logistics collaborator | A driver or a pickup point | The collaborator applies for each service (`driver` or `pickup_point`) and logistics reviews the application. A shop applies to be a pickup point through a public form with its tax ID, name, address, opening hours and capacity | Logistics manager |
 | Sales collaborator (seller) | A person or company that sells through our website | Validation of the collaborator and negotiation of an agreement (commission, payout day, start date and signed contract) | Administration |
 | Both | The same collaborator | Both processes, each on its own | Each area for its part |
 
 **Selling.** Only a seller with an agreement in force can publish products. Each sale keeps the commission of the agreement in force at that moment. When an agreement is suspended or terminated, the seller's products stop being sold.
+
+**Delivery.** amaSón Logistics delivers the marketplace orders. The marketplace talks to logistics only through the API, as any other client would, so the two areas stay separate.
 
 **Supervision.** Every action of a collaborator, and every decision about one, goes to the audit log, and management supervises the marketplace through it. Administration, with higher permissions, can at any moment withdraw a collaborator's permissions, suspend an agreement or take any product off the marketplace. Those actions are recorded too.
 
@@ -451,9 +453,7 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Administrator permissions | Does the `admin` user pass every permission check, as the API does today for master data and documents, or does it get permissions only through roles, as [Security, permissions and audit](#security-permissions-and-audit) says? |
 | Customer login | Do customers log in (customer account area, PUB-03), or do they only follow their shipment with the tracking code? Until the PO decides, only employees and administrators log in. The marketplace needs customers to apply as collaborators and collaborators to log in, so it depends on this answer. |
 | Collaborator screens | What does each collaborator see: a seller panel for products, sales and payouts, the pickup point screen, the driver PWA for outside drivers? |
-| Marketplace delivery | Are marketplace orders always delivered by amaSón Logistics, or can a seller ship them itself? |
 | Seller payouts | How and when are sellers paid: a monthly payout of the sales minus the commission, through Redsys or by transfer? |
-| Pickup point data | The client asked for a public form with tax ID, name, address, opening hours and capacity. Is that the logistics application for the `pickup_point` service? |
 | Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
 
 ## Deployment, environments and performance
