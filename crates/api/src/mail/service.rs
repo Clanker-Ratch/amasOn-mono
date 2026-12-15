@@ -4,6 +4,7 @@ use chrono::Utc;
 use domain::mail::{Folder, Message, MessageSummary, NewMessage};
 use sqlx::MySqlPool;
 
+use super::external::is_collaborator;
 use super::repo::{MessageRepo, Recipient, StoredMessage};
 use super::transport::{MailTransport, OutgoingMail};
 use crate::auth::CurrentUser;
@@ -63,6 +64,10 @@ impl<R: MessageRepo> MailService<R> {
             let user_id = match classify(&user.email, email, found) {
                 Ok((id, Destination::Internal)) => id,
                 Ok((id, Destination::External)) => {
+                    // The rule of COM-02, kept in one place for every caller.
+                    if !is_collaborator(&self.database, email).await? {
+                        return Err(not_a_collaborator());
+                    }
                     external.push(email.clone());
                     id
                 }
@@ -209,10 +214,14 @@ fn classify(
             message: format!("{recipient} is not an employee"),
         })
     } else {
-        Err(AppError::Conflict {
-            code: "RECIPIENT_NOT_COLLABORATOR",
-            message: "external mail can only go to registered collaborators",
-        })
+        Err(not_a_collaborator())
+    }
+}
+
+fn not_a_collaborator() -> AppError {
+    AppError::Conflict {
+        code: "RECIPIENT_NOT_COLLABORATOR",
+        message: "external mail can only go to registered collaborators",
     }
 }
 
