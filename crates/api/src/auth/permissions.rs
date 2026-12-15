@@ -44,7 +44,24 @@ impl<P: RoutePermission> FromRequestParts<AppState> for RequirePermission<P> {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let employee = EmployeeAccess::from_request_parts(parts, state).await?;
-        let allowed: bool = sqlx::query_scalar(
+        if !employee.allows(&state.database, P::CODE).await? {
+            return Err(AppError::Forbidden);
+        }
+
+        Ok(Self {
+            employee,
+            permission: PhantomData,
+        })
+    }
+}
+
+impl EmployeeAccess {
+    pub(crate) async fn allows(
+        &self,
+        database: &sqlx::MySqlPool,
+        code: &str,
+    ) -> Result<bool, AppError> {
+        sqlx::query_scalar(
             "SELECT EXISTS(
                 SELECT 1 FROM DEV_app_user AS employee
                 JOIN DEV_user_role AS ur ON ur.user_id = employee.id
@@ -58,19 +75,10 @@ impl<P: RoutePermission> FromRequestParts<AppState> for RequirePermission<P> {
                     AND (p.department_id IS NULL OR p.department_id = employee.department_id)
             )",
         )
-        .bind(employee.user_id)
-        .bind(P::CODE)
-        .fetch_one(&state.database)
+        .bind(self.user_id)
+        .bind(code)
+        .fetch_one(database)
         .await
-        .map_err(|_| AppError::Internal("Role permission lookup failed".into()))?;
-
-        if !allowed {
-            return Err(AppError::Forbidden);
-        }
-
-        Ok(Self {
-            employee,
-            permission: PhantomData,
-        })
+        .map_err(|_| AppError::Internal("Role permission lookup failed".into()))
     }
 }
