@@ -46,6 +46,15 @@ This file is the single source of instructions for any AI working in this reposi
 - Never `push --force`, `reset --hard` on shared work, or rewrite published history.
 - The PR uses `.github/pull_request_template.md` and includes `Closes #N`.
 
+## Time tracking
+
+The team records the real time of every issue (see *Time tracking* in `CONTRIBUTING.md`). Since most work happens with an agent, the agent does the bookkeeping:
+
+1. When you start working on an issue, record the current local time (for example with `date`) and tell the person you did.
+2. When you open the PR or mark it ready for review, compute the minutes since that start and fill in `Time spent: X min` in the PR description.
+3. Ask the person to correct the number if they worked on it outside the session or took long breaks. Their number wins.
+4. If you can edit the board, copy the same number to the issue's `Actual (min)` field. If you cannot, remind the person to do it before merging.
+
 ## Documentation
 
 - A new architecture decision (main library, pattern, structure, convention) is recorded as an ADR in `docs/adr/`, in the same PR that introduces it.
