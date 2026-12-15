@@ -18,13 +18,19 @@ use uuid::Uuid;
 
 use crate::{
     AppState, audit,
-    auth::{CurrentUser, EmployeeAccess},
+    auth::{CurrentUser, EmployeeAccess, RequirePermission, RoutePermission},
     error::AppError,
 };
 
 mod status;
 
 const MANAGE: &str = "shipments.manage";
+
+struct ManageShipments;
+
+impl RoutePermission for ManageShipments {
+    const CODE: &'static str = MANAGE;
+}
 const RATE_COLUMNS: &str = "id, CAST(type AS CHAR), name, max_weight_g,
     COALESCE(max_length_cm,32767), COALESCE(max_width_cm,32767), COALESCE(max_height_cm,32767), price_cents";
 const SUMMARY_FIELDS: &str = "'id',s.id,'tracking_code',s.tracking_code,
@@ -222,9 +228,8 @@ struct ListQuery {
 
 async fn rates(
     State(state): State<AppState>,
-    caller: EmployeeAccess,
+    _: RequirePermission<ManageShipments>,
 ) -> Result<Json<Vec<Rate>>, AppError> {
-    require_management(&state, &caller).await?;
     let rows = sqlx::query_as::<_, RateRow>(&format!(
         "SELECT {RATE_COLUMNS} FROM DEV_rate WHERE active=1 ORDER BY price_cents,id"
     ))
@@ -236,10 +241,9 @@ async fn rates(
 
 async fn list(
     State(state): State<AppState>,
-    caller: EmployeeAccess,
+    _: RequirePermission<ManageShipments>,
     query: Result<Query<ListQuery>, QueryRejection>,
 ) -> Result<Json<Vec<Value>>, AppError> {
-    require_management(&state, &caller).await?;
     let Query(query) = query?;
     let limit = query.limit.unwrap_or(50);
     if limit == 0 || limit > 100 {
@@ -247,8 +251,8 @@ async fn list(
     }
     let status = query.status.map(ShipmentStatus::value);
     let rows: Vec<String> = sqlx::query_scalar(&format!(
-        "SELECT JSON_OBJECT({SUMMARY_FIELDS}) FROM DEV_shipment s
-        JOIN DEV_customer c ON c.id=s.customer_id WHERE (? IS NULL OR s.status=?)
+        "SELECT JSON_OBJECT({SUMMARY_FIELDS}) FROM DEV_v_shipment s
+        JOIN DEV_customer c ON c.id=s.customer_id WHERE s.status IS NOT NULL AND (? IS NULL OR s.status=?)
         ORDER BY s.created_at DESC,s.id DESC LIMIT ? OFFSET ?"
     ))
     .bind(status)
@@ -284,14 +288,20 @@ async fn get_one(
 
 async fn create(
     State(state): State<AppState>,
-    caller: CurrentUser,
+    access: RequirePermission<ManageShipments>,
     body: Result<Json<NewShipment>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), AppError> {
-    require_management(&state, &EmployeeAccess { user_id: caller.id }).await?;
-    let Json(input) =
+    let Json(mut input) =
         body.map_err(|_| AppError::InvalidRequest("Invalid shipment request".into()))?;
+    for contact in [&mut input.recipient_email, &mut input.recipient_phone] {
+        *contact = contact
+            .take()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+    }
     input.validate()?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
+    let caller = current_user(&mut tx, access.employee.user_id).await?;
     let customer: Option<i32> =
         sqlx::query_scalar("SELECT id FROM DEV_customer WHERE id=? AND active=1 FOR UPDATE")
             .bind(input.customer_id)
@@ -319,8 +329,8 @@ async fn create(
 
     let (id, tracking_code) = insert(&mut tx, caller.id, &input, &rate).await?;
     sqlx::query(
-        "INSERT INTO DEV_shipment_status_history (shipment_id,status,user_id,changed_at)
-                 VALUES (?,'registered',?,UTC_TIMESTAMP())",
+        "INSERT INTO DEV_shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
+                 VALUES (?,1,'registered',?,UTC_TIMESTAMP())",
     )
     .bind(id)
     .bind(caller.id)
@@ -352,8 +362,8 @@ async fn insert(
         let code = format!("AMS-{}", random[..16].to_ascii_uppercase());
         let result = sqlx::query("INSERT INTO DEV_shipment
           (tracking_code,qr_code,customer_id,rate_id,sender_name,sender_address,recipient_name,recipient_phone,recipient_email,
-           recipient_address,recipient_postal_code,recipient_city,weight_g,length_cm,width_cm,height_cm,amount_cents,status,
-           created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'registered',?,UTC_TIMESTAMP(),UTC_TIMESTAMP())")
+           recipient_address,recipient_postal_code,recipient_city,weight_g,length_cm,width_cm,height_cm,amount_cents,
+           created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())")
             .bind(&code).bind(&code).bind(input.customer_id).bind(rate.id)
             .bind(input.sender_name.trim()).bind(input.sender_address.trim()).bind(input.recipient_name.trim())
             .bind(&input.recipient_phone).bind(&input.recipient_email).bind(input.recipient_address.trim())
@@ -383,8 +393,8 @@ async fn insert(
 
 async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
     let row: String = sqlx::query_scalar(&format!(
-        "SELECT JSON_OBJECT({SUMMARY_FIELDS},{DETAIL_FIELDS}) FROM DEV_shipment s
-        JOIN DEV_customer c ON c.id=s.customer_id JOIN DEV_rate r ON r.id=s.rate_id WHERE s.id=?"
+        "SELECT JSON_OBJECT({SUMMARY_FIELDS},{DETAIL_FIELDS}) FROM DEV_v_shipment s
+        JOIN DEV_customer c ON c.id=s.customer_id JOIN DEV_rate r ON r.id=s.rate_id WHERE s.id=? AND s.status IS NOT NULL"
     ))
     .bind(id)
     .fetch_optional(&mut **tx)
@@ -394,7 +404,7 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
     let mut detail = decode(&row)?;
     let rows = sqlx::query_as::<_, HistoryRow>("SELECT CAST(h.status AS CHAR), CAST(h.changed_at AS CHAR), u.email, h.comment,
         CAST(h.latitude AS DOUBLE), CAST(h.longitude AS DOUBLE)
-        FROM DEV_shipment_status_history h LEFT JOIN DEV_app_user u ON u.id=h.user_id WHERE h.shipment_id=? ORDER BY h.changed_at,h.id")
+        FROM DEV_shipment_status_history h LEFT JOIN DEV_app_user u ON u.id=h.user_id WHERE h.shipment_id=? ORDER BY h.sequence")
         .bind(id).fetch_all(&mut **tx).await.map_err(database_error)?;
     detail["history"] = Value::Array(rows.into_iter().map(|(status, at, user, comment, lat, lon)| {
         let location = lat.zip(lon).map(|(latitude, longitude)| format!("{latitude:.6}, {longitude:.6}"));
@@ -405,10 +415,9 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
 
 async fn label(
     State(state): State<AppState>,
-    caller: EmployeeAccess,
+    _: RequirePermission<ManageShipments>,
     path: Result<Path<i32>, PathRejection>,
 ) -> Result<([(header::HeaderName, &'static str); 1], Html<String>), AppError> {
-    require_management(&state, &caller).await?;
     let Path(id) = path?;
     let (code, payload, recipient, address, postal, city): LabelRow = sqlx::query_as(
         "SELECT tracking_code,qr_code,recipient_name,recipient_address,recipient_postal_code,recipient_city FROM DEV_shipment WHERE id=?",
@@ -460,12 +469,14 @@ fn wire_time(value: &str) -> Result<String, AppError> {
     Ok(domain::time::to_madrid_string(&instant))
 }
 
-async fn require_management(state: &AppState, caller: &EmployeeAccess) -> Result<(), AppError> {
-    if caller.allows(&state.database, MANAGE).await? {
-        Ok(())
-    } else {
-        Err(AppError::Forbidden)
-    }
+async fn current_user(tx: &mut Tx<'_>, id: i32) -> Result<CurrentUser, AppError> {
+    let email = sqlx::query_scalar("SELECT email FROM DEV_app_user WHERE id=? AND active=1")
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(database_error)?
+        .ok_or(AppError::Unauthenticated)?;
+    Ok(CurrentUser { id, email })
 }
 
 fn database_error(_: sqlx::Error) -> AppError {

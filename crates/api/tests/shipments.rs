@@ -45,10 +45,18 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
          CREATE TABLE DEV_shipment (id INT PRIMARY KEY AUTO_INCREMENT,tracking_code VARCHAR(20) UNIQUE,qr_code VARCHAR(64) UNIQUE,
            customer_id INT,rate_id INT,sender_name VARCHAR(150),sender_address VARCHAR(200),recipient_name VARCHAR(150),recipient_phone VARCHAR(20),
            recipient_email VARCHAR(150),recipient_address VARCHAR(200),recipient_postal_code CHAR(5),recipient_city VARCHAR(80),
-           weight_g INT,length_cm SMALLINT,width_cm SMALLINT,height_cm SMALLINT,amount_cents INT,status VARCHAR(25),
-           estimated_time DATETIME NULL,created_by INT,created_at DATETIME,updated_at DATETIME);
-         CREATE TABLE DEV_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT,status VARCHAR(25),
-           user_id INT, latitude DECIMAL(9,6),longitude DECIMAL(9,6),comment VARCHAR(255),changed_at DATETIME);
+           weight_g INT,length_cm SMALLINT,width_cm SMALLINT,height_cm SMALLINT,amount_cents INT,
+           original_shipment_id INT NULL,is_return TINYINT(1) AS (original_shipment_id IS NOT NULL) VIRTUAL,pickup_point_id INT NULL,
+           created_by INT,created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0);
+         CREATE TABLE DEV_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
+           status ENUM('registered','paid','in_warehouse','assigned','out_for_delivery','at_pickup_point','delivered','cancelled','incident') NOT NULL,
+           user_id INT, latitude DECIMAL(9,6),longitude DECIMAL(9,6),comment VARCHAR(255),changed_at DATETIME,
+           UNIQUE KEY (shipment_id,sequence));
+         CREATE TABLE DEV_route_stop (id INT PRIMARY KEY,route_id INT,stop_order INT,type VARCHAR(20),shipment_id INT,status VARCHAR(20),estimated_time DATETIME);
+         CREATE VIEW DEV_v_shipment AS SELECT s.*,h.status,h.sequence AS status_sequence,h.changed_at AS status_changed_at,
+           (SELECT t.estimated_time FROM DEV_route_stop t WHERE t.shipment_id=s.id AND t.status<>'reassigned' ORDER BY t.id DESC LIMIT 1) AS estimated_time
+           FROM DEV_shipment s LEFT JOIN DEV_shipment_status_history h ON h.shipment_id=s.id AND h.sequence=(
+             SELECT MAX(x.sequence) FROM DEV_shipment_status_history x WHERE x.shipment_id=s.id);
          CREATE TABLE DEV_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
     ).execute(&pool).await.unwrap();
@@ -58,7 +66,8 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     let shipments = "/api/v1/shipments";
     let input = json!({"type":"parcel","weight_grams":500,"length_cm":10,"width_cm":20,"height_cm":14,
         "customer_id":7,"sender_name":"Sender","sender_address":"Warehouse street","recipient_name":"<Test>",
-        "recipient_address":"Test Street","recipient_postal_code":"29001","recipient_city":"Málaga","recipient_email":null});
+        "recipient_address":"Test Street","recipient_postal_code":"29001","recipient_city":"Málaga",
+        "recipient_email":"  fixture@amason.test  ","recipient_phone":"   5551234  "});
 
     let (status, _) = call(
         &api,
@@ -88,6 +97,15 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(created["rate"]["id"], 1);
     assert_eq!(created["customer"]["name"], "Amasón Test");
     assert_eq!(created["history"][0]["status"], "registered");
+    assert_eq!(created["recipient_email"], "fixture@amason.test");
+    assert_eq!(created["recipient_phone"], "5551234");
+    let version: (i32, i32) =
+        sqlx::query_as("SELECT row_version,status_sequence FROM DEV_v_shipment WHERE id=?")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(version, (0, 1));
     assert_eq!(created["history"][0]["changed_by"], "logistics@amason.test");
     assert!(
         matches!(events.recv().await.unwrap().event, DomainEvent::ShipmentRegistered { shipment_id, .. } if shipment_id == id as u64)
@@ -209,6 +227,14 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(status, StatusCode::OK, "{cancelled}");
     assert_eq!(cancelled["status"], "cancelled");
     assert_eq!(cancelled["history"].as_array().unwrap().len(), 3);
+    let sequence: Vec<i32> = sqlx::query_scalar(
+        "SELECT sequence FROM DEV_shipment_status_history WHERE shipment_id=? ORDER BY sequence",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sequence, [1, 2, 3]);
 }
 
 async fn call(
