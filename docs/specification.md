@@ -373,6 +373,8 @@ The online store (amaSón store) is also a **marketplace**: besides the company'
 
 **Selling.** Only a seller with an agreement in force can publish products. Each sale keeps the commission of the agreement in force at that moment. When an agreement is suspended or terminated, the seller's products stop being sold.
 
+**Payouts.** The seller receives the sale price minus the commission, and when depends only on its sales volume. A seller with occasional sales is paid for each sale as soon as the end customer confirms receipt. A seller above a monthly volume threshold, kept in `system_setting`, is paid once a month on the payout day of its agreement.
+
 **Delivery.** amaSón Logistics delivers the marketplace orders. The marketplace talks to logistics only through the API, as any other client would, so the two areas stay separate.
 
 **Supervision.** Every action of a collaborator, and every decision about one, goes to the audit log, and management supervises the marketplace through it. Administration, with higher permissions, can at any moment withdraw a collaborator's permissions, suspend an agreement or take any product off the marketplace. Those actions are recorded too.
@@ -453,7 +455,7 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Administrator permissions | Does the `admin` user pass every permission check, as the API does today for master data and documents, or does it get permissions only through roles, as [Security, permissions and audit](#security-permissions-and-audit) says? |
 | Customer login | Do customers log in (customer account area, PUB-03), or do they only follow their shipment with the tracking code? Until the PO decides, only employees and administrators log in. The marketplace needs customers to apply as collaborators and collaborators to log in, so it depends on this answer. |
 | Collaborator screens | What does each collaborator see: a seller panel for products, sales and payouts, the pickup point screen, the driver PWA for outside drivers? |
-| Seller payouts | How and when are sellers paid: a monthly payout of the sales minus the commission, through Redsys or by transfer? |
+| Seller payout threshold | What monthly sales volume moves a seller from a payout per sale to a monthly payout, and is it measured in sales or in euros? |
 | Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
 
 ## Deployment, environments and performance
