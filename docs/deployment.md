@@ -103,6 +103,31 @@ gcloud compute ssh amason-dev --zone europe-southwest1-a --tunnel-through-iap
 journalctl -u amason-update -n 50
 ```
 
+## Reaching dev without the DuckDNS domain
+
+DuckDNS can fail or change, so `update-gcp.sh` makes the same site answer on
+three addresses, all served by the edge Caddy (`infra/deploy/Caddyfile`):
+
+| Address | Certificate |
+|---|---|
+| `https://amason-dev.duckdns.org` | Let's Encrypt, 90 days |
+| `https://<ip-with-dashes>.sslip.io` | Let's Encrypt, 90 days. Always on, no account or token |
+| `https://<public ip>` | Let's Encrypt IP certificate, short-lived profile (6 days, renewed by Caddy) |
+
+- **No domain and no code change are needed** to use the last two. The API has
+  no CORS configuration (the web and the API share an origin behind Caddy) and
+  the refresh cookie has no `Domain` attribute, so `Secure; SameSite=Strict`
+  works on each host separately. A session started on one host is not shared
+  with another.
+- **IP certificates** need ports 80 and 443 reachable from the internet (already
+  open in `infra/gcp/main.tf`) and Caddy 2.11 or newer. There is no self-signed
+  fallback: if Let's Encrypt refuses to issue, `https://<ip>` fails instead of
+  showing a certificate warning. Check with `docker compose logs caddy`.
+- **FTPS** keeps using the certificate of `SITE_ADDRESS` (the DuckDNS name, or
+  the sslip.io name when `duckdns_subdomain` is empty). If the DuckDNS domain is
+  lost, set `duckdns_subdomain` to `""` and the FTP server follows the sslip.io
+  certificate; FileZilla then connects to `<ip-with-dashes>.sslip.io`.
+
 ## Document FTP server
 
 When the environment has the `ftp-password` secret, `update.sh` starts the

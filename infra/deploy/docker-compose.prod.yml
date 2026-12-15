@@ -21,6 +21,11 @@ services:
       - "443:443/udp"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set by the deploy workflow}
+      # Every hostname that gets a certificate (default: just SITE_ADDRESS).
+      SITE_ADDRESSES: ${SITE_ADDRESSES:-${SITE_ADDRESS}}
+      # Public IP served over HTTPS without a domain. Left unset where the
+      # environment does not use it: Caddy then only answers on localhost.
+      IP_ADDRESS: ${IP_ADDRESS:-localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
