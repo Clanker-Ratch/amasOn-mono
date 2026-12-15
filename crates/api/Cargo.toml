@@ -10,6 +10,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 domain = { path = "../domain" }
 dotenvy = "0.15"
 jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto"] }
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"

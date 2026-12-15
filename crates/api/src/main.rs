@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::{env, io, time::Duration};
 
 use api::events::{InMemoryEventLog, spawn_recorder};
+use api::mail::{SmtpConfig, SmtpTransport};
 use api::{
     AppState, app,
     credentials::active_simulator,
@@ -99,6 +100,22 @@ async fn main() -> ExitCode {
     println!("API listening on {addr}");
 
     let state = match AppState::new(jwt, database).with_configured_document_storage() {
+        Ok(state) => state,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let state = match SmtpConfig::from_env().and_then(|config| match config {
+        Some(config) => {
+            let transport = SmtpTransport::new(&config)?;
+            Ok(state.with_mail_transport(Arc::new(transport)))
+        }
+        None => {
+            println!("MAIL_SMTP_HOST is not set: external mail is off");
+            Ok(state)
+        }
+    }) {
         Ok(state) => state,
         Err(message) => {
             eprintln!("{message}");

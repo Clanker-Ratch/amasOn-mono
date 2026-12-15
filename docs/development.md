@@ -126,6 +126,12 @@ and the inbox is at <http://127.0.0.1:8025>. Override the host ports with
 `MAILPIT_SMTP_PORT` and `MAILPIT_UI_PORT` if needed. Run
 `docker compose down` to stop it.
 
+The API sends mail to collaborators through the `MAIL_SMTP_*` and
+`MAIL_ACCOUNT_ADDRESS` variables of `.env.example`, which point to Mailpit by
+default. Replies are addressed to `<account>+<mailbox>@<domain>` so that they
+can be routed to that mailbox when they come back. Without `MAIL_SMTP_HOST`,
+sending to a collaborator answers 503.
+
 ## Fleet simulator
 
 The simulator drives 10 vans on fixed routes in Málaga and sends one position

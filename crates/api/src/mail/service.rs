@@ -1,22 +1,45 @@
+use std::sync::Arc;
+
 use chrono::Utc;
 use domain::mail::{Folder, Message, MessageSummary, NewMessage};
 use sqlx::MySqlPool;
 
 use super::repo::{MessageRepo, Recipient, StoredMessage};
+use super::transport::{MailTransport, OutgoingMail};
 use crate::auth::CurrentUser;
 use crate::error::AppError;
 use crate::tables::sql;
 
-/// Rules of internal mail. The main one: an employee only ever sees
-/// messages they sent or received.
+/// Rules of mail. The main one: an employee only ever sees messages they
+/// sent or received. Messages to collaborators also leave through SMTP.
 pub struct MailService<R> {
     repo: R,
     database: MySqlPool,
+    /// `None` switches external mail off (no SMTP settings).
+    transport: Option<Arc<dyn MailTransport>>,
+}
+
+/// Where an address leads, from the `app_user` row it belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Destination {
+    /// An active employee or admin: the message stays in the system.
+    Internal,
+    /// An active collaborator: the message is also sent over SMTP.
+    External,
 }
 
 impl<R: MessageRepo> MailService<R> {
     pub fn new(repo: R, database: MySqlPool) -> Self {
-        Self { repo, database }
+        Self {
+            repo,
+            database,
+            transport: None,
+        }
+    }
+
+    pub fn with_transport(mut self, transport: Arc<dyn MailTransport>) -> Self {
+        self.transport = Some(transport);
+        self
     }
 
     pub async fn send(&self, user: &CurrentUser, message: NewMessage) -> Result<Message, AppError> {
@@ -27,29 +50,67 @@ impl<R: MessageRepo> MailService<R> {
                 message: error.to_string(),
             })?;
         let mut recipients = Vec::with_capacity(message.to.len());
+        let mut external = Vec::new();
         for email in &message.to {
-            let user_id = sqlx::query_scalar(
-                &sql("SELECT id FROM {prefix}app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin')"),
-            )
+            let row: Option<(i32, String)> = sqlx::query_as(&sql(
+                "SELECT id, type FROM {prefix}app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin', 'collaborator')",
+            ))
             .bind(email)
             .fetch_optional(&self.database)
             .await
-            .map_err(|_| AppError::Internal("Mail recipient lookup failed".into()))?
-            .ok_or_else(|| AppError::Unprocessable {
-                code: "UNKNOWN_RECIPIENT",
-                message: format!("{email} is not an employee"),
-            })?;
+            .map_err(|_| AppError::Internal("Mail recipient lookup failed".into()))?;
+            let found = row.map(|(id, kind)| (id, destination(&kind)));
+            let user_id = match classify(&user.email, email, found) {
+                Ok((id, Destination::Internal)) => id,
+                Ok((id, Destination::External)) => {
+                    external.push(email.clone());
+                    id
+                }
+                Err(error) => return Err(error),
+            };
             recipients.push(Recipient {
                 user_id,
                 email: email.clone(),
                 read_at: None,
             });
         }
+        // Deliver before storing: a message that did not leave must not sit
+        // in the sent folder as if it had.
+        if !external.is_empty() {
+            self.deliver(user, &external, &message).await?;
+        }
         let stored = self
             .repo
             .insert(user, recipients, message, Utc::now())
             .await?;
         Ok(view(&stored, user))
+    }
+
+    async fn deliver(
+        &self,
+        user: &CurrentUser,
+        to: &[String],
+        message: &NewMessage,
+    ) -> Result<(), AppError> {
+        let Some(transport) = &self.transport else {
+            return Err(AppError::Unavailable {
+                code: "EXTERNAL_MAIL_UNAVAILABLE",
+                message: "external mail is not configured",
+            });
+        };
+        let mail = OutgoingMail {
+            sender: user.email.clone(),
+            to: to.to_vec(),
+            subject: message.subject.clone(),
+            body: message.body.clone(),
+        };
+        transport.send(mail).await.map_err(|error| {
+            eprintln!("external mail failed: {}", error.0);
+            AppError::Unavailable {
+                code: "EXTERNAL_MAIL_FAILED",
+                message: "the message could not be sent",
+            }
+        })
     }
 
     pub async fn list(
@@ -115,5 +176,81 @@ fn view(message: &StoredMessage, user: &CurrentUser) -> Message {
             read,
         },
         body: message.body.clone(),
+    }
+}
+
+fn destination(user_type: &str) -> Destination {
+    if user_type == "collaborator" {
+        Destination::External
+    } else {
+        Destination::Internal
+    }
+}
+
+/// Decides what to do with one recipient. `found` is the active user with
+/// that address, if any. An unknown address in the sender's own domain is a
+/// typo (422); anywhere else it is not a registered collaborator (409).
+fn classify(
+    sender: &str,
+    recipient: &str,
+    found: Option<(i32, Destination)>,
+) -> Result<(i32, Destination), AppError> {
+    if let Some(found) = found {
+        return Ok(found);
+    }
+    let domain = |address: &str| {
+        address
+            .rsplit_once('@')
+            .map(|(_, domain)| domain.to_owned())
+    };
+    if domain(sender) == domain(recipient) {
+        Err(AppError::Unprocessable {
+            code: "UNKNOWN_RECIPIENT",
+            message: format!("{recipient} is not an employee"),
+        })
+    } else {
+        Err(AppError::Conflict {
+            code: "RECIPIENT_NOT_COLLABORATOR",
+            message: "external mail can only go to registered collaborators",
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_users_keep_their_destination() {
+        let found = Some((7, Destination::External));
+        assert_eq!(
+            classify("a@amason.com", "b@example.com", found).unwrap(),
+            (7, Destination::External)
+        );
+    }
+
+    #[test]
+    fn unknown_outside_address_is_a_conflict() {
+        let error = classify("a@amason.com", "b@example.com", None).unwrap_err();
+        assert!(matches!(
+            error,
+            AppError::Conflict {
+                code: "RECIPIENT_NOT_COLLABORATOR",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn unknown_address_in_the_company_domain_is_unprocessable() {
+        let error = classify("a@amason.com", "nobody@amason.com", None).unwrap_err();
+        assert!(matches!(error, AppError::Unprocessable { .. }));
+    }
+
+    #[test]
+    fn only_collaborators_leave_the_system() {
+        assert_eq!(destination("collaborator"), Destination::External);
+        assert_eq!(destination("employee"), Destination::Internal);
+        assert_eq!(destination("admin"), Destination::Internal);
     }
 }
