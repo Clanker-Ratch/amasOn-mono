@@ -11,7 +11,7 @@ terraform {
 
   # State lives in the private bucket "amason-tfstate", created by hand once.
   # namespace and the credentials are passed with -backend-config so that no
-  # tenancy data is committed (see infra/README.md).
+  # tenancy data is committed (see docs/deployment.md).
   backend "oci" {
     bucket = "amason-tfstate"
     key    = "amason/terraform.tfstate"

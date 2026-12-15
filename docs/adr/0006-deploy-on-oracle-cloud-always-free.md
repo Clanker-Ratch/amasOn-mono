@@ -1,6 +1,6 @@
 # 0006. Deploy on Oracle Cloud Always Free with Docker Compose
 
-- **Status:** Proposed
+- **Status:** Accepted. Since [ADR 0007](0007-environments-mail-and-documents.md), `dev` runs on Google Cloud and Oracle is only planned for `prod`.
 - **Date:** 2026-12-14
 - **Issue:** #121, #123, #127, #133
 
@@ -10,7 +10,7 @@ The project is delivered on Dec 18 running on a real server, and it must cost no
 
 ## Decision
 
-Both environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.Standard.A1.Flex` VM each (1 ARM OCPU and 6 GB, together exactly the Always Free A1 allowance of 2 OCPUs and 12 GB), described with **Terraform** in `infra/terraform` and applied from GitHub Actions. Each VM runs **Docker Compose** with Caddy (HTTPS and WebSockets), the API, the web and NATS JetStream, using ARM64 images built in Actions and stored in GHCR. Each environment also gets a private Object Storage bucket.
+The environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.Standard.A1.Flex` VM each (1 ARM OCPU and 6 GB, together exactly the Always Free A1 allowance of 2 OCPUs and 12 GB), described with **Terraform** in `infra/terraform` and applied from GitHub Actions. Each VM runs **Docker Compose** with Caddy (HTTPS and WebSockets), the API, the web and NATS JetStream, using images built in Actions for ARM64 and AMD64 and stored in GHCR. Terraform also creates a private Object Storage bucket per environment, which nothing uses: documents go to an FTP server ([ADR 0007](0007-environments-mail-and-documents.md)).
 
 - **No paid domain:** each environment has a free DuckDNS name (`amason-dev.duckdns.org`, `amason-prod.duckdns.org`) that the VM points at its own IP, and Caddy gets a Let's Encrypt certificate for it. Without a DuckDNS token, it falls back to `<ip-with-dashes>.sslip.io`.
 - **Network:** one VCN with a public subnet; only 80 and 443 are open. SSH is closed unless an admin CIDR is added for a while. Each VM has a reserved public IP, so its address survives recreating the VM.
@@ -34,5 +34,6 @@ Both environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.St
 - Changing a secret is done in the OCI console; the VMs pick it up on their next check.
 - A1 capacity in a region can run out. Creating a VM can then fail with "Out of host capacity" until it is retried or another availability domain is used.
 - The reserved IPs keep the database team's allowlist and the DuckDNS names valid when a VM is recreated. A VM boots without internet for a minute or two, until Terraform attaches its reserved IP; cloud-init waits for it.
-- NATS JetStream runs but nothing uses it yet: moving the event bus to it replaces ADR 0005 in its own ADR and issue. The same applies to storing documents in the buckets with presigned URLs; until then they stay in a Docker volume on the VM.
+- NATS JetStream runs but nothing uses it yet: moving the event bus to it replaces ADR 0005 in its own ADR and issue. Documents stay in a Docker volume on the VM until the FTP server of [ADR 0007](0007-environments-mail-and-documents.md) is built.
 - Data that only lives on the VM (documents volume, NATS streams) has no backup yet.
+- In December 2026 the Madrid region had no free A1 capacity, so `dev` moved to a Google Cloud VM ([ADR 0007](0007-environments-mail-and-documents.md)). The Terraform in `infra/terraform` only creates the VMs listed in `vm_environments`; `prod` is added there when it is deployed.

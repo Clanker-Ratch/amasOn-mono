@@ -1,5 +1,5 @@
 # Tag that tells each VM's environment apart. The dynamic groups amason-dev
-# and amason-prod (created by hand, see infra/README.md) match on it, so a VM
+# and amason-prod (created by hand, see docs/deployment.md) match on it, so a VM
 # can only read the secrets of its own environment.
 resource "oci_identity_tag_namespace" "amason" {
   compartment_id = var.compartment_ocid
