@@ -59,6 +59,20 @@ resource "oci_core_security_list" "public" {
     }
   }
 
+  # Document FTP server (#143, #144): control port and the passive range of
+  # infra/deploy/ftp/vsftpd.conf. Logins are forced onto explicit TLS.
+  dynamic "ingress_security_rules" {
+    for_each = { control = [21, 21], passive = [30000, 30009] }
+    content {
+      source   = "0.0.0.0/0"
+      protocol = "6" # TCP
+      tcp_options {
+        min = ingress_security_rules.value[0]
+        max = ingress_security_rules.value[1]
+      }
+    }
+  }
+
   # HTTP/3 (QUIC), served by Caddy.
   ingress_security_rules {
     source   = "0.0.0.0/0"

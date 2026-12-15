@@ -5,7 +5,7 @@ locals {
   name        = "amason-${local.environment}"
   # Secrets the VM reads. setup.sh creates them and asks for the values in
   # Cloud Shell, so they never pass through Terraform or GitHub.
-  secrets = ["database-url", "jwt-secret", "duckdns-token", "simulator-token"]
+  secrets = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password"]
 }
 
 resource "google_compute_network" "main" {
@@ -34,6 +34,20 @@ resource "google_compute_firewall" "web" {
   allow {
     protocol = "udp"
     ports    = ["443"]
+  }
+}
+
+# Document FTP server (#143, #144): control port and the passive range of
+# infra/deploy/ftp/vsftpd.conf. Logins are forced onto explicit TLS.
+resource "google_compute_firewall" "ftp" {
+  name          = "amason-ftp"
+  network       = google_compute_network.main.name
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["amason-web"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["21", "30000-30009"]
   }
 }
 
@@ -108,14 +122,13 @@ resource "google_compute_instance" "dev" {
       environment       = local.environment
       image_prefix      = var.image_prefix
       duckdns_subdomain = var.duckdns_subdomain
-      update_script     = file("${path.module}/update.sh")
     })
   }
 
   allow_stopping_for_update = true
 
   # A newer Ubuntu image or an edited cloud-init must not recreate a running
-  # VM. The app itself is updated by the VM (see update.sh).
+  # VM. The app itself is updated by the VM (see infra/deploy/update-gcp.sh).
   lifecycle {
     ignore_changes = [boot_disk[0].initialize_params[0].image, metadata["user-data"]]
   }
