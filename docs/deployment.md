@@ -36,7 +36,7 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 
 | Name | Content |
 |---|---|
-| `database-url` | `DATABASE_URL` of the shared database (from the database team) |
+| `database-url` | `DATABASE_URL` of the shared database, with the [API account](#database-account) |
 | `jwt-secret` | At least 32 random bytes, for example from `[Convert]::ToBase64String((1..48 \| % { Get-Random -Max 256 }))` in PowerShell |
 | `duckdns-token` | DuckDNS account token. Without it, the VM serves `<ip-with-dashes>.sslip.io` |
 | `simulator-token` | Optional: the fleet simulator only runs when it has a value |
@@ -44,6 +44,21 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 A simulator token is issued on the VM with
 `sudo docker compose -f docker-compose.prod.yml run --rm api --issue-simulator-token <USER_ID>`
 (see [Fleet simulator](development.md#fleet-simulator) for the account it needs).
+
+### Database account
+
+The API must not be able to change the audit log, so it does not use the account
+that creates the tables. The administrator of the database server:
+
+1. Creates the account: `CREATE USER 'amason_dev_api'@'%' IDENTIFIED BY '<password>';`
+2. Runs [`amason_dev_app_privileges.sql`](database/amason_dev_app_privileges.sql)
+   on the shared database. The result must show only `INSERT, SELECT` for the
+   audit log.
+3. Puts the new account in the `database-url` secret. The VM picks it up within
+   2 minutes.
+
+Run the script again after adding a table or a view: until then the API cannot
+use it. Changes to the structure keep using the previous account.
 
 ## dev on Google Cloud
 
