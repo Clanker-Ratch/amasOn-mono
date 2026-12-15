@@ -12,6 +12,7 @@ pub mod mail;
 mod master_data;
 mod shipments;
 pub mod state;
+pub mod tables;
 pub mod tracking;
 mod users;
 

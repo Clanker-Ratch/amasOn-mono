@@ -5,6 +5,7 @@ use sqlx::MySqlPool;
 use super::repo::{MessageRepo, Recipient, StoredMessage};
 use crate::auth::CurrentUser;
 use crate::error::AppError;
+use crate::tables::sql;
 
 /// Rules of internal mail. The main one: an employee only ever sees
 /// messages they sent or received.
@@ -28,7 +29,7 @@ impl<R: MessageRepo> MailService<R> {
         let mut recipients = Vec::with_capacity(message.to.len());
         for email in &message.to {
             let user_id = sqlx::query_scalar(
-                "SELECT id FROM DEV_app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin')",
+                &sql("SELECT id FROM {prefix}app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin')"),
             )
             .bind(email)
             .fetch_optional(&self.database)

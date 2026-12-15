@@ -22,27 +22,27 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
         .unwrap();
     assert_eq!(database, "amason_master_test");
     sqlx::raw_sql(
-        "CREATE TABLE DEV_app_user (id INT PRIMARY KEY,active TINYINT(1),type VARCHAR(20),department_id INT);
-         INSERT INTO DEV_app_user VALUES (1,1,'admin',NULL),(2,1,'employee',20),(3,1,'employee',30),(4,1,'employee',40);
-         CREATE TABLE DEV_role (id INT PRIMARY KEY,department_id INT);
-         INSERT INTO DEV_role VALUES (2,20),(3,30),(4,40);
-         CREATE TABLE DEV_user_role (user_id INT,role_id INT,PRIMARY KEY(user_id,role_id));
-         INSERT INTO DEV_user_role VALUES (2,2),(3,3),(4,4);
-         CREATE TABLE DEV_permission (id INT PRIMARY KEY,code VARCHAR(80),department_id INT);
-         INSERT INTO DEV_permission VALUES (2,'customers.manage',20),(3,'fleet.manage',30),(4,'settings.manage',40);
-         CREATE TABLE DEV_role_permission (role_id INT,permission_id INT,PRIMARY KEY(role_id,permission_id));
-         INSERT INTO DEV_role_permission VALUES (2,2),(3,3),(4,4);
-         CREATE TABLE DEV_customer (id INT PRIMARY KEY AUTO_INCREMENT,type ENUM('individual','company'),tax_id VARCHAR(15) UNIQUE,
+        "CREATE TABLE dev_app_user (id INT PRIMARY KEY,active TINYINT(1),type VARCHAR(20),department_id INT);
+         INSERT INTO dev_app_user VALUES (1,1,'admin',NULL),(2,1,'employee',20),(3,1,'employee',30),(4,1,'employee',40);
+         CREATE TABLE dev_role (id INT PRIMARY KEY,department_id INT);
+         INSERT INTO dev_role VALUES (2,20),(3,30),(4,40);
+         CREATE TABLE dev_user_role (user_id INT,role_id INT,PRIMARY KEY(user_id,role_id));
+         INSERT INTO dev_user_role VALUES (2,2),(3,3),(4,4);
+         CREATE TABLE dev_permission (id INT PRIMARY KEY,code VARCHAR(80),department_id INT);
+         INSERT INTO dev_permission VALUES (2,'customers.manage',20),(3,'fleet.manage',30),(4,'settings.manage',40);
+         CREATE TABLE dev_role_permission (role_id INT,permission_id INT,PRIMARY KEY(role_id,permission_id));
+         INSERT INTO dev_role_permission VALUES (2,2),(3,3),(4,4);
+         CREATE TABLE dev_customer (id INT PRIMARY KEY AUTO_INCREMENT,type ENUM('individual','company'),tax_id VARCHAR(15) UNIQUE,
            name VARCHAR(150),email VARCHAR(150),phone VARCHAR(20),address VARCHAR(200),postal_code CHAR(5),
            city VARCHAR(80),province VARCHAR(80),latitude DECIMAL(9,6),longitude DECIMAL(9,6),billing_mode ENUM('immediate','fixed_date'),
            billing_day TINYINT,max_installments TINYINT,active TINYINT(1),created_at DATETIME,updated_at DATETIME);
-         CREATE TABLE DEV_vehicle (id INT PRIMARY KEY AUTO_INCREMENT,plate_number VARCHAR(10) UNIQUE,type ENUM('motorbike','van','truck'),
+         CREATE TABLE dev_vehicle (id INT PRIMARY KEY AUTO_INCREMENT,plate_number VARCHAR(10) UNIQUE,type ENUM('motorbike','van','truck'),
            make_model VARCHAR(80),max_load_kg DECIMAL(7,2),max_volume_m3 DECIMAL(6,2),required_license ENUM('A','B','C'),mileage INT,
            inspection_date DATE,next_service_date DATE,status ENUM('active','broken_down','in_workshop','decommissioned'),notes VARCHAR(255));
-         CREATE TABLE DEV_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),type ENUM('own','external'),tax_id VARCHAR(15),
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),type ENUM('own','external'),tax_id VARCHAR(15),
            phone VARCHAR(20),email VARCHAR(150),address VARCHAR(200),postal_code CHAR(5),city VARCHAR(80),latitude DECIMAL(9,6),
            longitude DECIMAL(9,6),opening_hours VARCHAR(200),commission_pct DECIMAL(5,2),created_by INT,created_at DATETIME,active TINYINT(1));
-         CREATE TABLE DEV_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
+         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
     ).execute(&pool).await.unwrap();
     let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
@@ -204,7 +204,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     );
 
     let audited: Vec<(String, String)> =
-        sqlx::query_as("SELECT entity,action FROM DEV_audit_log ORDER BY id")
+        sqlx::query_as("SELECT entity,action FROM dev_audit_log ORDER BY id")
             .fetch_all(&pool)
             .await
             .unwrap();

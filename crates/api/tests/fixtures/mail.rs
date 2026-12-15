@@ -32,7 +32,7 @@ impl MailFixture {
 pub(super) async fn check(state: &AppState, password_hash: &str) {
     for (id, email) in [(10, SALES), (11, LOGISTICS), (12, ACCOUNTING)] {
         sqlx::query(
-            "INSERT INTO DEV_app_user (id, email, password_hash, type, active, updated_at)
+            "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at)
                      VALUES (?, ?, ?, 'employee', 1, UTC_TIMESTAMP())",
         )
         .bind(id)
@@ -401,11 +401,11 @@ async fn checks_token_purpose_and_keeps_mail_with_its_account(
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
-    sqlx::query("UPDATE DEV_app_user SET email = 'renamed@amason.com' WHERE id = 11")
+    sqlx::query("UPDATE dev_app_user SET email = 'renamed@amason.com' WHERE id = 11")
         .execute(&state.database)
         .await
         .unwrap();
-    sqlx::query("UPDATE DEV_app_user SET email = ? WHERE id = 12")
+    sqlx::query("UPDATE dev_app_user SET email = ? WHERE id = 12")
         .bind(LOGISTICS)
         .execute(&state.database)
         .await

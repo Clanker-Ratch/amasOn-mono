@@ -46,17 +46,17 @@ async fn start_server_with_employees() -> (String, AppState) {
         .await
         .unwrap();
     sqlx::raw_sql(
-        "CREATE TEMPORARY TABLE DEV_app_user (
+        "CREATE TEMPORARY TABLE dev_app_user (
            id INT PRIMARY KEY, type VARCHAR(20) NOT NULL, active TINYINT(1) NOT NULL, department_id INT);
-         CREATE TEMPORARY TABLE DEV_role (id INT PRIMARY KEY, department_id INT);
-         CREATE TEMPORARY TABLE DEV_user_role (user_id INT, role_id INT);
-         CREATE TEMPORARY TABLE DEV_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
-         CREATE TEMPORARY TABLE DEV_role_permission (role_id INT, permission_id INT);
-         INSERT INTO DEV_app_user VALUES (1, 'employee', 1, NULL), (2, 'employee', 1, NULL), (3, 'employee', 1, NULL);
-         INSERT INTO DEV_role VALUES (1, NULL), (2, NULL);
-         INSERT INTO DEV_user_role VALUES (1, 1), (2, 2);
-         INSERT INTO DEV_permission VALUES (1, 'tracking.view', NULL), (2, 'tracking.positions.send', NULL);
-         INSERT INTO DEV_role_permission VALUES (1, 1), (2, 2);",
+         CREATE TEMPORARY TABLE dev_role (id INT PRIMARY KEY, department_id INT);
+         CREATE TEMPORARY TABLE dev_user_role (user_id INT, role_id INT);
+         CREATE TEMPORARY TABLE dev_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
+         CREATE TEMPORARY TABLE dev_role_permission (role_id INT, permission_id INT);
+         INSERT INTO dev_app_user VALUES (1, 'employee', 1, NULL), (2, 'employee', 1, NULL), (3, 'employee', 1, NULL);
+         INSERT INTO dev_role VALUES (1, NULL), (2, NULL);
+         INSERT INTO dev_user_role VALUES (1, 1), (2, 2);
+         INSERT INTO dev_permission VALUES (1, 'tracking.view', NULL), (2, 'tracking.positions.send', NULL);
+         INSERT INTO dev_role_permission VALUES (1, 1), (2, 2);",
     )
     .execute(&database)
     .await

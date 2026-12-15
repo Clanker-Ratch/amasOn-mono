@@ -2,7 +2,7 @@
 
 The amasOn database as the database team delivered it in the MySQL Workbench model `BaseDatosAmasonMER.mwb`: schema `amason_db`, 39 tables, all with the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
-**The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. In the database the tables of `dev` carry the `dev_` prefix and the tables of `prod` have none ([ADR 0007](adr/0007-environments-mail-and-documents.md)). Today the `dev` tables still use the uppercase `DEV_` prefix (`DEV_shipment`) until they are renamed, and some tables have other names than here, such as `app_user` for `user` and `product` for `item`.
+**The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. In the database the tables of `dev` carry the `dev_` prefix and the tables of `prod` have none ([ADR 0007](adr/0007-environments-mail-and-documents.md)). [`amason_dev_rename_prefix.sql`](database/amason_dev_rename_prefix.sql) renames the `dev` tables that still have the old uppercase `DEV_` prefix. Some tables have other names than here, such as `app_user` for `user` and `product` for `item`.
 
 Checked against the database on December 15, 2026: `shipment`, the `v_shipment` view, `shipment_status_history`, `rate.max_weight_g`, `item.weight_g` and the `active` flag of every table that has one. The other tables still follow the delivered model and are pending the same check.
 

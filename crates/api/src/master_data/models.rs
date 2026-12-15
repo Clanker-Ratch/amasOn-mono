@@ -39,7 +39,7 @@ pub(super) struct Customer {
 }
 
 impl MasterData for Customer {
-    const TABLE: &'static str = "DEV_customer";
+    const TABLE: &'static str = "customer";
     const ENTITY: &'static str = "customer";
     const PERMISSION: &'static str = "customers.manage";
     const SEARCH: &'static str = "name";
@@ -131,7 +131,7 @@ pub(super) struct Vehicle {
 }
 
 impl MasterData for Vehicle {
-    const TABLE: &'static str = "DEV_vehicle";
+    const TABLE: &'static str = "vehicle";
     const ENTITY: &'static str = "vehicle";
     const PERMISSION: &'static str = "fleet.manage";
     const SEARCH: &'static str = "plate_number";
@@ -197,7 +197,7 @@ pub(super) struct PickupPoint {
 }
 
 impl MasterData for PickupPoint {
-    const TABLE: &'static str = "DEV_pickup_point";
+    const TABLE: &'static str = "pickup_point";
     const ENTITY: &'static str = "pickup_point";
     const PERMISSION: &'static str = "settings.manage";
     const SEARCH: &'static str = "name";

@@ -20,7 +20,7 @@ use uuid::Uuid;
 pub(crate) mod storage;
 use storage::DocumentStorage;
 
-use crate::{AppState, audit, auth::EmployeeAccess, error::AppError};
+use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
 
 const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 type Tx<'a> = Transaction<'a, MySql>;
@@ -31,14 +31,14 @@ type DocumentRow = (i32, i32, String, String, i64, String, String, String);
 // role scoped to a department also requires the employee to belong to it.
 const FOLDER_ACCESS: &str = "SELECT f.id, f.parent_folder_id, f.name, f.department_id,
     COALESCE((SELECT MAX(CASE fp.access_level WHEN 'edit' THEN 2 WHEN 'view' THEN 1 ELSE 0 END)
-      FROM DEV_folder_permission fp JOIN DEV_user_role ur ON ur.role_id = fp.role_id AND ur.user_id = u.id
-      JOIN DEV_role r ON r.id = fp.role_id WHERE fp.folder_id = f.id
+      FROM {prefix}folder_permission fp JOIN {prefix}user_role ur ON ur.role_id = fp.role_id AND ur.user_id = u.id
+      JOIN {prefix}role r ON r.id = fp.role_id WHERE fp.folder_id = f.id
         AND (r.department_id IS NULL OR r.department_id = u.department_id)), 0) AS grant_level
-    FROM DEV_folder f JOIN DEV_app_user u ON u.id = ? AND u.active = 1
+    FROM {prefix}folder f JOIN {prefix}app_user u ON u.id = ? AND u.active = 1
     WHERE (f.department_id IS NULL OR f.department_id = u.department_id)";
 
 const DOCUMENT_COLUMNS: &str = "d.id, d.folder_id, d.name, d.mime_type, d.size_bytes,
-    (SELECT u.email FROM DEV_app_user u WHERE u.id = d.owner_id),
+    (SELECT u.email FROM {prefix}app_user u WHERE u.id = d.owner_id),
     DATE_FORMAT(d.created_at, '%Y-%m-%d %H:%i:%s'), d.file_path";
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -135,8 +135,9 @@ async fn list_folders(
     State(state): State<AppState>,
     caller: EmployeeAccess,
 ) -> Result<Json<Vec<Folder>>, AppError> {
-    let query =
-        format!("SELECT * FROM ({FOLDER_ACCESS}) visible WHERE grant_level > 0 ORDER BY name, id");
+    let query = sql(&format!(
+        "SELECT * FROM ({FOLDER_ACCESS}) visible WHERE grant_level > 0 ORDER BY name, id"
+    ));
     let rows = sqlx::query_as::<_, FolderRow>(&query)
         .bind(caller.user_id)
         .fetch_all(&state.database)
@@ -177,11 +178,11 @@ async fn create_folder(
         }
         if !admin {
             require_folder(&mut tx, caller.user_id, parent_id, true).await?;
-            let holds_parent_grant: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM DEV_folder_permission fp
-                 JOIN DEV_user_role ur ON ur.role_id = fp.role_id AND ur.user_id = ?
+            let holds_parent_grant: bool = sqlx::query_scalar(&sql(
+                "SELECT EXISTS(SELECT 1 FROM {prefix}folder_permission fp
+                 JOIN {prefix}user_role ur ON ur.role_id = fp.role_id AND ur.user_id = ?
                  WHERE fp.folder_id = ? AND fp.role_id = ? AND fp.access_level = 'edit')",
-            )
+            ))
             .bind(caller.user_id)
             .bind(parent_id)
             .bind(input.editor_role_id)
@@ -201,8 +202,8 @@ async fn create_folder(
     };
     check_role(&mut tx, input.editor_role_id, department).await?;
 
-    let result = sqlx::query("INSERT INTO DEV_folder (name,parent_folder_id,department_id,customer_id,owner_id,created_at)
-                              VALUES (?,?,?,?,?,UTC_TIMESTAMP())")
+    let result = sqlx::query(&sql("INSERT INTO {prefix}folder (name,parent_folder_id,department_id,customer_id,owner_id,created_at)
+                              VALUES (?,?,?,?,?,UTC_TIMESTAMP())"))
         .bind(name).bind(input.parent_id).bind(department).bind(input.customer_id).bind(caller.user_id)
         .execute(&mut *tx).await.map_err(write_error)?;
     let id = record_id(result.last_insert_id())?;
@@ -257,10 +258,10 @@ async fn list_documents(
     let mut tx = state.database.begin().await.map_err(database_error)?;
     lock_folder(&mut tx, id).await?;
     require_folder(&mut tx, caller.user_id, id, false).await?;
-    let query = format!(
-        "SELECT {DOCUMENT_COLUMNS} FROM DEV_document d
+    let query = sql(&format!(
+        "SELECT {DOCUMENT_COLUMNS} FROM {{prefix}}document d
         WHERE d.folder_id=? AND d.active=1 ORDER BY d.name,d.id"
-    );
+    ));
     let rows = sqlx::query_as::<_, DocumentRow>(&query)
         .bind(id)
         .fetch_all(&mut *tx)
@@ -384,7 +385,7 @@ async fn download(
     let expected = usize::try_from(document.size)
         .map_err(|_| AppError::Internal("Invalid stored document size".into()))?;
     let file = state.document_storage.read(key, expected).await?;
-    let email: String = sqlx::query_scalar("SELECT email FROM DEV_app_user WHERE id = ?")
+    let email: String = sqlx::query_scalar(&sql("SELECT email FROM {prefix}app_user WHERE id = ?"))
         .bind(caller.user_id)
         .fetch_one(&mut *tx)
         .await
@@ -425,11 +426,13 @@ async fn delete_document(
     let (document, _) = load_document(&mut tx, id).await?;
     lock_folder(&mut tx, document.folder_id).await?;
     require_folder(&mut tx, caller.user_id, document.folder_id, true).await?;
-    sqlx::query("UPDATE DEV_document SET active=0, updated_at=UTC_TIMESTAMP() WHERE id=?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(database_error)?;
+    sqlx::query(&sql(
+        "UPDATE {prefix}document SET active=0, updated_at=UTC_TIMESTAMP() WHERE id=?",
+    ))
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
     audit::record(
         &mut tx,
         caller.user_id,
@@ -445,17 +448,19 @@ async fn delete_document(
 }
 
 async fn lock_folder(tx: &mut Tx<'_>, id: i32) -> Result<Option<i32>, AppError> {
-    sqlx::query_scalar("SELECT department_id FROM DEV_folder WHERE id=? FOR UPDATE")
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(database_error)?
-        .ok_or(AppError::NotFound("Folder"))
+    sqlx::query_scalar(&sql(
+        "SELECT department_id FROM {prefix}folder WHERE id=? FOR UPDATE",
+    ))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Folder"))
 }
 
 async fn folder_level(tx: &mut Tx<'_>, user: i32, id: i32) -> Result<i32, AppError> {
-    let sql = format!("{FOLDER_ACCESS} AND f.id = ?");
-    Ok(sqlx::query_as::<_, FolderRow>(&sql)
+    let query = sql(&format!("{FOLDER_ACCESS} AND f.id = ?"));
+    Ok(sqlx::query_as::<_, FolderRow>(&query)
         .bind(user)
         .bind(id)
         .fetch_optional(&mut **tx)
@@ -473,22 +478,25 @@ async fn require_folder(tx: &mut Tx<'_>, user: i32, id: i32, edit: bool) -> Resu
 }
 
 async fn is_admin(tx: &mut Tx<'_>, user: i32) -> Result<bool, AppError> {
-    sqlx::query_scalar("SELECT type = 'admin' FROM DEV_app_user WHERE id=? AND active=1 FOR UPDATE")
-        .bind(user)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(database_error)?
-        .ok_or(AppError::Unauthenticated)
+    sqlx::query_scalar(&sql(
+        "SELECT type = 'admin' FROM {prefix}app_user WHERE id=? AND active=1 FOR UPDATE",
+    ))
+    .bind(user)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::Unauthenticated)
 }
 
 async fn check_role(tx: &mut Tx<'_>, role: i32, department: Option<i32>) -> Result<(), AppError> {
-    let role_department: Option<i32> =
-        sqlx::query_scalar("SELECT department_id FROM DEV_role WHERE id=? FOR UPDATE")
-            .bind(role)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(database_error)?
-            .ok_or(AppError::NotFound("Role"))?;
+    let role_department: Option<i32> = sqlx::query_scalar(&sql(
+        "SELECT department_id FROM {prefix}role WHERE id=? FOR UPDATE",
+    ))
+    .bind(role)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Role"))?;
     if department.is_some() && role_department.is_some() && role_department != department {
         return Err(AppError::Forbidden);
     }
@@ -502,13 +510,13 @@ async fn save_permission(
     role: i32,
     grant: Grant,
 ) -> Result<(), AppError> {
-    let before: Option<String> = sqlx::query_scalar("SELECT CAST(access_level AS CHAR) FROM DEV_folder_permission WHERE folder_id=? AND role_id=?")
+    let before: Option<String> = sqlx::query_scalar(&sql("SELECT CAST(access_level AS CHAR) FROM {prefix}folder_permission WHERE folder_id=? AND role_id=?"))
         .bind(id).bind(role).fetch_optional(&mut **tx).await.map_err(database_error)?;
     if before.as_deref() != Some(grant.value()) {
-        sqlx::query(
-            "INSERT INTO DEV_folder_permission (folder_id,role_id,access_level) VALUES (?,?,?)
+        sqlx::query(&sql(
+            "INSERT INTO {prefix}folder_permission (folder_id,role_id,access_level) VALUES (?,?,?)
                      ON DUPLICATE KEY UPDATE access_level=VALUES(access_level)",
-        )
+        ))
         .bind(id)
         .bind(role)
         .bind(grant.value())
@@ -535,8 +543,8 @@ async fn insert_document(
     input: &Upload,
     key: &str,
 ) -> Result<Document, AppError> {
-    let result = sqlx::query("INSERT INTO DEV_document (folder_id,name,file_path,mime_type,size_bytes,owner_id,active,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,1,UTC_TIMESTAMP(),UTC_TIMESTAMP())")
+    let result = sqlx::query(&sql("INSERT INTO {prefix}document (folder_id,name,file_path,mime_type,size_bytes,owner_id,active,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,1,UTC_TIMESTAMP(),UTC_TIMESTAMP())"))
         .bind(input.folder_id).bind(&input.name).bind(key).bind(&input.mime_type).bind(input.file.len() as i64).bind(user)
         .execute(&mut **tx).await.map_err(write_error)?;
     let id = record_id(result.last_insert_id())?;
@@ -555,10 +563,10 @@ async fn insert_document(
 }
 
 async fn load_document(tx: &mut Tx<'_>, id: i32) -> Result<(Document, String), AppError> {
-    let query = format!(
-        "SELECT {DOCUMENT_COLUMNS} FROM DEV_document d
+    let query = sql(&format!(
+        "SELECT {DOCUMENT_COLUMNS} FROM {{prefix}}document d
         WHERE d.id=? AND d.active=1 FOR UPDATE"
-    );
+    ));
     let row = sqlx::query_as::<_, DocumentRow>(&query)
         .bind(id)
         .fetch_optional(&mut **tx)

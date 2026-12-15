@@ -15,6 +15,7 @@ use crate::{
     AppState, audit,
     auth::{EmployeeAccess, RequirePermission},
     error::AppError,
+    tables::sql,
 };
 
 pub(super) fn routes() -> Router<AppState> {
@@ -116,14 +117,16 @@ async fn change(
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, actor_id).await?;
     // The shipment row serializes all writers before they choose the next sequence.
-    let _: i32 = sqlx::query_scalar("SELECT id FROM DEV_shipment WHERE id=? FOR UPDATE")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(database_error)?
-        .ok_or(AppError::NotFound("Shipment"))?;
-    let (sequence, raw): (i32,String) = sqlx::query_as("SELECT sequence,CAST(status AS CHAR)
-        FROM DEV_shipment_status_history WHERE shipment_id=? ORDER BY sequence DESC LIMIT 1 FOR UPDATE")
+    let _: i32 = sqlx::query_scalar(&sql(
+        "SELECT id FROM {prefix}shipment WHERE id=? FOR UPDATE",
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Shipment"))?;
+    let (sequence, raw): (i32,String) = sqlx::query_as(&sql("SELECT sequence,CAST(status AS CHAR)
+        FROM {prefix}shipment_status_history WHERE shipment_id=? ORDER BY sequence DESC LIMIT 1 FOR UPDATE"))
         .bind(id).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment history"))?;
     let previous = ShipmentStatus::from_database(raw)?;
     if previous == update.status {
@@ -140,13 +143,15 @@ async fn change(
     let next_sequence = sequence.checked_add(1).ok_or(AppError::Internal(
         "Shipment history sequence exhausted".into(),
     ))?;
-    sqlx::query("UPDATE DEV_shipment SET updated_at=UTC_TIMESTAMP() WHERE id=?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(database_error)?;
-    sqlx::query("INSERT INTO DEV_shipment_status_history (shipment_id,sequence,status,user_id,latitude,longitude,comment,changed_at)
-        VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP())")
+    sqlx::query(&sql(
+        "UPDATE {prefix}shipment SET updated_at=UTC_TIMESTAMP() WHERE id=?",
+    ))
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    sqlx::query(&sql("INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,latitude,longitude,comment,changed_at)
+        VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP())"))
         .bind(id).bind(next_sequence).bind(update.status.value()).bind(caller.id).bind(update.latitude).bind(update.longitude).bind(comment)
         .execute(&mut *tx).await.map_err(database_error)?;
     audit::record(
@@ -193,12 +198,13 @@ pub(super) async fn accounting_summary(
     {
         return Err(AppError::Forbidden);
     }
-    let delivered: bool =
-        sqlx::query_scalar("SELECT COALESCE(status='delivered',0) FROM DEV_v_shipment WHERE id=?")
-            .bind(id)
-            .fetch_optional(&state.database)
-            .await
-            .map_err(database_error)?
-            .ok_or(AppError::NotFound("Shipment"))?;
+    let delivered: bool = sqlx::query_scalar(&sql(
+        "SELECT COALESCE(status='delivered',0) FROM {prefix}v_shipment WHERE id=?",
+    ))
+    .bind(id)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Shipment"))?;
     Ok(json!({"id":id,"delivered":delivered}))
 }
