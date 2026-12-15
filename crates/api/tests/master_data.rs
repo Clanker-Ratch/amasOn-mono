@@ -42,6 +42,22 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
          CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),type ENUM('own','external'),tax_id VARCHAR(15),
            phone VARCHAR(20),email VARCHAR(150),address VARCHAR(200),postal_code CHAR(5),city VARCHAR(80),latitude DECIMAL(9,6),
            longitude DECIMAL(9,6),opening_hours VARCHAR(200),commission_pct DECIMAL(5,2),created_by INT,created_at DATETIME,active TINYINT(1));
+         INSERT INTO dev_app_user VALUES (5,1,'employee',50);
+         INSERT INTO dev_role VALUES (5,50);
+         INSERT INTO dev_user_role VALUES (5,5);
+         INSERT INTO dev_permission VALUES (5,'suppliers.manage',50),(6,'items.manage',50);
+         INSERT INTO dev_role_permission VALUES (5,5),(5,6);
+         CREATE TABLE dev_supplier (id INT PRIMARY KEY AUTO_INCREMENT,tax_id VARCHAR(15) NOT NULL UNIQUE,
+           name VARCHAR(150) NOT NULL,email VARCHAR(150),phone VARCHAR(20),address VARCHAR(200),
+           active TINYINT(1) NOT NULL DEFAULT 1,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+           updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+           row_version INT NOT NULL DEFAULT 0);
+         CREATE TABLE dev_product (id INT PRIMARY KEY AUTO_INCREMENT,supplier_id INT,reference VARCHAR(40) NOT NULL UNIQUE,
+           name VARCHAR(150) NOT NULL,description TEXT,is_own TINYINT(1) NOT NULL DEFAULT 0,price_cents INT,
+           vat_rate DECIMAL(5,2) NOT NULL DEFAULT 21.00,weight_g INT,stock INT,min_stock INT,
+           active TINYINT(1) NOT NULL DEFAULT 1,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+           updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+           row_version INT NOT NULL DEFAULT 0,FOREIGN KEY (supplier_id) REFERENCES dev_supplier(id));
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
     ).execute(&pool).await.unwrap();
@@ -224,6 +240,137 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
             ("pickup_point", "update"),
             ("pickup_point", "delete"),
             ("pickup_point", "update"),
+        ]
+    );
+
+    let suppliers = "/api/v1/suppliers";
+    let items = "/api/v1/items";
+    let supplier = json!({"tax_id":"b55112","name":"Embalajes Norte"});
+    assert_eq!(
+        call(&api, &state, 2, "GET", suppliers, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, supplier) = call(&api, &state, 5, "POST", suppliers, Some(supplier)).await;
+    assert_eq!(status, StatusCode::CREATED, "{supplier}");
+    let supplier_id = supplier["id"].as_i64().unwrap();
+    assert_eq!(
+        call(&api, &state, 5, "GET", &format!("{suppliers}?q=B551"), None)
+            .await
+            .1[0]["id"],
+        supplier_id
+    );
+
+    let item = json!({"supplier_id":supplier_id,"reference":"box-01","name":"Caja","is_own":true,
+        "price_cents":1299,"weight_grams":420,"stock":10});
+    let (status, created) = call(&api, &state, 5, "POST", items, Some(item)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["reference"], "BOX-01");
+    assert_eq!(created["weight_grams"], 420);
+    assert_eq!(created["is_own"], true);
+    let item_id = created["id"].as_i64().unwrap();
+    let item_path = format!("{items}/{item_id}");
+    assert_eq!(
+        call(&api, &state, 5, "GET", &format!("{items}?q=BOX-"), None)
+            .await
+            .1[0]["id"],
+        item_id
+    );
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            5,
+            "PATCH",
+            &item_path,
+            Some(json!({"stock":-1}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            5,
+            "DELETE",
+            &format!("{suppliers}/{supplier_id}"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&api, &state, 5, "GET", suppliers, None).await.1,
+        json!([])
+    );
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            5,
+            "GET",
+            &format!("{suppliers}?include_inactive=true"),
+            None
+        )
+        .await
+        .1[0]["active"],
+        false
+    );
+    let (status, updated) = call(
+        &api,
+        &state,
+        5,
+        "PATCH",
+        &item_path,
+        Some(json!({"stock":12,"description":"Caja reciclable"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["stock"], 12);
+    assert_eq!(updated["supplier_id"], supplier_id);
+    let (status, _) = call(
+        &api,
+        &state,
+        5,
+        "POST",
+        items,
+        Some(json!({"supplier_id":supplier_id,"reference":"box-02","name":"Caja pequeña"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        call(&api, &state, 2, "DELETE", &item_path, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&api, &state, 5, "DELETE", &item_path, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(call(&api, &state, 5, "GET", items, None).await.1, json!([]));
+    assert_eq!(
+        call(&api, &state, 5, "GET", &item_path, None).await.1["active"],
+        false
+    );
+
+    let catalogue_audit: Vec<(String, String)> = sqlx::query_as(
+        "SELECT entity,action FROM dev_audit_log WHERE entity IN ('supplier','item') ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        catalogue_audit
+            .iter()
+            .map(|(entity, action)| (entity.as_str(), action.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("supplier", "create"),
+            ("item", "create"),
+            ("supplier", "delete"),
+            ("item", "update"),
+            ("item", "delete")
         ]
     );
 }
