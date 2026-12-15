@@ -7,6 +7,7 @@ use domain::tracking::TrackingEvent;
 use sqlx::MySqlPool;
 use tokio::sync::broadcast;
 
+use crate::documents::storage::Storage;
 use crate::events::EventBus;
 use crate::jwt::Jwt;
 use crate::mail::{InMemoryMessages, MailService};
@@ -27,7 +28,7 @@ pub struct AppState {
     /// Domain events between modules (ADR 0005).
     pub events: EventBus,
     /// Private storage for uploaded documents.
-    pub(crate) document_root: PathBuf,
+    pub(crate) document_storage: Storage,
 }
 
 impl AppState {
@@ -42,13 +43,17 @@ impl AppState {
             tracking,
             jwt,
             events: EventBus::new(),
-            document_root: std::env::var_os("DOCUMENT_STORAGE_DIR")
-                .map_or_else(|| PathBuf::from("var/documents"), PathBuf::from),
+            document_storage: Storage::local_default(),
         }
     }
 
     pub fn with_document_root(mut self, root: PathBuf) -> Self {
-        self.document_root = root;
+        self.document_storage = Storage::local(root);
         self
+    }
+
+    pub fn with_configured_document_storage(mut self) -> Result<Self, &'static str> {
+        self.document_storage = Storage::from_env()?;
+        Ok(self)
     }
 }

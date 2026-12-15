@@ -36,8 +36,13 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
          CREATE TABLE DEV_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
     ).execute(&pool).await.unwrap();
     let root = std::env::temp_dir().join(format!("amason-documents-{}", Uuid::new_v4()));
-    let state =
-        AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone()).with_document_root(root.clone());
+    let ftp = std::env::var("DOCUMENTS_TEST_FTP").as_deref() == Ok("1");
+    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+    let state = if ftp {
+        state.with_configured_document_storage().unwrap()
+    } else {
+        state.with_document_root(root.clone())
+    };
     let client = app(state.clone());
 
     let request = json!({"name":"Invoices", "department_id":20,"editor_role_id":10});
@@ -183,8 +188,10 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         .await
         .unwrap();
     assert!(Uuid::parse_str(&key).is_ok());
-    tokio::fs::remove_file(root.join(key)).await.unwrap();
-    tokio::fs::remove_dir(root).await.unwrap();
+    if !ftp {
+        tokio::fs::remove_file(root.join(key)).await.unwrap();
+        tokio::fs::remove_dir(root).await.unwrap();
+    }
 }
 
 async fn call(
