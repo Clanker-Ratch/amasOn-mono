@@ -2,10 +2,16 @@
 
 use std::sync::LazyLock;
 
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+use argon2::{
+    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
+    password_hash::{SaltString, rand_core::OsRng},
+};
 use sqlx::MySqlPool;
 
 const MAX_FAILED_ATTEMPTS: i8 = 5;
+const MIN_PASSWORD_CHARS: usize = 10;
+/// Argon2 accepts longer input, but a bound keeps hashing cheap to request.
+const MAX_PASSWORD_BYTES: usize = 1024;
 const SEND_POSITIONS: &str = "tracking.positions.send";
 
 static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
@@ -102,6 +108,23 @@ pub async fn active_simulator(database: &MySqlPool, user_id: i32) -> Result<bool
     .await
 }
 
+/// Password policy for new users and password changes.
+pub fn acceptable_new_password(password: &str) -> bool {
+    password.chars().count() >= MIN_PASSWORD_CHARS && password.len() <= MAX_PASSWORD_BYTES
+}
+
+/// Hashes a password with Argon2id and a random salt, off the async runtime.
+pub async fn hash_password(password: String) -> Result<String, sqlx::Error> {
+    tokio::task::spawn_blocking(move || {
+        Argon2::default()
+            .hash_password(password.as_bytes(), &SaltString::generate(OsRng))
+            .map(|hash| hash.to_string())
+    })
+    .await
+    .map_err(|error| sqlx::Error::Protocol(format!("password hashing task failed: {error}")))?
+    .map_err(|error| sqlx::Error::Protocol(format!("password hashing failed: {error}")))
+}
+
 async fn verify_password(password: String, hash: Option<String>) -> Result<bool, sqlx::Error> {
     tokio::task::spawn_blocking(move || {
         let parsed = hash
@@ -154,5 +177,23 @@ mod tests {
                 .await
                 .unwrap()
         );
+
+        let hash = hash_password("another password".into()).await.unwrap();
+        assert!(hash.starts_with("$argon2id$"));
+        assert!(
+            verify_password("another password".into(), Some(hash))
+                .await
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn new_passwords_need_ten_characters_and_at_most_1024_bytes() {
+        assert!(!acceptable_new_password("123456789"));
+        assert!(acceptable_new_password("1234567890"));
+        // Characters, not bytes, count towards the minimum.
+        assert!(acceptable_new_password("ñññññññññÑ"));
+        assert!(acceptable_new_password(&"a".repeat(1024)));
+        assert!(!acceptable_new_password(&"a".repeat(1025)));
     }
 }

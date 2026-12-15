@@ -6,7 +6,7 @@
 
 ## Context
 
-The team needs a shared structure for the API, the simulator, the management and public web, and the driver app. A separate team delivers the database: a shared MariaDB server whose tables carry the `dev_` prefix until the final ones arrive (see [`data-model.md`](../data-model.md)). The project is delivered on December 18, 2026, so five people have to finish one backend and every client in five working days. The client asked for a web and a mobile version, and for the cheapest option.
+The team needs a shared structure for the API, the simulator, the management and public web, and the driver app. A separate team delivers the database: a shared MariaDB server that both environments use, with the tables of `dev` named with the `dev_` prefix (see [ADR 0007](0007-environments-mail-and-documents.md) and [`data-model.md`](../data-model.md)). The project is delivered on December 18, 2026, so five people have to finish one backend and every client in five working days. The client asked for a web and a mobile version, and for the cheapest option.
 
 ## Decision
 

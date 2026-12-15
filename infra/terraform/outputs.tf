@@ -19,6 +19,6 @@ output "buckets" {
 }
 
 output "vault" {
-  description = "Where the app secrets are created by hand (see infra/README.md)."
+  description = "Where the app secrets are created by hand (see docs/deployment.md)."
   value       = { vault = oci_kms_vault.main.display_name, key = oci_kms_key.secrets.display_name }
 }
