@@ -14,6 +14,8 @@ import { ApiAuthService } from './auth/api-auth.service';
 import { AuthService } from './auth/auth.service';
 import { ApiMailService } from './management/mail/api-mail.service';
 import { MailService } from './management/mail/mail.service';
+import { ApiAuditLogService } from './management/audit-log/api-audit-log.service';
+import { AuditLogService } from './management/audit-log/audit-log.service';
 import { FakeTrustedContactsService } from './management/mail/fake-trusted-contacts.service';
 import { TrustedContactsService } from './management/mail/trusted-contacts.service';
 import { FakeShipmentsService } from './management/shipments/fake-shipments.service';
@@ -37,6 +39,7 @@ export const appConfig: ApplicationConfig = {
     // TODO(#32, #33): switch to the API implementation when the shipments API exists.
     { provide: ShipmentsService, useClass: FakeShipmentsService },
     { provide: DocumentsService, useClass: ApiDocumentsService },
+    { provide: AuditLogService, useClass: ApiAuditLogService },
     // TODO: switch to the API implementation once GET /api/v1/public/pickup-points exists.
     { provide: PickupPointsService, useClass: FakePickupPointsService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,

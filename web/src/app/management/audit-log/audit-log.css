@@ -1,0 +1,41 @@
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.active-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.audit-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.audit-list th,
+.audit-list td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+button.link {
+  padding: 0;
+  background: transparent;
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+.load-more {
+  margin-top: 1rem;
+}
+
+button.link:hover {
+  background: transparent;
+  text-decoration: none;
+}
