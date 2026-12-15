@@ -18,9 +18,11 @@ use uuid::Uuid;
 
 use crate::{
     AppState, audit,
-    auth::{CurrentUser, RequirePermission, RoutePermission},
+    auth::{CurrentUser, EmployeeAccess, RequirePermission, RoutePermission},
     error::AppError,
 };
+
+mod status;
 
 const MANAGE: &str = "shipments.manage";
 
@@ -45,7 +47,14 @@ const DETAIL_FIELDS: &str = "'qr_code',s.qr_code,'type',r.type,'amount_cents',s.
 
 type Tx<'a> = Transaction<'a, MySql>;
 type RateRow = (i32, String, String, i32, i16, i16, i16, i32);
-type HistoryRow = (String, String, Option<String>, Option<String>);
+type HistoryRow = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<f64>,
+    Option<f64>,
+);
 type LabelRow = (String, String, String, String, String, String);
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -53,6 +62,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/rates", get(rates))
         .route("/api/v1/shipments", get(list).post(create))
         .route("/api/v1/shipments/{id}", get(get_one))
+        .merge(status::routes())
         .route("/api/v1/shipments/{id}/label", get(label))
 }
 
@@ -261,10 +271,15 @@ async fn list(
 
 async fn get_one(
     State(state): State<AppState>,
-    _: RequirePermission<ManageShipments>,
+    caller: EmployeeAccess,
     path: Result<Path<i32>, PathRejection>,
 ) -> Result<Json<Value>, AppError> {
     let Path(id) = path?;
+    if !caller.allows(&state.database, MANAGE).await? {
+        return status::accounting_summary(&state, &caller, id)
+            .await
+            .map(Json);
+    }
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let shipment = details(&mut tx, id).await?;
     tx.commit().await.map_err(database_error)?;
@@ -387,11 +402,13 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Shipment"))?;
     let mut detail = decode(&row)?;
-    let rows = sqlx::query_as::<_, HistoryRow>("SELECT CAST(h.status AS CHAR), CAST(h.changed_at AS CHAR), u.email, h.comment
+    let rows = sqlx::query_as::<_, HistoryRow>("SELECT CAST(h.status AS CHAR), CAST(h.changed_at AS CHAR), u.email, h.comment,
+        CAST(h.latitude AS DOUBLE), CAST(h.longitude AS DOUBLE)
         FROM DEV_shipment_status_history h LEFT JOIN DEV_app_user u ON u.id=h.user_id WHERE h.shipment_id=? ORDER BY h.sequence")
         .bind(id).fetch_all(&mut **tx).await.map_err(database_error)?;
-    detail["history"] = Value::Array(rows.into_iter().map(|(status, at, user, comment)| {
-        Ok(json!({"status":status,"changed_at":wire_time(&at)?,"changed_by":user,"comment":comment}))
+    detail["history"] = Value::Array(rows.into_iter().map(|(status, at, user, comment, lat, lon)| {
+        let location = lat.zip(lon).map(|(latitude, longitude)| format!("{latitude:.6}, {longitude:.6}"));
+        Ok(json!({"status":status,"changed_at":wire_time(&at)?,"changed_by":user,"comment":comment,"location":location}))
     }).collect::<Result<Vec<_>, AppError>>()?);
     Ok(detail)
 }
