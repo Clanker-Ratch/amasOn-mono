@@ -61,7 +61,8 @@ nav a:hover {
 }
 
 nav a.active {
-  background: #e4ebf3;
+  background: var(--brand-light);
+  box-shadow: inset 3px 0 var(--accent);
   color: var(--brand);
   font-weight: 600;
 }

@@ -7,6 +7,7 @@ Monorepo for amasOn: a Rust API and fleet simulator, and one Angular application
 - [Development](docs/development.md): build, run and test on your computer.
 - [Deployment](docs/deployment.md): environments, servers and releases.
 - [Architecture decisions](docs/adr/README.md).
+- [Web app and brand](web/README.md): colour tokens and logos of amaSón Logistics and amaSón store.
 - [Contributing](CONTRIBUTING.md): workflow, commits, PRs and code review.
 - [AI rules](AGENTS.md): shared instructions for every AI tool.
 

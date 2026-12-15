@@ -2,11 +2,12 @@ import { Component, inject, input, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { errorMessage } from '../../api/api-error';
+import { BrandLogo } from '../../brand/brand-logo';
 import { AuthService, InvalidCredentialsError } from '../auth.service';
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, BrandLogo],
   templateUrl: './login.html',
   styleUrl: './login.css',
 })

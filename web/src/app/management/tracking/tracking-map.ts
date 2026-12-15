@@ -80,7 +80,8 @@ export class TrackingMap {
       if (!marker) {
         marker = L.circleMarker([position.lat, position.lon], {
           radius: 8,
-          color: '#1f4e79',
+          // Leaflet needs a literal colour: this is --logistics from styles.css.
+          color: '#0d6e6e',
           fillOpacity: 0.9,
         })
           .bindTooltip(escapeHtml(position.vehicle), {

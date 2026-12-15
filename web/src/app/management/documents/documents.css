@@ -32,7 +32,7 @@ button.folder:hover {
 button.folder.open {
   font-weight: 700;
   box-shadow: inset 3px 0 var(--brand);
-  background: #e4ebf3;
+  background: var(--brand-light);
 }
 
 .folder-header {
@@ -61,7 +61,7 @@ button.folder.open {
 
 .drop-zone.dragging {
   border-color: var(--brand);
-  background: #e4ebf3;
+  background: var(--brand-light);
 }
 
 .drop-zone p {

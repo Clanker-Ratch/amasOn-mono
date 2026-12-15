@@ -1,13 +1,13 @@
 {
-  "name": "amasOn Driver",
-  "short_name": "amasOn",
-  "description": "Route and deliveries for amasOn drivers.",
+  "name": "amaSón Logistics Driver",
+  "short_name": "amaSón",
+  "description": "Route and deliveries for amaSón Logistics drivers.",
   "display": "standalone",
   "orientation": "portrait",
   "scope": "./",
   "start_url": "./driver",
-  "theme_color": "#1f4e79",
-  "background_color": "#f3f5f8",
+  "theme_color": "#0d6e6e",
+  "background_color": "#f5f7f6",
   "icons": [
     {
       "src": "icons/icon-72x72.png",

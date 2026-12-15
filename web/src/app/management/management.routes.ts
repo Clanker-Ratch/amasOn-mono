@@ -11,12 +11,12 @@ export const managementRoutes: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        title: 'Home · amasOn',
+        title: 'Home · amaSón',
         loadComponent: () => import('./home/home').then((m) => m.Home),
       },
       ...SECTIONS.map((section) => ({
         path: section.path,
-        title: `${section.label} · amasOn`,
+        title: `${section.label} · amaSón`,
         data: { label: section.label },
         canActivate: [accessGuard(section.access)],
         loadComponent: section.loadComponent,
