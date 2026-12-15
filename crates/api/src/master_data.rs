@@ -14,7 +14,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::{AppState, audit, auth::EmployeeAccess, error::AppError};
 
 mod models;
-use models::{Customer, PickupPoint, Vehicle};
+use models::{Customer, Item, PickupPoint, Supplier, Vehicle};
 
 type Tx<'a> = Transaction<'a, MySql>;
 
@@ -32,6 +32,11 @@ pub(crate) fn routes() -> Router<AppState> {
             "/api/v1/pickup-points",
             "/api/v1/pickup-points/{id}",
         ))
+        .merge(routes_for::<Supplier>(
+            "/api/v1/suppliers",
+            "/api/v1/suppliers/{id}",
+        ))
+        .merge(routes_for::<Item>("/api/v1/items", "/api/v1/items/{id}"))
 }
 
 fn routes_for<M: MasterData>(collection: &str, item: &str) -> Router<AppState> {
@@ -49,6 +54,9 @@ trait MasterData: Serialize + DeserializeOwned + Send + 'static {
     const PERMISSION: &'static str;
     const COLUMNS: &'static [&'static str];
     const SEARCH: &'static str;
+    const SEARCH_PREFIX: Option<&'static str> = None;
+    const SUPPLIER_LINK: bool = false;
+    const BOOLEAN_FIELDS: &'static [&'static str] = &[];
     const ACTIVE: &'static str = "active";
     const DEACTIVATE: &'static str = "active = 0";
     const ADMIN_CONTROLS_AVAILABILITY: bool = false;
@@ -57,6 +65,10 @@ trait MasterData: Serialize + DeserializeOwned + Send + 'static {
     const DATE_STAMP: bool = true;
 
     fn validate(&mut self) -> Result<(), AppError>;
+
+    fn field_name(column: &'static str) -> &'static str {
+        column
+    }
 }
 
 #[derive(Deserialize)]
@@ -109,9 +121,11 @@ async fn list<M: MasterData>(
             .push(" LIKE ")
             .push_bind(format!("%{literal}%"))
             .push(" ESCAPE '!'");
-        if M::ENTITY == Customer::ENTITY {
+        if let Some(column) = M::SEARCH_PREFIX {
             query
-                .push(" OR tax_id LIKE ")
+                .push(" OR ")
+                .push(column)
+                .push(" LIKE ")
                 .push_bind(format!("{literal}%"))
                 .push(" ESCAPE '!'");
         }
@@ -131,7 +145,7 @@ async fn list<M: MasterData>(
         .map_err(database_error)?;
     Ok(Json(
         rows.into_iter()
-            .map(decode)
+            .map(decode::<M>)
             .collect::<Result<Vec<_>, _>>()?,
     ))
 }
@@ -149,7 +163,7 @@ async fn get_one<M: MasterData>(
         .await
         .map_err(database_error)?
         .ok_or(AppError::NotFound(M::ENTITY))?;
-    Ok(Json(decode(row)?))
+    Ok(Json(decode::<M>(row)?))
 }
 
 async fn create<M: MasterData>(
@@ -161,6 +175,9 @@ async fn create<M: MasterData>(
     let Json(input) = body.map_err(|_| invalid("Invalid master-data request"))?;
     let fields = validated_fields(input)?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
+    if M::SUPPLIER_LINK {
+        check_supplier(&mut tx, &fields["supplier_id"]).await?;
+    }
     let mut query = QueryBuilder::<MySql>::new(format!(
         "INSERT INTO {} ({}",
         M::TABLE,
@@ -183,7 +200,7 @@ async fn create<M: MasterData>(
         if index > 0 {
             query.push(",");
         }
-        bind(&mut query, &fields[*column])?;
+        bind(&mut query, &fields[M::field_name(column)])?;
     }
     if M::CREATED_BY {
         query.push(",").push_bind(caller.user_id);
@@ -247,6 +264,9 @@ async fn edit<M: MasterData>(
         serde_json::from_value(Value::Object(merged))
             .map_err(|_| invalid("Invalid master-data fields"))?,
     )?;
+    if M::SUPPLIER_LINK && fields["supplier_id"] != before.fields["supplier_id"] {
+        check_supplier(&mut tx, &fields["supplier_id"]).await?;
+    }
 
     if fields == before.fields && active.unwrap_or(before.active) == before.active {
         tx.commit().await.map_err(database_error)?;
@@ -258,7 +278,7 @@ async fn edit<M: MasterData>(
             query.push(",");
         }
         query.push(*column).push("=");
-        bind(&mut query, &fields[*column])?;
+        bind(&mut query, &fields[M::field_name(column)])?;
     }
     if let Some(active) = active {
         query.push(",active=").push_bind(active);
@@ -350,7 +370,7 @@ fn select<M: MasterData>() -> String {
     // Both identifiers and the projection are fixed by the Rust model.
     let fields = M::COLUMNS
         .iter()
-        .map(|column| format!("'{column}',{column}"))
+        .map(|column| format!("'{}',{column}", M::field_name(column)))
         .collect::<Vec<_>>()
         .join(",");
     format!(
@@ -367,13 +387,40 @@ async fn lock<M: MasterData>(tx: &mut Tx<'_>, id: i32) -> Result<Record, AppErro
         .await
         .map_err(database_error)?
         .ok_or(AppError::NotFound(M::ENTITY))?;
-    decode(row)
+    decode::<M>(row)
 }
 
-fn decode((id, active, fields): (i32, bool, String)) -> Result<Record, AppError> {
-    let fields = serde_json::from_str(&fields)
+fn decode<M: MasterData>((id, active, fields): (i32, bool, String)) -> Result<Record, AppError> {
+    let mut fields: Map<String, Value> = serde_json::from_str(&fields)
         .map_err(|_| AppError::Internal("Invalid master-data record".into()))?;
+    for field in M::BOOLEAN_FIELDS {
+        if let Some(value) = fields.get_mut(*field) {
+            *value = Value::Bool(
+                value
+                    .as_bool()
+                    .unwrap_or_else(|| value.as_i64().is_some_and(|number| number != 0)),
+            );
+        }
+    }
     Ok(Record { id, active, fields })
+}
+
+async fn check_supplier(tx: &mut Tx<'_>, value: &Value) -> Result<(), AppError> {
+    if let Some(id) = value.as_i64() {
+        let supplier: Option<i32> =
+            sqlx::query_scalar("SELECT id FROM DEV_supplier WHERE id=? AND active=1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(database_error)?;
+        if supplier.is_none() {
+            return Err(AppError::Unprocessable {
+                code: "INVALID_SUPPLIER",
+                message: "Select an active supplier".into(),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn validated_fields<M: MasterData>(mut data: M) -> Result<Map<String, Value>, AppError> {
@@ -391,6 +438,9 @@ fn bind(query: &mut QueryBuilder<'_, MySql>, value: &Value) -> Result<(), AppErr
         }
         Value::String(value) => {
             query.push_bind(value.clone());
+        }
+        Value::Bool(value) => {
+            query.push_bind(*value);
         }
         Value::Number(value) if value.is_i64() => {
             query.push_bind(value.as_i64());

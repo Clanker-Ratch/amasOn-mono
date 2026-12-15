@@ -5,6 +5,116 @@ use super::{MasterData, invalid};
 use crate::error::AppError;
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Supplier {
+    tax_id: String,
+    name: String,
+    email: Option<String>,
+    phone: Option<String>,
+    address: Option<String>,
+}
+
+impl MasterData for Supplier {
+    const TABLE: &'static str = "DEV_supplier";
+    const ENTITY: &'static str = "supplier";
+    const PERMISSION: &'static str = "suppliers.manage";
+    const COLUMNS: &'static [&'static str] = &["tax_id", "name", "email", "phone", "address"];
+    const SEARCH: &'static str = "name";
+    const SEARCH_PREFIX: Option<&'static str> = Some("tax_id");
+    const UPDATED_AT: bool = true;
+
+    fn validate(&mut self) -> Result<(), AppError> {
+        self.tax_id = self.tax_id.trim().to_ascii_uppercase();
+        trim(&mut self.name);
+        if !text(&self.tax_id, 15)
+            || !text(&self.name, 150)
+            || !email(&self.email)
+            || !optional(&self.phone, 20)
+            || !optional(&self.address, 200)
+        {
+            return Err(invalid("Invalid supplier details"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Item {
+    supplier_id: Option<i32>,
+    reference: String,
+    name: String,
+    description: Option<String>,
+    #[serde(default)]
+    is_own: bool,
+    price_cents: Option<i32>,
+    #[serde(default = "standard_vat")]
+    vat_rate: f64,
+    weight_grams: Option<i32>,
+    stock: Option<i32>,
+    min_stock: Option<i32>,
+}
+
+impl MasterData for Item {
+    const TABLE: &'static str = "DEV_product";
+    const ENTITY: &'static str = "item";
+    const PERMISSION: &'static str = "items.manage";
+    const COLUMNS: &'static [&'static str] = &[
+        "supplier_id",
+        "reference",
+        "name",
+        "description",
+        "is_own",
+        "price_cents",
+        "vat_rate",
+        "weight_g",
+        "stock",
+        "min_stock",
+    ];
+    const SEARCH: &'static str = "name";
+    const SEARCH_PREFIX: Option<&'static str> = Some("reference");
+    const SUPPLIER_LINK: bool = true;
+    const BOOLEAN_FIELDS: &'static [&'static str] = &["is_own"];
+    const UPDATED_AT: bool = true;
+
+    fn field_name(column: &'static str) -> &'static str {
+        if column == "weight_g" {
+            "weight_grams"
+        } else {
+            column
+        }
+    }
+
+    fn validate(&mut self) -> Result<(), AppError> {
+        trim(&mut self.name);
+        self.reference = self.reference.trim().to_ascii_uppercase();
+        let values = [
+            self.price_cents,
+            self.weight_grams,
+            self.stock,
+            self.min_stock,
+        ];
+        if !text(&self.reference, 40)
+            || !text(&self.name, 150)
+            || !decimal(self.vat_rate, 100.0)
+            || values.into_iter().flatten().any(|value| value < 0)
+            || self.supplier_id.is_some_and(|id| id <= 0)
+            || self
+                .description
+                .as_ref()
+                .is_some_and(|value| value.len() > 65_535 || value.contains('\0'))
+        {
+            return Err(invalid("Invalid item details"));
+        }
+        Ok(())
+    }
+}
+
+fn standard_vat() -> f64 {
+    21.0
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum CustomerType {
     Individual,
@@ -43,6 +153,7 @@ impl MasterData for Customer {
     const ENTITY: &'static str = "customer";
     const PERMISSION: &'static str = "customers.manage";
     const SEARCH: &'static str = "name";
+    const SEARCH_PREFIX: Option<&'static str> = Some("tax_id");
     const UPDATED_AT: bool = true;
     const COLUMNS: &'static [&'static str] = &[
         "type",
