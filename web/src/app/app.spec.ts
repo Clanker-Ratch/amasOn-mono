@@ -4,6 +4,8 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from './app.routes';
 import { AuthService } from './auth/auth.service';
 import { FakeAuthService } from './auth/fake-auth.service';
+import { FakePickupPointsService } from './public/pickup-points/fake-pickup-points.service';
+import { PickupPointsService } from './public/pickup-points/pickup-points.service';
 
 describe('App routes', () => {
   beforeEach(() => {
@@ -12,6 +14,7 @@ describe('App routes', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: PickupPointsService, useClass: FakePickupPointsService },
       ],
     });
   });
@@ -68,6 +71,14 @@ describe('App routes', () => {
 
     expect(TestBed.inject(Router).url).toBe('/driver');
     expect(harness.routeNativeElement?.textContent).toContain("Today's route");
+  });
+
+  it('keeps the pickup points map public', async () => {
+    const harness = await RouterTestingHarness.create();
+
+    await harness.navigateByUrl('/pickup-points');
+
+    expect(TestBed.inject(Router).url).toBe('/pickup-points');
   });
 
   it('keeps the client preview public', async () => {

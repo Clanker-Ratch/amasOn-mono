@@ -20,6 +20,8 @@ import { FakeShipmentsService } from './management/shipments/fake-shipments.serv
 import { ShipmentsService } from './management/shipments/shipments.service';
 import { ApiDocumentsService } from './management/documents/api-documents.service';
 import { DocumentsService } from './management/documents/documents.service';
+import { FakePickupPointsService } from './public/pickup-points/fake-pickup-points.service';
+import { PickupPointsService } from './public/pickup-points/pickup-points.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -35,6 +37,8 @@ export const appConfig: ApplicationConfig = {
     // TODO(#32, #33): switch to the API implementation when the shipments API exists.
     { provide: ShipmentsService, useClass: FakeShipmentsService },
     { provide: DocumentsService, useClass: ApiDocumentsService },
+    // TODO: switch to the API implementation once GET /api/v1/public/pickup-points exists.
+    { provide: PickupPointsService, useClass: FakePickupPointsService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,
     // so the dev server always serves fresh files instead of a cached copy.
     provideServiceWorker('ngsw-worker.js', {
