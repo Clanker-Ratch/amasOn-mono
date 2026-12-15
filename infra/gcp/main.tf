@@ -129,7 +129,20 @@ resource "google_compute_instance" "dev" {
 
   # A newer Ubuntu image or an edited cloud-init must not recreate a running
   # VM. The app itself is updated by the VM (see infra/deploy/update-gcp.sh).
+  # What cloud-init wrote on the first boot (the amason-update wrapper and the
+  # timer) is the one thing the VM cannot update by itself: when it changes,
+  # raise bootstrap_revision below.
   lifecycle {
-    ignore_changes = [boot_disk[0].initialize_params[0].image, metadata["user-data"]]
+    ignore_changes       = [boot_disk[0].initialize_params[0].image, metadata["user-data"]]
+    replace_triggered_by = [terraform_data.bootstrap]
   }
+}
+
+# Raise `revision` in the same PR that changes cloud-init.yaml in a way a
+# running VM needs: the next apply then recreates the VM, which boots with the
+# new cloud-init. The static IP, the secrets and the DuckDNS name are kept; the
+# Docker volumes (Caddy's certificate, local documents) are rebuilt.
+# 1: the wrapper runs update-gcp.sh from the deploy image (FTP server, #143).
+resource "terraform_data" "bootstrap" {
+  input = 1
 }
