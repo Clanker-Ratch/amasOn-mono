@@ -16,6 +16,7 @@ use crate::{
     AppState,
     auth::{RequirePermission, RoutePermission},
     error::AppError,
+    tables::sql,
 };
 
 struct DriveRoutes;
@@ -53,16 +54,17 @@ async fn create(
         payload.map_err(|_| AppError::InvalidRequest("Invalid return request".into()))?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, access.employee.user_id).await?;
-    let original = sqlx::query("SELECT s.customer_id,s.sender_name,s.sender_address,s.recipient_name,s.recipient_address,
+    let original = sqlx::query(&sql("SELECT s.customer_id,s.sender_name,s.sender_address,s.recipient_name,s.recipient_address,
         s.weight_g,s.length_cm,s.width_cm,s.height_cm,s.original_shipment_id IS NOT NULL AS is_return,CAST(r.type AS CHAR) AS parcel_type
-        FROM DEV_shipment s JOIN DEV_rate r ON r.id=s.rate_id WHERE s.id=? FOR UPDATE")
+        FROM {prefix}shipment s JOIN {prefix}rate r ON r.id=s.rate_id WHERE s.id=? FOR UPDATE"))
         .bind(original_id).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment"))?;
-    let delivered: bool =
-        sqlx::query_scalar("SELECT COALESCE(status='delivered',0) FROM DEV_v_shipment WHERE id=?")
-            .bind(original_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(database_error)?;
+    let delivered: bool = sqlx::query_scalar(&sql(
+        "SELECT COALESCE(status='delivered',0) FROM {prefix}v_shipment WHERE id=?",
+    ))
+    .bind(original_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(database_error)?;
     if original
         .try_get::<bool, _>("is_return")
         .map_err(database_error)?
@@ -73,14 +75,13 @@ async fn create(
             message: "Only a delivered original shipment can be returned",
         });
     }
-    let active_return: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM DEV_v_shipment
-        WHERE original_shipment_id=? AND COALESCE(status,'registered')<>'cancelled')",
-    )
-    .bind(original_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(database_error)?;
+    let active_return: bool =
+        sqlx::query_scalar(&sql("SELECT EXISTS(SELECT 1 FROM {prefix}v_shipment
+        WHERE original_shipment_id=? AND COALESCE(status,'registered')<>'cancelled')"))
+        .bind(original_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
     if active_return {
         return Err(AppError::Conflict {
             code: "RETURN_ALREADY_EXISTS",
@@ -133,16 +134,16 @@ async fn waiting_pickups(
     access: RequirePermission<DriveRoutes>,
 ) -> Result<Json<Vec<Pickup>>, AppError> {
     let rows = sqlx::query_as::<_,(i32,String,String,String,String)>(
-        "SELECT returned.id,returned.tracking_code,original.recipient_address,original.recipient_city,original.recipient_postal_code
-         FROM DEV_route_stop stop JOIN DEV_route route ON route.id=stop.route_id
-         JOIN DEV_vehicle_assignment assignment ON assignment.id=route.assignment_id
-         JOIN DEV_driver driver ON driver.id=assignment.driver_id
-         JOIN DEV_v_shipment returned ON returned.id=stop.shipment_id
-         JOIN DEV_shipment original ON original.id=returned.original_shipment_id
+        &sql("SELECT returned.id,returned.tracking_code,original.recipient_address,original.recipient_city,original.recipient_postal_code
+         FROM {prefix}route_stop stop JOIN {prefix}route route ON route.id=stop.route_id
+         JOIN {prefix}vehicle_assignment assignment ON assignment.id=route.assignment_id
+         JOIN {prefix}driver driver ON driver.id=assignment.driver_id
+         JOIN {prefix}v_shipment returned ON returned.id=stop.shipment_id
+         JOIN {prefix}shipment original ON original.id=returned.original_shipment_id
          WHERE driver.user_id=? AND route.status IN ('confirmed','in_progress')
            AND stop.type='pickup' AND stop.status='pending'
            AND returned.status NOT IN ('delivered','cancelled')
-         ORDER BY route.id,stop.stop_order,stop.id",
+         ORDER BY route.id,stop.stop_order,stop.id"),
     ).bind(access.employee.user_id).fetch_all(&state.database).await.map_err(database_error)?;
     Ok(Json(
         rows.into_iter()

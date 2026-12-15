@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{MySql, Transaction};
 
-use crate::{AppState, auth::EmployeeAccess, error::AppError};
+use crate::{AppState, auth::EmployeeAccess, error::AppError, tables::sql};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new().route("/api/v1/audit-log", get(list))
@@ -24,8 +24,8 @@ pub(crate) async fn record(
     before: Option<Value>,
     after: Option<Value>,
 ) -> Result<(), AppError> {
-    sqlx::query("INSERT INTO DEV_audit_log (user_id, action, entity, entity_id, data_before, data_after, occurred_at)
-                 VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))")
+    sqlx::query(&sql("INSERT INTO {prefix}audit_log (user_id, action, entity, entity_id, data_before, data_after, occurred_at)
+                 VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))"))
         .bind(actor)
         .bind(action)
         .bind(entity)
@@ -83,10 +83,10 @@ async fn list(
         return Err(AppError::InvalidRequest("Invalid audit date range".into()));
     }
 
-    let department: i32 = sqlx::query_scalar(
-        "SELECT department_id FROM DEV_app_user WHERE id = ? AND active = 1
+    let department: i32 = sqlx::query_scalar(&sql(
+        "SELECT department_id FROM {prefix}app_user WHERE id = ? AND active = 1
          AND is_department_head = 1 AND department_id IS NOT NULL",
-    )
+    ))
     .bind(caller.user_id)
     .fetch_optional(&state.database)
     .await
@@ -94,16 +94,16 @@ async fn list(
     .ok_or(AppError::Forbidden)?;
 
     // Expose activity metadata without disclosing the stored record snapshots.
-    let rows = sqlx::query_as::<_, (i64, i32, String, String, Option<i64>, String)>(
+    let rows = sqlx::query_as::<_, (i64, i32, String, String, Option<i64>, String)>(&sql(
         "SELECT a.id, a.user_id, CAST(a.action AS CHAR), a.entity, a.entity_id,
                 DATE_FORMAT(a.occurred_at, '%Y-%m-%d %H:%i:%s.%f')
-         FROM DEV_audit_log AS a
-         JOIN DEV_app_user AS actor ON actor.id = a.user_id
+         FROM {prefix}audit_log AS a
+         JOIN {prefix}app_user AS actor ON actor.id = a.user_id
          WHERE actor.department_id = ? AND (? IS NULL OR a.user_id = ?)
            AND (? IS NULL OR a.entity = ?) AND (? IS NULL OR a.occurred_at >= ?)
            AND (? IS NULL OR a.occurred_at < ?)
          ORDER BY a.occurred_at DESC, a.id DESC LIMIT ? OFFSET ?",
-    )
+    ))
     .bind(department)
     .bind(filters.user)
     .bind(filters.user)

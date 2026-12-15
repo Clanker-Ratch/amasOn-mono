@@ -4,7 +4,7 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 
 use super::access_user_id;
-use crate::{AppState, credentials::active_employee, error::AppError};
+use crate::{AppState, credentials::active_employee, error::AppError, tables::sql};
 
 /// A currently active employee or administrator identified by an access JWT.
 pub struct EmployeeAccess {
@@ -61,20 +61,18 @@ impl EmployeeAccess {
         database: &sqlx::MySqlPool,
         code: &str,
     ) -> Result<bool, AppError> {
-        sqlx::query_scalar(
-            "SELECT EXISTS(
-                SELECT 1 FROM DEV_app_user AS employee
-                JOIN DEV_user_role AS ur ON ur.user_id = employee.id
-                JOIN DEV_role AS r ON r.id = ur.role_id
-                JOIN DEV_role_permission AS rp ON rp.role_id = r.id
-                JOIN DEV_permission AS p ON p.id = rp.permission_id
+        sqlx::query_scalar(&sql("SELECT EXISTS(
+                SELECT 1 FROM {prefix}app_user AS employee
+                JOIN {prefix}user_role AS ur ON ur.user_id = employee.id
+                JOIN {prefix}role AS r ON r.id = ur.role_id
+                JOIN {prefix}role_permission AS rp ON rp.role_id = r.id
+                JOIN {prefix}permission AS p ON p.id = rp.permission_id
                 WHERE employee.id = ? AND employee.active = 1
                     AND employee.type IN ('employee', 'admin')
                     AND p.code = ?
                     AND (r.department_id IS NULL OR r.department_id = employee.department_id)
                     AND (p.department_id IS NULL OR p.department_id = employee.department_id)
-            )",
-        )
+            )"))
         .bind(self.user_id)
         .bind(code)
         .fetch_one(database)

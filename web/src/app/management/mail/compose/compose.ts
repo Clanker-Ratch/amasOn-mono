@@ -2,6 +2,10 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { MailService, MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH } from '../mail.service';
+import { errorMessage } from '../../../api/api-error';
+
+/** Internal addresses only: external mail has its own page. */
+const INTERNAL_ADDRESS = /^[^\s@]+@amason\.com$/;
 
 @Component({
   selector: 'app-compose',
@@ -24,7 +28,20 @@ export class Compose {
   protected readonly search = signal('');
   protected readonly matches = computed(() => {
     const text = this.search().trim().toLowerCase();
-    return (this.colleagues() ?? []).filter((address) => address.includes(text));
+    // Typed addresses stay in the list, so they can be unticked like the rest.
+    const colleagues = this.colleagues() ?? [];
+    const typed = this.selected().filter((address) => !colleagues.includes(address));
+    return [...colleagues, ...typed].filter((address) => address.includes(text));
+  });
+  /**
+   * A typed internal address that is not in the list yet. The API has no
+   * directory of colleagues, so they can be written by hand; the API rejects
+   * an address that does not exist.
+   */
+  protected readonly typed = computed(() => {
+    const text = this.search().trim().toLowerCase();
+    const known = [...(this.colleagues() ?? []), ...this.selected()];
+    return INTERNAL_ADDRESS.test(text) && !known.includes(text) ? text : null;
   });
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -32,8 +49,13 @@ export class Compose {
   constructor() {
     this.mail.colleagues().then(
       (colleagues) => this.colleagues.set(colleagues),
-      () => this.error.set('Could not load your colleagues. Try again.'),
+      (error) => this.error.set(errorMessage(error, 'Could not load your colleagues. Try again.')),
     );
+  }
+
+  protected add(address: string): void {
+    this.selected.update((selected) => [...selected, address]);
+    this.search.set('');
   }
 
   protected toggle(address: string): void {
@@ -61,8 +83,8 @@ export class Compose {
     try {
       await this.mail.send({ to: this.selected(), subject: subject.trim(), body });
       await this.router.navigate(['/app/mail'], { queryParams: { sent: 1 } });
-    } catch {
-      this.error.set('Could not send the message. Try again.');
+    } catch (error) {
+      this.error.set(errorMessage(error, 'Could not send the message. Try again.'));
     } finally {
       this.busy.set(false);
     }

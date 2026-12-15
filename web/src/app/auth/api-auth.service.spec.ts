@@ -1,0 +1,138 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { ApiError } from '../api/api-error';
+import { apiAuthInterceptor } from './api-auth.interceptor';
+import { ApiAuthService } from './api-auth.service';
+import { ApiSession } from './api-session';
+import { InvalidCredentialsError } from './auth.service';
+import { SessionUser } from './session-user';
+
+const ME: SessionUser & Record<string, unknown> = {
+  id: 7,
+  email: 'logistics@amason.com',
+  name: 'Logistics',
+  department: 'logistics',
+  is_department_head: false,
+  type: 'employee',
+  permissions: ['tracking.view'],
+};
+
+describe('ApiAuthService', () => {
+  let auth: ApiAuthService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([apiAuthInterceptor])),
+        provideHttpClientTesting(),
+      ],
+    });
+    auth = TestBed.inject(ApiAuthService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  /** Lets the pending promise reach its next request. */
+  const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve));
+
+  it('logs in as the web client and loads the user with the access token', async () => {
+    const login = auth.login('logistics@amason.com', 'secret');
+
+    const request = http.expectOne('/api/v1/auth/login');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({
+      email: 'logistics@amason.com',
+      password: 'secret',
+      client: 'web',
+    });
+    request.flush({ access_token: 'access-1', expires_in: 900 });
+    await flushMicrotasks();
+    const me = http.expectOne('/api/v1/auth/me');
+    expect(me.request.headers.get('Authorization')).toBe('Bearer access-1');
+    me.flush(ME);
+
+    expect(await login).toEqual(ME);
+    expect(auth.user()).toEqual(ME);
+    expect(auth.allows({ permission: 'tracking.view' })).toBe(true);
+  });
+
+  it('keeps the access token out of the browser storage', async () => {
+    const login = auth.login('logistics@amason.com', 'secret');
+    http.expectOne('/api/v1/auth/login').flush({ access_token: 'access-1', expires_in: 900 });
+    await flushMicrotasks();
+    http.expectOne('/api/v1/auth/me').flush(ME);
+    await login;
+
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('access-1');
+  });
+
+  it('rejects a wrong email or password', async () => {
+    const login = auth.login('logistics@amason.com', 'wrong');
+
+    http
+      .expectOne('/api/v1/auth/login')
+      .flush(
+        { code: 'UNAUTHENTICATED', message: 'Not logged in' },
+        { status: 401, statusText: 'Unauthorized' },
+      );
+
+    await expect(login).rejects.toBeInstanceOf(InvalidCredentialsError);
+    expect(auth.user()).toBeNull();
+  });
+
+  it('reports other API errors with their message', async () => {
+    const login = auth.login('not-an-email', 'secret');
+
+    http
+      .expectOne('/api/v1/auth/login')
+      .flush(
+        { code: 'INVALID_REQUEST', message: 'Invalid request' },
+        { status: 400, statusText: 'Bad Request' },
+      );
+
+    await expect(login).rejects.toEqual(new ApiError(400, 'INVALID_REQUEST', 'Invalid request'));
+  });
+
+  it('restores the session from the refresh cookie on start', async () => {
+    const restore = auth.restore();
+
+    const refresh = http.expectOne('/api/v1/auth/refresh');
+    expect(refresh.request.headers.has('Authorization')).toBe(false);
+    refresh.flush({ access_token: 'access-2', expires_in: 900 });
+    await flushMicrotasks();
+    http.expectOne('/api/v1/auth/me').flush(ME);
+    await restore;
+
+    expect(auth.user()?.email).toBe('logistics@amason.com');
+  });
+
+  it('starts logged out when there is no session to restore', async () => {
+    const restore = auth.restore();
+
+    http
+      .expectOne('/api/v1/auth/refresh')
+      .flush(
+        { code: 'UNAUTHENTICATED', message: 'Not logged in' },
+        { status: 401, statusText: 'Unauthorized' },
+      );
+    await restore;
+
+    expect(auth.user()).toBeNull();
+  });
+
+  it('logs out in the API and forgets the session', async () => {
+    TestBed.inject(ApiSession).setUser(ME);
+    const logout = auth.logout();
+
+    http.expectOne({ method: 'POST', url: '/api/v1/auth/logout' }).flush(null);
+    await logout;
+
+    expect(auth.user()).toBeNull();
+    expect(TestBed.inject(ApiSession).accessToken()).toBeNull();
+  });
+});

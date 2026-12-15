@@ -8,6 +8,8 @@ use argon2::{
 };
 use sqlx::MySqlPool;
 
+use crate::tables::sql;
+
 const MAX_FAILED_ATTEMPTS: i8 = 5;
 const MIN_PASSWORD_CHARS: usize = 10;
 /// Argon2 accepts longer input, but a bound keeps hashing cheap to request.
@@ -32,13 +34,13 @@ pub async fn authenticate_employee(
     lock_minutes: u16,
 ) -> Result<Option<i32>, sqlx::Error> {
     let mut transaction = database.begin().await?;
-    let record = sqlx::query_as::<_, (i32, String, i8, bool, bool)>(
+    let record = sqlx::query_as::<_, (i32, String, i8, bool, bool)>(&sql(
         "SELECT id, password_hash, failed_attempts, locked_until IS NOT NULL,
                 COALESCE(locked_until > UTC_TIMESTAMP(), 0)
-         FROM DEV_app_user
+         FROM {prefix}app_user
          WHERE email = ? AND active = 1 AND type IN ('employee', 'admin')
          FOR UPDATE",
-    )
+    ))
     .bind(email)
     .fetch_optional(&mut *transaction)
     .await?;
@@ -59,13 +61,11 @@ pub async fn authenticate_employee(
         failures.clamp(0, MAX_FAILED_ATTEMPTS - 1) + 1
     };
 
-    sqlx::query(
-        "UPDATE DEV_app_user
+    sqlx::query(&sql("UPDATE {prefix}app_user
          SET failed_attempts = ?,
              locked_until = IF(?, TIMESTAMPADD(MINUTE, ?, UTC_TIMESTAMP()), NULL),
              updated_at = UTC_TIMESTAMP()
-         WHERE id = ?",
-    )
+         WHERE id = ?"))
     .bind(attempts)
     .bind(attempts == MAX_FAILED_ATTEMPTS)
     .bind(lock_minutes)
@@ -78,10 +78,8 @@ pub async fn authenticate_employee(
 }
 
 pub async fn active_employee(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM DEV_app_user
-         WHERE id = ? AND active = 1 AND type IN ('employee', 'admin'))",
-    )
+    sqlx::query_scalar(&sql("SELECT EXISTS(SELECT 1 FROM {prefix}app_user
+         WHERE id = ? AND active = 1 AND type IN ('employee', 'admin'))"))
     .bind(user_id)
     .fetch_one(database)
     .await
@@ -90,17 +88,15 @@ pub async fn active_employee(database: &MySqlPool, user_id: i32) -> Result<bool,
 /// A simulator credential is valid only for an active service account that
 /// has the positions permission and no other application permission.
 pub async fn active_simulator(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS(
-            SELECT 1 FROM DEV_app_user AS u
-            JOIN DEV_user_role AS ur ON ur.user_id = u.id
-            JOIN DEV_role_permission AS rp ON rp.role_id = ur.role_id
-            JOIN DEV_permission AS p ON p.id = rp.permission_id
+    sqlx::query_scalar(&sql("SELECT EXISTS(
+            SELECT 1 FROM {prefix}app_user AS u
+            JOIN {prefix}user_role AS ur ON ur.user_id = u.id
+            JOIN {prefix}role_permission AS rp ON rp.role_id = ur.role_id
+            JOIN {prefix}permission AS p ON p.id = rp.permission_id
             WHERE u.id = ? AND u.active = 1 AND u.type = 'service'
             GROUP BY u.id
             HAVING SUM(p.code = ?) > 0 AND SUM(p.code <> ?) = 0
-         )",
-    )
+         )"))
     .bind(user_id)
     .bind(SEND_POSITIONS)
     .bind(SEND_POSITIONS)
