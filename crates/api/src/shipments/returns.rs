@@ -14,9 +14,15 @@ use sqlx::{Row, mysql::MySqlRow};
 use super::{ManageShipments, NewShipment, ShipmentType, current_user, database_error, register};
 use crate::{
     AppState,
-    auth::{EmployeeAccess, RequirePermission},
+    auth::{RequirePermission, RoutePermission},
     error::AppError,
 };
+
+struct DriveRoutes;
+
+impl RoutePermission for DriveRoutes {
+    const CODE: &'static str = "routes.drive";
+}
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -48,7 +54,7 @@ async fn create(
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, access.employee.user_id).await?;
     let original = sqlx::query("SELECT s.customer_id,s.sender_name,s.sender_address,s.recipient_name,s.recipient_address,
-        s.weight_g,s.length_cm,s.width_cm,s.height_cm,s.is_return,CAST(r.type AS CHAR) AS parcel_type
+        s.weight_g,s.length_cm,s.width_cm,s.height_cm,s.original_shipment_id IS NOT NULL AS is_return,CAST(r.type AS CHAR) AS parcel_type
         FROM DEV_shipment s JOIN DEV_rate r ON r.id=s.rate_id WHERE s.id=? FOR UPDATE")
         .bind(original_id).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment"))?;
     let delivered: bool =
@@ -69,7 +75,7 @@ async fn create(
     }
     let active_return: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM DEV_v_shipment
-        WHERE original_shipment_id=? AND is_return=1 AND COALESCE(status,'registered')<>'cancelled')",
+        WHERE original_shipment_id=? AND COALESCE(status,'registered')<>'cancelled')",
     )
     .bind(original_id)
     .fetch_one(&mut *tx)
@@ -124,11 +130,8 @@ struct Pickup {
 
 async fn waiting_pickups(
     State(state): State<AppState>,
-    caller: EmployeeAccess,
+    access: RequirePermission<DriveRoutes>,
 ) -> Result<Json<Vec<Pickup>>, AppError> {
-    if !caller.allows(&state.database, "routes.drive").await? {
-        return Err(AppError::Forbidden);
-    }
     let rows = sqlx::query_as::<_,(i32,String,String,String,String)>(
         "SELECT returned.id,returned.tracking_code,original.recipient_address,original.recipient_city,original.recipient_postal_code
          FROM DEV_route_stop stop JOIN DEV_route route ON route.id=stop.route_id
@@ -137,10 +140,10 @@ async fn waiting_pickups(
          JOIN DEV_v_shipment returned ON returned.id=stop.shipment_id
          JOIN DEV_shipment original ON original.id=returned.original_shipment_id
          WHERE driver.user_id=? AND route.status IN ('confirmed','in_progress')
-           AND stop.type='pickup' AND stop.status='pending' AND returned.is_return=1
+           AND stop.type='pickup' AND stop.status='pending'
            AND returned.status NOT IN ('delivered','cancelled')
          ORDER BY route.id,stop.stop_order,stop.id",
-    ).bind(caller.user_id).fetch_all(&state.database).await.map_err(database_error)?;
+    ).bind(access.employee.user_id).fetch_all(&state.database).await.map_err(database_error)?;
     Ok(Json(
         rows.into_iter()
             .map(
