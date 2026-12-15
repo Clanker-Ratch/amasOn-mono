@@ -4,7 +4,7 @@ Version 3 · December 15, 2026 · Tore
 
 ## Changes from the December 11 version
 
-This version aligns the specification with what is already built on `dev` and with the decisions taken since December 11. It adds no new scope.
+This version aligns the specification with what is already built on `dev` and with the decisions taken since December 11, and lists the client requirements that were missing, pending the Product Owner's approval.
 
 - **Team roles:** Tore is the Product Owner and jgargal98 the Scrum Master.
 - **Data model:** the database team delivered the model in [`data-model.md`](data-model.md). Table, column and state names are now in English, and the table in [Data model](#data-model) uses them.
@@ -14,6 +14,7 @@ This version aligns the specification with what is already built on `dev` and wi
 - **Documents:** files are stored on an FTP server in the deployment, as the teacher requires. Until that storage is built, the API keeps them on a local disk volume.
 - **Deployment:** the `dev` environment runs on a Google Cloud VM with Docker Compose and Caddy at `amason-dev.duckdns.org`. `prod` is planned on Oracle Cloud Always Free ([ADR 0006](adr/0006-deploy-on-oracle-cloud-always-free.md)) and is not created yet.
 - **Public tracking page:** plain HTML, CSS and JavaScript in `web/public/track/`, with no build step, reading `GET /api/v1/public/tracking/{code}`.
+- **Requirements pending PO approval:** a new section lists what the client asked for in the meetings that this document did not cover yet, and the points to confirm. None of it is in scope until the PO approves it.
 
 > **Still to decide:**
 > - How `dev` and `prod` tables are told apart in the single shared database: the code uses the `DEV_` prefix, this document used `dev_`, and the names are case-sensitive on Linux.
@@ -311,6 +312,72 @@ The system proposes and a person confirms. This meets both what logistics asked 
 - **Automatic rescue.** The system picks the nearest available vehicle with capacity, hands it the pending stops, recalculates its route and the estimated times customers see, and alerts the rescue driver in the PWA. The broken-down vehicle stays out of service until the manager returns it to service. The manager sees everything on the dashboard and can change or undo it.
 
 The rescue is the only exception to the rule "the system proposes, the person confirms": with parcels stuck in the street, waiting for a confirmation would delay every delivery on that route.
+
+## Requirements pending PO approval
+
+The client asked for the following in the meetings, and this specification did not cover them yet. They are written here so the Product Owner can review them. Each one has the status **Pending PO approval**: nobody starts one until the PO approves it and it has an issue. Once approved, a requirement moves into the section of the document it belongs to, and its row is removed from this list. Some need new tables or columns, which are agreed with the database team first.
+
+Priority is a proposal (must, should, could), for the PO to confirm.
+
+### To add
+
+| Area | Requirement | Proposed priority | Status |
+|---|---|---|---|
+| Users | A super administrator role above the administrator. Only a super administrator can create or change another super administrator. | must | Pending PO approval |
+| Users | Administration can reset a user's password; the user must change it at the next login. Both actions go to the audit log. | must | Pending PO approval |
+| Documents | Heads of department can read the documents of every department, and edit only those of their own. | must | Pending PO approval |
+| Documents | A document can be linked to a customer, an order or an employee, and found by name, type or linked record. | should | Pending PO approval |
+| Documents | Deleting a document sends it to a trash, where it can be restored for one week before it is removed for good. | should | Pending PO approval |
+| Mail | Incoming external mail goes through a basic rule-based spam check (blocked words, links, repeated sender). | must | Pending PO approval |
+| Mail | Mail from an unknown sender arrives as one pending request per sender. Administration, heads of department and the super administrator accept or reject it; accepting it adds a trusted contact. | must | Pending PO approval |
+| Master data | Employee records: first name, last name, email, ID number, address, phone, photo, department and status (active or inactive), linked to the user account when there is one. Deactivating an employee deactivates the account. Personal data needs the administration permission. | must | Pending PO approval |
+| Master data | Create, search, edit and deactivate suppliers and items. An item has a name, description, size, weight, price, manufacturer, supplier, stock and minimum stock. Only purchasing and administration edit them. | must | Pending PO approval |
+| Master data | Lists of customers, suppliers, items and employees with search, combinable filters (for items, price and stock), sorting and pagination. | must | Pending PO approval |
+| Master data | The customer record also has first name, last name and photo. | must | Pending PO approval |
+| Orders and billing | An order has several items and can leave in several packages; phone orders are registered the same way. Order states: in preparation, prepared, shipped, out for delivery, received, problem. | should | Pending PO approval |
+| Orders and billing | One delivery note per order, and an invoice that groups the delivery notes of one customer, with paid and pending invoices listed with filters. | should | Pending PO approval |
+| Orders and billing | Claims, refunds and cancellations linked to a shipment or an order. A refund is the price minus the shipping cost. | should | Pending PO approval |
+| Warehouse | Stock is calculated from entry and exit movements. Scanning a QR code at the warehouse entry records the entry. | should | Pending PO approval |
+| Warehouse | Alert to purchasing when an item goes below its minimum stock, configurable per item. | should | Pending PO approval |
+| Warehouse | A lost or damaged parcel is recorded as an incident on its shipment. | should | Pending PO approval |
+| Customers | Without an account, using only the tracking code, a customer can cancel a shipment that is not delivered yet and request a return of a delivered one. Cancelling a shipment out for delivery alerts the driver. | must | Pending PO approval |
+| Customers | The public tracking page shows the van on a map when fewer than 7 stops remain before the customer's stop, and hides it once delivered. Only the van is shown, never other stops or addresses. | should | Pending PO approval |
+| Customers | The customer gets an email when their shipment changes status or its estimated time changes noticeably, triggered by the `shipment.status_changed` event. | should | Pending PO approval |
+| Dashboard | The management dashboard shows delivery effectiveness (delivered against failed). | should | Pending PO approval |
+| Routes | Administration can add, remove or move stops on a confirmed route. If a new stop is far off the route, the system warns without blocking, recalculates the estimated times and alerts the driver. | should | Pending PO approval |
+| Routes | Return pickups go on the same route as deliveries. | should | Pending PO approval |
+| Fleet | Vehicle maintenance and breakdowns (already in [Fleet and breakdowns](#routes-assignment-and-simulator)) are part of this delivery. | must | Pending PO approval |
+| Driver PWA | Recipient absent: the driver records the attempt and the recipient is notified. After 2 attempts the parcel goes back to the warehouse. | should | Pending PO approval |
+| Driver PWA | Another person can receive the parcel if authorised, with their ID number typed or scanned. Without a signature the delivery is not closed. | should | Pending PO approval |
+| Driver PWA | Messages to the driver from the management web, not only cancellation alerts. | should | Pending PO approval |
+| Pickup points | A shop applies to become a pickup point through a public form (tax ID, name, address, opening hours, capacity) and administration approves or rejects it. | must | Pending PO approval |
+| Pickup points | Each point has a maximum capacity and opening hours. A parcel left more than 3 days at a point goes back to the warehouse. | must | Pending PO approval |
+| Pickup points | A screen for the shop: see only its own parcels, receive them by scanning the QR code and hand them over with ID number and signature. | should | Pending PO approval |
+| Returns | The customer requests the return with a reason (does not work, wrong item, broken, found it cheaper). The return shipping is paid before pickup; until then, the driver PWA and the pickup point cannot accept it. | must | Pending PO approval |
+
+### To confirm with the PO
+
+These were mentioned without enough detail, or they conflict with what this document says. The PO decides whether they go in and how.
+
+| Topic | Question |
+|---|---|
+| Staff management | Does anything of schedules, holidays, contracts or payroll go in? If it does, a calendar per employee and contracts stored as documents would be the minimum. |
+| Purchasing | Purchase orders to suppliers and own stock: do they go in? |
+| Accounting | Income, expenses, budgets and taxes: do they go in? If they do, issued and received invoices and a VAT summary would be the minimum. |
+| Invoices | Manual or automatic? This document says manual. |
+| Payments | Cash, card, instalments and an accumulated monthly charge, and Redsys for every payment? |
+| Customer history | A full history per customer in the first version? |
+| Document versions | Is a version history of each document needed? |
+| Return deadline | The client mentioned 3 days from reception; the law gives 14. |
+| Route deviation | The client mentioned about 50 km; this document says 2 km by default and 10 km at most. At least allow configuring it up to 50 km. |
+| Long stops | A stop timer the driver starts, instead of detecting a stopped vehicle automatically? |
+| Estimated time | Estimated by distance, as the client described, instead of OSRM times? |
+| Fleet | The client has 10 vans of 500 kg and 15 drivers. Keep motorbikes, trucks and licence types? |
+| Automatic rescue | Was it asked for by the client? If not, it moves to the product backlog. |
+| Parcel reception | "Register parcel reception" in the driver app: is it the load check before leaving, or something else? |
+| Driver and customer chat | Is it needed? |
+| Order management panel | What does an "automated order management panel" mean for the client? |
+| Backups | Daily backups of the database: who runs them? |
 
 ## Deployment, environments and performance
 
