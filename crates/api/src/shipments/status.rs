@@ -97,11 +97,17 @@ async fn change(
         (Some(lat), Some(lon)) => (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon),
         _ => false,
     };
+    let comment = update
+        .comment
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
     if !valid_coordinates
+        || comment.is_some_and(|text| text.chars().count() > 255)
         || update
             .comment
-            .as_ref()
-            .is_some_and(|text| text.chars().count() > 255)
+            .as_deref()
+            .is_some_and(|text| text.chars().any(char::is_control))
     {
         return Err(AppError::InvalidRequest(
             "Invalid shipment history details".into(),
@@ -142,7 +148,7 @@ async fn change(
         .map_err(database_error)?;
     sqlx::query("INSERT INTO DEV_shipment_status_history (shipment_id,sequence,status,user_id,latitude,longitude,comment,changed_at)
         VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP())")
-        .bind(id).bind(next_sequence).bind(update.status.value()).bind(caller.id).bind(update.latitude).bind(update.longitude).bind(&update.comment)
+        .bind(id).bind(next_sequence).bind(update.status.value()).bind(caller.id).bind(update.latitude).bind(update.longitude).bind(comment)
         .execute(&mut *tx).await.map_err(database_error)?;
     audit::record(
         &mut tx,
@@ -182,18 +188,10 @@ pub(super) async fn accounting_summary(
     caller: &EmployeeAccess,
     id: i32,
 ) -> Result<Value, AppError> {
-    // The invoice grant on the shared database belongs to Sales. Use the actual
-    // department membership for Accounting's read-only delivery result.
-    let accounting: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM DEV_app_user u
-        JOIN DEV_department d ON d.id=u.department_id WHERE u.id=? AND u.active=1
-          AND u.type IN ('employee','admin') AND LOWER(d.name) IN ('accounting','contabilidad'))",
-    )
-    .bind(caller.user_id)
-    .fetch_one(&state.database)
-    .await
-    .map_err(database_error)?;
-    if !accounting {
+    if !caller
+        .allows(&state.database, "shipments.view_delivery")
+        .await?
+    {
         return Err(AppError::Forbidden);
     }
     let delivered: bool =
