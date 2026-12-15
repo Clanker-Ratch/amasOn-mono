@@ -126,6 +126,11 @@ and the inbox is at <http://127.0.0.1:8025>. Override the host ports with
 `MAILPIT_SMTP_PORT` and `MAILPIT_UI_PORT` if needed. Run
 `docker compose down` to stop it.
 
+Incoming external mail needs a real Gmail account: set the `MAIL_IMAP_*`
+variables of `.env.example` to read it. Without `MAIL_IMAP_HOST` the reader is
+off. The reader marks the messages it delivers as read in Gmail, and also the
+ones that cannot reach any mailbox, such as Google notices.
+
 ## Fleet simulator
 
 The simulator drives 10 vans on fixed routes in Málaga and sends one position

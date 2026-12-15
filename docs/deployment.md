@@ -41,6 +41,8 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 | `duckdns-token` | DuckDNS account token. Without it, the VM serves `<ip-with-dashes>.sslip.io` |
 | `simulator-token` | Optional: the fleet simulator only runs when it has a value |
 | `ftp-password` | Optional: password of the FTP account `amason`. With a value, the FTP server runs and the API stores documents on it; without one, they stay on the local volume |
+| `mail-address` | Optional: the project's Gmail address. With `mail-password`, the API reads that account over IMAP (`imap.gmail.com`, port 993, TLS) every minute and delivers each message to the internal mailbox named after the `+` in the address. Without both, incoming external mail is off. Only `update-gcp.sh` reads it for now |
+| `mail-password` | Optional: a Gmail app password (Google account > Security > 2-step verification > App passwords), never the account password. IMAP must be enabled in the Gmail settings |
 
 A simulator token is issued on the VM with
 `sudo docker compose -f docker-compose.prod.yml run --rm api --issue-simulator-token <USER_ID>`

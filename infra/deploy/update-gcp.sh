@@ -63,6 +63,12 @@ simulator_token=$(secret simulator-token 2> /dev/null || true)
 # it the API keeps documents on the local volume.
 ftp_password=$(secret ftp-password 2> /dev/null || true)
 
+# Optional: incoming external mail from the project's Gmail account over IMAP.
+# Uses the same address and app password as sending; without them the reader
+# is off.
+mail_address=$(secret mail-address 2> /dev/null || true)
+mail_password=$(secret mail-password 2> /dev/null || true)
+
 # The public IP is static, so it is asked once and kept.
 [ -s public-ip ] || curl -fsS -H 'Metadata-Flavor: Google' \
 	http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip > public-ip
@@ -122,6 +128,11 @@ site_addresses=$site_address
 		echo "DOCUMENT_FTP_USERNAME=amason"
 		echo "DOCUMENT_FTP_PASSWORD=$(esc "$ftp_password")"
 		echo "DOCUMENT_FTP_TLS_NAME=$site_address"
+	fi
+	if [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
+		echo "MAIL_IMAP_HOST=imap.gmail.com"
+		echo "MAIL_IMAP_USERNAME=$(esc "$mail_address")"
+		echo "MAIL_IMAP_PASSWORD=$(esc "$mail_password")"
 	fi
 } | write_if_changed api.env
 
