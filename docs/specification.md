@@ -14,6 +14,7 @@ This version aligns the specification with what is already built on `dev` and wi
 - **Documents:** files are stored on an FTP server in the deployment, as the teacher requires. Until that storage is built, the API keeps them on a local disk volume.
 - **Deployment:** the `dev` environment runs on a Google Cloud VM with Docker Compose and Caddy at `amason-dev.duckdns.org`. `prod` is planned on Oracle Cloud Always Free ([ADR 0006](adr/0006-deploy-on-oracle-cloud-always-free.md)) and is not created yet.
 - **Public tracking page:** plain HTML, CSS and JavaScript in `web/public/track/`, with no build step, reading `GET /api/v1/public/tracking/{code}`.
+- **Sessions and permissions:** a new [Sessions and tokens](#sessions-and-tokens) section describes the login as built (token lifetimes, refresh cookie, lock), the endpoints the clients still need (`/auth/me`, `/auth/logout`, `/auth/password`), the simulator token and the permission each WebSocket requires, and a [catalogue of permission codes](#permission-catalogue).
 - **Requirements pending PO approval:** a new section lists what the client asked for in the meetings that this document did not cover yet, and the points to confirm. None of it is in scope until the PO approves it.
 
 > **Still to decide:**
@@ -174,13 +175,14 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 **Gaps in the delivered model (to decide with the database team).**
 
 - `user.type` has no `service` value. The simulator needs a service account that does not log in with a password (see [Real time over WebSocket](#real-time-over-websocket)).
+- `user` has no column to invalidate the tokens of one user (`token_version`), which logout everywhere and password changes would need (see [Requirements pending PO approval](#requirements-pending-po-approval)).
 - There is no `event` table. Until it exists, the event recorder keeps the events in memory ([ADR 0005](adr/0005-domain-event-bus.md)).
 
 Shipment states, as in the delivered model: `registered → paid → in_warehouse → assigned → out_for_delivery → delivered`, with exits to `at_pickup_point`, `cancelled` and `incident`. A return is a new shipment with its own QR code and a reference to the original one.
 
 ## REST API and WebSockets
 
-The API is REST with JSON under `/api/v1`, documented with OpenAPI at `/api/docs`. Every route requires a token except login, public tracking, active pickup points and the Redsys notification. Errors follow one format: `{"code": "PERMISSION_DENIED", "message": "…"}` ([ADR 0004](adr/0004-api-error-format.md)) with the matching HTTP status code (400, 401, 403, 404, 409, 422, 500).
+The API is REST with JSON under `/api/v1`, documented with OpenAPI at `/api/docs`. Every route requires a token except login, public tracking, active pickup points and the Redsys notification. Errors follow one format: `{"code": "PERMISSION_DENIED", "message": "…"}` ([ADR 0004](adr/0004-api-error-format.md)) with the matching HTTP status code (400, 401, 403, 404, 409, 422, 500). A request without a valid access token gets 401, and a valid token without the permission the route needs gets 403. How tokens are issued and renewed is in [Sessions and tokens](#sessions-and-tokens).
 
 ### Date format
 
@@ -188,7 +190,8 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 
 | Method and route                                                                                                          | Use                                                                        | Permission                  |
 |---------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|-----------------------------|
-| POST /auth/login · POST /auth/refresh                                                                                     | Log in with the corporate email                                            | public                      |
+| POST /auth/login · POST /auth/refresh · POST /auth/logout                                                                 | Log in with the corporate email, renew the access token, log out           | public                      |
+| GET /auth/me · POST /auth/password                                                                                        | The logged-in user with their permissions; change their own password       | employee                    |
 | GET/POST/PATCH /users, /roles, /permissions                                                                               | Manual management of users and permissions                                 | admin or head of department |
 | GET /audit-log?user=&entity=&from=                                                                                   | Activity log                                                               | head of department          |
 | GET/POST /messages · GET /messages/{id}                                                                                   | Inbox and sending of internal and external mail                            | employee                    |
@@ -209,7 +212,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 
 ### Real time over WebSocket
 
-When any WebSocket opens, the client's first message is a JSON text with its token: `{"token": "<jwt>"}`. If the token is missing or invalid, the server closes the connection. The simulator reads its token from the `SIMULATOR_TOKEN` environment variable.
+When any WebSocket opens, the client's first message is a JSON text with its token: `{"token": "<jwt>"}`. If the token is missing or invalid, the server closes the connection with code 1008. Each socket requires a permission: `/ws/tracking` needs `tracking.view`, and `/ws/positions` needs `tracking.positions.send` (the simulator's token or a driver's access token). The server also closes the socket with code 1008 when the token expires: the client gets a new access token with `POST /auth/refresh` and reconnects. The simulator reads its token from the `SIMULATOR_TOKEN` environment variable.
 
 - `/ws/positions` (in): the driver PWA or the simulator sends `{vehicle, lat, lon, speed, timestamp}` every 5 seconds, with `timestamp` in the date format above. The exact protocol is in [ADR 0003](adr/0003-position-websocket-protocol.md).
 - `/ws/tracking` (out): the logistics dashboard receives positions, deviation alarms and status changes.
@@ -218,7 +221,7 @@ When any WebSocket opens, the client's first message is a JSON text with its tok
 
 If the PWA loses its connection, it keeps positions and deliveries in the browser (IndexedDB) and sends them when it reconnects, with the original time in the same format.
 
-**Simulator token.** The simulator uses a service account (a `user` of type `service`, still missing from the delivered model) with a role that only has the permission to send positions. The backend issues its token, which is stored in `SIMULATOR_TOKEN`. What it sends is recorded in the audit log under that account, and if the token leaks it is enough to deactivate the account.
+**Simulator token.** The simulator uses a service account (a `user` of type `service`, still missing from the delivered model) with a role that only has the permission to send positions. The backend issues its token with `api --issue-simulator-token <USER_ID>`, which only works for an active `service` account whose only permission is `tracking.positions.send`, and the token is stored in `SIMULATOR_TOKEN`. It lasts 30 days, so the copy kept in each environment's secret store does not stop working overnight, and it is issued again before it expires. The API checks on every message that the account is still active. What it sends is recorded in the audit log under that account, and if the token leaks it is enough to deactivate the account.
 
 ## Domain events
 
@@ -256,10 +259,10 @@ A new event is added to this table and to `domain::events` in the same PR.
 
 ## Security, permissions and audit
 
-Permissions are always checked in the backend, never only in the interface. Every route declares the permission it needs, and an Axum extractor (`CurrentUser`) rejects the request with 403 if the user does not have it. Login and permissions belong to the API.
+Permissions are always checked in the backend, never only in the interface. Every route declares the permission it needs. The `EmployeeAccess` extractor rejects with 401 a request without a valid access token or from an inactive user, and `RequirePermission<P>` (or `EmployeeAccess::allows`) rejects it with 403 if the user's roles do not grant the permission. `CurrentUser` adds the user's email for the services that show it. Login and permissions belong to the API.
 
-- **Authentication.** Passwords with Argon2id. A 15-minute JWT access token and an 8-hour refresh token (one working day), stored in an HttpOnly, Secure cookie on the web and in the driver PWA. Temporary lock after 5 failed attempts.
-- **Permissions.** User → roles → permissions model. No permission is granted automatically: the administrator creates the roles and each head of department assigns the roles of their department. The backend prevents a head from granting permissions over another department's data.
+- **Authentication.** Passwords with Argon2id. A 15-minute JWT access token and an 8-hour refresh token (one working day). The details are in [Sessions and tokens](#sessions-and-tokens).
+- **Permissions.** User → roles → permissions model, with the codes in the [permission catalogue](#permission-catalogue). No permission is granted automatically: the administrator creates the roles and each head of department assigns the roles of their department. The backend prevents a head from granting permissions over another department's data.
 - **Department rule.** Sales cannot access accounting's billing documents. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
 - **Collaborators.** A pickup point can only receive shipments, register returns, charge for them and print labels.
 - **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). Heads of department can query it.
@@ -268,6 +271,45 @@ Permissions are always checked in the backend, never only in the interface. Ever
 - **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. ID numbers and signatures only visible to logistics and administration. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
 - **ID validation.** The letter of the Spanish ID (DNI, also NIE) is checked with the modulo 23 algorithm. If it does not match, an alert is created and the delivery is not closed.
 - **High-value shipments.** Above a configurable threshold, the shipment has a 6-digit PIN that is emailed to the recipient. The driver enters it in the app to close the delivery.
+
+### Sessions and tokens
+
+Only users of type `employee` and `admin` log in. Customers and collaborators do not have an account yet: customers follow their shipment with its tracking code (see [Requirements pending PO approval](#requirements-pending-po-approval)).
+
+**Login.** `POST /api/v1/auth/login` receives `{"email", "password", "client"}`. The email is trimmed and checked to look like an address; the password must not be empty and is at most 1024 bytes. The answer is `{"access_token", "expires_in", "refresh_token"}` with `Cache-Control: no-store`. A wrong email, a wrong password, an inactive user and a locked account all get the same 401, and the API checks a password hash even when the email does not exist, so the answer does not tell which emails exist.
+
+**Lock.** After 5 failed attempts in a row, the account is locked for 15 minutes. While it is locked, even the right password gets 401. A successful login resets the counter.
+
+**Tokens.** JWT signed with HS256 and `JWT_SECRET` (at least 32 bytes, a different one in each environment, kept in the secret store). Claims: `sub` (user id), `iss` (`amason-api`), `exp` and `purpose`, which keeps each kind of token for its own use:
+
+| Purpose | Lifetime | Used for |
+|---|---|---|
+| `access` | 15 minutes | `Authorization: Bearer <token>` on every REST request, and the first message of a WebSocket |
+| `refresh` | 8 hours (one working day) | Only `POST /auth/refresh`, which returns a new access token |
+| `simulator` | 30 days | Only `/ws/positions` (see [Simulator token](#real-time-over-websocket)) |
+
+**Web and driver PWA.** Both are the same Angular application and send `"client": "web"`. The refresh token then never reaches JavaScript: it comes in the `amason_refresh` cookie (HttpOnly, Secure, `SameSite=Strict`, path `/api/v1/auth/refresh`). The access token is kept only in memory, never in `localStorage` or `sessionStorage`. On start, and when a request gets 401, the client calls `POST /auth/refresh` once (the browser sends the cookie) and repeats the request; if the refresh also fails, it goes to the login page. Clients that are not a browser, such as scripts and tests, send `"client": "mobile"` and receive the refresh token in the body. The default, when `client` is missing, is `web`.
+
+**Current user.** `GET /auth/me` returns `{"id", "email", "name", "department", "is_department_head", "type", "permissions"}`, where `permissions` is the list of codes the user's roles grant. The web uses it to show the menu and to guard the screens; the API checks the permissions again on every request.
+
+**Logout.** `POST /auth/logout` deletes the refresh cookie. The access token stays valid until it expires (15 minutes at most).
+
+**Passwords.** At least 10 characters and at most 1024 bytes, for new users and for changes. `POST /auth/password` receives `{"current_password", "new_password"}`. Deactivating a user blocks their tokens at once, because the API checks on every request and every refresh that the user is still active. Whether a password change or reset also ends the user's other sessions is pending the PO (see [Requirements pending PO approval](#requirements-pending-po-approval)).
+
+### Permission catalogue
+
+A permission code is `<module>.<action>` in English, and it is one row of the `permission` table. A new code is added to this table, to the database and to the route that checks it in the same PR. The web uses the same codes that `GET /auth/me` returns, never codes of its own.
+
+| Code | Allows | Where it is checked |
+|---|---|---|
+| `customers.manage` | Create, edit and deactivate customers | `/customers` |
+| `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
+| `settings.manage` | Create and edit pickup points | `/pickup-points` |
+| `shipments.manage` | Register, cancel and return shipments | `/shipments` |
+| `tracking.view` | See the live map | `/ws/tracking` |
+| `tracking.positions.send` | Send vehicle positions | `/ws/positions` |
+
+Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the audit log is for heads of department, and user and role management is for the administrator and the heads of department.
 
 ## Integrations
 
@@ -379,6 +421,9 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Driver and customer chat | Is it needed? |
 | Order management panel | What does an "automated order management panel" mean for the client? |
 | Backups | Daily backups of the database: who runs them? |
+| Administrator permissions | Does the `admin` user pass every permission check, as the API does today for master data and documents, or does it get permissions only through roles, as [Security, permissions and audit](#security-permissions-and-audit) says? |
+| Customer login | Do customers log in (customer account area, PUB-03), or do they only follow their shipment with the tracking code? Until the PO decides, only employees and administrators log in. |
+| Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
 
 ## Deployment, environments and performance
 
