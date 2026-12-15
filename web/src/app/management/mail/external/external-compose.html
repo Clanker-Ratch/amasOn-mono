@@ -1,52 +1,28 @@
 <a routerLink="/app/mail">← Back to the inbox</a>
 <h1>New external email</h1>
 <p class="hint">
-  You can only write to customers and suppliers a manager has approved as trusted contacts.
+  You can only write to accounts registered as collaborators, such as outside drivers, pickup points
+  and sellers.
 </p>
 
 <form class="compose" [formGroup]="form" (ngSubmit)="submit()">
   <fieldset class="card">
     <legend>To</legend>
-    <p class="hint">{{ selected().length ? selected().join(', ') : 'Nobody picked yet.' }}</p>
+    <p class="hint">{{ selected().length ? selected().join(', ') : 'Nobody added yet.' }}</p>
     <label>
-      Search approved contacts by name, company or email
+      Type the collaborator's email
       <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" />
     </label>
-
-    @if (notApproved(); as address) {
-      <p class="warning" role="alert">
-        <strong>{{ address.email }} is not an approved contact.</strong>
-        @switch (address.status) {
-          @case ('pending') {
-            Its request is waiting for a manager to approve it.
-          }
-          @case ('rejected') {
-            A manager rejected it, so the company does not write to it.
-          }
-          @default {
-            Ask a manager to add it as a trusted contact before writing to it.
-          }
-        }
-      </p>
-    }
-
-    @if (contacts() === null) {
-      <p class="hint">Loading contacts…</p>
-    } @else if (matches().length === 0 && !notApproved()) {
-      <p class="hint">No approved contact matches.</p>
+    @if (typed(); as address) {
+      <button type="button" class="secondary" (click)="add(address)">Add {{ address }}</button>
+    } @else if (isInternal()) {
+      <p class="hint">Write to colleagues from <a routerLink="/app/mail/new">New message</a>.</p>
     }
     <div class="colleagues">
-      @for (contact of matches(); track contact.id) {
+      @for (address of selected(); track address) {
         <label>
-          <input
-            type="checkbox"
-            [checked]="selected().includes(contact.email)"
-            (change)="toggle(contact.email)"
-          />
-          <span>
-            {{ contact.name }} · {{ contact.company.name }}
-            <span class="hint">{{ contact.email }}</span>
-          </span>
+          <input type="checkbox" checked (change)="remove(address)" />
+          {{ address }}
         </label>
       }
     </div>
@@ -63,8 +39,8 @@
 
   @if (refused().length) {
     <p class="warning" role="alert">
-      <strong>Not sent.</strong> {{ refused().join(', ') }} is no longer an approved contact. Remove
-      it and try again.
+      <strong>Not sent.</strong> Only registered collaborators can receive external email. Check
+      {{ refused().join(', ') }} and try again.
     </p>
   }
   @if (error(); as error) {

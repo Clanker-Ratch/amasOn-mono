@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { ApiError } from '../../api/api-error';
 import { ApiMailService } from './api-mail.service';
-import { MessageNotFoundError, RecipientNotApprovedError } from './mail.service';
+import { MessageNotFoundError, RecipientNotCollaboratorError } from './mail.service';
 
 describe('ApiMailService', () => {
   let mail: ApiMailService;
@@ -89,7 +89,7 @@ describe('ApiMailService', () => {
         { status: 409, statusText: '' },
       );
 
-    await expect(sent).rejects.toEqual(new RecipientNotApprovedError(['buyer@example.com']));
+    await expect(sent).rejects.toEqual(new RecipientNotCollaboratorError(['buyer@example.com']));
   });
 
   it('has no directory of colleagues: addresses are typed', async () => {

@@ -15,9 +15,9 @@ export abstract class MailService {
   abstract send(message: NewMessage): Promise<void>;
 
   /**
-   * Sends an email outside the company (COM-03), only to approved trusted
-   * contacts. Rejects with `RecipientNotApprovedError` when one is not
-   * approved, as the API answers 409. The message stays in the sent folder.
+   * Sends an email outside the company (COM-03), only to registered
+   * collaborators (COM-02). Rejects with `RecipientNotCollaboratorError` when
+   * one is not, as the API answers 409. The message stays in the sent folder.
    */
   abstract sendExternal(message: NewMessage): Promise<void>;
 
@@ -57,11 +57,11 @@ export class MessageNotFoundError extends Error {
   }
 }
 
-/** The API answered 409: some recipients are not approved contacts. */
-export class RecipientNotApprovedError extends Error {
+/** The API answered 409: some recipients are not registered collaborators. */
+export class RecipientNotCollaboratorError extends Error {
   constructor(readonly recipients: readonly string[]) {
-    super(`Not approved contacts: ${recipients.join(', ')}.`);
-    this.name = 'RecipientNotApprovedError';
+    super(`Not registered collaborators: ${recipients.join(', ')}.`);
+    this.name = 'RecipientNotCollaboratorError';
   }
 }
 

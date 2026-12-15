@@ -2,9 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeMailService } from './fake-mail.service';
-import { FakeTrustedContactsService } from './fake-trusted-contacts.service';
-import { MessageNotFoundError, RecipientNotApprovedError } from './mail.service';
-import { TrustedContactsService } from './trusted-contacts.service';
+import { MessageNotFoundError, RecipientNotCollaboratorError } from './mail.service';
 
 describe('FakeMailService', () => {
   let auth: AuthService;
@@ -13,11 +11,7 @@ describe('FakeMailService', () => {
   beforeEach(() => {
     sessionStorage.clear();
     TestBed.configureTestingModule({
-      providers: [
-        { provide: AuthService, useClass: FakeAuthService },
-        { provide: TrustedContactsService, useClass: FakeTrustedContactsService },
-        FakeMailService,
-      ],
+      providers: [{ provide: AuthService, useClass: FakeAuthService }, FakeMailService],
     });
     auth = TestBed.inject(AuthService);
     mail = TestBed.inject(FakeMailService);
@@ -62,13 +56,13 @@ describe('FakeMailService', () => {
     expect(colleagues).not.toContain('sales@amason.com');
   });
 
-  it('sends external email only to approved contacts', async () => {
+  it('sends external email only to registered collaborators', async () => {
     await auth.login('sales@amason.com', 'secret');
     const email = { subject: 'Your order', body: 'It leaves today.' };
 
     await expect(
-      mail.sendExternal({ ...email, to: ['orders@ferreteria-lopez.es', 'admin@bodegas-jerez.es'] }),
-    ).rejects.toEqual(new RecipientNotApprovedError(['admin@bodegas-jerez.es']));
+      mail.sendExternal({ ...email, to: ['orders@ferreteria-lopez.es', 'someone@example.com'] }),
+    ).rejects.toEqual(new RecipientNotCollaboratorError(['someone@example.com']));
 
     await mail.sendExternal({ ...email, to: ['orders@ferreteria-lopez.es'] });
     await auth.login('administration@amason.com', 'secret');

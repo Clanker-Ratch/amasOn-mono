@@ -10,10 +10,7 @@ export const SAMPLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   purchasing: [],
   sales: ['customers.manage'],
   accounting: [],
-  // Administration stands in for the manager who reviews contact requests (COM-02).
   administration: [
-    // TODO(#26): use the catalogue code once the trusted contacts API defines it.
-    'trusted-contacts.review',
     'customers.manage',
     'fleet.manage',
     'settings.manage',

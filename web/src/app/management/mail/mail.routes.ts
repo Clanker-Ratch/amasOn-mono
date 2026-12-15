@@ -1,6 +1,4 @@
 import { Routes } from '@angular/router';
-import { permissionGuard } from '../../auth/auth.guards';
-import { REVIEW_CONTACTS_PERMISSION } from './trusted-contacts.service';
 
 export const mailRoutes: Routes = [
   {
@@ -17,12 +15,6 @@ export const mailRoutes: Routes = [
     path: 'new-external',
     title: 'New external email · amaSón',
     loadComponent: () => import('./external/external-compose').then((m) => m.ExternalCompose),
-  },
-  {
-    path: 'contacts',
-    title: 'Contact requests · amaSón',
-    canActivate: [permissionGuard(REVIEW_CONTACTS_PERMISSION)],
-    loadComponent: () => import('./contacts/contact-requests').then((m) => m.ContactRequests),
   },
   {
     path: ':id',

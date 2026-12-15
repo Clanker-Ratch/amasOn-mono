@@ -283,6 +283,8 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 - Index `fk_tc_supplier` (`supplier_id`).
 - Index `fk_tc_reviewed_by` (`reviewed_by`).
 
+- Not used by the application: external mail goes only to registered collaborators (COM-02, decided on December 15, 2026). The database team decides whether to drop this table.
+
 ### `message`
 
 | Key | Column | Type | Required | Default | References |
@@ -305,6 +307,7 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 - Index `fk_msg_sender_user` (`sender_user_id`).
 - Index `fk_msg_sender_contact` (`sender_contact_id`).
 - Index `fk_msg_parent` (`parent_message_id`).
+- `sender_contact_id` is not used: external mail comes from and goes to collaborators, who are users, so `sender_user_id` covers them (COM-02).
 
 ### `message_recipient`
 
@@ -324,6 +327,7 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 - Index `fk_mr_message` (`message_id`).
 - Index `fk_mr_user` (`recipient_user_id`).
 - Index `fk_mr_contact` (`recipient_contact_id`).
+- `recipient_contact_id` is not used: an external recipient is a collaborator, who is a user, so `recipient_user_id` covers it (COM-02).
 
 ### `message_attachment`
 
