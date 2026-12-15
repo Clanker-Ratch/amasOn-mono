@@ -62,15 +62,22 @@ if [ -n "${DUCKDNS_SUBDOMAIN:-}" ] && [ -n "$duckdns_token" ]; then
 		echo "$public_ip" > duckdns-ip
 	fi
 	site_address="$DUCKDNS_SUBDOMAIN.duckdns.org"
-else
-	# sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without any domain.
-	site_address="$(tr . - < public-ip).sslip.io"
 fi
+# sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without owning a domain.
+# It is always served, so the site survives losing or changing the DuckDNS name.
+sslip_address="$(tr . - < public-ip).sslip.io"
+site_address=${site_address:-$sslip_address}
+site_addresses=$site_address
+[ "$site_address" = "$sslip_address" ] || site_addresses="$site_address, $sslip_address"
 
 {
 	echo "IMAGE_PREFIX=$IMAGE_PREFIX"
 	echo "IMAGE_TAG=$AMASON_ENV"
+	# SITE_ADDRESS is the name the FTPS server's certificate is issued for.
 	echo "SITE_ADDRESS=$site_address"
+	echo "SITE_ADDRESSES=$site_addresses"
+	# https://<ip> works too, with a short-lived Let's Encrypt IP certificate.
+	echo "IP_ADDRESS=$public_ip"
 	profiles=
 	if [ -n "$simulator_token" ]; then
 		profiles=simulator
