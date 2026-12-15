@@ -88,7 +88,9 @@ it only serves the real-time tracking WebSockets:
 
 Both expect `{"token": "..."}` as the first message (see
 [ADR 0003](docs/adr/0003-position-websocket-protocol.md)). Staff use their
-access JWT. The simulator JWT is accepted only on `/ws/positions`.
+access JWT and need the `tracking.positions.send` permission on
+`/ws/positions` or `tracking.view` on `/ws/tracking`. The simulator JWT is
+accepted only on `/ws/positions`.
 
 ```text
 cargo run -p api
@@ -107,14 +109,28 @@ empty disposable MariaDB database named `amason_documents_test` and run
 ### Employee login
 
 Send `email` and `password` as JSON to `POST /api/v1/auth/login`.
-The response contains `access_token` (15 minutes), `expires_in` in seconds,
-and `refresh_token` (8 hours). Web clients send `"client": "web"` to receive
-the refresh token only in an HttpOnly, Secure cookie. Use HTTPS for the web
-flow. Android stores the refresh token in encrypted storage.
+The response contains `access_token` (15 minutes) and `expires_in` in seconds.
+By default the refresh token (8 hours) only comes in an HttpOnly, Secure
+cookie, which is what the web and the driver PWA use; use HTTPS for that flow.
+Scripts and other clients that are not a browser send `"client": "mobile"` to
+receive `refresh_token` in the body instead.
 
 To obtain another access token, send the refresh cookie or
 `{"refresh_token":"..."}` to `POST /api/v1/auth/refresh`. After five failed
 password attempts the account is locked for 15 minutes.
+
+With the access token as `Authorization: Bearer <token>`:
+
+- `GET /api/v1/auth/me` returns the user and the permission codes their roles grant.
+- `POST /api/v1/auth/password` with `current_password` and `new_password`
+  (at least 10 characters) changes the user's own password.
+
+`POST /api/v1/auth/logout` deletes the refresh cookie.
+
+The MariaDB tests of the login and the tracking sockets run with
+`AUTH_TEST_DATABASE_URL` pointing at an empty disposable database named
+`amason_auth_test`:
+`cargo test -p api --test credentials --test tracking -- --ignored`.
 
 ## Local mail capture
 
@@ -146,7 +162,7 @@ simulator account, grant its role only `tracking.positions.send` in
 `DEV_permission` and `DEV_role_permission`, and assign the role in
 `DEV_user_role`. The account does not use employee password login.
 
-The API operator can then issue an eight-hour simulator JWT with
+The API operator can then issue a 30-day simulator JWT with
 `cargo run -p api -- --issue-simulator-token USER_ID`. Store the output in
 `SIMULATOR_TOKEN`; only the API process needs `JWT_SECRET`. Disabling the
 account blocks new connections and subsequent messages on existing ones.

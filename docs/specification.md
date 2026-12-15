@@ -294,7 +294,7 @@ Only users of type `employee` and `admin` log in. Customers and collaborators do
 
 **Logout.** `POST /auth/logout` deletes the refresh cookie. The access token stays valid until it expires (15 minutes at most).
 
-**Passwords.** At least 10 characters and at most 1024 bytes, for new users and for changes. `POST /auth/password` receives `{"current_password", "new_password"}`. Deactivating a user blocks their tokens at once, because the API checks on every request and every refresh that the user is still active. Whether a password change or reset also ends the user's other sessions is pending the PO (see [Requirements pending PO approval](#requirements-pending-po-approval)).
+**Passwords.** At least 10 characters and at most 1024 bytes, for new users and for changes. `POST /auth/password` receives `{"current_password", "new_password"}`. A wrong current password gets 422 `WRONG_PASSWORD` (not 401, so the client does not take it for an expired session) and counts towards the lock; a short new one gets 422 `WEAK_PASSWORD`. The change goes to the audit log without the hash. Deactivating a user blocks their tokens at once, because the API checks on every request and every refresh that the user is still active. Whether a password change or reset also ends the user's other sessions is pending the PO (see [Requirements pending PO approval](#requirements-pending-po-approval)).
 
 ### Permission catalogue
 
