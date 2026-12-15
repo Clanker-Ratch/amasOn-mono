@@ -14,13 +14,19 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use crate::{
     AppState,
-    credentials::active_simulator,
+    auth::EmployeeAccess,
+    credentials::{active_employee, active_simulator},
     jwt::{Purpose, Session},
 };
 
 /// Time a client has to authenticate before the socket is closed, so idle
 /// unauthenticated connections do not pile up.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Permission an employee needs to send positions, like the driver app.
+const SEND_POSITIONS: &str = "tracking.positions.send";
+/// Permission an employee needs to receive the live map.
+const VIEW_TRACKING: &str = "tracking.view";
 
 /// Positions are small JSON objects; anything bigger is not a position.
 const MAX_MESSAGE_SIZE: usize = 4 * 1024;
@@ -38,7 +44,7 @@ pub async fn tracking(ws: WebSocketUpgrade, State(state): State<AppState>) -> Re
 }
 
 async fn receive_positions(mut socket: WebSocket, state: AppState) {
-    let Some(session) = authenticate(&mut socket, &state, true).await else {
+    let Some(session) = authenticate(&mut socket, &state, SEND_POSITIONS, true).await else {
         return;
     };
     let expires = Instant::now() + session.remaining();
@@ -74,7 +80,7 @@ async fn receive_positions(mut socket: WebSocket, state: AppState) {
 }
 
 async fn send_tracking(mut socket: WebSocket, state: AppState) {
-    let Some(session) = authenticate(&mut socket, &state, false).await else {
+    let Some(session) = authenticate(&mut socket, &state, VIEW_TRACKING, false).await else {
         return;
     };
     let expiry = sleep(session.remaining());
@@ -109,10 +115,12 @@ async fn send_tracking(mut socket: WebSocket, state: AppState) {
     }
 }
 
-/// A simulator JWT can send positions but cannot subscribe to the panel.
+/// An access JWT needs an active employee with `permission`. A simulator
+/// JWT can send positions but cannot subscribe to the panel.
 async fn authenticate(
     socket: &mut WebSocket,
     state: &AppState,
+    permission: &str,
     allow_simulator: bool,
 ) -> Option<Session> {
     let candidate = match timeout(AUTH_TIMEOUT, socket.recv()).await {
@@ -123,7 +131,11 @@ async fn authenticate(
     };
     if let Some(session) = candidate {
         match session.purpose {
-            Purpose::Access => return Some(session),
+            Purpose::Access => {
+                if employee_allowed(state, session.user_id, permission).await {
+                    return Some(session);
+                }
+            }
             Purpose::Simulator if allow_simulator => {
                 if matches!(
                     active_simulator(&state.database, session.user_id).await,
@@ -137,6 +149,23 @@ async fn authenticate(
     }
     reject(socket).await;
     None
+}
+
+/// A database error counts as a refusal: the socket closes instead of
+/// opening without a permission check.
+async fn employee_allowed(state: &AppState, user_id: i32, permission: &str) -> bool {
+    let allowed = match active_employee(&state.database, user_id).await {
+        Ok(true) => EmployeeAccess { user_id }
+            .allows(&state.database, permission)
+            .await
+            .map_err(|error| format!("{error:?}")),
+        Ok(false) => Ok(false),
+        Err(error) => Err(error.to_string()),
+    };
+    allowed.unwrap_or_else(|error| {
+        eprintln!("tracking permission check failed: {error}");
+        false
+    })
 }
 
 async fn reject(socket: &mut WebSocket) {

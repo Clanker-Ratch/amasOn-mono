@@ -2,6 +2,10 @@
 
 The amasOn database as the database team delivered it in the MySQL Workbench model `BaseDatosAmasonMER.mwb`: schema `amason_db`, 39 tables, all with the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
+**The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. In the database the tables of `dev` carry the `dev_` prefix and the tables of `prod` have none ([ADR 0007](adr/0007-environments-mail-and-documents.md)). [`amason_dev_rename_prefix.sql`](database/amason_dev_rename_prefix.sql) renames the `dev` tables that still have the old uppercase `DEV_` prefix. Some tables have other names than here, such as `app_user` for `user` and `product` for `item`.
+
+Checked against the database on December 15, 2026: `shipment`, the `v_shipment` view, `shipment_status_history`, `rate.max_weight_g`, `item.weight_g` and the `active` flag of every table that has one. The other tables still follow the delivered model and are pending the same check.
+
 ## Legend
 
 | Mark | Meaning |
@@ -39,9 +43,10 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 | [`delivery_note`](#delivery_note) | 7 | `customer_order`, `invoice` |
 | [`rate`](#rate) | 11 | — |
 | [`pickup_point`](#pickup_point) | 17 | `user` |
-| [`shipment`](#shipment) | 31 | `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `user` |
+| [`shipment`](#shipment) | 32 | `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `user` |
 | [`payment`](#payment) | 13 | `invoice`, `shipment`, `user` |
-| [`shipment_history`](#shipment_history) | 7 | `shipment`, `user` |
+| [`v_shipment`](#v_shipment) (view) | 36 | `shipment`, `shipment_status_history` |
+| [`shipment_status_history`](#shipment_status_history) | 9 | `shipment`, `user` |
 | [`pickup_commission`](#pickup_commission) | 8 | `pickup_point`, `shipment` |
 | [`vehicle`](#vehicle) | 15 | — |
 | [`driver`](#driver) | 7 | `user` |
@@ -85,7 +90,7 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 |  | `phone` | `VARCHAR(20)` | No |  |  |
 |  | `type` | `ENUM('admin', 'employee', 'collaborator', 'customer')` | Yes |  |  |
 | FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
-|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `active` | `TINYINT` | Yes | `TRUE` |  |
 |  | `failed_login_attempts` | `INT` | Yes | `0` |  |
 |  | `locked_until` | `DATETIME` | No |  |  |
 |  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
@@ -207,7 +212,7 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 |  | `payment_day` | `TINYINT` | No |  |  |
 |  | `max_installments` | `ENUM('1', '2', '3')` | Yes | `'1'` |  |
 | UQ, FK | `user_id` | `INT` | No |  | [`user`](#user)`.id` |
-|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `active` | `TINYINT` | Yes | `TRUE` |  |
 |  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
@@ -226,7 +231,7 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 |  | `email` | `VARCHAR(150)` | Yes |  |  |
 |  | `phone` | `VARCHAR(20)` | Yes |  |  |
 |  | `address` | `VARCHAR(255)` | Yes |  |  |
-|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `active` | `TINYINT` | Yes | `TRUE` |  |
 |  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
@@ -245,9 +250,9 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 |  | `vat_rate` | `DECIMAL(5,2)` | No |  |  |
 |  | `stock` | `INT` | No |  |  |
 |  | `min_stock` | `INT` | No |  |  |
-|  | `weight_grams` | `INT` | Yes |  |  |
+|  | `weight_g` | `INT` | Yes |  |  |
 | FK | `supplier_id` | `INT` | No |  | [`supplier`](#supplier)`.id` |
-|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `active` | `TINYINT` | Yes | `TRUE` |  |
 |  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
@@ -423,12 +428,12 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
 |  | `type` | `ENUM('letter', 'parcel')` | Yes |  |  |
 |  | `name` | `VARCHAR(100)` | Yes |  |  |
-|  | `max_weight_grams` | `INT` | Yes |  |  |
+|  | `max_weight_g` | `INT` | Yes |  |  |
 |  | `max_length_cm` | `INT` | Yes |  |  |
 |  | `max_width_cm` | `INT` | Yes |  |  |
 |  | `max_height_cm` | `INT` | Yes |  |  |
 |  | `price_cents` | `INT` | Yes |  |  |
-|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `active` | `TINYINT` | Yes | `TRUE` |  |
 |  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 
@@ -449,7 +454,7 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 |  | `longitude` | `DECIMAL(9,6)` | Yes |  |  |
 |  | `schedule` | `VARCHAR(255)` | Yes |  |  |
 |  | `commission_rate` | `DECIMAL(5,2)` | Yes |  |  |
-|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `active` | `TINYINT` | Yes | `TRUE` |  |
 | UQ, FK | `user_id` | `INT` | No |  | [`user`](#user)`.id` |
 |  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
@@ -459,55 +464,55 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 
 ### `shipment`
 
+The status is not stored here: it is the last row of [`shipment_status_history`](#shipment_status_history), and [`v_shipment`](#v_shipment) exposes it.
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
-| UQ | `tracking_code` | `VARCHAR(50)` | Yes |  |  |
-| UQ | `qr_code` | `VARCHAR(100)` | Yes |  |  |
+| UQ | `tracking_code` | `VARCHAR(20)` | Yes |  |  |
+| UQ | `qr_code` | `VARCHAR(64)` | Yes |  |  |
 | FK | `customer_id` | `INT` | Yes |  | [`customer`](#customer)`.id` |
 | FK | `order_id` | `INT` | No |  | [`customer_order`](#customer_order)`.id` |
+| FK | `original_shipment_id` | `INT` | No |  | [`shipment`](#shipment)`.id` |
+|  | `is_return` | `TINYINT(1)` | No |  |  |
 | FK | `rate_id` | `INT` | Yes |  | [`rate`](#rate)`.id` |
 |  | `sender_name` | `VARCHAR(150)` | Yes |  |  |
-|  | `sender_address` | `VARCHAR(255)` | Yes |  |  |
+|  | `sender_address` | `VARCHAR(200)` | Yes |  |  |
 |  | `recipient_name` | `VARCHAR(150)` | Yes |  |  |
 |  | `recipient_email` | `VARCHAR(150)` | No |  |  |
-|  | `recipient_phone` | `VARCHAR(20)` | Yes |  |  |
-|  | `recipient_address` | `VARCHAR(255)` | No |  |  |
-|  | `recipient_postal_code` | `VARCHAR(10)` | No |  |  |
-|  | `recipient_city` | `VARCHAR(100)` | No |  |  |
-|  | `recipient_latitude` | `DECIMAL(9,6)` | No |  |  |
-|  | `recipient_longitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `recipient_phone` | `VARCHAR(20)` | No |  |  |
+|  | `recipient_address` | `VARCHAR(200)` | Yes |  |  |
+|  | `recipient_postal_code` | `CHAR(5)` | Yes |  |  |
+|  | `recipient_city` | `VARCHAR(80)` | Yes |  |  |
+|  | `destination_latitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `destination_longitude` | `DECIMAL(9,6)` | No |  |  |
 | FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
-|  | `weight_grams` | `INT` | Yes |  |  |
-|  | `length_cm` | `INT` | Yes |  |  |
-|  | `width_cm` | `INT` | Yes |  |  |
-|  | `height_cm` | `INT` | Yes |  |  |
+|  | `sector_id` | `INT` | No |  |  |
+|  | `suggested_vehicle_id` | `INT` | No |  |  |
+|  | `weight_g` | `INT` | Yes |  |  |
+|  | `length_cm` | `SMALLINT` | No |  |  |
+|  | `width_cm` | `SMALLINT` | No |  |  |
+|  | `height_cm` | `SMALLINT` | No |  |  |
 |  | `amount_cents` | `INT` | Yes |  |  |
-|  | `declared_value_cents` | `INT` | Yes | `0` |  |
+|  | `declared_value_cents` | `INT` | No |  |  |
 |  | `pin_hash` | `VARCHAR(255)` | No |  |  |
-|  | `status` | `ENUM('registered', 'paid', 'in_warehouse', 'assigned', 'out_for_delivery', 'at_pickup_point', 'delivered', 'cancelled', 'incident')` | Yes | `'registered'` |  |
-|  | `estimated_arrival` | `DATETIME` | No |  |  |
-| FK | `created_by` | `INT` | Yes |  | [`user`](#user)`.id` |
-|  | `is_return` | `TINYINT` | Yes | `FALSE` |  |
-| FK | `original_shipment_id` | `INT` | No |  | [`shipment`](#shipment)`.id` |
-|  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
-|  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+| FK | `created_by` | `INT` | No |  | [`user`](#user)`.id` |
+|  | `created_at` | `DATETIME` | Yes |  |  |
+|  | `updated_at` | `DATETIME` | Yes |  |  |
+|  | `row_version` | `INT` | Yes |  |  |
 
-- Unique key `uq_shipment_tracking` (`tracking_code`).
-- Unique key `uq_shipment_qr` (`qr_code`).
-- Foreign key `fk_shipment_customer`: (`customer_id`) → `customer` (`id`).
-- Foreign key `fk_shipment_order`: (`order_id`) → `customer_order` (`id`).
-- Foreign key `fk_shipment_rate`: (`rate_id`) → `rate` (`id`).
-- Foreign key `fk_shipment_pp`: (`pickup_point_id`) → `pickup_point` (`id`).
-- Foreign key `fk_shipment_created_by`: (`created_by`) → `user` (`id`).
-- Foreign key `fk_shipment_original`: (`original_shipment_id`) → `shipment` (`id`).
-- Index `idx_shipment_status` (`status`).
-- Index `fk_shipment_customer` (`customer_id`).
-- Index `fk_shipment_order` (`order_id`).
-- Index `fk_shipment_rate` (`rate_id`).
-- Index `fk_shipment_pp` (`pickup_point_id`).
-- Index `fk_shipment_created_by` (`created_by`).
-- Index `fk_shipment_original` (`original_shipment_id`).
+Keys and defaults beyond the columns above still follow the delivered model and are pending the check.
+
+### `v_shipment`
+
+A view with every column of [`shipment`](#shipment) plus its current status, taken from [`shipment_status_history`](#shipment_status_history). Read the status of a shipment from here.
+
+| Column | Type | Required |
+|---|---|---|
+| `status` | `ENUM('registered', 'paid', 'in_warehouse', 'assigned', 'out_for_delivery', 'at_pickup_point', 'delivered', 'cancelled', 'incident')` | No |
+| `status_sequence` | `INT` | No |
+| `status_changed_at` | `DATETIME` | No |
+| `estimated_time` | `DATETIME` | No |
 
 ### `payment`
 
@@ -535,22 +540,21 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 - Index `fk_payment_shipment` (`shipment_id`).
 - Index `fk_payment_registered_by` (`registered_by`).
 
-### `shipment_history`
+### `shipment_status_history`
+
+One row per status change, numbered per shipment by `sequence`. The current status of a shipment is the row with the highest `sequence`.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
-| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `shipment_id` | `INT` | Yes |  | [`shipment`](#shipment)`.id` |
+|  | `sequence` | `INT` | Yes |  |  |
 |  | `status` | `ENUM('registered', 'paid', 'in_warehouse', 'assigned', 'out_for_delivery', 'at_pickup_point', 'delivered', 'cancelled', 'incident')` | Yes |  |  |
-|  | `changed_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
-| FK | `changed_by` | `INT` | Yes |  | [`user`](#user)`.id` |
-|  | `location` | `VARCHAR(255)` | No |  |  |
-|  | `comment` | `TEXT` | No |  |  |
-
-- Foreign key `fk_sh_shipment`: (`shipment_id`) → `shipment` (`id`).
-- Foreign key `fk_sh_changed_by`: (`changed_by`) → `user` (`id`).
-- Index `fk_sh_shipment` (`shipment_id`).
-- Index `fk_sh_changed_by` (`changed_by`).
+| FK | `user_id` | `INT` | No |  | [`user`](#user)`.id` |
+|  | `latitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `longitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `comment` | `VARCHAR(255)` | No |  |  |
+|  | `changed_at` | `DATETIME` | Yes |  |  |
 
 ### `pickup_commission`
 
@@ -800,7 +804,7 @@ No foreign key sets an `ON DELETE` or `ON UPDATE` action.
 | FK | `owner_id` | `INT` | Yes |  | [`user`](#user)`.id` |
 | FK | `order_id` | `INT` | No |  | [`customer_order`](#customer_order)`.id` |
 | FK | `shipment_id` | `INT` | No |  | [`shipment`](#shipment)`.id` |
-|  | `is_active` | `TINYINT` | Yes | `TRUE` |  |
+|  | `active` | `TINYINT` | Yes | `TRUE` |  |
 |  | `created_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `updated_at` | `TIMESTAMP` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
 

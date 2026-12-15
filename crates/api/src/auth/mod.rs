@@ -3,7 +3,7 @@
 use axum::extract::FromRequestParts;
 use axum::http::{HeaderMap, header, request::Parts};
 
-use crate::{AppState, error::AppError, jwt::Purpose};
+use crate::{AppState, error::AppError, jwt::Purpose, tables::sql};
 
 mod permissions;
 
@@ -22,7 +22,7 @@ impl FromRequestParts<AppState> for CurrentUser {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let id = access_user_id(&parts.headers, state)?;
         let email: String = sqlx::query_scalar(
-            "SELECT email FROM DEV_app_user WHERE id = ? AND active = 1 AND type IN ('employee', 'admin')",
+            &sql("SELECT email FROM {prefix}app_user WHERE id = ? AND active = 1 AND type IN ('employee', 'admin')"),
         )
         .bind(id)
         .fetch_optional(&state.database)

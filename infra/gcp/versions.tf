@@ -9,7 +9,7 @@ terraform {
   }
 
   # State lives in the private bucket "<project>-tfstate", created by hand
-  # once (see infra/gcp/README.md). The bucket name is passed with
+  # once (see docs/deployment.md). The bucket name is passed with
   # -backend-config so that the project id is not committed.
   backend "gcs" {
     prefix = "amason"

@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 
 pub const ACCESS_SECONDS: u64 = 15 * 60;
 pub const REFRESH_SECONDS: u64 = 8 * 60 * 60;
+/// The simulator token is kept in each environment's secret store, so it
+/// must outlive a working day; deactivating the account revokes it.
+pub const SIMULATOR_SECONDS: u64 = 30 * 24 * 60 * 60;
 const ISSUER: &str = "amason-api";
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +24,8 @@ impl Purpose {
     fn lifetime(self) -> u64 {
         match self {
             Self::Access => ACCESS_SECONDS,
-            Self::Refresh | Self::Simulator => REFRESH_SECONDS,
+            Self::Refresh => REFRESH_SECONDS,
+            Self::Simulator => SIMULATOR_SECONDS,
         }
     }
 }

@@ -19,7 +19,7 @@ secret() {
 
 required_secret() {
 	if ! value=$(secret "$1") || [ -z "$value" ]; then
-		echo "Could not read amason-$AMASON_ENV-$1: add a value in Secret Manager (infra/gcp/README.md)" >&2
+		echo "Could not read amason-$AMASON_ENV-$1: add a value in Secret Manager (docs/deployment.md)" >&2
 		exit 1
 	fi
 	printf '%s' "$value"

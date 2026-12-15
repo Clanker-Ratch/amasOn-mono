@@ -1,6 +1,6 @@
 # 0005. In-process domain event bus
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 - **Issue:** #88
 

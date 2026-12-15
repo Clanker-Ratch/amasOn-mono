@@ -2,10 +2,18 @@
 
 use std::sync::LazyLock;
 
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+use argon2::{
+    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
+    password_hash::{SaltString, rand_core::OsRng},
+};
 use sqlx::MySqlPool;
 
+use crate::tables::sql;
+
 const MAX_FAILED_ATTEMPTS: i8 = 5;
+const MIN_PASSWORD_CHARS: usize = 10;
+/// Argon2 accepts longer input, but a bound keeps hashing cheap to request.
+const MAX_PASSWORD_BYTES: usize = 1024;
 const SEND_POSITIONS: &str = "tracking.positions.send";
 
 static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
@@ -26,13 +34,13 @@ pub async fn authenticate_employee(
     lock_minutes: u16,
 ) -> Result<Option<i32>, sqlx::Error> {
     let mut transaction = database.begin().await?;
-    let record = sqlx::query_as::<_, (i32, String, i8, bool, bool)>(
+    let record = sqlx::query_as::<_, (i32, String, i8, bool, bool)>(&sql(
         "SELECT id, password_hash, failed_attempts, locked_until IS NOT NULL,
                 COALESCE(locked_until > UTC_TIMESTAMP(), 0)
-         FROM DEV_app_user
+         FROM {prefix}app_user
          WHERE email = ? AND active = 1 AND type IN ('employee', 'admin')
          FOR UPDATE",
-    )
+    ))
     .bind(email)
     .fetch_optional(&mut *transaction)
     .await?;
@@ -53,13 +61,11 @@ pub async fn authenticate_employee(
         failures.clamp(0, MAX_FAILED_ATTEMPTS - 1) + 1
     };
 
-    sqlx::query(
-        "UPDATE DEV_app_user
+    sqlx::query(&sql("UPDATE {prefix}app_user
          SET failed_attempts = ?,
              locked_until = IF(?, TIMESTAMPADD(MINUTE, ?, UTC_TIMESTAMP()), NULL),
              updated_at = UTC_TIMESTAMP()
-         WHERE id = ?",
-    )
+         WHERE id = ?"))
     .bind(attempts)
     .bind(attempts == MAX_FAILED_ATTEMPTS)
     .bind(lock_minutes)
@@ -72,10 +78,8 @@ pub async fn authenticate_employee(
 }
 
 pub async fn active_employee(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM DEV_app_user
-         WHERE id = ? AND active = 1 AND type IN ('employee', 'admin'))",
-    )
+    sqlx::query_scalar(&sql("SELECT EXISTS(SELECT 1 FROM {prefix}app_user
+         WHERE id = ? AND active = 1 AND type IN ('employee', 'admin'))"))
     .bind(user_id)
     .fetch_one(database)
     .await
@@ -84,22 +88,37 @@ pub async fn active_employee(database: &MySqlPool, user_id: i32) -> Result<bool,
 /// A simulator credential is valid only for an active service account that
 /// has the positions permission and no other application permission.
 pub async fn active_simulator(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS(
-            SELECT 1 FROM DEV_app_user AS u
-            JOIN DEV_user_role AS ur ON ur.user_id = u.id
-            JOIN DEV_role_permission AS rp ON rp.role_id = ur.role_id
-            JOIN DEV_permission AS p ON p.id = rp.permission_id
+    sqlx::query_scalar(&sql("SELECT EXISTS(
+            SELECT 1 FROM {prefix}app_user AS u
+            JOIN {prefix}user_role AS ur ON ur.user_id = u.id
+            JOIN {prefix}role_permission AS rp ON rp.role_id = ur.role_id
+            JOIN {prefix}permission AS p ON p.id = rp.permission_id
             WHERE u.id = ? AND u.active = 1 AND u.type = 'service'
             GROUP BY u.id
             HAVING SUM(p.code = ?) > 0 AND SUM(p.code <> ?) = 0
-         )",
-    )
+         )"))
     .bind(user_id)
     .bind(SEND_POSITIONS)
     .bind(SEND_POSITIONS)
     .fetch_one(database)
     .await
+}
+
+/// Password policy for new users and password changes.
+pub fn acceptable_new_password(password: &str) -> bool {
+    password.chars().count() >= MIN_PASSWORD_CHARS && password.len() <= MAX_PASSWORD_BYTES
+}
+
+/// Hashes a password with Argon2id and a random salt, off the async runtime.
+pub async fn hash_password(password: String) -> Result<String, sqlx::Error> {
+    tokio::task::spawn_blocking(move || {
+        Argon2::default()
+            .hash_password(password.as_bytes(), &SaltString::generate(OsRng))
+            .map(|hash| hash.to_string())
+    })
+    .await
+    .map_err(|error| sqlx::Error::Protocol(format!("password hashing task failed: {error}")))?
+    .map_err(|error| sqlx::Error::Protocol(format!("password hashing failed: {error}")))
 }
 
 async fn verify_password(password: String, hash: Option<String>) -> Result<bool, sqlx::Error> {
@@ -154,5 +173,23 @@ mod tests {
                 .await
                 .unwrap()
         );
+
+        let hash = hash_password("another password".into()).await.unwrap();
+        assert!(hash.starts_with("$argon2id$"));
+        assert!(
+            verify_password("another password".into(), Some(hash))
+                .await
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn new_passwords_need_ten_characters_and_at_most_1024_bytes() {
+        assert!(!acceptable_new_password("123456789"));
+        assert!(acceptable_new_password("1234567890"));
+        // Characters, not bytes, count towards the minimum.
+        assert!(acceptable_new_password("ñññññññññÑ"));
+        assert!(acceptable_new_password(&"a".repeat(1024)));
+        assert!(!acceptable_new_password(&"a".repeat(1025)));
     }
 }
