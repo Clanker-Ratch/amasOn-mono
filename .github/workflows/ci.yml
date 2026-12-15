@@ -37,6 +37,7 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - '.github/workflows/ci.yml'
+              - '.github/fixtures/document-ftps.sh'
             web:
               - 'web/**'
               - '.github/workflows/ci.yml'
@@ -81,6 +82,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      document-mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_documents_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_ROOT_PASSWORD: fixture_only
+        ports:
+          - 3308:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - name: Check out the repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -115,6 +130,30 @@ jobs:
         env:
           SHIPMENTS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3307/amason_shipments_test
         run: cargo +stable test -p api --locked --test shipments -- --ignored
+
+      - name: Run document integration tests on disk and FTPS
+        env:
+          DOCUMENTS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3308/amason_documents_test
+          DOCUMENT_DB_CONTAINER: ${{ job.services.document-mariadb.id }}
+          DOCUMENT_STORAGE_BACKEND: ftp
+          DOCUMENT_FTP_HOST: 127.0.0.1
+          DOCUMENT_FTP_PORT: 2121
+          DOCUMENT_FTP_TLS_NAME: localhost
+          DOCUMENT_FTP_USERNAME: fixture
+          DOCUMENT_FTP_PASSWORD: fixture_only
+        run: |
+          cargo +stable test -p api --locked --test documents -- --ignored
+          docker exec "$DOCUMENT_DB_CONTAINER" mariadb -uroot -pfixture_only \
+            -e 'DROP DATABASE amason_documents_test; CREATE DATABASE amason_documents_test'
+          trust="$RUNNER_TEMP/document-ftps"
+          mkdir -p "$trust"
+          docker run -d --rm --name document-ftps-test --network host \
+            -v "$PWD/.github/fixtures/document-ftps.sh:/fixture.sh:ro" \
+            -v "$trust:/trust" python:3.12-slim-bookworm sh /fixture.sh
+          trap 'docker logs --tail 20 document-ftps-test; docker stop document-ftps-test' EXIT
+          timeout 90 bash -c 'until (echo > /dev/tcp/127.0.0.1/2121) 2>/dev/null; do sleep 1; done'
+          DOCUMENTS_TEST_FTP=1 DOCUMENT_FTP_CA_FILE="$trust/ca.pem" \
+            cargo +stable test -p api --locked --test documents -- --ignored
 
   web:
     name: Web checks

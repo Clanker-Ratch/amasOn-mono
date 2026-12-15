@@ -128,8 +128,7 @@ async fn change(
     let (sequence, raw): (i32,String) = sqlx::query_as(&sql("SELECT sequence,CAST(status AS CHAR)
         FROM {prefix}shipment_status_history WHERE shipment_id=? ORDER BY sequence DESC LIMIT 1 FOR UPDATE"))
         .bind(id).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment history"))?;
-    let previous: ShipmentStatus = serde_json::from_value(Value::String(raw))
-        .map_err(|_| AppError::Internal("Invalid stored shipment status".into()))?;
+    let previous = ShipmentStatus::from_database(raw)?;
     if previous == update.status {
         let result = details(&mut tx, id).await?;
         tx.commit().await.map_err(database_error)?;

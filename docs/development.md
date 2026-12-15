@@ -111,9 +111,13 @@ With the access token as `Authorization: Bearer <token>`:
 
 Set `DOCUMENT_STORAGE_DIR` to a persistent directory writable only by the API
 process. The local default is `var/documents`. Keep it outside any web
-server's published paths. Uploads are limited to 10 MiB per file. The
-deployment will store documents on an FTP server instead
-([ADR 0007](adr/0007-environments-mail-and-documents.md)).
+server's published paths. Uploads are limited to 10 MiB per file. Set `DOCUMENT_STORAGE_BACKEND=ftp` to use the document FTP server. Explicit FTPS
+verifies the server certificate. Use `DOCUMENT_FTP_TLS_NAME` if the hostname
+on the certificate differs from the internal address, and `DOCUMENT_FTP_CA_FILE`
+for a private CA's PEM bundle. See [ADR 0008](adr/0008-document-storage-over-ftps.md).
+
+Set `DOCUMENTS_TEST_FTP=1` to run the document integration test against a
+dedicated FTPS test server and an empty disposable MariaDB database.
 
 ## Local mail capture
 
@@ -206,6 +210,12 @@ The `--proxy` option sends every page to `index.html`, as the server does.
 The service worker caches the whole web, the management pages too. After a
 new version is deployed, the next page load downloads it and the one after
 that uses it.
+
+The public tracking page (`web/public/track/`, PUB-01) is plain HTML outside
+Angular. `navigationUrls` in `web/ngsw-config.json` leaves `/track` out, so
+the service worker never answers it with the Angular app, and
+`web/Caddyfile` sends `/track` to `/track/`. In the build served above, open
+http://localhost:8080/track/ with the trailing slash.
 
 ### Add a section to the management web
 
