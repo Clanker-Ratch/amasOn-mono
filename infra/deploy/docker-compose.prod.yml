@@ -31,7 +31,11 @@ services:
   api:
     image: ${IMAGE_PREFIX:?}/api:${IMAGE_TAG:?}
     restart: unless-stopped
-    env_file: api.env
+    # api.env has the secrets. dev.env or prod.env, chosen by the tag, has the
+    # settings of the environment, such as DB_TABLE_PREFIX.
+    env_file:
+      - api.env
+      - ${IMAGE_TAG:?}.env
     environment:
       API_BIND_ADDR: 0.0.0.0:3000
       DOCUMENT_STORAGE_DIR: /var/lib/amason/documents

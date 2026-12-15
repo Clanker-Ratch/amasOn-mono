@@ -45,14 +45,20 @@ function event(position: object): string {
 }
 
 describe('TrackingService', () => {
+  let renew: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
+
   beforeEach(() => {
+    renew = vi.fn(async () => false);
     FakeSocket.instances = [];
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.useFakeTimers();
     TestBed.configureTestingModule({
       providers: [
         TrackingService,
-        { provide: TRACKING_CONFIG, useValue: { url: 'ws://test/ws/tracking', token: 'dev' } },
+        {
+          provide: TRACKING_CONFIG,
+          useValue: { url: 'ws://test/ws/tracking', token: () => 'dev', renew: () => renew() },
+        },
       ],
     });
   });
@@ -101,13 +107,31 @@ describe('TrackingService', () => {
     expect(FakeSocket.instances).toHaveLength(3);
   });
 
-  it('stops retrying when the token is rejected', () => {
+  it('stops retrying when the token is rejected and the session is over', async () => {
     const { service, socket } = connect();
     socket.onclose!({ code: 1008 });
+    await vi.advanceTimersByTimeAsync(60_000);
 
-    vi.advanceTimersByTime(60_000);
+    expect(renew).toHaveBeenCalledTimes(1);
     expect(service.status()).toBe('unauthorized');
     expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it('renews an expired token once and reconnects', async () => {
+    renew.mockResolvedValue(true);
+    const { service, socket } = connect();
+    socket.onclose!({ code: 1008 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(FakeSocket.instances).toHaveLength(2);
+    FakeSocket.latest().onopen!();
+    FakeSocket.latest().onclose!({ code: 1008 });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    // Rejected again with a fresh token: the user lacks the permission.
+    expect(renew).toHaveBeenCalledTimes(1);
+    expect(service.status()).toBe('unauthorized');
+    expect(FakeSocket.instances).toHaveLength(2);
   });
 
   it('closes the socket and stops retrying when destroyed', () => {

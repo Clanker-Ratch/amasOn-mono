@@ -20,9 +20,11 @@ use crate::{
     AppState, audit,
     auth::{CurrentUser, EmployeeAccess, RequirePermission, RoutePermission},
     error::AppError,
+    tables::sql,
 };
 
 mod public_tracking;
+mod returns;
 mod status;
 
 const MANAGE: &str = "shipments.manage";
@@ -38,6 +40,7 @@ const SUMMARY_FIELDS: &str = "'id',s.id,'tracking_code',s.tracking_code,
     'customer',JSON_OBJECT('id',c.id,'name',c.name),'recipient_name',s.recipient_name,
     'recipient_city',s.recipient_city,'status',s.status,'created_at',s.created_at";
 const DETAIL_FIELDS: &str = "'qr_code',s.qr_code,'type',r.type,'amount_cents',s.amount_cents,
+    'original_shipment_id',s.original_shipment_id,
     'sender_name',s.sender_name,'sender_address',s.sender_address,'recipient_email',s.recipient_email,
     'recipient_phone',s.recipient_phone,'recipient_address',s.recipient_address,
     'recipient_postal_code',s.recipient_postal_code,'weight_grams',s.weight_g,'length_cm',s.length_cm,
@@ -65,6 +68,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/shipments/{id}", get(get_one))
         .merge(status::routes())
         .merge(public_tracking::routes())
+        .merge(returns::routes())
         .route("/api/v1/shipments/{id}/label", get(label))
 }
 
@@ -237,9 +241,9 @@ async fn rates(
     State(state): State<AppState>,
     _: RequirePermission<ManageShipments>,
 ) -> Result<Json<Vec<Rate>>, AppError> {
-    let rows = sqlx::query_as::<_, RateRow>(&format!(
-        "SELECT {RATE_COLUMNS} FROM DEV_rate WHERE active=1 ORDER BY price_cents,id"
-    ))
+    let rows = sqlx::query_as::<_, RateRow>(&sql(&format!(
+        "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 ORDER BY price_cents,id"
+    )))
     .fetch_all(&state.database)
     .await
     .map_err(database_error)?;
@@ -257,11 +261,11 @@ async fn list(
         return Err(AppError::InvalidRequest("Invalid shipment limit".into()));
     }
     let status = query.status.map(ShipmentStatus::value);
-    let rows: Vec<String> = sqlx::query_scalar(&format!(
-        "SELECT JSON_OBJECT({SUMMARY_FIELDS}) FROM DEV_v_shipment s
-        JOIN DEV_customer c ON c.id=s.customer_id WHERE s.status IS NOT NULL AND (? IS NULL OR s.status=?)
+    let rows: Vec<String> = sqlx::query_scalar(&sql(&format!(
+        "SELECT JSON_OBJECT({SUMMARY_FIELDS}) FROM {{prefix}}v_shipment s
+        JOIN {{prefix}}customer c ON c.id=s.customer_id WHERE s.status IS NOT NULL AND (? IS NULL OR s.status=?)
         ORDER BY s.created_at DESC,s.id DESC LIMIT ? OFFSET ?"
-    ))
+    )))
     .bind(status)
     .bind(status)
     .bind(u32::from(limit))
@@ -309,18 +313,29 @@ async fn create(
     input.validate()?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, access.employee.user_id).await?;
-    let customer: Option<i32> =
-        sqlx::query_scalar("SELECT id FROM DEV_customer WHERE id=? AND active=1 FOR UPDATE")
-            .bind(input.customer_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(database_error)?;
+    let customer: Option<i32> = sqlx::query_scalar(&sql(
+        "SELECT id FROM {prefix}customer WHERE id=? AND active=1 FOR UPDATE",
+    ))
+    .bind(input.customer_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?;
     if customer.is_none() {
         return Err(AppError::NotFound("Customer"));
     }
-    let rows = sqlx::query_as::<_, RateRow>(&format!(
-        "SELECT {RATE_COLUMNS} FROM DEV_rate WHERE active=1 AND type=? ORDER BY price_cents,id"
-    ))
+    register(&state, &caller, tx, &input, None).await
+}
+
+async fn register(
+    state: &AppState,
+    caller: &CurrentUser,
+    mut tx: Tx<'_>,
+    input: &NewShipment,
+    original_id: Option<i32>,
+) -> Result<(StatusCode, Json<Value>), AppError> {
+    let rows = sqlx::query_as::<_, RateRow>(&sql(&format!(
+        "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 AND type=? ORDER BY price_cents,id"
+    )))
     .bind(input.kind.value())
     .fetch_all(&mut *tx)
     .await
@@ -328,16 +343,16 @@ async fn create(
     let rate = rows
         .into_iter()
         .map(Rate::from)
-        .find(|rate| rate.accepts(&input))
+        .find(|rate| rate.accepts(input))
         .ok_or(AppError::Unprocessable {
             code: "NO_APPLICABLE_RATE",
             message: "No active rate fits this shipment".into(),
         })?;
 
-    let (id, tracking_code) = insert(&mut tx, caller.id, &input, &rate).await?;
+    let (id, tracking_code) = insert(&mut tx, caller.id, input, &rate, original_id).await?;
     sqlx::query(
-        "INSERT INTO DEV_shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
-                 VALUES (?,1,'registered',?,UTC_TIMESTAMP())",
+        &sql("INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
+                 VALUES (?,1,'registered',?,UTC_TIMESTAMP())"),
     )
     .bind(id)
     .bind(caller.id)
@@ -346,7 +361,7 @@ async fn create(
     .map_err(database_error)?;
     let shipment = details(&mut tx, id).await?;
     audit::record(&mut tx, caller.id, "create", "shipment", id, None,
-        Some(json!({"tracking_code":tracking_code,"customer_id":input.customer_id,"rate_id":rate.id,"status":"registered","amount_cents":rate.price_cents}))).await?;
+        Some(json!({"tracking_code":tracking_code,"customer_id":input.customer_id,"rate_id":rate.id,"status":"registered","amount_cents":rate.price_cents,"original_shipment_id":original_id}))).await?;
     tx.commit().await.map_err(database_error)?;
     state.events.publish(
         Some(&caller.email),
@@ -363,19 +378,22 @@ async fn insert(
     actor: i32,
     input: &NewShipment,
     rate: &Rate,
+    original_id: Option<i32>,
 ) -> Result<(i32, String), AppError> {
     for _ in 0..3 {
         let random = Uuid::new_v4().simple().to_string();
         let code = format!("AMS-{}", random[..16].to_ascii_uppercase());
-        let result = sqlx::query("INSERT INTO DEV_shipment
+        let result = sqlx::query(&sql("INSERT INTO {prefix}shipment
           (tracking_code,qr_code,customer_id,rate_id,sender_name,sender_address,recipient_name,recipient_phone,recipient_email,
            recipient_address,recipient_postal_code,recipient_city,weight_g,length_cm,width_cm,height_cm,amount_cents,
-           created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())")
+           original_shipment_id,created_by,created_at,updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())"))
             .bind(&code).bind(&code).bind(input.customer_id).bind(rate.id)
             .bind(input.sender_name.trim()).bind(input.sender_address.trim()).bind(input.recipient_name.trim())
             .bind(&input.recipient_phone).bind(&input.recipient_email).bind(input.recipient_address.trim())
             .bind(&input.recipient_postal_code).bind(input.recipient_city.trim()).bind(input.weight_grams)
-            .bind(input.length_cm).bind(input.width_cm).bind(input.height_cm).bind(rate.price_cents).bind(actor)
+            .bind(input.length_cm).bind(input.width_cm).bind(input.height_cm).bind(rate.price_cents)
+            .bind(original_id).bind(actor)
             .execute(&mut **tx).await;
         match result {
             Ok(result) => {
@@ -399,19 +417,19 @@ async fn insert(
 }
 
 async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
-    let row: String = sqlx::query_scalar(&format!(
-        "SELECT JSON_OBJECT({SUMMARY_FIELDS},{DETAIL_FIELDS}) FROM DEV_v_shipment s
-        JOIN DEV_customer c ON c.id=s.customer_id JOIN DEV_rate r ON r.id=s.rate_id WHERE s.id=? AND s.status IS NOT NULL"
-    ))
+    let row: String = sqlx::query_scalar(&sql(&format!(
+        "SELECT JSON_OBJECT({SUMMARY_FIELDS},{DETAIL_FIELDS}) FROM {{prefix}}v_shipment s
+        JOIN {{prefix}}customer c ON c.id=s.customer_id JOIN {{prefix}}rate r ON r.id=s.rate_id WHERE s.id=? AND s.status IS NOT NULL"
+    )))
     .bind(id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Shipment"))?;
     let mut detail = decode(&row)?;
-    let rows = sqlx::query_as::<_, HistoryRow>("SELECT CAST(h.status AS CHAR), CAST(h.changed_at AS CHAR), u.email, h.comment,
+    let rows = sqlx::query_as::<_, HistoryRow>(&sql("SELECT CAST(h.status AS CHAR), CAST(h.changed_at AS CHAR), u.email, h.comment,
         CAST(h.latitude AS DOUBLE), CAST(h.longitude AS DOUBLE)
-        FROM DEV_shipment_status_history h LEFT JOIN DEV_app_user u ON u.id=h.user_id WHERE h.shipment_id=? ORDER BY h.sequence")
+        FROM {prefix}shipment_status_history h LEFT JOIN {prefix}app_user u ON u.id=h.user_id WHERE h.shipment_id=? ORDER BY h.sequence"))
         .bind(id).fetch_all(&mut **tx).await.map_err(database_error)?;
     detail["history"] = Value::Array(rows.into_iter().map(|(status, at, user, comment, lat, lon)| {
         let location = lat.zip(lon).map(|(latitude, longitude)| format!("{latitude:.6}, {longitude:.6}"));
@@ -427,7 +445,7 @@ async fn label(
 ) -> Result<([(header::HeaderName, &'static str); 1], Html<String>), AppError> {
     let Path(id) = path?;
     let (code, payload, recipient, address, postal, city): LabelRow = sqlx::query_as(
-        "SELECT tracking_code,qr_code,recipient_name,recipient_address,recipient_postal_code,recipient_city FROM DEV_shipment WHERE id=?",
+        &sql("SELECT tracking_code,qr_code,recipient_name,recipient_address,recipient_postal_code,recipient_city FROM {prefix}shipment WHERE id=?"),
     ).bind(id).fetch_optional(&state.database).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment"))?;
     let graphic = QrCode::new(payload.as_bytes())
         .map_err(|_| AppError::Internal("Shipment QR could not be generated".into()))?
@@ -477,12 +495,14 @@ fn wire_time(value: &str) -> Result<String, AppError> {
 }
 
 async fn current_user(tx: &mut Tx<'_>, id: i32) -> Result<CurrentUser, AppError> {
-    let email = sqlx::query_scalar("SELECT email FROM DEV_app_user WHERE id=? AND active=1")
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(database_error)?
-        .ok_or(AppError::Unauthenticated)?;
+    let email = sqlx::query_scalar(&sql(
+        "SELECT email FROM {prefix}app_user WHERE id=? AND active=1",
+    ))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::Unauthenticated)?;
     Ok(CurrentUser { id, email })
 }
 

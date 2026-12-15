@@ -7,6 +7,7 @@ use api::{
     AppState, app,
     credentials::active_simulator,
     jwt::{Jwt, Purpose},
+    tables,
 };
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tokio::net::TcpListener;
@@ -53,6 +54,15 @@ async fn main() -> ExitCode {
         eprintln!("DATABASE_URL must be set (see .env.example)");
         return ExitCode::FAILURE;
     };
+    // Required even when empty: a forgotten variable must not select prod.
+    let Ok(table_prefix) = env::var("DB_TABLE_PREFIX") else {
+        eprintln!("DB_TABLE_PREFIX must be set: dev_ in dev, empty in prod (see .env.example)");
+        return ExitCode::FAILURE;
+    };
+    if let Err(message) = tables::set_prefix(&table_prefix) {
+        eprintln!("{message}");
+        return ExitCode::FAILURE;
+    }
     let database = match connect_database(&database_url).await {
         Ok(database) => database,
         Err(message) => {

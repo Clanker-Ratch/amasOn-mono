@@ -62,6 +62,12 @@ database name and credentials provided by the database team. Use the
 `JWT_SECRET` to a cryptographically random secret of at least 32 bytes in the
 same file. Environment variables supplied by the shell take precedence.
 
+Set `DB_TABLE_PREFIX=dev_` as well. It goes before every table name, because
+`dev` and `prod` share one database
+([ADR 0007](adr/0007-environments-mail-and-documents.md)). It is empty only in
+`prod`, and the API does not start if it is missing. In the code, queries write
+`{prefix}app_user` and go through `sql` in `crates/api/src/tables.rs`.
+
 ```text
 cargo run -p api
 ```
@@ -169,21 +175,23 @@ npm ci
 npm start
 ```
 
-Open http://localhost:4200. The web is not connected to the API yet (#147):
-login, mail, contacts, shipments and documents use sample data kept in the
-browser tab. The development login accepts any department address, such as
-`sales@amason.com`, `logistics@amason.com` or `administration@amason.com`
-(which approves trusted contacts), with any password. Each department sees
-different sections. The preview pages are `/preview/send`, `/preview/track`
-and `/preview/driver`; sample tracking codes go from `AMS-100001` to
+Open http://localhost:4200. The dev server forwards `/api` and `/ws` to the
+API on `localhost:3000` (`proxy.conf.json`), so [run the API](#run-the-api)
+first and log in with an employee of the development database. The menu shows
+the sections the user's permissions allow (see the permission catalogue in the
+[specification](specification.md#permission-catalogue)). Login, internal mail
+and documents use the API; trusted contacts and shipments still use sample
+data kept in the browser tab until their screens are connected. The access
+token is kept only in memory: after a reload the web gets a new one with the
+refresh cookie. The preview pages are `/preview/send`, `/preview/track` and
+`/preview/driver`; sample tracking codes go from `AMS-100001` to
 `AMS-100004`.
 
 ### Live map
 
-The dev server forwards `/ws` to the API on `localhost:3000`
-(`proxy.conf.json`). The map still sends a fixed development token that the
-API no longer accepts, so it only shows vans once the web uses the real login
-(#147). Until then, check the positions with `cargo run -p simulator -- --stdout`.
+The map opens `/ws/tracking` with the logged-in user's access token, so the
+user needs the `tracking.view` permission. To see vans moving, start the
+simulator against the same API as described in [Run the API](#run-the-api).
 
 ### Driver app
 
@@ -196,10 +204,12 @@ npm run build
 npx http-server dist/amason-web/browser -p 8080 -c-1 --proxy http://localhost:8080?
 ```
 
-Open http://localhost:8080/driver, log in as `delivery@amason.com` with any
-password, and install the app from the browser menu. In the browser's
-developer tools, **Application** shows the manifest and the service worker.
-The `--proxy` option sends every page to `index.html`, as the server does.
+Open http://localhost:8080/driver and install the app from the browser menu.
+In the browser's developer tools, **Application** shows the manifest and the
+service worker. The `--proxy` option sends every page to `index.html`, as the
+server does. This static server does not forward `/api` to the API, so the
+login only works in `npm start` or in the deployed `dev` environment
+(`https://amason-dev.duckdns.org/driver`).
 
 The service worker caches the whole web, the management pages too. After a
 new version is deployed, the next page load downloads it and the one after

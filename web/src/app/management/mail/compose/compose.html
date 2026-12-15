@@ -6,13 +6,17 @@
     <legend>To</legend>
     <p class="hint">{{ selected().length ? selected().join(', ') : 'Nobody picked yet.' }}</p>
     <label>
-      Search colleagues
+      Search colleagues or type an address
       <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" />
     </label>
-    @if (colleagues() === null) {
+    @if (typed(); as address) {
+      <button type="button" class="secondary" (click)="add(address)">Add {{ address }}</button>
+    } @else if (colleagues() === null) {
       <p class="hint">Loading colleagues…</p>
     } @else if (matches().length === 0) {
-      <p class="hint">No colleague matches.</p>
+      <p class="hint">
+        No colleague matches. Type their full address, such as name&#64;amason.com.
+      </p>
     }
     <div class="colleagues">
       @for (address of matches(); track address) {

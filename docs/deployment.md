@@ -12,7 +12,7 @@ your computer is in [development.md](development.md).
 
 The `infra/` folder holds:
 
-- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh`), shipped as the `deploy` image.
+- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh`), shipped as the `deploy` image. `dev.env` and `prod.env` hold the settings of each environment that are not secret, such as `DB_TABLE_PREFIX`.
 - `gcp/`: the `dev` VM on Google Cloud.
 - `terraform/`: network, VMs, buckets and vault on Oracle Cloud.
 

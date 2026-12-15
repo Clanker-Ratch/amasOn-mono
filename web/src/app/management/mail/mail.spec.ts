@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { ApiError } from '../../api/api-error';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
@@ -98,6 +99,46 @@ describe('Mail pages', () => {
 
     expect(page.querySelector('[role=alert]')!.textContent).toContain('Pick at least one');
     expect(await TestBed.inject(MailService).inbox()).toHaveLength(1);
+  });
+
+  it('sends to an address typed by hand when there is no list of colleagues', async () => {
+    vi.spyOn(TestBed.inject(MailService), 'colleagues').mockResolvedValue([]);
+    const page = await openAs('sales@amason.com', '/app/mail/new');
+
+    type(page, 'input[type=search]', 'Logistics@amason.com ');
+    await harness.fixture.whenStable();
+    const add = page.querySelector<HTMLButtonElement>('fieldset button')!;
+    expect(add.textContent).toContain('Add logistics@amason.com');
+    add.click();
+    await harness.fixture.whenStable();
+    expect(page.querySelector<HTMLInputElement>('.colleagues input')!.checked).toBe(true);
+    type(page, 'input[formControlName=subject]', 'Typed');
+    type(page, 'textarea', 'By hand.');
+    page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/mail?sent=1'));
+
+    const logistics = await openAs('logistics@amason.com', '/app/mail');
+    expect(inboxLink(logistics, 'Typed')).toBeTruthy();
+  });
+
+  it('shows the reason the API gives when sending fails', async () => {
+    vi.spyOn(TestBed.inject(MailService), 'send').mockRejectedValue(
+      new ApiError(422, 'UNKNOWN_RECIPIENT', 'Unknown recipient: ghost@amason.com'),
+    );
+    const page = await openAs('sales@amason.com', '/app/mail/new');
+    Array.from(page.querySelectorAll('.colleagues label'))
+      .find((label) => label.textContent!.trim() === 'logistics@amason.com')!
+      .querySelector('input')!
+      .click();
+    type(page, 'input[formControlName=subject]', 'Hello');
+    type(page, 'textarea', 'Hi');
+    page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+
+    await vi.waitFor(() =>
+      expect(page.querySelector('[role=alert]')?.textContent).toContain(
+        'Unknown recipient: ghost@amason.com',
+      ),
+    );
   });
 
   it("does not open another person's message", async () => {

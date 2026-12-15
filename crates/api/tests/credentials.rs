@@ -53,6 +53,29 @@ async fn malformed_login_and_missing_refresh_use_common_errors() {
     assert!(missing["message"].is_string());
 }
 
+#[test]
+fn the_api_does_not_start_without_a_valid_table_prefix() {
+    let start = |prefix: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_api"));
+        command
+            .current_dir(env::temp_dir())
+            .env("DATABASE_URL", "mysql://test:test@[invalid/app")
+            .env("JWT_SECRET", TEST_JWT_SECRET)
+            .env_remove("DB_TABLE_PREFIX");
+        if let Some(prefix) = prefix {
+            command.env("DB_TABLE_PREFIX", prefix);
+        }
+        let output = command.output().unwrap();
+        assert!(!output.status.success());
+        String::from_utf8(output.stderr).unwrap()
+    };
+
+    assert!(start(None).contains("DB_TABLE_PREFIX must be set"));
+    assert!(start(Some("dev-")).contains("DB_TABLE_PREFIX can only contain"));
+    // An empty prefix is the prod one: it gets as far as the database.
+    assert!(start(Some("")).contains("Could not connect to MariaDB"));
+}
+
 #[tokio::test]
 #[ignore = "requires a disposable MariaDB database named amason_auth_test"]
 async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
@@ -65,8 +88,8 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
     assert_eq!(database, "amason_auth_test");
 
     sqlx::raw_sql(
-        "CREATE TABLE DEV_department (id INT PRIMARY KEY, name VARCHAR(60) NOT NULL);
-         CREATE TABLE DEV_app_user (
+        "CREATE TABLE dev_department (id INT PRIMARY KEY, name VARCHAR(60) NOT NULL);
+         CREATE TABLE dev_app_user (
             id INT PRIMARY KEY, email VARCHAR(150) UNIQUE NOT NULL, password_hash VARCHAR(255) NOT NULL,
             name VARCHAR(80) NOT NULL DEFAULT '',
             type ENUM('admin','employee','collaborator','customer','service') NOT NULL,
@@ -74,11 +97,11 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
             active TINYINT(1) NOT NULL, failed_attempts TINYINT NOT NULL DEFAULT 0,
             locked_until DATETIME NULL, updated_at DATETIME NOT NULL
          );
-         CREATE TABLE DEV_role (id INT PRIMARY KEY, department_id INT NULL);
-         CREATE TABLE DEV_user_role (user_id INT, role_id INT);
-         CREATE TABLE DEV_permission (id INT, code VARCHAR(80), department_id INT NULL);
-         CREATE TABLE DEV_role_permission (role_id INT, permission_id INT);
-         CREATE TABLE DEV_audit_log (
+         CREATE TABLE dev_role (id INT PRIMARY KEY, department_id INT NULL);
+         CREATE TABLE dev_user_role (user_id INT, role_id INT);
+         CREATE TABLE dev_permission (id INT, code VARCHAR(80), department_id INT NULL);
+         CREATE TABLE dev_role_permission (role_id INT, permission_id INT);
+         CREATE TABLE dev_audit_log (
             id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
             entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT,
             occurred_at DATETIME(3) NOT NULL
@@ -94,12 +117,12 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
         .unwrap()
         .to_string();
     let email = "employee@amason.test";
-    sqlx::query("INSERT INTO DEV_department VALUES (20, 'Logistics')")
+    sqlx::query("INSERT INTO dev_department VALUES (20, 'Logistics')")
         .execute(&pool)
         .await
         .unwrap();
     sqlx::query(
-        "INSERT INTO DEV_app_user (id, email, password_hash, name, type, department_id, active, updated_at)
+        "INSERT INTO dev_app_user (id, email, password_hash, name, type, department_id, active, updated_at)
          VALUES (1, ?, ?, 'Lucia', 'employee', 20, 1, UTC_TIMESTAMP())",
     )
     .bind(email)
@@ -125,7 +148,7 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
     );
 
     sqlx::query(
-        "UPDATE DEV_app_user SET locked_until = UTC_TIMESTAMP() - INTERVAL 1 SECOND WHERE id = 1",
+        "UPDATE dev_app_user SET locked_until = UTC_TIMESTAMP() - INTERVAL 1 SECOND WHERE id = 1",
     )
     .execute(&pool)
     .await
@@ -137,7 +160,7 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
             .unwrap(),
         Some(1)
     );
-    let failures: i8 = sqlx::query_scalar("SELECT failed_attempts FROM DEV_app_user WHERE id = 1")
+    let failures: i8 = sqlx::query_scalar("SELECT failed_attempts FROM dev_app_user WHERE id = 1")
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -283,10 +306,10 @@ async fn authorized(
 async fn check_current_user_and_password_change(state: &AppState, email: &str) {
     // Role 5 belongs to the user's department; role 6 to another one, so it grants nothing.
     sqlx::raw_sql(
-        "INSERT INTO DEV_role VALUES (5, 20), (6, 30);
-         INSERT INTO DEV_user_role VALUES (1, 5), (1, 6);
-         INSERT INTO DEV_permission VALUES (10, 'tracking.view', NULL), (11, 'fleet.manage', 20), (12, 'invoices.read', NULL);
-         INSERT INTO DEV_role_permission VALUES (5, 10), (5, 11), (6, 12);",
+        "INSERT INTO dev_role VALUES (5, 20), (6, 30);
+         INSERT INTO dev_user_role VALUES (1, 5), (1, 6);
+         INSERT INTO dev_permission VALUES (10, 'tracking.view', NULL), (11, 'fleet.manage', 20), (12, 'invoices.read', NULL);
+         INSERT INTO dev_role_permission VALUES (5, 10), (5, 11), (6, 12);",
     )
     .execute(&state.database)
     .await
@@ -351,7 +374,7 @@ async fn check_current_user_and_password_change(state: &AppState, email: &str) {
             .is_some()
     );
     let audit: String = sqlx::query_scalar(
-        "SELECT data_after FROM DEV_audit_log WHERE user_id = 1 AND entity = 'user' AND action = 'update'",
+        "SELECT data_after FROM dev_audit_log WHERE user_id = 1 AND entity = 'user' AND action = 'update'",
     )
     .fetch_one(&state.database)
     .await
@@ -400,7 +423,7 @@ async fn deactivation_ends_the_refresh(state: &AppState, email: &str) {
         .unwrap()
         .to_owned();
 
-    sqlx::query("UPDATE DEV_app_user SET active = 0 WHERE id = 1")
+    sqlx::query("UPDATE dev_app_user SET active = 0 WHERE id = 1")
         .execute(&state.database)
         .await
         .unwrap();
@@ -414,22 +437,22 @@ async fn deactivation_ends_the_refresh(state: &AppState, email: &str) {
 
 async fn check_simulator_authorization(state: &AppState) {
     sqlx::raw_sql(
-        "INSERT INTO DEV_app_user (id, email, password_hash, type, active, updated_at)
+        "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at)
          VALUES (2, 'simulator@amason.test', 'disabled', 'service', 1, UTC_TIMESTAMP());
-         INSERT INTO DEV_user_role VALUES (2, 1);
-         INSERT INTO DEV_permission VALUES (1, 'tracking.positions.send', NULL), (2, 'tracking.extra', NULL);
-         INSERT INTO DEV_role_permission VALUES (1, 1);",
+         INSERT INTO dev_user_role VALUES (2, 1);
+         INSERT INTO dev_permission VALUES (1, 'tracking.positions.send', NULL), (2, 'tracking.extra', NULL);
+         INSERT INTO dev_role_permission VALUES (1, 1);",
     )
     .execute(&state.database)
     .await
     .unwrap();
     assert!(active_simulator(&state.database, 2).await.unwrap());
-    sqlx::query("INSERT INTO DEV_role_permission VALUES (1, 2)")
+    sqlx::query("INSERT INTO dev_role_permission VALUES (1, 2)")
         .execute(&state.database)
         .await
         .unwrap();
     assert!(!active_simulator(&state.database, 2).await.unwrap());
-    sqlx::query("DELETE FROM DEV_role_permission WHERE permission_id = 2")
+    sqlx::query("DELETE FROM dev_role_permission WHERE permission_id = 2")
         .execute(&state.database)
         .await
         .unwrap();
@@ -440,6 +463,7 @@ async fn check_simulator_authorization(state: &AppState) {
     let issued = Command::new(env!("CARGO_BIN_EXE_api"))
         .current_dir(env::temp_dir())
         .env("DATABASE_URL", env::var("AUTH_TEST_DATABASE_URL").unwrap())
+        .env("DB_TABLE_PREFIX", "dev_")
         .env("JWT_SECRET", TEST_JWT_SECRET)
         .args(["--issue-simulator-token", "2"])
         .output()
@@ -476,7 +500,7 @@ async fn check_simulator_authorization(state: &AppState) {
         .unwrap()
         .unwrap();
 
-    sqlx::query("UPDATE DEV_app_user SET active = 0 WHERE id = 2")
+    sqlx::query("UPDATE dev_app_user SET active = 0 WHERE id = 2")
         .execute(&state.database)
         .await
         .unwrap();

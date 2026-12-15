@@ -19,7 +19,9 @@ describe('FakeAuthService', () => {
     expect(user.department).toBe('logistics');
     expect(auth.user()).toEqual(user);
     expect(auth.hasPermission('tracking.view')).toBe(true);
-    expect(auth.hasPermission('audit-log.view')).toBe(false);
+    expect(auth.allows({ permission: 'customers.manage' })).toBe(false);
+    expect(auth.allows({ departmentHead: true })).toBe(false);
+    expect(auth.allows({})).toBe(true);
   });
 
   it.each([
@@ -53,7 +55,8 @@ describe('FakeAuthService', () => {
       JSON.stringify({
         email: 'x@amason.com',
         department: 'hacker',
-        permissions: ['audit-log.view'],
+        is_department_head: true,
+        permissions: ['tracking.view'],
       }),
     );
 

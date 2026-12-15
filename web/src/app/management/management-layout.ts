@@ -18,7 +18,7 @@ export class ManagementLayout {
   protected readonly user = this.auth.user;
   /** Only the sections the user may open. */
   protected readonly sections = computed(() => {
-    return SECTIONS.filter((section) => this.auth.hasPermission(section.permission));
+    return SECTIONS.filter((section) => this.auth.allows(section.access));
   });
 
   protected async logout(): Promise<void> {
