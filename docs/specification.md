@@ -8,17 +8,17 @@ This version aligns the specification with what is already built on `dev` and wi
 
 - **Team roles:** Tore is the Product Owner and jgargal98 the Scrum Master.
 - **Data model:** the database team delivered the model in [`data-model.md`](data-model.md). Table, column and state names are now in English, and the table in [Data model](#data-model) uses them.
+- **Table prefix:** the tables of `dev` carry the lowercase `dev_` prefix and the tables of `prod` have none, in the one shared database ([ADR 0007](adr/0007-environments-mail-and-documents.md)).
 - **Errors:** the error body uses English keys, `{"code": "...", "message": "..."}` ([ADR 0004](adr/0004-api-error-format.md)).
 - **Backend modules:** the folder and file names in the backend are in English (`mail/`, `documents`, `routes.rs`, `service.rs`...).
-- **Mail:** external mail goes out and comes in through the project's Gmail account (SMTP and IMAP), because the free sending services need a paid domain. Mailpit stays for local development.
-- **Documents:** files are stored on an FTP server in the deployment, as the teacher requires. Until that storage is built, the API keeps them on a local disk volume.
-- **Deployment:** the `dev` environment runs on a Google Cloud VM with Docker Compose and Caddy at `amason-dev.duckdns.org`. `prod` is planned on Oracle Cloud Always Free ([ADR 0006](adr/0006-deploy-on-oracle-cloud-always-free.md)) and is not created yet.
+- **Mail:** external mail goes out and comes in through the project's Gmail account (SMTP and IMAP), because the free sending services need a paid domain ([ADR 0007](adr/0007-environments-mail-and-documents.md)). Mailpit stays for local development.
+- **Documents:** files are stored on an FTP server in the deployment, as the teacher requires ([ADR 0007](adr/0007-environments-mail-and-documents.md)). Until that storage is built, the API keeps them on a local disk volume.
+- **Deployment:** the `dev` environment runs on a Google Cloud VM with Docker Compose and Caddy at `amason-dev.duckdns.org` ([ADR 0007](adr/0007-environments-mail-and-documents.md)). `prod` is planned on Oracle Cloud Always Free ([ADR 0006](adr/0006-deploy-on-oracle-cloud-always-free.md)) and is not created yet.
 - **Public tracking page:** plain HTML, CSS and JavaScript in `web/public/track/`, with no build step, reading `GET /api/v1/public/tracking/{code}`.
 - **Sessions and permissions:** a new [Sessions and tokens](#sessions-and-tokens) section describes the login as built (token lifetimes, refresh cookie, lock), the endpoints the clients still need (`/auth/me`, `/auth/logout`, `/auth/password`), the simulator token and the permission each WebSocket requires, and a [catalogue of permission codes](#permission-catalogue).
 - **Requirements pending PO approval:** a new section lists what the client asked for in the meetings that this document did not cover yet, and the points to confirm. None of it is in scope until the PO approves it.
 
 > **Still to decide:**
-> - How `dev` and `prod` tables are told apart in the single shared database: the code uses the `DEV_` prefix, this document used `dev_`, and the names are case-sensitive on Linux.
 > - Whether the FTP server uses FTPS (FTP over TLS) or plain FTP.
 > - The delivered model has no `service` user type and no `event` table, which the simulator account and the event log need (see [Data model](#data-model)).
 
@@ -93,7 +93,7 @@ Shared tools: Git and GitHub (backlog and PRs), Docker Compose for local service
 
 ## Repository and backend structure
 
-A single repository (monorepo) with a Cargo workspace for everything in Rust and separate folders for the web and the app. This way the simulator and the API share the same types and nobody copies structs by hand.
+A single repository (monorepo) with a Cargo workspace for everything in Rust and one folder for the Angular application, which serves every client. This way the simulator and the API share the same types and nobody copies structs by hand.
 
 ```text
 amason/
@@ -111,8 +111,10 @@ amason/
 │   │       ├── audit.rs    # audit log
 │   │       ├── mail/       # internal and external mail
 │   │       ├── documents.rs # folders and documents
+│   │       ├── master_data/ # customers, vehicles and pickup points
+│   │       ├── shipments.rs # shipment registration, rate and QR
 │   │       ├── tracking/   # positions and WebSockets
-│   │       └── ...         # still to build: master data, orders, shipments, routes, fleet, periodic jobs
+│   │       └── ...         # still to build: orders, routes, fleet, periodic jobs
 │   └── simulator/          # binary that moves fake vans
 ├── web/                    # Angular (management web, public web and driver PWA)
 │   └── public/track/       # public tracking page: plain HTML, CSS and JS, no build
@@ -132,9 +134,9 @@ The shared Axum state (`AppState`) holds the connection pool, the configuration,
 
 ## Data model
 
-The database team delivered the model in [`data-model.md`](data-model.md): schema `amason_db`, 39 tables, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Primary keys are auto-increment integers. Every table has `created_at` and, when modified, `updated_at`, of type `TIMESTAMP`. Soft delete (`is_active = 0`) is used instead of deleting rows, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
+The database team delivered the model in [`data-model.md`](data-model.md): schema `amason_db`, 39 tables, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Primary keys are auto-increment integers. Every table has `created_at` and, when modified, `updated_at`, of type `TIMESTAMP`. Soft delete (`active = 0`) is used instead of deleting rows, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
 
-**Table prefix (to decide).** Both environments share one database, so the tables of each environment need a different name. Today the API uses the `DEV_` prefix with names of its own (for example `DEV_app_user` for `user`). Whether `dev` keeps `DEV_` or moves to `dev_`, and whether `prod` uses the names without a prefix, is still to decide.
+**Table prefix.** Both environments share one database, so the tables of each environment need a different name: the tables of `dev` carry the lowercase `dev_` prefix (`dev_shipment`) and the tables of `prod` have no prefix (`shipment`) ([ADR 0007](adr/0007-environments-mail-and-documents.md)). The API and the database still use the uppercase `DEV_` prefix and some names of their own (for example `DEV_app_user` for `user`); moving them to the decided names is pending.
 
 What the database team must deliver: the tables loaded on the shared MariaDB server, made-up test data, and a database user for the application without `UPDATE` or `DELETE` permissions on the audit log.
 
@@ -432,8 +434,8 @@ The API, the web and the supporting services fit on a single small server per en
 **Environments.**
 
 - **Local development:** `docker compose up` starts Mailpit. The API connects to the shared MariaDB server through `DATABASE_URL`, runs with `cargo run`, and the web runs with the Angular development server (`ng serve`). OSRM joins the local Compose when route calculation is built. A seed script fills the database with made-up data (customers, items, 10 vans, shipments).
-- **`dev`:** built from the `dev` branch and running at `https://amason-dev.duckdns.org`. Because Oracle Cloud had no free ARM capacity in Madrid, it runs on one Google Cloud VM (`e2-medium`: 2 vCPU and 4 GB, `europe-southwest1`, paid by the free trial credit) with a static IP. Only ports 80 and 443 are open; SSH goes only through Google's IAP tunnel. The VM is described with Terraform in `infra/gcp` and its secrets are in Google Secret Manager ([`infra/gcp/README.md`](../infra/gcp/README.md)).
-- **`prod`:** built from `main`, planned on Oracle Cloud Always Free with the same Compose ([ADR 0006](adr/0006-deploy-on-oracle-cloud-always-free.md), `infra/terraform`). It is not created yet: it waits for the table prefix decision and for ARM capacity.
+- **`dev`:** built from the `dev` branch and running at `https://amason-dev.duckdns.org`. Because Oracle Cloud had no free ARM capacity in Madrid, it runs on one Google Cloud VM (`e2-medium`: 2 vCPU and 4 GB, `europe-southwest1`, paid by the free trial credit) with a static IP. Only ports 80 and 443 are open; SSH goes only through Google's IAP tunnel. The VM is described with Terraform in `infra/gcp` and its secrets are in Google Secret Manager ([ADR 0007](adr/0007-environments-mail-and-documents.md), [`deployment.md`](deployment.md)).
+- **`prod`:** built from `main`, planned on Oracle Cloud Always Free with the same Compose ([ADR 0006](adr/0006-deploy-on-oracle-cloud-always-free.md), `infra/terraform`). It is not created yet: it waits for the API and the database to move to the decided table prefix, and for ARM capacity.
 
 **How an environment runs.** The Compose file in `infra/deploy` runs Caddy (automatic HTTPS with Let's Encrypt and routing of `/api` and `/ws` to the API), the API built in release mode, the web built as static files, NATS JetStream (running but not used yet: the event bus is in process, [ADR 0005](adr/0005-domain-event-bus.md)) and the simulator, which only starts when the environment has a `SIMULATOR_TOKEN`. The FTP server joins it when document storage is built, with its ports opened in the firewall. Each environment has a free DuckDNS name that the server points at its own IP. Redsys stays in sandbox.
 
