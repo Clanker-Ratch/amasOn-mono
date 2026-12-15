@@ -1,0 +1,13 @@
+#!/bin/sh
+# Installed as /usr/local/bin/amason-update by cloud-init, and kept up to date
+# by update-gcp.sh from the "deploy" image. The timer runs it every 2 minutes:
+# it fetches the bundle of the environment's tag and runs the update script
+# from it, so a change to any file of the bundle reaches the VM on its own.
+set -eu
+. /etc/amason.env
+bundle="$IMAGE_PREFIX/deploy:$AMASON_ENV"
+docker pull -q "$bundle" > /dev/null
+id=$(docker create "$bundle")
+trap 'docker rm "$id" > /dev/null' EXIT
+docker cp "$id:/deploy/." /opt/amason/
+bash /opt/amason/update-gcp.sh

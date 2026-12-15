@@ -1,0 +1,8 @@
+[Unit]
+Description=Pull and start the latest amasOn release
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/amason-update
