@@ -15,7 +15,7 @@ use super::EventBus;
 pub type EventLogError = Box<dyn Error + Send + Sync>;
 
 /// Where the recorder keeps the events. The in-memory version below is used
-/// until the `dev_event` table exists (EVT-02); a MariaDB version replaces
+/// until the event table exists (EVT-02); a MariaDB version replaces
 /// it without changing the bus or the publishers.
 pub trait EventLog: Send + Sync + 'static {
     fn append(

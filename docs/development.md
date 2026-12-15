@@ -62,6 +62,12 @@ database name and credentials provided by the database team. Use the
 `JWT_SECRET` to a cryptographically random secret of at least 32 bytes in the
 same file. Environment variables supplied by the shell take precedence.
 
+Set `DB_TABLE_PREFIX=dev_` as well. It goes before every table name, because
+`dev` and `prod` share one database
+([ADR 0007](adr/0007-environments-mail-and-documents.md)). It is empty only in
+`prod`, and the API does not start if it is missing. In the code, queries write
+`{prefix}app_user` and go through `sql` in `crates/api/src/tables.rs`.
+
 ```text
 cargo run -p api
 ```

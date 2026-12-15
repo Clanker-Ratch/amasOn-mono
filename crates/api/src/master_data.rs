@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
-use crate::{AppState, audit, auth::EmployeeAccess, error::AppError};
+use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
 
 mod models;
 use models::{Customer, PickupPoint, Vehicle};
@@ -44,6 +44,7 @@ fn routes_for<M: MasterData>(collection: &str, item: &str) -> Router<AppState> {
 }
 
 trait MasterData: Serialize + DeserializeOwned + Send + 'static {
+    /// Without the prefix of the environment.
     const TABLE: &'static str;
     const ENTITY: &'static str;
     const PERMISSION: &'static str;
@@ -161,11 +162,11 @@ async fn create<M: MasterData>(
     let Json(input) = body.map_err(|_| invalid("Invalid master-data request"))?;
     let fields = validated_fields(input)?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    let mut query = QueryBuilder::<MySql>::new(format!(
-        "INSERT INTO {} ({}",
+    let mut query = QueryBuilder::<MySql>::new(sql(&format!(
+        "INSERT INTO {{prefix}}{} ({}",
         M::TABLE,
         M::COLUMNS.join(",")
-    ));
+    )));
     if M::CREATED_BY {
         query.push(",created_by");
     }
@@ -252,7 +253,7 @@ async fn edit<M: MasterData>(
         tx.commit().await.map_err(database_error)?;
         return Ok(Json(before));
     }
-    let mut query = QueryBuilder::<MySql>::new(format!("UPDATE {} SET ", M::TABLE));
+    let mut query = QueryBuilder::<MySql>::new(sql(&format!("UPDATE {{prefix}}{} SET ", M::TABLE)));
     for (index, column) in M::COLUMNS.iter().enumerate() {
         if index > 0 {
             query.push(",");
@@ -303,11 +304,11 @@ async fn deactivate<M: MasterData>(
         } else {
             ""
         };
-        sqlx::query(&format!(
-            "UPDATE {} SET {}{touch} WHERE id=?",
+        sqlx::query(&sql(&format!(
+            "UPDATE {{prefix}}{} SET {}{touch} WHERE id=?",
             M::TABLE,
             M::DEACTIVATE
-        ))
+        )))
         .bind(id)
         .execute(&mut *tx)
         .await
@@ -333,9 +334,9 @@ async fn authorize<M: MasterData>(
     caller: &EmployeeAccess,
     only_admin: bool,
 ) -> Result<(), AppError> {
-    let admin: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM DEV_app_user WHERE id=? AND active=1 AND type='admin')",
-    )
+    let admin: bool = sqlx::query_scalar(&sql(
+        "SELECT EXISTS(SELECT 1 FROM {prefix}app_user WHERE id=? AND active=1 AND type='admin')",
+    ))
     .bind(caller.user_id)
     .fetch_one(&state.database)
     .await
@@ -353,11 +354,11 @@ fn select<M: MasterData>() -> String {
         .map(|column| format!("'{column}',{column}"))
         .collect::<Vec<_>>()
         .join(",");
-    format!(
-        "SELECT id, ({}) AS active, JSON_OBJECT({fields}) FROM {}",
+    sql(&format!(
+        "SELECT id, ({}) AS active, JSON_OBJECT({fields}) FROM {{prefix}}{}",
         M::ACTIVE,
         M::TABLE
-    )
+    ))
 }
 
 async fn lock<M: MasterData>(tx: &mut Tx<'_>, id: i32) -> Result<Record, AppError> {

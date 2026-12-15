@@ -24,23 +24,23 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         .unwrap();
     assert_eq!(database, "amason_users_test");
     sqlx::raw_sql(
-        "CREATE TABLE DEV_department (id INT PRIMARY KEY);
-         INSERT INTO DEV_department VALUES (10), (20);
-         CREATE TABLE DEV_app_user (
+        "CREATE TABLE dev_department (id INT PRIMARY KEY);
+         INSERT INTO dev_department VALUES (10), (20);
+         CREATE TABLE dev_app_user (
            id INT PRIMARY KEY AUTO_INCREMENT, email VARCHAR(150) UNIQUE NOT NULL, password_hash VARCHAR(255) NOT NULL,
            name VARCHAR(80) NOT NULL, last_name VARCHAR(120), phone VARCHAR(20), type ENUM('admin','employee','collaborator','customer','service') NOT NULL,
            department_id INT, is_department_head TINYINT(1) NOT NULL DEFAULT 0, active TINYINT(1) NOT NULL DEFAULT 1,
            failed_attempts TINYINT NOT NULL DEFAULT 0, locked_until DATETIME, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
-           FOREIGN KEY (department_id) REFERENCES DEV_department(id));
-         INSERT INTO DEV_app_user (id, email, password_hash, name, type, department_id, is_department_head, created_at, updated_at)
+           FOREIGN KEY (department_id) REFERENCES dev_department(id));
+         INSERT INTO dev_app_user (id, email, password_hash, name, type, department_id, is_department_head, created_at, updated_at)
            VALUES (1,'manager@amason.test','unused','Manager','employee',10,1,UTC_TIMESTAMP(),UTC_TIMESTAMP()),
                   (2,'worker@amason.test','unused','Worker','employee',10,0,UTC_TIMESTAMP(),UTC_TIMESTAMP()),
                   (3,'other@amason.test','unused','Other','employee',20,0,UTC_TIMESTAMP(),UTC_TIMESTAMP());
-         CREATE TABLE DEV_role (id INT PRIMARY KEY, name VARCHAR(60), department_id INT);
-         INSERT INTO DEV_role VALUES (10,'Sales',10),(20,'Accounting',20),(30,'Shared',NULL);
-         CREATE TABLE DEV_user_role (
+         CREATE TABLE dev_role (id INT PRIMARY KEY, name VARCHAR(60), department_id INT);
+         INSERT INTO dev_role VALUES (10,'Sales',10),(20,'Accounting',20),(30,'Shared',NULL);
+         CREATE TABLE dev_user_role (
            user_id INT, role_id INT, assigned_by INT NOT NULL, assigned_at DATETIME NOT NULL, PRIMARY KEY (user_id,role_id));
-         CREATE TABLE DEV_audit_log (
+         CREATE TABLE dev_audit_log (
            id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
            entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3) NOT NULL);",
     ).execute(&pool).await.unwrap();
@@ -154,7 +154,7 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     );
 
     let entries: Vec<AuditEntry> = sqlx::query_as(
-        "SELECT user_id, action, entity, data_before, data_after FROM DEV_audit_log WHERE entity_id = ? ORDER BY id",
+        "SELECT user_id, action, entity, data_before, data_after FROM dev_audit_log WHERE entity_id = ? ORDER BY id",
     ).bind(id).fetch_all(&pool).await.unwrap();
     assert_eq!(
         entries
@@ -177,7 +177,7 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     );
 
     sqlx::query(
-        "INSERT INTO DEV_audit_log (user_id, action, entity, entity_id, occurred_at)
+        "INSERT INTO dev_audit_log (user_id, action, entity, entity_id, occurred_at)
                  VALUES (3,'update','user',3,UTC_TIMESTAMP())",
     )
     .execute(&pool)
@@ -223,10 +223,10 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         StatusCode::BAD_REQUEST
     );
 
-    sqlx::query("ALTER TABLE DEV_audit_log ADD CONSTRAINT reject_audit_updates CHECK (action <> 'rollback')")
+    sqlx::query("ALTER TABLE dev_audit_log ADD CONSTRAINT reject_audit_updates CHECK (action <> 'rollback')")
         .execute(&pool).await.unwrap();
     sqlx::query(
-        "CREATE TRIGGER reject_update_audit BEFORE INSERT ON DEV_audit_log FOR EACH ROW
+        "CREATE TRIGGER reject_update_audit BEFORE INSERT ON dev_audit_log FOR EACH ROW
         SET NEW.action = IF(NEW.action = 'update', 'rollback', NEW.action)",
     )
     .execute(&pool)

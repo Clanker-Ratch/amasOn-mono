@@ -68,18 +68,18 @@ async fn sales_cannot_open_accounting_invoices() {
     assert_eq!(database, "amason_permissions_test");
 
     sqlx::raw_sql(
-        "CREATE TABLE DEV_app_user (id INT PRIMARY KEY, active BOOLEAN NOT NULL,
+        "CREATE TABLE dev_app_user (id INT PRIMARY KEY, active BOOLEAN NOT NULL,
            type VARCHAR(20) NOT NULL, department_id INT);
-         CREATE TABLE DEV_role (id INT PRIMARY KEY, department_id INT);
-         CREATE TABLE DEV_user_role (user_id INT, role_id INT, PRIMARY KEY (user_id, role_id));
-         CREATE TABLE DEV_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
-         CREATE TABLE DEV_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
-         INSERT INTO DEV_app_user VALUES (1, 1, 'employee', 10), (2, 1, 'employee', 20),
+         CREATE TABLE dev_role (id INT PRIMARY KEY, department_id INT);
+         CREATE TABLE dev_user_role (user_id INT, role_id INT, PRIMARY KEY (user_id, role_id));
+         CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
+         CREATE TABLE dev_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
+         INSERT INTO dev_app_user VALUES (1, 1, 'employee', 10), (2, 1, 'employee', 20),
            (3, 0, 'employee', 20), (4, 1, 'employee', 20);
-         INSERT INTO DEV_role VALUES (1, 20), (2, NULL);
-         INSERT INTO DEV_permission VALUES (1, 'invoices.read', 20);
-         INSERT INTO DEV_role_permission VALUES (1, 1), (2, 1);
-         INSERT INTO DEV_user_role VALUES (1, 1), (1, 2), (2, 1), (3, 1);",
+         INSERT INTO dev_role VALUES (1, 20), (2, NULL);
+         INSERT INTO dev_permission VALUES (1, 'invoices.read', 20);
+         INSERT INTO dev_role_permission VALUES (1, 1), (2, 1);
+         INSERT INTO dev_user_role VALUES (1, 1), (1, 2), (2, 1), (3, 1);",
     )
     .execute(&pool)
     .await
