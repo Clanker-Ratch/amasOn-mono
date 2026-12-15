@@ -144,10 +144,10 @@ cargo run -p simulator -- --url ws://localhost:3000/ws/positions --speed 10
 `SIMULATOR_TOKEN` in the simulator's environment. If the API is unreachable,
 the simulator retries on the next tick.
 
-The simulator needs a service account. The database team must add `service`
-to the `type` column of `app_user`, create an active simulator account, grant
-its role only `tracking.positions.send` in `permission` and `role_permission`,
-and assign the role in `user_role` (in `dev`, the tables carry the prefix of
+The simulator needs a service account: an active `app_user` of type `service`.
+The database team must create it, grant its role only
+`tracking.positions.send` in `permission` and `role_permission`, and assign
+the role in `user_role` (in `dev`, the tables carry the prefix of
 [ADR 0007](adr/0007-environments-mail-and-documents.md)). The account does
 not use employee password login.
 
