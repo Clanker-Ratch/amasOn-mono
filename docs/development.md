@@ -132,6 +132,11 @@ default. Replies are addressed to `<account>+<mailbox>@<domain>` so that they
 can be routed to that mailbox when they come back. Without `MAIL_SMTP_HOST`,
 sending to a collaborator answers 503.
 
+Incoming external mail needs a real Gmail account: set the `MAIL_IMAP_*`
+variables of `.env.example` to read it. Without `MAIL_IMAP_HOST` the reader is
+off. The reader marks the messages it delivers as read in Gmail, and also the
+ones that cannot reach any mailbox, such as Google notices.
+
 ## Fleet simulator
 
 The simulator drives 10 vans on fixed routes in Málaga and sends one position
