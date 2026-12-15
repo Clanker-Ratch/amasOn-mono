@@ -5,7 +5,7 @@ export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'app' },
   {
     path: 'login',
-    title: 'Log in · amasOn',
+    title: 'Log in · amaSón',
     loadComponent: () => import('./auth/login/login').then((m) => m.Login),
   },
   {
@@ -18,7 +18,7 @@ export const routes: Routes = [
     // Driver app (APP-01), the page the installed PWA opens. For now any
     // logged-in employee can open it.
     path: 'driver',
-    title: "Today's route · amasOn",
+    title: "Today's route · amaSón",
     canActivate: [authGuard],
     loadComponent: () => import('./driver/driver-home').then((m) => m.DriverHome),
   },

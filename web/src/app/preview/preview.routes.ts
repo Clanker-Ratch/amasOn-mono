@@ -10,17 +10,17 @@ export const previewRoutes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'send' },
       {
         path: 'send',
-        title: 'Send a parcel · amasOn',
+        title: 'Send a parcel · amaSón',
         loadComponent: () => import('./send-shipment/send-shipment').then((m) => m.SendShipment),
       },
       {
         path: 'track',
-        title: 'Track a parcel · amasOn',
+        title: 'Track a parcel · amaSón',
         loadComponent: () => import('./track-shipment/track-shipment').then((m) => m.TrackShipment),
       },
       {
         path: 'driver',
-        title: 'Driver view · amasOn',
+        title: 'Driver view · amaSón',
         loadComponent: () => import('./driver-route/driver-route').then((m) => m.DriverRoute),
       },
     ],
