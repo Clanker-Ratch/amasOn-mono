@@ -32,16 +32,39 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
          INSERT INTO dev_permission VALUES (2,'customers.manage',20),(3,'fleet.manage',30),(4,'settings.manage',40);
          CREATE TABLE dev_role_permission (role_id INT,permission_id INT,PRIMARY KEY(role_id,permission_id));
          INSERT INTO dev_role_permission VALUES (2,2),(3,3),(4,4);
-         CREATE TABLE dev_customer (id INT PRIMARY KEY AUTO_INCREMENT,type ENUM('individual','company'),tax_id VARCHAR(15) UNIQUE,
-           name VARCHAR(150),email VARCHAR(150),phone VARCHAR(20),address VARCHAR(200),postal_code CHAR(5),
-           city VARCHAR(80),province VARCHAR(80),latitude DECIMAL(9,6),longitude DECIMAL(9,6),billing_mode ENUM('immediate','fixed_date'),
-           billing_day TINYINT,max_installments TINYINT,active TINYINT(1),created_at DATETIME,updated_at DATETIME);
-         CREATE TABLE dev_vehicle (id INT PRIMARY KEY AUTO_INCREMENT,plate_number VARCHAR(10) UNIQUE,type ENUM('motorbike','van','truck'),
-           make_model VARCHAR(80),max_load_kg DECIMAL(7,2),max_volume_m3 DECIMAL(6,2),required_license ENUM('A','B','C'),mileage INT,
-           inspection_date DATE,next_service_date DATE,status ENUM('active','broken_down','in_workshop','decommissioned'),notes VARCHAR(255));
-         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),type ENUM('own','external'),tax_id VARCHAR(15),
-           phone VARCHAR(20),email VARCHAR(150),address VARCHAR(200),postal_code CHAR(5),city VARCHAR(80),latitude DECIMAL(9,6),
-           longitude DECIMAL(9,6),opening_hours VARCHAR(200),commission_pct DECIMAL(5,2),created_by INT,created_at DATETIME,active TINYINT(1));
+         CREATE TABLE dev_province (code CHAR(2) PRIMARY KEY,name VARCHAR(80) NOT NULL UNIQUE);
+         INSERT INTO dev_province VALUES ('28','Madrid'),('29','Málaga');
+         CREATE TABLE dev_customer (id INT PRIMARY KEY AUTO_INCREMENT,type ENUM('individual','company') NOT NULL,
+           tax_id VARCHAR(15) NOT NULL UNIQUE,name VARCHAR(150) NOT NULL,email VARCHAR(150),phone VARCHAR(20),address VARCHAR(200),
+           postal_code CHAR(5),city VARCHAR(80),latitude DECIMAL(9,6),longitude DECIMAL(9,6),
+           billing_mode ENUM('immediate','fixed_date') NOT NULL DEFAULT 'immediate',billing_day TINYINT,
+           max_installments TINYINT NOT NULL DEFAULT 1,user_id INT UNIQUE,active TINYINT(1) NOT NULL DEFAULT 1,
+           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+           updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,row_version INT NOT NULL DEFAULT 0);
+         CREATE SQL SECURITY INVOKER VIEW dev_v_customer AS SELECT c.*,p.name AS province
+           FROM dev_customer c LEFT JOIN dev_province p ON p.code=LEFT(c.postal_code,2);
+         CREATE TABLE dev_vehicle_type (type ENUM('motorbike','van','truck') PRIMARY KEY,required_license ENUM('A','B','C') NOT NULL);
+         INSERT INTO dev_vehicle_type VALUES ('motorbike','A'),('van','B'),('truck','C');
+         CREATE TABLE dev_vehicle_model (id INT PRIMARY KEY AUTO_INCREMENT,make VARCHAR(80) NOT NULL,model VARCHAR(80) NOT NULL,
+           UNIQUE KEY (make,model));
+         INSERT INTO dev_vehicle_model VALUES (7,'Mercedes Benz','Sprinter');
+         CREATE TABLE dev_vehicle (id INT PRIMARY KEY AUTO_INCREMENT,plate_number VARCHAR(10) NOT NULL UNIQUE,
+           type ENUM('motorbike','van','truck') NOT NULL,model_id INT,max_load_kg DECIMAL(7,2) NOT NULL,max_volume_m3 DECIMAL(6,2),
+           mileage INT NOT NULL DEFAULT 0,inspection_date DATE,next_service_date DATE,
+           status ENUM('active','broken_down','in_workshop','decommissioned') NOT NULL DEFAULT 'active',notes VARCHAR(255),
+           row_version INT NOT NULL DEFAULT 0,FOREIGN KEY (model_id) REFERENCES dev_vehicle_model(id),
+           FOREIGN KEY (type) REFERENCES dev_vehicle_type(type));
+         CREATE SQL SECURITY INVOKER VIEW dev_v_vehicle AS SELECT v.*,m.make,m.model,t.required_license
+           FROM dev_vehicle v JOIN dev_vehicle_type t ON t.type=v.type LEFT JOIN dev_vehicle_model m ON m.id=v.model_id;
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150) NOT NULL,type ENUM('own','external') NOT NULL,
+           tax_id VARCHAR(15),phone VARCHAR(20),email VARCHAR(150),address VARCHAR(200) NOT NULL,postal_code CHAR(5) NOT NULL,
+           city VARCHAR(80) NOT NULL,latitude DECIMAL(9,6) NOT NULL,longitude DECIMAL(9,6) NOT NULL,
+           commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0,user_id INT UNIQUE,active TINYINT(1) NOT NULL DEFAULT 1,
+           created_by INT NOT NULL,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,row_version INT NOT NULL DEFAULT 0);
+         CREATE TABLE dev_pickup_point_hours (pickup_point_id INT NOT NULL,weekday TINYINT NOT NULL,opens_at TIME NOT NULL,
+           closes_at TIME NOT NULL,PRIMARY KEY (pickup_point_id,weekday,opens_at),
+           FOREIGN KEY (pickup_point_id) REFERENCES dev_pickup_point(id) ON DELETE CASCADE,
+           CHECK (weekday BETWEEN 1 AND 7),CHECK (closes_at>opens_at));
          INSERT INTO dev_app_user VALUES (5,1,'employee',50);
          INSERT INTO dev_role VALUES (5,50);
          INSERT INTO dev_user_role VALUES (5,5);
@@ -90,11 +113,25 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
         2,
         "PATCH",
         &path,
-        Some(json!({"phone":"5551234"})),
+        Some(json!({"phone":"5551234","postal_code":"29001"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{updated}");
     assert_eq!(updated["phone"], "5551234");
+    assert_eq!(updated["province"], "Málaga");
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            2,
+            "PATCH",
+            &path,
+            Some(json!({"province":"Madrid"}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
     for query in ["Amas%C3%B3n", "B123"] {
         let (_, found) = call(
             &api,
@@ -130,14 +167,63 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     );
 
     let vehicles = "/api/v1/vehicles";
-    let truck = json!({"type":"truck","plate_number":"1234abc","required_license":"C","max_load_kg":2500.5,
+    let truck = json!({"type":"truck","plate_number":"1234abc","make_model":"Iveco  Daily 35","max_load_kg":2500.5,
         "mileage":0,"status":"active","inspection_date":"2027-06-01"});
     let (status, created) = call(&api, &state, 3, "POST", vehicles, Some(truck)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     assert_eq!(created["plate_number"], "1234ABC");
     assert_eq!(created["required_license"], "C");
+    assert_eq!(created["make_model"], "Iveco Daily 35");
     assert_eq!(created["inspection_date"], "2027-06-01");
     let path = format!("{vehicles}/{}", created["id"].as_i64().unwrap());
+    for (plate, make_model, shown) in [
+        ("2222bbb", json!("Iveco Daily 35"), json!("Iveco Daily 35")),
+        (
+            "3333ccc",
+            json!("Mercedes Benz Sprinter"),
+            json!("Mercedes Benz Sprinter"),
+        ),
+        ("4444ddd", json!("Vespa"), json!("Vespa")),
+        ("5555fff", Value::Null, Value::Null),
+    ] {
+        let vehicle = json!({"type":"van","plate_number":plate,"make_model":make_model,"max_load_kg":500,
+            "mileage":0,"status":"active"});
+        let (status, created) = call(&api, &state, 3, "POST", vehicles, Some(vehicle)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(created["make_model"], shown);
+        assert_eq!(created["required_license"], "B");
+    }
+    let models: Vec<(String, String)> =
+        sqlx::query_as("SELECT make,model FROM dev_vehicle_model ORDER BY make")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        models
+            .iter()
+            .map(|(make, model)| (make.as_str(), model.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("Iveco", "Daily 35"),
+            ("Mercedes Benz", "Sprinter"),
+            ("Vespa", "")
+        ]
+    );
+    let (_, listed) = call(&api, &state, 3, "GET", &format!("{vehicles}?q=3333"), None).await;
+    assert_eq!(listed[0]["make_model"], "Mercedes Benz Sprinter");
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            3,
+            "PATCH",
+            &path,
+            Some(json!({"required_license":"A"}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
     assert_eq!(
         call(
             &api,
@@ -170,20 +256,30 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     );
     let (status, created) = call(&api, &state, 1, "POST", points, Some(point)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert!(created["opening_hours"].is_null());
     let path = format!("{points}/{}", created["id"].as_i64().unwrap());
-    assert_eq!(
-        call(
-            &api,
-            &state,
-            4,
-            "PATCH",
-            &path,
-            Some(json!({"opening_hours":"9:00-17:00"}))
-        )
-        .await
-        .0,
-        StatusCode::OK
-    );
+    let hours = "Mon-Fri 9:00-14:00, Mon-Fri 17:00-20:00, Sat 10:00-14:00";
+    for (sent, status) in [
+        (json!("9:00-17:00"), StatusCode::BAD_REQUEST),
+        (json!("Mon-Fri 9:00-20:00"), StatusCode::OK),
+        (json!(hours), StatusCode::OK),
+    ] {
+        let patch = Some(json!({"opening_hours":sent}));
+        assert_eq!(
+            call(&api, &state, 4, "PATCH", &path, patch).await.0,
+            status,
+            "{sent}"
+        );
+    }
+    let (_, listed) = call(&api, &state, 4, "GET", points, None).await;
+    assert_eq!(listed[0]["opening_hours"], hours);
+    let stored: (i64, String, String) = sqlx::query_as(
+        "SELECT COUNT(*),CAST(MIN(opens_at) AS CHAR),CAST(MAX(closes_at) AS CHAR) FROM dev_pickup_point_hours",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, (11, "09:00:00".into(), "20:00:00".into()));
     assert_eq!(
         call(
             &api,
@@ -219,6 +315,23 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
         true
     );
 
+    let point = json!({"name":"Norte","type":"external","address":"Calle Dos","postal_code":"28001","city":"Madrid",
+        "latitude":40.41,"longitude":-3.7,"commission_pct":5,"opening_hours":"Sun 10:00-24:00"});
+    let (status, created) = call(&api, &state, 1, "POST", points, Some(point)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["opening_hours"], "Sun 10:00-24:00");
+    let path = format!("{points}/{}", created["id"].as_i64().unwrap());
+    let (_, cleared) = call(
+        &api,
+        &state,
+        4,
+        "PATCH",
+        &path,
+        Some(json!({"opening_hours":null})),
+    )
+    .await;
+    assert!(cleared["opening_hours"].is_null(), "{cleared}");
+
     let audited: Vec<(String, String)> =
         sqlx::query_as("SELECT entity,action FROM dev_audit_log ORDER BY id")
             .fetch_all(&pool)
@@ -234,11 +347,18 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
             ("customer", "update"),
             ("customer", "delete"),
             ("vehicle", "create"),
+            ("vehicle", "create"),
+            ("vehicle", "create"),
+            ("vehicle", "create"),
+            ("vehicle", "create"),
             ("vehicle", "update"),
             ("vehicle", "delete"),
             ("pickup_point", "create"),
             ("pickup_point", "update"),
+            ("pickup_point", "update"),
             ("pickup_point", "delete"),
+            ("pickup_point", "update"),
+            ("pickup_point", "create"),
             ("pickup_point", "update"),
         ]
     );

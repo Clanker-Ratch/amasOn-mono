@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use super::{MasterData, invalid};
+use super::{MasterData, invalid, opening_hours};
 use crate::error::AppError;
 
 #[derive(Serialize, Deserialize)]
@@ -140,7 +140,6 @@ pub(super) struct Customer {
     address: Option<String>,
     postal_code: Option<String>,
     city: Option<String>,
-    province: Option<String>,
     latitude: Option<f64>,
     longitude: Option<f64>,
     billing_mode: BillingMode,
@@ -150,6 +149,7 @@ pub(super) struct Customer {
 
 impl MasterData for Customer {
     const TABLE: &'static str = "customer";
+    const SOURCE: &'static str = "v_customer";
     const ENTITY: &'static str = "customer";
     const PERMISSION: &'static str = "customers.manage";
     const SEARCH: &'static str = "name";
@@ -164,13 +164,13 @@ impl MasterData for Customer {
         "address",
         "postal_code",
         "city",
-        "province",
         "latitude",
         "longitude",
         "billing_mode",
         "billing_day",
         "max_installments",
     ];
+    const READ_ONLY: &'static [&'static str] = &["province"];
 
     fn validate(&mut self) -> Result<(), AppError> {
         self.tax_id = self.tax_id.trim().to_ascii_uppercase();
@@ -185,7 +185,6 @@ impl MasterData for Customer {
             || !optional(&self.phone, 20)
             || !optional(&self.address, 200)
             || !optional(&self.city, 80)
-            || !optional(&self.province, 80)
             || self
                 .postal_code
                 .as_deref()
@@ -218,13 +217,6 @@ enum VehicleStatus {
 }
 
 #[derive(Serialize, Deserialize)]
-enum License {
-    A,
-    B,
-    C,
-}
-
-#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Vehicle {
     plate_number: String,
@@ -233,7 +225,6 @@ pub(super) struct Vehicle {
     make_model: Option<String>,
     max_load_kg: f64,
     max_volume_m3: Option<f64>,
-    required_license: License,
     mileage: i32,
     inspection_date: Option<String>,
     next_service_date: Option<String>,
@@ -243,6 +234,7 @@ pub(super) struct Vehicle {
 
 impl MasterData for Vehicle {
     const TABLE: &'static str = "vehicle";
+    const SOURCE: &'static str = "v_vehicle";
     const ENTITY: &'static str = "vehicle";
     const PERMISSION: &'static str = "fleet.manage";
     const SEARCH: &'static str = "plate_number";
@@ -252,19 +244,39 @@ impl MasterData for Vehicle {
     const COLUMNS: &'static [&'static str] = &[
         "plate_number",
         "type",
-        "make_model",
+        "model_id",
         "max_load_kg",
         "max_volume_m3",
-        "required_license",
         "mileage",
         "inspection_date",
         "next_service_date",
         "status",
         "notes",
     ];
+    const READ_ONLY: &'static [&'static str] = &["required_license"];
+    const MODEL_LINK: bool = true;
+
+    fn field_name(column: &'static str) -> &'static str {
+        if column == "model_id" {
+            "make_model"
+        } else {
+            column
+        }
+    }
+
+    fn read(column: &'static str) -> &'static str {
+        if column == "model_id" {
+            "TRIM(CONCAT(make,' ',model))"
+        } else {
+            column
+        }
+    }
 
     fn validate(&mut self) -> Result<(), AppError> {
         self.plate_number = self.plate_number.trim().to_ascii_uppercase();
+        if let Some(name) = &mut self.make_model {
+            *name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        }
         if !text(&self.plate_number, 10)
             || !optional(&self.make_model, 80)
             || !optional(&self.notes, 255)
@@ -325,14 +337,21 @@ impl MasterData for PickupPoint {
         "city",
         "latitude",
         "longitude",
-        "opening_hours",
         "commission_pct",
     ];
+    const OPENING_HOURS: bool = true;
 
     fn validate(&mut self) -> Result<(), AppError> {
         trim(&mut self.name);
         trim(&mut self.address);
         trim(&mut self.city);
+        if let Some(hours) = &mut self.opening_hours {
+            *hours = opening_hours::parse(hours)
+                .map(|slots| opening_hours::display(&slots))
+                .ok_or_else(|| {
+                    invalid("Write the opening hours as Mon-Fri 9:00-20:00, Sat 10:00-14:00")
+                })?;
+        }
         if !text(&self.name, 150)
             || !text(&self.address, 200)
             || !text(&self.city, 80)
@@ -340,7 +359,6 @@ impl MasterData for PickupPoint {
             || !optional(&self.tax_id, 15)
             || !optional(&self.phone, 20)
             || !email(&self.email)
-            || !optional(&self.opening_hours, 200)
             || !coordinates(Some(self.latitude), Some(self.longitude))
             || !decimal(self.commission_pct, 100.0)
         {

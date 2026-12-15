@@ -14,9 +14,15 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
 
 mod models;
+mod opening_hours;
 use models::{Customer, Item, PickupPoint, Supplier, Vehicle};
 
 type Tx<'a> = Transaction<'a, MySql>;
+
+/// Rows for `opening_hours::from_rows`. `id` is the one of the pickup point.
+const OPENING_HOURS: &str = "SELECT GROUP_CONCAT(CONCAT_WS(' ',weekday,
+    TIME_TO_SEC(opens_at) DIV 60,TIME_TO_SEC(closes_at) DIV 60) ORDER BY weekday,opens_at)
+    FROM {prefix}pickup_point_hours WHERE pickup_point_id=id";
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -51,12 +57,18 @@ fn routes_for<M: MasterData>(collection: &str, item: &str) -> Router<AppState> {
 trait MasterData: Serialize + DeserializeOwned + Send + 'static {
     /// Without the prefix of the environment.
     const TABLE: &'static str;
+    /// What is read: the table, or its view when that adds fields to it.
+    const SOURCE: &'static str = Self::TABLE;
     const ENTITY: &'static str;
     const PERMISSION: &'static str;
     const COLUMNS: &'static [&'static str];
+    /// Fields of `SOURCE` the database works out, so nobody can write them.
+    const READ_ONLY: &'static [&'static str] = &[];
     const SEARCH: &'static str;
     const SEARCH_PREFIX: Option<&'static str> = None;
     const SUPPLIER_LINK: bool = false;
+    const MODEL_LINK: bool = false;
+    const OPENING_HOURS: bool = false;
     const BOOLEAN_FIELDS: &'static [&'static str] = &[];
     const ACTIVE: &'static str = "active";
     const DEACTIVATE: &'static str = "active = 0";
@@ -68,6 +80,11 @@ trait MasterData: Serialize + DeserializeOwned + Send + 'static {
     fn validate(&mut self) -> Result<(), AppError>;
 
     fn field_name(column: &'static str) -> &'static str {
+        column
+    }
+
+    /// SQL that reads the value of a column.
+    fn read(column: &'static str) -> &'static str {
         column
     }
 }
@@ -179,6 +196,7 @@ async fn create<M: MasterData>(
     if M::SUPPLIER_LINK {
         check_supplier(&mut tx, &fields["supplier_id"]).await?;
     }
+    let stored = stored_fields::<M>(&mut tx, &fields).await?;
     let mut query = QueryBuilder::<MySql>::new(sql(&format!(
         "INSERT INTO {{prefix}}{} ({}",
         M::TABLE,
@@ -201,7 +219,7 @@ async fn create<M: MasterData>(
         if index > 0 {
             query.push(",");
         }
-        bind(&mut query, &fields[M::field_name(column)])?;
+        bind(&mut query, &stored[M::field_name(column)])?;
     }
     if M::CREATED_BY {
         query.push(",").push_bind(caller.user_id);
@@ -223,6 +241,9 @@ async fn create<M: MasterData>(
         .map_err(write_error)?;
     let id = i32::try_from(result.last_insert_id())
         .map_err(|_| AppError::Internal("Invalid inserted ID".into()))?;
+    if M::OPENING_HOURS {
+        save_opening_hours(&mut tx, id, &fields["opening_hours"]).await?;
+    }
     let after = lock::<M>(&mut tx, id).await?;
     audit::record(
         &mut tx,
@@ -259,27 +280,33 @@ async fn edit<M: MasterData>(
     .await?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let before = lock::<M>(&mut tx, id).await?;
-    let mut merged = before.fields.clone();
+    let mut current = before.fields.clone();
+    current.retain(|field, _| !M::READ_ONLY.contains(&field.as_str()));
+    let mut merged = current.clone();
     merged.extend(patch);
     let fields = validated_fields::<M>(
         serde_json::from_value(Value::Object(merged))
             .map_err(|_| invalid("Invalid master-data fields"))?,
     )?;
-    if M::SUPPLIER_LINK && fields["supplier_id"] != before.fields["supplier_id"] {
+    if M::SUPPLIER_LINK && fields["supplier_id"] != current["supplier_id"] {
         check_supplier(&mut tx, &fields["supplier_id"]).await?;
     }
 
-    if fields == before.fields && active.unwrap_or(before.active) == before.active {
+    if fields == current && active.unwrap_or(before.active) == before.active {
         tx.commit().await.map_err(database_error)?;
         return Ok(Json(before));
     }
+    if M::OPENING_HOURS && fields["opening_hours"] != current["opening_hours"] {
+        save_opening_hours(&mut tx, id, &fields["opening_hours"]).await?;
+    }
+    let stored = stored_fields::<M>(&mut tx, &fields).await?;
     let mut query = QueryBuilder::<MySql>::new(sql(&format!("UPDATE {{prefix}}{} SET ", M::TABLE)));
     for (index, column) in M::COLUMNS.iter().enumerate() {
         if index > 0 {
             query.push(",");
         }
         query.push(*column).push("=");
-        bind(&mut query, &fields[M::field_name(column)])?;
+        bind(&mut query, &stored[M::field_name(column)])?;
     }
     if let Some(active) = active {
         query.push(",active=").push_bind(active);
@@ -369,20 +396,39 @@ async fn authorize<M: MasterData>(
 
 fn select<M: MasterData>() -> String {
     // Both identifiers and the projection are fixed by the Rust model.
-    let fields = M::COLUMNS
+    let mut fields: Vec<String> = M::COLUMNS
         .iter()
-        .map(|column| format!("'{}',{column}", M::field_name(column)))
-        .collect::<Vec<_>>()
-        .join(",");
+        .map(|column| format!("'{}',{}", M::field_name(column), M::read(column)))
+        .chain(
+            M::READ_ONLY
+                .iter()
+                .map(|field| format!("'{field}',{field}")),
+        )
+        .collect();
+    if M::OPENING_HOURS {
+        fields.push(format!("'opening_hours',({OPENING_HOURS})"));
+    }
+    let fields = fields.join(",");
     sql(&format!(
         "SELECT id, ({}) AS active, JSON_OBJECT({fields}) FROM {{prefix}}{}",
         M::ACTIVE,
-        M::TABLE
+        M::SOURCE
     ))
 }
 
 async fn lock<M: MasterData>(tx: &mut Tx<'_>, id: i32) -> Result<Record, AppError> {
-    let row = sqlx::query_as(&format!("{} WHERE id=? FOR UPDATE", select::<M>()))
+    // FOR UPDATE on a view would also lock the rows it joins, such as the
+    // province, and make unrelated edits wait for each other.
+    let _: i32 = sqlx::query_scalar(&sql(&format!(
+        "SELECT id FROM {{prefix}}{} WHERE id=? FOR UPDATE",
+        M::TABLE
+    )))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound(M::ENTITY))?;
+    let row = sqlx::query_as(&format!("{} WHERE id=? LOCK IN SHARE MODE", select::<M>()))
         .bind(id)
         .fetch_optional(&mut **tx)
         .await
@@ -403,7 +449,87 @@ fn decode<M: MasterData>((id, active, fields): (i32, bool, String)) -> Result<Re
             );
         }
     }
+    if M::OPENING_HOURS
+        && let Some(Value::String(rows)) = fields.get_mut("opening_hours")
+    {
+        let slots = opening_hours::from_rows(rows)
+            .ok_or_else(|| AppError::Internal("Invalid stored opening hours".into()))?;
+        *rows = opening_hours::display(&slots);
+    }
     Ok(Record { id, active, fields })
+}
+
+/// The fields with the values of the columns they are stored in.
+async fn stored_fields<M: MasterData>(
+    tx: &mut Tx<'_>,
+    fields: &Map<String, Value>,
+) -> Result<Map<String, Value>, AppError> {
+    let mut stored = fields.clone();
+    if M::MODEL_LINK
+        && let Some(Value::String(name)) = fields.get("make_model")
+    {
+        stored["make_model"] = json!(vehicle_model(tx, name).await?);
+    }
+    Ok(stored)
+}
+
+/// Finds the model of a vehicle or adds it.
+async fn vehicle_model(tx: &mut Tx<'_>, name: &str) -> Result<i64, AppError> {
+    let known: Option<i32> = sqlx::query_scalar(&sql(
+        "SELECT id FROM {prefix}vehicle_model WHERE TRIM(CONCAT(make,' ',model))=?
+         ORDER BY id LIMIT 1 LOCK IN SHARE MODE",
+    ))
+    .bind(name)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    if let Some(id) = known {
+        return Ok(id.into());
+    }
+    // The first word is the make, as when the database was normalised.
+    // Another request may add the same model first: then its row is used.
+    let (make, model) = name.split_once(' ').unwrap_or((name, ""));
+    let result = sqlx::query(&sql(
+        "INSERT INTO {prefix}vehicle_model (make,model) VALUES (?,?)
+         ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)",
+    ))
+    .bind(make)
+    .bind(model)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    i64::try_from(result.last_insert_id())
+        .map_err(|_| AppError::Internal("Invalid inserted ID".into()))
+}
+
+async fn save_opening_hours(tx: &mut Tx<'_>, id: i32, hours: &Value) -> Result<(), AppError> {
+    sqlx::query(&sql(
+        "DELETE FROM {prefix}pickup_point_hours WHERE pickup_point_id=?",
+    ))
+    .bind(id)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    let Some(hours) = hours.as_str() else {
+        return Ok(());
+    };
+    let slots = opening_hours::parse(hours)
+        .ok_or_else(|| AppError::Internal("Invalid validated opening hours".into()))?;
+    let mut query = QueryBuilder::<MySql>::new(sql(
+        "INSERT INTO {prefix}pickup_point_hours (pickup_point_id,weekday,opens_at,closes_at) ",
+    ));
+    query.push_values(slots, |mut row, slot| {
+        row.push_bind(id)
+            .push_bind(slot.weekday)
+            .push_bind(opening_hours::clock(slot.opens))
+            .push_bind(opening_hours::clock(slot.closes));
+    });
+    query
+        .build()
+        .execute(&mut **tx)
+        .await
+        .map_err(database_error)?;
+    Ok(())
 }
 
 async fn check_supplier(tx: &mut Tx<'_>, value: &Value) -> Result<(), AppError> {
