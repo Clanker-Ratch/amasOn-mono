@@ -16,6 +16,7 @@ This version aligns the specification with what is already built on `dev` and wi
 - **Deployment:** the `dev` environment runs on a Google Cloud VM with Docker Compose and Caddy at `amason-dev.duckdns.org` ([ADR 0007](adr/0007-environments-mail-and-documents.md)). `prod` is planned on Oracle Cloud Always Free ([ADR 0006](adr/0006-deploy-on-oracle-cloud-always-free.md)) and is not created yet.
 - **Public tracking page:** plain HTML, CSS and JavaScript in `web/public/track/`, with no build step, reading `GET /api/v1/public/tracking/{code}`.
 - **Sessions and permissions:** a new [Sessions and tokens](#sessions-and-tokens) section describes the login as built (token lifetimes, refresh cookie, lock), the endpoints the clients still need (`/auth/me`, `/auth/logout`, `/auth/password`), the simulator token and the permission each WebSocket requires, and a [catalogue of permission codes](#permission-catalogue).
+- **Marketplace and collaborators:** the online store is also a marketplace where approved outside sellers publish their products. A new [Marketplace and collaborators](#marketplace-and-collaborators) section describes logistics and sales collaborators and how each one is admitted, as the PO approved on December 15.
 - **Requirements pending PO approval:** a new section lists what the client asked for in the meetings that this document did not cover yet, and the points to confirm. None of it is in scope until the PO approves it.
 
 > **Still to decide:**
@@ -55,7 +56,7 @@ The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembl
 A single Rust backend holds the logic, the permissions and the database access. Every other part only talks to it:
 
 - Management web (administration, purchasing, sales, accounting, logistics): REST and the tracking WebSocket.
-- Public web (customers): REST for tracking without an account, pickup points and the customer area.
+- Public web (customers): REST for tracking without an account, pickup points, the customer area and the online store with its marketplace.
 - Driver PWA (drivers' phones): REST for the route and deliveries, WebSocket to send positions and receive alerts.
 - Van simulator: sends positions through the same WebSocket as the app.
 - MariaDB database on a shared server, built by the database team; only the backend connects to it.
@@ -178,6 +179,7 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 - `user.type` has no `service` value. The simulator needs a service account that does not log in with a password (see [Real time over WebSocket](#real-time-over-websocket)).
 - `user` has no column to invalidate the tokens of one user (`token_version`), which logout everywhere and password changes would need (see [Requirements pending PO approval](#requirements-pending-po-approval)).
 - There is no `event` table. Until it exists, the event recorder keeps the events in memory ([ADR 0005](adr/0005-domain-event-bus.md)).
+- There are no tables for collaborators, their admission or the marketplace agreements. The proposal for the database team is in [Marketplace and collaborators](#marketplace-and-collaborators).
 
 Shipment states, as in the delivered model: `registered → paid → in_warehouse → assigned → out_for_delivery → delivered`, with exits to `at_pickup_point`, `cancelled` and `incident`. A return is a new shipment with its own QR code and a reference to the original one.
 
@@ -265,7 +267,7 @@ Permissions are always checked in the backend, never only in the interface. Ever
 - **Authentication.** Passwords with Argon2id. A 15-minute JWT access token and an 8-hour refresh token (one working day). The details are in [Sessions and tokens](#sessions-and-tokens).
 - **Permissions.** User → roles → permissions model, with the codes in the [permission catalogue](#permission-catalogue). No permission is granted automatically: the administrator creates the roles and each head of department assigns the roles of their department. The backend prevents a head from granting permissions over another department's data.
 - **Department rule.** Sales cannot access accounting's billing documents. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
-- **Collaborators.** A pickup point can only receive shipments, register returns, charge for them and print labels.
+- **Collaborators.** A collaborator only acts in the areas it was admitted to (see [Marketplace and collaborators](#marketplace-and-collaborators)). A pickup point can only receive shipments, register returns, charge for them and print labels. A seller can only manage its own products and sales.
 - **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). Heads of department can query it.
 - **Database.** Only the backend has the database credentials, which live in environment variables and never in the code or the repository. In the deployed environments, every secret (database URL, JWT secret, simulator token, DuckDNS token, mail credentials) is kept in the cloud's secret store and written to the server's environment file when the app starts.
 - **Documents.** Files have UUID names. Local development uses a private directory. Deployed environments can use the document FTP server with explicit FTPS. Downloads go through the API, which checks the folder permission and logs the access.
@@ -357,6 +359,35 @@ The system proposes and a person confirms. This meets both what logistics asked 
 
 The rescue is the only exception to the rule "the system proposes, the person confirms": with parcels stuck in the street, waiting for a confirmation would delay every delivery on that route.
 
+## Marketplace and collaborators
+
+The online store (amaSón store) is also a **marketplace**: besides the company's own items, outside sellers publish and sell their products on it. Logistics and the marketplace are separate areas. Following the modular design principle, each area has its own tables and backend module, so either one can be removed without touching the other. The Product Owner approved this section on December 15, 2026.
+
+**Collaborators.** A collaborator is an outside person or company that works with amaSón in logistics, in sales or in both. Any customer can apply to become one. Each area has its own admission process, and the two run separately: being admitted to one does not admit the collaborator to the other.
+
+| Kind | Who | Admission | Decided by |
+|---|---|---|---|
+| Logistics collaborator | A driver or a pickup point | The collaborator applies for each service (`driver` or `pickup_point`) and logistics reviews the application. A shop applies to be a pickup point through a public form with its tax ID, name, address, opening hours and capacity | Logistics manager |
+| Sales collaborator (seller) | A person or company that sells through our website | Validation of the collaborator and negotiation of an agreement (commission, payout day, start date and signed contract) | Administration |
+| Both | The same collaborator | Both processes, each on its own | Each area for its part |
+
+**Selling.** Only a seller with an agreement in force can publish products. Each sale keeps the commission of the agreement in force at that moment. When an agreement is suspended or terminated, the seller's products stop being sold.
+
+**Payouts.** The seller receives the sale price minus the commission, and when depends only on its sales volume. A seller with occasional sales is paid for each sale as soon as the end customer confirms receipt. A seller above a monthly volume threshold, kept in `system_setting`, is paid once a month on the payout day of its agreement.
+
+**Delivery.** amaSón Logistics delivers the marketplace orders. The marketplace talks to logistics only through the API, as any other client would, so the two areas stay separate.
+
+**Supervision.** Every action of a collaborator, and every decision about one, goes to the audit log, and management supervises the marketplace through it. Administration, with higher permissions, can at any moment withdraw a collaborator's permissions, suspend an agreement or take any product off the marketplace. Those actions are recorded too.
+
+**Data model.** The database team receives this proposal, which keeps the shared part in one table and each area in its own tables:
+
+- `collaborator`: individual or company, unique tax ID, legal and trade name, contact details, address, IBAN for payouts and active. Rows are never deleted. Each `user` of type `collaborator` belongs to one (`user.collaborator_id`), and a company can have several users.
+- Logistics: `logistics_application` (collaborator, service, status `pending`, `approved`, `rejected` or `revoked`, reviewer, date and reason). An outside driver is a `driver` whose user is a collaborator with an approved driver application. `pickup_point` points to its collaborator; an own point has none.
+- Sales: `sales_agreement` (status `negotiating`, `agreed`, `rejected`, `suspended` or `terminated`, commission, payout day, dates, signed contract, who negotiated it) and `sales_negotiation_step` (each proposal of the negotiation). Items get the `marketplace` ownership and the seller, and each order line keeps the seller's commission.
+- New alert types: a pending logistics application, for the logistics manager, and a change in a negotiation, for administration.
+
+**Permissions.** The logistics manager approves applications with `logistics.collaborators.approve`, and administration negotiates agreements with `marketplace.agreements.manage`. They join the [permission catalogue](#permission-catalogue) in the PR that adds the routes that check them.
+
 ## Requirements pending PO approval
 
 The client asked for the following in the meetings, and this specification did not cover them yet. They are written here so the Product Owner can review them. Each one has the status **Pending PO approval**: nobody starts one until the PO approves it and it has an issue. Once approved, a requirement moves into the section of the document it belongs to, and its row is removed from this list. Some need new tables or columns, which are agreed with the database team first.
@@ -394,7 +425,6 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 | Driver PWA | Recipient absent: the driver records the attempt and the recipient is notified. After 2 attempts the parcel goes back to the warehouse. | should | Pending PO approval |
 | Driver PWA | Another person can receive the parcel if authorised, with their ID number typed or scanned. Without a signature the delivery is not closed. | should | Pending PO approval |
 | Driver PWA | Messages to the driver from the management web, not only cancellation alerts. | should | Pending PO approval |
-| Pickup points | A shop applies to become a pickup point through a public form (tax ID, name, address, opening hours, capacity) and administration approves or rejects it. | must | Pending PO approval |
 | Pickup points | Each point has a maximum capacity and opening hours. A parcel left more than 3 days at a point goes back to the warehouse. | must | Pending PO approval |
 | Pickup points | A screen for the shop: see only its own parcels, receive them by scanning the QR code and hand them over with ID number and signature. | should | Pending PO approval |
 | Returns | The customer requests the return with a reason (does not work, wrong item, broken, found it cheaper). The return shipping is paid before pickup; until then, the driver PWA and the pickup point cannot accept it. | must | Pending PO approval |
@@ -423,7 +453,9 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Order management panel | What does an "automated order management panel" mean for the client? |
 | Backups | Daily backups of the database: who runs them? |
 | Administrator permissions | Does the `admin` user pass every permission check, as the API does today for master data and documents, or does it get permissions only through roles, as [Security, permissions and audit](#security-permissions-and-audit) says? |
-| Customer login | Do customers log in (customer account area, PUB-03), or do they only follow their shipment with the tracking code? Until the PO decides, only employees and administrators log in. |
+| Customer login | Do customers log in (customer account area, PUB-03), or do they only follow their shipment with the tracking code? Until the PO decides, only employees and administrators log in. The marketplace needs customers to apply as collaborators and collaborators to log in, so it depends on this answer. |
+| Collaborator screens | What does each collaborator see: a seller panel for products, sales and payouts, the pickup point screen, the driver PWA for outside drivers? |
+| Seller payout threshold | What monthly sales volume moves a seller from a payout per sale to a monthly payout, and is it measured in sales or in euros? |
 | Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
 
 ## Deployment, environments and performance
