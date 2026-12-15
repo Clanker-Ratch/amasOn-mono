@@ -23,6 +23,13 @@ export const routes: Routes = [
     loadComponent: () => import('./driver/driver-home').then((m) => m.DriverHome),
   },
   {
+    // Public map of the pickup points (PUB-02): no account needed.
+    path: 'pickup-points',
+    title: 'Pickup points · amasOn',
+    loadComponent: () =>
+      import('./public/pickup-points/pickup-points-map').then((m) => m.PickupPointsMap),
+  },
+  {
     // Client preview (WEB-00): public sample pages.
     path: 'preview',
     loadChildren: () => import('./preview/preview.routes').then((m) => m.previewRoutes),
