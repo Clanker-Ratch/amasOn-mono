@@ -10,6 +10,12 @@ Closes #
 
 1.
 
+## Time spent
+
+<!-- Required before merging. Worked minutes from picking up the issue until this PR is ready for review. Copy the same number to the "Actual (min)" field of the issue on the board. -->
+
+Time spent: min
+
 ## Author checklist
 
 - [ ] I reviewed my own diff in *Files changed* before requesting review.

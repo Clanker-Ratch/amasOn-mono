@@ -28,8 +28,20 @@ git config --global user.email "the-email-of-your-github-account"
 4. **Commits**: small, following [Conventional Commits](https://www.conventionalcommits.org/): `feat(web): add favorites page`.
 5. **PR** against `dev`, never against `main`. Open it as a *Draft* if it is not ready yet. Fill in the template, include `Closes #N`, and move the card to `In review` when you request a review.
 6. **Review.** It needs 1 approval, green CI and every conversation resolved. The approval must come from a code owner (the `leads` team, see `.github/CODEOWNERS`), and GitHub requests it automatically.
-7. **Merge.** The author merges with *Squash and merge*. The PR title becomes the commit on `dev`, so it also follows Conventional Commits. The branch is deleted automatically and the card moves to `Done`.
+7. **Merge.** Before merging, the author fills in `Time spent` in the PR and copies it to the board (see [Time tracking](#time-tracking)). The author merges with *Squash and merge*. The PR title becomes the commit on `dev`, so it also follows Conventional Commits. The branch is deleted automatically and the card moves to `Done`.
 8. **Release to `main`.** At the end of each sprint, after the sprint review, a PR from `dev` to `main` takes the sprint's work to `main`. It follows the same review rules.
+
+## Time tracking
+
+We record how long each task really takes, to compare it with the estimate and calibrate story points at the end of each sprint.
+
+- **What to count:** minutes actually worked on the issue, from when you pick it up until the PR is ready for review. Breaks and waiting for review do not count. Review fixes after that are not added.
+- **Where:** the `Time spent: X min` line of the PR template, and the `Actual (min)` field of the issue on the [board](https://github.com/orgs/Clanker-Ratch/projects/1). Fill in both before merging.
+- **Board fields:**
+  - `Story points`: the size agreed in planning.
+  - `Estimate (min)`: `Story points` x 5. The factor comes from one finished issue (#33) and is reviewed at each sprint retrospective with the real data.
+  - `Actual (min)`: the real time, the same number as `Time spent` in the PR.
+- An honest rough number is better than none. Nobody is judged by it: it is only used to plan better.
 
 ## Working with AI
 
