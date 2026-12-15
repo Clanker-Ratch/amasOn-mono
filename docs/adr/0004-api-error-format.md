@@ -1,6 +1,6 @@
 # 0004. API error format
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
 - **Issue:** #17
 
@@ -16,11 +16,13 @@ Every REST error is a JSON object with two fields in English: `code`, a stable u
 |---|---|---|
 | `InvalidRequest` (bad JSON, unknown field, bad path or query parameter) | 400 | `INVALID_REQUEST` |
 | `Unauthenticated` | 401 | `UNAUTHENTICATED` |
+| `Forbidden` (the caller lacks the permission the route requires) | 403 | `PERMISSION_DENIED` |
 | `NotFound` (also when the caller may not see the resource) | 404 | `NOT_FOUND` |
+| `Conflict` (the request clashes with the current state; the module chooses the code) | 409 | chosen by the module |
 | `Unprocessable` (breaks a business rule; the module chooses the code) | 422 | chosen by the module |
 | `Internal` (the detail is logged, never returned) | 500 | `INTERNAL_ERROR` |
 
-Variants for 403 and 409 are added by the first issue that needs them (USR-02 and COM-03).
+The 403 and 409 variants were added by the first issues that needed them (USR-02 and COM-03).
 
 ## Alternatives considered
 
@@ -31,5 +33,5 @@ Variants for 403 and 409 are added by the first issue that needs them (USR-02 an
 ## Consequences
 
 - Clients handle errors in one way and switch on `code`.
-- The specification must be updated to the English keys.
+- The specification uses the same English keys.
 - Every new module returns `AppError` and documents the `code` values it adds.

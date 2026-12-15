@@ -102,7 +102,7 @@ if ($WebOnly) {
     Write-Host 'API and simulator skipped (-WebOnly).' -ForegroundColor Yellow
 } elseif (-not (Test-Path (Join-Path $root '.env'))) {
     Write-Host 'API and simulator skipped: there is no .env at the repository root.' -ForegroundColor Yellow
-    Write-Host '  Copy .env.example to .env and ask the database team for DATABASE_URL (see README.md).'
+    Write-Host '  Copy .env.example to .env and ask the database team for DATABASE_URL (see docs/development.md).'
 } elseif (-not (Install-Tool 'cargo' 'Rustlang.Rustup' 'Rust')) {
     Write-Host 'API and simulator skipped: Rust (cargo) is not installed.' -ForegroundColor Yellow
 } else {

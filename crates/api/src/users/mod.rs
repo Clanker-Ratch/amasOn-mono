@@ -1,7 +1,3 @@
-use argon2::{
-    Argon2, PasswordHasher,
-    password_hash::{SaltString, rand_core::OsRng},
-};
 use axum::{
     Json, Router,
     extract::{Path, State, rejection::JsonRejection},
@@ -11,7 +7,12 @@ use axum::{
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
-use crate::{AppState, auth::EmployeeAccess, error::AppError};
+use crate::{
+    AppState,
+    auth::EmployeeAccess,
+    credentials::{acceptable_new_password, hash_password},
+    error::AppError,
+};
 
 mod repo;
 use repo::{Manager, Role, User};
@@ -145,23 +146,19 @@ async fn create_user(
         active: true,
     };
     validate(&user)?;
-    if input.password.is_empty() || input.password.len() > 1024 {
-        return Err(AppError::InvalidRequest("Invalid password length".into()));
+    if !acceptable_new_password(&input.password) {
+        return Err(AppError::InvalidRequest(
+            "The password needs at least 10 characters".into(),
+        ));
     }
 
     let mut tx = state.database.begin().await.map_err(repo::db_error)?;
     let actor = Manager::lock(&mut tx, caller.user_id).await?;
     actor.check_target(&user)?;
     repo::check_department(&mut tx, user.department_id).await?;
-    let hash = tokio::task::spawn_blocking(move || {
-        let salt = SaltString::generate(OsRng);
-        Argon2::default()
-            .hash_password(input.password.as_bytes(), &salt)
-            .map(|hash| hash.to_string())
-    })
-    .await
-    .map_err(|_| AppError::Internal("Password hashing task failed".into()))?
-    .map_err(|_| AppError::Internal("Password hashing failed".into()))?;
+    let hash = hash_password(input.password)
+        .await
+        .map_err(|_| AppError::Internal("Password hashing failed".into()))?;
 
     user.id = repo::insert_user(&mut tx, &user, &hash).await?;
     crate::audit::record(
