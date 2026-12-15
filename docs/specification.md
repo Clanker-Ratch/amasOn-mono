@@ -304,9 +304,13 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | Code | Allows | Where it is checked |
 |---|---|---|
 | `customers.manage` | Create, edit and deactivate customers | `/customers` |
+| `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
+| `routes.drive` | See the return pickups of the driver's own route | `GET /driver/returns` |
 | `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments | `/shipments` |
+A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service.
+
 | `tracking.view` | See the live map | `/ws/tracking` |
 | `tracking.positions.send` | Send vehicle positions | `/ws/positions` |
 
