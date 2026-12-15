@@ -17,6 +17,25 @@ export abstract class AuthService {
   hasPermission(permission: string): boolean {
     return this.user()?.permissions.includes(permission) ?? false;
   }
+
+  /** Whether the logged-in employee meets the rule. The API checks it again. */
+  allows(access: Access): boolean {
+    const user = this.user();
+    if (!user || (access.departmentHead && !user.is_department_head)) return false;
+    return !access.permission || user.permissions.includes(access.permission);
+  }
+}
+
+/**
+ * Who may open a page, following the permission catalogue in the
+ * specification. An empty rule means any logged-in employee: internal mail
+ * and documents have no code, documents use the folder permissions instead.
+ */
+export interface Access {
+  /** A code from the catalogue, such as `tracking.view`. */
+  readonly permission?: string;
+  /** Only heads of department, as for the audit log. */
+  readonly departmentHead?: boolean;
 }
 
 export class InvalidCredentialsError extends Error {

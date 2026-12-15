@@ -1,10 +1,12 @@
 /**
- * The logged-in employee, in the shape `GET /api/v1/auth/me` will return
- * (agreed in a comment on #14).
+ * The logged-in employee, as `GET /api/v1/auth/me` returns it (see "Sessions
+ * and tokens" in the specification). Only the fields the web uses.
  */
 export interface SessionUser {
   readonly email: string;
-  readonly department: string;
-  /** Permission codes such as `mail.read`. */
+  /** Department name; null for an administrator without one. */
+  readonly department: string | null;
+  readonly is_department_head: boolean;
+  /** Codes from the permission catalogue, such as `tracking.view`. */
   readonly permissions: readonly string[];
 }

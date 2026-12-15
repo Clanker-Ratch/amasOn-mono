@@ -1,5 +1,6 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { errorMessage } from '../../../api/api-error';
 import { AuthService } from '../../../auth/auth.service';
 import { REVIEW_CONTACTS_PERMISSION } from '../trusted-contacts.service';
 import { formatSentAt, MailService, MessageSummary } from '../mail.service';
@@ -27,7 +28,7 @@ export class Inbox {
   constructor() {
     this.mail.inbox().then(
       (messages) => this.messages.set(messages),
-      () => this.error.set('Could not load your messages. Try again.'),
+      (error) => this.error.set(errorMessage(error, 'Could not load your messages. Try again.')),
     );
   }
 }

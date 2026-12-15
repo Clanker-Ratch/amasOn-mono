@@ -106,7 +106,7 @@ export class ShipmentNotFoundError extends Error {
 }
 
 /** Permission to register shipments. */
-export const CREATE_SHIPMENTS_PERMISSION = 'shipments.create';
+export const CREATE_SHIPMENTS_PERMISSION = 'shipments.manage';
 
 /**
  * The cheapest rate of the type that takes the weight and the size, or

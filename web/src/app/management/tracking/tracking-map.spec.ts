@@ -32,7 +32,12 @@ describe('TrackingMap', () => {
   beforeEach(() => {
     vi.stubGlobal('WebSocket', FakeSocket);
     TestBed.configureTestingModule({
-      providers: [{ provide: TRACKING_CONFIG, useValue: { url: 'ws://test', token: 'dev' } }],
+      providers: [
+        {
+          provide: TRACKING_CONFIG,
+          useValue: { url: 'ws://test', token: () => 'dev', renew: async () => false },
+        },
+      ],
     });
   });
 

@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { permissionGuard } from '../auth/auth.guards';
+import { accessGuard } from '../auth/auth.guards';
 import { ManagementLayout } from './management-layout';
 import { SECTIONS } from './sections';
 
@@ -18,7 +18,7 @@ export const managementRoutes: Routes = [
         path: section.path,
         title: `${section.label} · amasOn`,
         data: { label: section.label },
-        canActivate: [permissionGuard(section.permission)],
+        canActivate: [accessGuard(section.access)],
         loadComponent: section.loadComponent,
         loadChildren: section.loadChildren,
       })),

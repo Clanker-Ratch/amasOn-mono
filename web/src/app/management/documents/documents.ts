@@ -9,6 +9,7 @@ import {
   formatSize,
 } from './documents.service';
 import { formatSentAt } from '../mail/mail.service';
+import { ApiError, errorMessage } from '../../api/api-error';
 
 /**
  * The document manager (WEB-04): the folder tree on the left, the documents of
@@ -44,7 +45,7 @@ export class Documents {
   constructor() {
     this.service.folders().then(
       (folders) => this.folders.set(folders),
-      () => this.error.set('Could not load the folders. Try again.'),
+      (error) => this.error.set(errorMessage(error, 'Could not load the folders. Try again.')),
     );
     effect(() => {
       const folder = this.current();
@@ -86,8 +87,8 @@ export class Documents {
       });
       link.click();
       URL.revokeObjectURL(url);
-    } catch {
-      this.error.set(`Could not download ${document.name}. Try again.`);
+    } catch (error) {
+      this.error.set(errorMessage(error, `Could not download ${document.name}. Try again.`));
     }
   }
 
@@ -101,8 +102,8 @@ export class Documents {
     for (const file of files) {
       try {
         await this.service.upload(folder.id, file);
-      } catch {
-        failed.push(file.name);
+      } catch (error) {
+        failed.push(error instanceof ApiError ? `${file.name} (${error.message})` : file.name);
       }
     }
     this.uploading.set(false);
@@ -115,8 +116,8 @@ export class Documents {
   private async loadDocuments(folderId: number): Promise<void> {
     try {
       this.documents.set(await this.service.documents(folderId));
-    } catch {
-      this.error.set('Could not load the documents. Try again.');
+    } catch (error) {
+      this.error.set(errorMessage(error, 'Could not load the documents. Try again.'));
     }
   }
 }

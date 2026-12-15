@@ -8,6 +8,7 @@ import {
   RecipientNotApprovedError,
 } from '../mail.service';
 import { TrustedContact, TrustedContactsService } from '../trusted-contacts.service';
+import { errorMessage } from '../../../api/api-error';
 
 /**
  * Writes to customers and suppliers outside the company (WEB-03). Only
@@ -99,7 +100,7 @@ export class ExternalCompose {
       if (error instanceof RecipientNotApprovedError) {
         this.refused.set(error.recipients);
       } else {
-        this.error.set('Could not send the email. Try again.');
+        this.error.set(errorMessage(error, 'Could not send the email. Try again.'));
       }
     } finally {
       this.busy.set(false);

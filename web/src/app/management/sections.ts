@@ -1,12 +1,13 @@
 import { Type } from '@angular/core';
 import { Routes } from '@angular/router';
+import { Access } from '../auth/auth.service';
 
 /** One section of the management web: a menu entry and its page. */
 export interface Section {
   readonly path: string;
   readonly label: string;
-  /** Permission code the user needs to see and open it. */
-  readonly permission: string;
+  /** Who sees and opens it, with the codes of the permission catalogue. */
+  readonly access: Access;
   /** A one-page section. */
   readonly loadComponent?: () => Promise<Type<unknown>>;
   /** A section with several pages. */
@@ -25,38 +26,43 @@ export const SECTIONS: readonly Section[] = [
   {
     path: 'mail',
     label: 'Mail',
-    permission: 'mail.read',
+    access: {},
     loadChildren: () => import('./mail/mail.routes').then((m) => m.mailRoutes),
   },
   {
     path: 'tracking',
     label: 'Live map',
-    permission: 'tracking.view',
+    access: { permission: 'tracking.view' },
     loadComponent: () => import('./tracking/tracking-map').then((m) => m.TrackingMap),
   },
   {
     path: 'shipments',
     label: 'Shipments',
-    permission: 'shipments.view',
+    access: { permission: 'shipments.manage' },
     loadChildren: () => import('./shipments/shipments.routes').then((m) => m.shipmentRoutes),
   },
   {
     path: 'documents',
     label: 'Documents',
-    permission: 'documents.view',
+    access: {},
     loadComponent: () => import('./documents/documents').then((m) => m.Documents),
   },
   {
     path: 'master-data',
     label: 'Customers and suppliers',
-    permission: 'master-data.view',
+    access: { permission: 'customers.manage' },
     loadComponent: placeholder,
   },
-  { path: 'fleet', label: 'Fleet', permission: 'fleet.view', loadComponent: placeholder },
+  {
+    path: 'fleet',
+    label: 'Fleet',
+    access: { permission: 'fleet.manage' },
+    loadComponent: placeholder,
+  },
   {
     path: 'audit-log',
     label: 'Audit log',
-    permission: 'audit-log.view',
+    access: { departmentHead: true },
     loadComponent: placeholder,
   },
 ];
