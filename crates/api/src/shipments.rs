@@ -22,6 +22,7 @@ use crate::{
     error::AppError,
 };
 
+mod returns;
 mod status;
 
 const MANAGE: &str = "shipments.manage";
@@ -31,6 +32,7 @@ const SUMMARY_FIELDS: &str = "'id',s.id,'tracking_code',s.tracking_code,
     'customer',JSON_OBJECT('id',c.id,'name',c.name),'recipient_name',s.recipient_name,
     'recipient_city',s.recipient_city,'status',s.status,'created_at',s.created_at";
 const DETAIL_FIELDS: &str = "'qr_code',s.qr_code,'type',r.type,'amount_cents',s.amount_cents,
+    'original_shipment_id',s.original_shipment_id,
     'sender_name',s.sender_name,'sender_address',s.sender_address,'recipient_email',s.recipient_email,
     'recipient_phone',s.recipient_phone,'recipient_address',s.recipient_address,
     'recipient_postal_code',s.recipient_postal_code,'weight_grams',s.weight_g,'length_cm',s.length_cm,
@@ -57,6 +59,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/shipments", get(list).post(create))
         .route("/api/v1/shipments/{id}", get(get_one))
         .merge(status::routes())
+        .merge(returns::routes())
         .route("/api/v1/shipments/{id}/label", get(label))
 }
 
@@ -301,6 +304,16 @@ async fn create(
     if customer.is_none() {
         return Err(AppError::NotFound("Customer"));
     }
+    register(&state, &caller, tx, &input, None).await
+}
+
+async fn register(
+    state: &AppState,
+    caller: &CurrentUser,
+    mut tx: Tx<'_>,
+    input: &NewShipment,
+    original_id: Option<i32>,
+) -> Result<(StatusCode, Json<Value>), AppError> {
     let rows = sqlx::query_as::<_, RateRow>(&format!(
         "SELECT {RATE_COLUMNS} FROM DEV_rate WHERE active=1 AND type=? ORDER BY price_cents,id"
     ))
@@ -311,13 +324,13 @@ async fn create(
     let rate = rows
         .into_iter()
         .map(Rate::from)
-        .find(|rate| rate.accepts(&input))
+        .find(|rate| rate.accepts(input))
         .ok_or(AppError::Unprocessable {
             code: "NO_APPLICABLE_RATE",
             message: "No active rate fits this shipment".into(),
         })?;
 
-    let (id, tracking_code) = insert(&mut tx, caller.id, &input, &rate).await?;
+    let (id, tracking_code) = insert(&mut tx, caller.id, input, &rate, original_id).await?;
     sqlx::query(
         "INSERT INTO DEV_shipment_status_history (shipment_id,status,user_id,changed_at)
                  VALUES (?,'registered',?,UTC_TIMESTAMP())",
@@ -329,7 +342,7 @@ async fn create(
     .map_err(database_error)?;
     let shipment = details(&mut tx, id).await?;
     audit::record(&mut tx, caller.id, "create", "shipment", id, None,
-        Some(json!({"tracking_code":tracking_code,"customer_id":input.customer_id,"rate_id":rate.id,"status":"registered","amount_cents":rate.price_cents}))).await?;
+        Some(json!({"tracking_code":tracking_code,"customer_id":input.customer_id,"rate_id":rate.id,"status":"registered","amount_cents":rate.price_cents,"original_shipment_id":original_id}))).await?;
     tx.commit().await.map_err(database_error)?;
     state.events.publish(
         Some(&caller.email),
@@ -346,6 +359,7 @@ async fn insert(
     actor: i32,
     input: &NewShipment,
     rate: &Rate,
+    original_id: Option<i32>,
 ) -> Result<(i32, String), AppError> {
     for _ in 0..3 {
         let random = Uuid::new_v4().simple().to_string();
@@ -353,12 +367,14 @@ async fn insert(
         let result = sqlx::query("INSERT INTO DEV_shipment
           (tracking_code,qr_code,customer_id,rate_id,sender_name,sender_address,recipient_name,recipient_phone,recipient_email,
            recipient_address,recipient_postal_code,recipient_city,weight_g,length_cm,width_cm,height_cm,amount_cents,status,
-           created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'registered',?,UTC_TIMESTAMP(),UTC_TIMESTAMP())")
+           original_shipment_id,is_return,created_by,created_at,updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'registered',?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())")
             .bind(&code).bind(&code).bind(input.customer_id).bind(rate.id)
             .bind(input.sender_name.trim()).bind(input.sender_address.trim()).bind(input.recipient_name.trim())
             .bind(&input.recipient_phone).bind(&input.recipient_email).bind(input.recipient_address.trim())
             .bind(&input.recipient_postal_code).bind(input.recipient_city.trim()).bind(input.weight_grams)
-            .bind(input.length_cm).bind(input.width_cm).bind(input.height_cm).bind(rate.price_cents).bind(actor)
+            .bind(input.length_cm).bind(input.width_cm).bind(input.height_cm).bind(rate.price_cents)
+            .bind(original_id).bind(original_id.is_some()).bind(actor)
             .execute(&mut **tx).await;
         match result {
             Ok(result) => {
