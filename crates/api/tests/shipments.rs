@@ -24,7 +24,10 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(database, "amason_shipments_test");
     sqlx::raw_sql(
         "CREATE TABLE DEV_app_user (id INT PRIMARY KEY,email VARCHAR(150),active TINYINT(1),type VARCHAR(20),department_id INT);
-         INSERT INTO DEV_app_user VALUES (1,'logistics@amason.test',1,'employee',10),(2,'accounting@amason.test',1,'employee',20);
+         INSERT INTO DEV_app_user VALUES (1,'logistics@amason.test',1,'employee',10),(2,'accounting@amason.test',1,'employee',20),
+           (3,'sales@amason.test',1,'employee',30);
+         CREATE TABLE DEV_department (id INT PRIMARY KEY,name VARCHAR(50));
+         INSERT INTO DEV_department VALUES (10,'Logística'),(20,'Contabilidad'),(30,'Comercial');
          CREATE TABLE DEV_role (id INT PRIMARY KEY,department_id INT);
          INSERT INTO DEV_role VALUES (1,10),(2,20);
          CREATE TABLE DEV_user_role (user_id INT,role_id INT,PRIMARY KEY(user_id,role_id));
@@ -137,6 +140,75 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
             .await
             .unwrap();
     assert_eq!(count, 2);
+
+    let status_path = format!("{shipments}/{id}/status");
+    let (status, error) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"delivered"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "INVALID_SHIPMENT_TRANSITION");
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            Some(2),
+            "PATCH",
+            &status_path,
+            Some(json!({"status":"paid"}))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, changed) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"paid","latitude":36.72,"longitude":-4.42,"comment":"Paid"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["history"][1]["location"], "36.720000, -4.420000");
+    assert_eq!(changed["history"][1]["changed_by"], "logistics@amason.test");
+    assert_eq!(changed["history"][1]["comment"], "Paid");
+    let (_, same) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"paid"})),
+    )
+    .await;
+    assert_eq!(same["history"].as_array().unwrap().len(), 2);
+    let item = format!("{shipments}/{id}");
+    let (status, summary) = call(&api, &state, Some(2), "GET", &item, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(summary, json!({"id":id,"delivered":false}));
+    assert_eq!(
+        call(&api, &state, Some(3), "GET", &item, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, cancelled) = call(
+        &api,
+        &state,
+        Some(1),
+        "POST",
+        &format!("{item}/cancel"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(cancelled["history"].as_array().unwrap().len(), 3);
 }
 
 async fn call(
