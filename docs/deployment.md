@@ -12,7 +12,7 @@ your computer is in [development.md](development.md).
 
 The `infra/` folder holds:
 
-- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh`), shipped as the `deploy` image. `dev.env` and `prod.env` hold the settings of each environment that are not secret, such as `DB_TABLE_PREFIX`.
+- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh` for Oracle and `update-gcp.sh` for Google Cloud, the FTP server in `ftp/`), shipped as the `deploy` image. The same image runs the FTP server. `dev.env` and `prod.env` hold the settings of each environment that are not secret, such as `DB_TABLE_PREFIX`.
 - `gcp/`: the `dev` VM on Google Cloud.
 - `terraform/`: network, VMs, buckets and vault on Oracle Cloud.
 
@@ -40,6 +40,7 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 | `jwt-secret` | At least 32 random bytes, for example from `[Convert]::ToBase64String((1..48 \| % { Get-Random -Max 256 }))` in PowerShell |
 | `duckdns-token` | DuckDNS account token. Without it, the VM serves `<ip-with-dashes>.sslip.io` |
 | `simulator-token` | Optional: the fleet simulator only runs when it has a value |
+| `ftp-password` | Optional: password of the FTP account `amason`. With a value, the FTP server runs and the API stores documents on it; without one, they stay on the local volume |
 
 A simulator token is issued on the VM with
 `sudo docker compose -f docker-compose.prod.yml run --rm api --issue-simulator-token <USER_ID>`
@@ -62,8 +63,8 @@ use it. Changes to the structure keep using the previous account.
 
 ## dev on Google Cloud
 
-The VM runs Ubuntu 24.04 with a 30 GB disk and a static IP. Ports 80/443 TCP
-and 443 UDP are open; SSH only goes through Google's IAP tunnel. The Terraform
+The VM runs Ubuntu 24.04 with a 30 GB disk and a static IP. Ports 80/443 TCP,
+443 UDP and the FTP ports (21 and 30000-30009 TCP) are open; SSH only goes through Google's IAP tunnel. The Terraform
 state is in the bucket `<project>-tfstate`.
 
 ### One-time setup (Cloud Shell)
@@ -94,6 +95,26 @@ new one within 2 minutes. At the end it prints `GCP_PROJECT_ID` and
 gcloud compute ssh amason-dev --zone europe-southwest1-a --tunnel-through-iap
 journalctl -u amason-update -n 50
 ```
+
+## Document FTP server
+
+When the environment has the `ftp-password` secret, `update.sh` starts the
+`ftp` service (vsftpd) and points the API at it (`DOCUMENT_STORAGE_BACKEND=ftp`).
+It serves the `documents` volume, so the files the API kept on local disk stay
+available.
+
+- **Explicit FTPS only.** It reuses the Let's Encrypt certificate that Caddy
+  keeps for the environment's hostname and restarts by itself when Caddy
+  renews it. The API connects to the container `ftp` and checks the
+  certificate against that hostname (`DOCUMENT_FTP_TLS_NAME`), so no private
+  CA is needed. Plain FTP needs `FTP_TLS=false` in the VM's `.env` and
+  `DOCUMENT_FTP_TLS=false` in `api.env`, and is not used in any environment.
+- **Ports.** 21 for control and 30000-30009 for passive data, published by
+  Compose and opened by Terraform. Outside clients are sent to the VM's public IP.
+- **Connect with FileZilla.** Host `amason-dev.duckdns.org`, port 21, protocol
+  *FTP*, encryption *Require explicit FTP over TLS*, user `amason`, the password
+  of the secret. Files have UUID names: download them through the API, which
+  checks permissions.
 
 ## prod on Oracle Cloud
 

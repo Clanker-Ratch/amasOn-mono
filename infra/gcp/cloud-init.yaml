@@ -15,13 +15,8 @@ write_files:
       AMASON_ENV=${environment}
       IMAGE_PREFIX=${image_prefix}
       DUCKDNS_SUBDOMAIN=${duckdns_subdomain}
-  - path: /usr/local/lib/amason/update.sh
-    permissions: "0755"
-    content: |
-      ${indent(6, update_script)}
-  # Bootstrap: the Compose file and the Caddyfile come from the "deploy"
-  # image, so they follow the dev tag without recreating the VM. Its
-  # update.sh is the Oracle one, so the GCP variant above runs instead.
+  # Bootstrap: the Compose file, the Caddyfile and update-gcp.sh come from
+  # the "deploy" image, so they follow the dev tag without recreating the VM.
   - path: /usr/local/bin/amason-update
     permissions: "0755"
     content: |
@@ -33,7 +28,7 @@ write_files:
       id=$(docker create "$bundle")
       trap 'docker rm "$id" > /dev/null' EXIT
       docker cp "$id:/deploy/." /opt/amason/
-      bash /usr/local/lib/amason/update.sh
+      bash /opt/amason/update-gcp.sh
   - path: /etc/systemd/system/amason-update.service
     content: |
       [Unit]
