@@ -10,10 +10,10 @@ use domain::events::DomainEvent;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ShipmentStatus, database_error, details, require_management};
+use super::{ManageShipments, ShipmentStatus, current_user, database_error, details};
 use crate::{
     AppState, audit,
-    auth::{CurrentUser, EmployeeAccess},
+    auth::{EmployeeAccess, RequirePermission},
     error::AppError,
 };
 
@@ -53,25 +53,27 @@ impl ShipmentStatus {
 
 async fn update(
     State(state): State<AppState>,
-    caller: CurrentUser,
+    access: RequirePermission<ManageShipments>,
     path: Result<Path<i32>, PathRejection>,
     body: Result<Json<StatusUpdate>, JsonRejection>,
 ) -> Result<Json<Value>, AppError> {
     let Path(id) = path?;
     let Json(update) =
         body.map_err(|_| AppError::InvalidRequest("Invalid shipment status request".into()))?;
-    change(&state, &caller, id, update).await.map(Json)
+    change(&state, access.employee.user_id, id, update)
+        .await
+        .map(Json)
 }
 
 async fn cancel(
     State(state): State<AppState>,
-    caller: CurrentUser,
+    access: RequirePermission<ManageShipments>,
     path: Result<Path<i32>, PathRejection>,
 ) -> Result<Json<Value>, AppError> {
     let Path(id) = path?;
     change(
         &state,
-        &caller,
+        access.employee.user_id,
         id,
         StatusUpdate {
             status: ShipmentStatus::Cancelled,
@@ -86,11 +88,10 @@ async fn cancel(
 
 async fn change(
     state: &AppState,
-    caller: &CurrentUser,
+    actor_id: i32,
     id: i32,
     update: StatusUpdate,
 ) -> Result<Value, AppError> {
-    require_management(state, &EmployeeAccess { user_id: caller.id }).await?;
     let valid_coordinates = match (update.latitude, update.longitude) {
         (None, None) => true,
         (Some(lat), Some(lon)) => (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon),
@@ -107,13 +108,17 @@ async fn change(
         ));
     }
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    let raw: String =
-        sqlx::query_scalar("SELECT CAST(status AS CHAR) FROM DEV_shipment WHERE id=? FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(database_error)?
-            .ok_or(AppError::NotFound("Shipment"))?;
+    let caller = current_user(&mut tx, actor_id).await?;
+    // The shipment row serializes all writers before they choose the next sequence.
+    let _: i32 = sqlx::query_scalar("SELECT id FROM DEV_shipment WHERE id=? FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(database_error)?
+        .ok_or(AppError::NotFound("Shipment"))?;
+    let (sequence, raw): (i32,String) = sqlx::query_as("SELECT sequence,CAST(status AS CHAR)
+        FROM DEV_shipment_status_history WHERE shipment_id=? ORDER BY sequence DESC LIMIT 1 FOR UPDATE")
+        .bind(id).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment history"))?;
     let previous: ShipmentStatus = serde_json::from_value(Value::String(raw))
         .map_err(|_| AppError::Internal("Invalid stored shipment status".into()))?;
     if previous == update.status {
@@ -127,15 +132,17 @@ async fn change(
             message: "Shipment cannot move to this status",
         });
     }
-    sqlx::query("UPDATE DEV_shipment SET status=?,updated_at=UTC_TIMESTAMP() WHERE id=?")
-        .bind(update.status.value())
+    let next_sequence = sequence.checked_add(1).ok_or(AppError::Internal(
+        "Shipment history sequence exhausted".into(),
+    ))?;
+    sqlx::query("UPDATE DEV_shipment SET updated_at=UTC_TIMESTAMP() WHERE id=?")
         .bind(id)
         .execute(&mut *tx)
         .await
         .map_err(database_error)?;
-    sqlx::query("INSERT INTO DEV_shipment_status_history (shipment_id,status,user_id,latitude,longitude,comment,changed_at)
-        VALUES (?,?,?,?,?,?,UTC_TIMESTAMP())")
-        .bind(id).bind(update.status.value()).bind(caller.id).bind(update.latitude).bind(update.longitude).bind(&update.comment)
+    sqlx::query("INSERT INTO DEV_shipment_status_history (shipment_id,sequence,status,user_id,latitude,longitude,comment,changed_at)
+        VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP())")
+        .bind(id).bind(next_sequence).bind(update.status.value()).bind(caller.id).bind(update.latitude).bind(update.longitude).bind(&update.comment)
         .execute(&mut *tx).await.map_err(database_error)?;
     audit::record(
         &mut tx,
@@ -190,7 +197,7 @@ pub(super) async fn accounting_summary(
         return Err(AppError::Forbidden);
     }
     let delivered: bool =
-        sqlx::query_scalar("SELECT status='delivered' FROM DEV_shipment WHERE id=?")
+        sqlx::query_scalar("SELECT COALESCE(status='delivered',0) FROM DEV_v_shipment WHERE id=?")
             .bind(id)
             .fetch_optional(&state.database)
             .await

@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{Row, mysql::MySqlRow};
 
-use super::{NewShipment, ShipmentType, database_error, register, require_management};
+use super::{ManageShipments, NewShipment, ShipmentType, current_user, database_error, register};
 use crate::{
     AppState,
-    auth::{CurrentUser, EmployeeAccess},
+    auth::{EmployeeAccess, RequirePermission},
     error::AppError,
 };
 
@@ -38,25 +38,29 @@ struct NewReturn {
 
 async fn create(
     State(state): State<AppState>,
-    caller: CurrentUser,
+    access: RequirePermission<ManageShipments>,
     path: Result<Path<i32>, PathRejection>,
     payload: Result<Json<NewReturn>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), AppError> {
-    require_management(&state, &EmployeeAccess { user_id: caller.id }).await?;
     let Path(original_id) = path?;
     let Json(input) =
         payload.map_err(|_| AppError::InvalidRequest("Invalid return request".into()))?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
+    let caller = current_user(&mut tx, access.employee.user_id).await?;
     let original = sqlx::query("SELECT s.customer_id,s.sender_name,s.sender_address,s.recipient_name,s.recipient_address,
-        s.weight_g,s.length_cm,s.width_cm,s.height_cm,s.is_return,s.status='delivered' AS delivered,CAST(r.type AS CHAR) AS parcel_type
+        s.weight_g,s.length_cm,s.width_cm,s.height_cm,s.is_return,CAST(r.type AS CHAR) AS parcel_type
         FROM DEV_shipment s JOIN DEV_rate r ON r.id=s.rate_id WHERE s.id=? FOR UPDATE")
         .bind(original_id).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment"))?;
+    let delivered: bool =
+        sqlx::query_scalar("SELECT COALESCE(status='delivered',0) FROM DEV_v_shipment WHERE id=?")
+            .bind(original_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(database_error)?;
     if original
         .try_get::<bool, _>("is_return")
         .map_err(database_error)?
-        || !original
-            .try_get::<bool, _>("delivered")
-            .map_err(database_error)?
+        || !delivered
     {
         return Err(AppError::Conflict {
             code: "SHIPMENT_NOT_RETURNABLE",
@@ -64,8 +68,8 @@ async fn create(
         });
     }
     let active_return: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM DEV_shipment
-        WHERE original_shipment_id=? AND is_return=1 AND status<>'cancelled')",
+        "SELECT EXISTS(SELECT 1 FROM DEV_v_shipment
+        WHERE original_shipment_id=? AND is_return=1 AND COALESCE(status,'registered')<>'cancelled')",
     )
     .bind(original_id)
     .fetch_one(&mut *tx)
@@ -130,7 +134,7 @@ async fn waiting_pickups(
          FROM DEV_route_stop stop JOIN DEV_route route ON route.id=stop.route_id
          JOIN DEV_vehicle_assignment assignment ON assignment.id=route.assignment_id
          JOIN DEV_driver driver ON driver.id=assignment.driver_id
-         JOIN DEV_shipment returned ON returned.id=stop.shipment_id
+         JOIN DEV_v_shipment returned ON returned.id=stop.shipment_id
          JOIN DEV_shipment original ON original.id=returned.original_shipment_id
          WHERE driver.user_id=? AND route.status IN ('confirmed','in_progress')
            AND stop.type='pickup' AND stop.status='pending' AND returned.is_return=1
