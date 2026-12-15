@@ -24,13 +24,20 @@ describe('ManagementLayout', () => {
   it('shows only the sections of the user permissions', async () => {
     const { element } = await render('accounting@amason.com');
 
-    expect(menu(element)).toEqual(['Home', 'Mail', 'Shipments', 'Documents']);
+    // Mail and documents are open to every employee (permission catalogue).
+    expect(menu(element)).toEqual(['Home', 'Mail', 'Documents']);
   });
 
   it('shows more sections to a user with more permissions', async () => {
     const { element } = await render('logistics@amason.com');
 
     expect(menu(element)).toEqual(['Home', 'Mail', 'Live map', 'Shipments', 'Documents', 'Fleet']);
+  });
+
+  it('shows the audit log only to a head of department', async () => {
+    const { element } = await render('administration@amason.com');
+
+    expect(menu(element)).toContain('Audit log');
   });
 
   it('logs out and goes to the login page', async () => {

@@ -1,5 +1,6 @@
 import { Component, OnInit, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { errorMessage } from '../../../api/api-error';
 import { formatSentAt, MailService, Message, MessageNotFoundError } from '../mail.service';
 
 @Component({
@@ -31,7 +32,7 @@ export class MessageView implements OnInit {
       this.error.set(
         error instanceof MessageNotFoundError
           ? error.message
-          : 'Could not open the message. Try again.',
+          : errorMessage(error, 'Could not open the message. Try again.'),
       );
     }
   }

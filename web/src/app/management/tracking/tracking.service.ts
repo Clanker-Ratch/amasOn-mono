@@ -1,4 +1,5 @@
 import { DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { ApiSession } from '../../auth/api-session';
 
 /** A vehicle position as `/ws/tracking` sends it (ADR 0003). */
 export interface VehiclePosition {
@@ -15,7 +16,10 @@ export type TrackingStatus = 'connecting' | 'connected' | 'reconnecting' | 'unau
 
 export interface TrackingConfig {
   readonly url: string;
-  readonly token: string;
+  /** The user's access token, read at each connection because it changes. */
+  readonly token: () => string | null;
+  /** Gets a new access token; false when the session is over. */
+  readonly renew: () => Promise<boolean>;
 }
 
 /**
@@ -23,12 +27,14 @@ export interface TrackingConfig {
  * Angular dev server proxies `/ws` to the API (see `proxy.conf.json`).
  */
 export const TRACKING_CONFIG = new InjectionToken<TrackingConfig>('TRACKING_CONFIG', {
-  factory: () => ({
-    url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/tracking`,
-    // TODO(#14): send the user's JWT once the login API exists. Until then
-    // the API accepts the shared development token, `change-me` in .env.example.
-    token: 'change-me',
-  }),
+  factory: () => {
+    const session = inject(ApiSession);
+    return {
+      url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/tracking`,
+      token: () => session.accessToken(),
+      renew: () => session.refresh(),
+    };
+  },
 });
 
 /** Close code the API uses for a missing or wrong token (ADR 0003). */
@@ -49,6 +55,8 @@ export class TrackingService {
   private retryTimer?: ReturnType<typeof setTimeout>;
   private retryMs = FIRST_RETRY_MS;
   private stopped = false;
+  /** One new token per rejection, so a user without the permission is not retried forever. */
+  private renewed = false;
 
   /** Last known position of each vehicle. */
   readonly positions = this.latest.asReadonly();
@@ -63,21 +71,35 @@ export class TrackingService {
     const socket = new WebSocket(this.config.url);
     this.socket = socket;
     socket.onopen = () => {
-      socket.send(JSON.stringify({ token: this.config.token }));
+      socket.send(JSON.stringify({ token: this.config.token() }));
       this.state.set('connected');
       this.retryMs = FIRST_RETRY_MS;
     };
     socket.onmessage = (event) => {
       const position = parsePosition(event.data);
       if (position) {
+        // The token was accepted: a later rejection may renew it again.
+        this.renewed = false;
         this.latest.update((positions) => new Map(positions).set(position.vehicle, position));
       }
     };
     socket.onclose = (event) => {
       if (this.stopped) return;
-      // Retrying with the same token would be rejected again.
+      // The access token lasts 15 minutes and the map stays open all day: an
+      // expired token is renewed once. Retrying with the same one would be
+      // rejected again.
       if (event.code === POLICY_VIOLATION) {
-        this.state.set('unauthorized');
+        if (this.renewed) {
+          this.state.set('unauthorized');
+          return;
+        }
+        this.renewed = true;
+        this.state.set('reconnecting');
+        void this.config.renew().then((renewed) => {
+          if (this.stopped) return;
+          if (renewed) this.connect();
+          else this.state.set('unauthorized');
+        });
         return;
       }
       this.state.set('reconnecting');

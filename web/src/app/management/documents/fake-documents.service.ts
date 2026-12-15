@@ -157,7 +157,7 @@ export class FakeDocumentsService extends DocumentsService {
   private department(): string {
     const user = this.auth.user();
     if (!user) throw new Error('Not logged in.');
-    return user.department;
+    return user.department ?? '';
   }
 
   /** Like the API, a folder the user cannot view answers as if it did not exist. */
