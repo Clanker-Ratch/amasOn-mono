@@ -1,5 +1,6 @@
 //! Runs the tracking sockets on a real server, as the simulator and the panel use them.
 
+use std::env;
 use std::time::{Duration, Instant};
 
 use api::jwt::{Jwt, Purpose};
@@ -19,10 +20,51 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 /// Acceptance criterion of TRK-01.
 const MAX_DELAY: Duration = Duration::from_secs(2);
 
+/// Employees of the database-backed tests: one per permission, and one with none.
+const VIEWER: i32 = 1;
+const DRIVER: i32 = 2;
+const NO_PERMISSION: i32 = 3;
+
 async fn start_server() -> (String, AppState) {
+    // Short wait, so a check that reaches the missing database fails fast.
     let database = MySqlPoolOptions::new()
+        .acquire_timeout(Duration::from_secs(1))
         .connect_lazy("mysql://test:test@127.0.0.1:1/test")
         .unwrap();
+    serve(database).await
+}
+
+/// Starts the server on one connection that holds temporary tables, so these
+/// tests can share the CI database with others and leave nothing behind.
+async fn start_server_with_employees() -> (String, AppState) {
+    let url = env::var("AUTH_TEST_DATABASE_URL").expect("set the disposable test database URL");
+    let database = MySqlPoolOptions::new()
+        .max_connections(1)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .connect(&url)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "CREATE TEMPORARY TABLE DEV_app_user (
+           id INT PRIMARY KEY, type VARCHAR(20) NOT NULL, active TINYINT(1) NOT NULL, department_id INT);
+         CREATE TEMPORARY TABLE DEV_role (id INT PRIMARY KEY, department_id INT);
+         CREATE TEMPORARY TABLE DEV_user_role (user_id INT, role_id INT);
+         CREATE TEMPORARY TABLE DEV_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
+         CREATE TEMPORARY TABLE DEV_role_permission (role_id INT, permission_id INT);
+         INSERT INTO DEV_app_user VALUES (1, 'employee', 1, NULL), (2, 'employee', 1, NULL), (3, 'employee', 1, NULL);
+         INSERT INTO DEV_role VALUES (1, NULL), (2, NULL);
+         INSERT INTO DEV_user_role VALUES (1, 1), (2, 2);
+         INSERT INTO DEV_permission VALUES (1, 'tracking.view', NULL), (2, 'tracking.positions.send', NULL);
+         INSERT INTO DEV_role_permission VALUES (1, 1), (2, 2);",
+    )
+    .execute(&database)
+    .await
+    .unwrap();
+    serve(database).await
+}
+
+async fn serve(database: sqlx::MySqlPool) -> (String, AppState) {
     let state = AppState::new(Jwt::new(&[5; 32]).unwrap(), database);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("ws://{}", listener.local_addr().unwrap());
@@ -77,12 +119,14 @@ async fn send_position(socket: &mut Socket, position: &VehiclePosition) {
 }
 
 #[tokio::test]
+#[ignore = "requires the disposable MariaDB database in AUTH_TEST_DATABASE_URL"]
 async fn panel_receives_positions_in_under_two_seconds() {
-    let (base, state) = start_server().await;
-    let token = state.jwt.issue(1, Purpose::Access).unwrap();
-    let mut panel = connect(&base, "/ws/tracking", &token).await;
+    let (base, state) = start_server_with_employees().await;
+    let viewer = state.jwt.issue(VIEWER, Purpose::Access).unwrap();
+    let driver = state.jwt.issue(DRIVER, Purpose::Access).unwrap();
+    let mut panel = connect(&base, "/ws/tracking", &viewer).await;
     wait_for_panels(&state, 1).await;
-    let mut van = connect(&base, "/ws/positions", &token).await;
+    let mut van = connect(&base, "/ws/positions", &driver).await;
 
     let sent = position("van-1", 36.7213);
     let start = Instant::now();
@@ -95,12 +139,14 @@ async fn panel_receives_positions_in_under_two_seconds() {
 }
 
 #[tokio::test]
+#[ignore = "requires the disposable MariaDB database in AUTH_TEST_DATABASE_URL"]
 async fn invalid_positions_are_dropped_without_closing_the_socket() {
-    let (base, state) = start_server().await;
-    let token = state.jwt.issue(1, Purpose::Access).unwrap();
-    let mut panel = connect(&base, "/ws/tracking", &token).await;
+    let (base, state) = start_server_with_employees().await;
+    let viewer = state.jwt.issue(VIEWER, Purpose::Access).unwrap();
+    let driver = state.jwt.issue(DRIVER, Purpose::Access).unwrap();
+    let mut panel = connect(&base, "/ws/tracking", &viewer).await;
     wait_for_panels(&state, 1).await;
-    let mut van = connect(&base, "/ws/positions", &token).await;
+    let mut van = connect(&base, "/ws/positions", &driver).await;
 
     van.send(Message::text("not json")).await.unwrap();
     send_position(&mut van, &position("van-1", 123.0)).await;
@@ -123,6 +169,42 @@ async fn wrong_token_closes_both_sockets() {
             Message::Close(Some(frame)) => assert_eq!(frame.code, CloseCode::Policy),
             other => panic!("expected a close frame on {path}, got {other:?}"),
         }
+    }
+    assert_eq!(state.tracking.receiver_count(), 0);
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable MariaDB database in AUTH_TEST_DATABASE_URL"]
+async fn each_socket_needs_its_own_permission() {
+    let (base, state) = start_server_with_employees().await;
+
+    // The driver cannot watch the map, the viewer cannot send positions,
+    // and an employee with no role can do neither.
+    for (employee, path) in [
+        (DRIVER, "/ws/tracking"),
+        (VIEWER, "/ws/positions"),
+        (NO_PERMISSION, "/ws/tracking"),
+        (NO_PERMISSION, "/ws/positions"),
+    ] {
+        let token = state.jwt.issue(employee, Purpose::Access).unwrap();
+        let mut socket = connect(&base, path, &token).await;
+        match next_message(&mut socket).await {
+            Message::Close(Some(frame)) => assert_eq!(frame.code, CloseCode::Policy),
+            other => panic!("expected a close frame for {employee} on {path}, got {other:?}"),
+        }
+    }
+    assert_eq!(state.tracking.receiver_count(), 0);
+}
+
+#[tokio::test]
+async fn sockets_close_when_the_permission_cannot_be_checked() {
+    // No database behind this server: a valid token must still not open a socket.
+    let (base, state) = start_server().await;
+    let token = state.jwt.issue(VIEWER, Purpose::Access).unwrap();
+    let mut panel = connect(&base, "/ws/tracking", &token).await;
+    match next_message(&mut panel).await {
+        Message::Close(Some(frame)) => assert_eq!(frame.code, CloseCode::Policy),
+        other => panic!("expected a close frame, got {other:?}"),
     }
     assert_eq!(state.tracking.receiver_count(), 0);
 }

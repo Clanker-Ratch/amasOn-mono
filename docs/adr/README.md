@@ -16,3 +16,8 @@ An accepted ADR is not edited to change the decision: a new ADR **supersedes** i
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-record-the-application-stack.md) | Record the application stack | Accepted |
+| [0003](0003-position-websocket-protocol.md) | Position WebSocket protocol | Accepted |
+| [0004](0004-api-error-format.md) | API error format | Accepted |
+| [0005](0005-domain-event-bus.md) | In-process domain event bus | Accepted |
+| [0006](0006-deploy-on-oracle-cloud-always-free.md) | Deploy on Oracle Cloud Always Free with Docker Compose | Accepted |
+| [0007](0007-environments-mail-and-documents.md) | Environments, table prefix, mail and documents | Accepted |

@@ -1,4 +1,4 @@
-# 0007. Document storage over FTPS
+# 0008. Document storage over FTPS
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
