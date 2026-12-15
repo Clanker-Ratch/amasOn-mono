@@ -1,0 +1,457 @@
+use axum::{
+    Json, Router,
+    extract::{
+        Path, Query, State,
+        rejection::{JsonRejection, PathRejection, QueryRejection},
+    },
+    http::{StatusCode, header},
+    response::Html,
+    routing::get,
+};
+use chrono::{DateTime, NaiveDateTime, Utc};
+use domain::events::DomainEvent;
+use qrcode::{QrCode, render::svg};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::{MySql, Transaction};
+use uuid::Uuid;
+
+use crate::{
+    AppState, audit,
+    auth::{CurrentUser, EmployeeAccess},
+    error::AppError,
+};
+
+const MANAGE: &str = "shipments.manage";
+const RATE_COLUMNS: &str = "id, CAST(type AS CHAR), name, max_weight_g,
+    COALESCE(max_length_cm,32767), COALESCE(max_width_cm,32767), COALESCE(max_height_cm,32767), price_cents";
+const SUMMARY_FIELDS: &str = "'id',s.id,'tracking_code',s.tracking_code,
+    'customer',JSON_OBJECT('id',c.id,'name',c.name),'recipient_name',s.recipient_name,
+    'recipient_city',s.recipient_city,'status',s.status,'created_at',s.created_at";
+const DETAIL_FIELDS: &str = "'qr_code',s.qr_code,'type',r.type,'amount_cents',s.amount_cents,
+    'sender_name',s.sender_name,'sender_address',s.sender_address,'recipient_email',s.recipient_email,
+    'recipient_phone',s.recipient_phone,'recipient_address',s.recipient_address,
+    'recipient_postal_code',s.recipient_postal_code,'weight_grams',s.weight_g,'length_cm',s.length_cm,
+    'width_cm',s.width_cm,'height_cm',s.height_cm,'rate',JSON_OBJECT('id',r.id,'type',r.type,'name',r.name,
+    'max_weight_grams',r.max_weight_g,'max_length_cm',COALESCE(r.max_length_cm,32767),
+    'max_width_cm',COALESCE(r.max_width_cm,32767),'max_height_cm',COALESCE(r.max_height_cm,32767),
+    'price_cents',r.price_cents)";
+
+type Tx<'a> = Transaction<'a, MySql>;
+type RateRow = (i32, String, String, i32, i16, i16, i16, i32);
+type HistoryRow = (String, String, Option<String>, Option<String>);
+type LabelRow = (String, String, String, String, String, String);
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/rates", get(rates))
+        .route("/api/v1/shipments", get(list).post(create))
+        .route("/api/v1/shipments/{id}", get(get_one))
+        .route("/api/v1/shipments/{id}/label", get(label))
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ShipmentType {
+    Letter,
+    Parcel,
+}
+
+impl ShipmentType {
+    fn value(self) -> &'static str {
+        match self {
+            Self::Letter => "letter",
+            Self::Parcel => "parcel",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ShipmentStatus {
+    Registered,
+    Paid,
+    InWarehouse,
+    Assigned,
+    OutForDelivery,
+    Delivered,
+    AtPickupPoint,
+    Cancelled,
+    Incident,
+}
+
+impl ShipmentStatus {
+    fn value(self) -> &'static str {
+        match self {
+            Self::Registered => "registered",
+            Self::Paid => "paid",
+            Self::InWarehouse => "in_warehouse",
+            Self::Assigned => "assigned",
+            Self::OutForDelivery => "out_for_delivery",
+            Self::Delivered => "delivered",
+            Self::AtPickupPoint => "at_pickup_point",
+            Self::Cancelled => "cancelled",
+            Self::Incident => "incident",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewShipment {
+    #[serde(rename = "type")]
+    kind: ShipmentType,
+    weight_grams: i32,
+    length_cm: i16,
+    width_cm: i16,
+    height_cm: i16,
+    customer_id: i32,
+    sender_name: String,
+    sender_address: String,
+    recipient_name: String,
+    recipient_phone: Option<String>,
+    recipient_email: Option<String>,
+    recipient_address: String,
+    recipient_postal_code: String,
+    recipient_city: String,
+}
+
+impl NewShipment {
+    fn validate(&self) -> Result<(), AppError> {
+        let valid_text = |value: &str, max| {
+            !value.trim().is_empty()
+                && value.chars().count() <= max
+                && !value.chars().any(char::is_control)
+        };
+        let email = |address: &str| {
+            valid_text(address, 150)
+                && !address.chars().any(char::is_whitespace)
+                && address.split_once('@').is_some_and(|(local, host)| {
+                    !local.is_empty() && !host.is_empty() && !host.contains('@')
+                })
+        };
+        if self.customer_id <= 0
+            || self.weight_grams <= 0
+            || self.length_cm <= 0
+            || self.width_cm <= 0
+            || self.height_cm <= 0
+            || !valid_text(&self.sender_name, 150)
+            || !valid_text(&self.sender_address, 200)
+            || !valid_text(&self.recipient_name, 150)
+            || !valid_text(&self.recipient_address, 200)
+            || !valid_text(&self.recipient_city, 80)
+            || self.recipient_postal_code.len() != 5
+            || !self
+                .recipient_postal_code
+                .bytes()
+                .all(|byte| byte.is_ascii_digit())
+            || self
+                .recipient_email
+                .as_deref()
+                .is_some_and(|value| !email(value))
+            || self
+                .recipient_phone
+                .as_deref()
+                .is_some_and(|value| !valid_text(value, 20))
+        {
+            return Err(AppError::InvalidRequest("Invalid shipment details".into()));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Serialize)]
+struct Rate {
+    id: i32,
+    #[serde(rename = "type")]
+    kind: String,
+    name: String,
+    max_weight_grams: i32,
+    max_length_cm: i16,
+    max_width_cm: i16,
+    max_height_cm: i16,
+    price_cents: i32,
+}
+
+impl From<RateRow> for Rate {
+    fn from((id, kind, name, weight, length, width, height, price): RateRow) -> Self {
+        Self {
+            id,
+            kind,
+            name,
+            max_weight_grams: weight,
+            max_length_cm: length,
+            max_width_cm: width,
+            max_height_cm: height,
+            price_cents: price,
+        }
+    }
+}
+
+impl Rate {
+    fn accepts(&self, input: &NewShipment) -> bool {
+        let mut sides = [input.length_cm, input.width_cm, input.height_cm];
+        let mut limits = [self.max_length_cm, self.max_width_cm, self.max_height_cm];
+        sides.sort_unstable();
+        limits.sort_unstable();
+        input.weight_grams <= self.max_weight_grams
+            && sides
+                .into_iter()
+                .zip(limits)
+                .all(|(side, limit)| side <= limit)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListQuery {
+    status: Option<ShipmentStatus>,
+    limit: Option<u16>,
+    offset: Option<u32>,
+}
+
+async fn rates(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+) -> Result<Json<Vec<Rate>>, AppError> {
+    require_management(&state, &caller).await?;
+    let rows = sqlx::query_as::<_, RateRow>(&format!(
+        "SELECT {RATE_COLUMNS} FROM DEV_rate WHERE active=1 ORDER BY price_cents,id"
+    ))
+    .fetch_all(&state.database)
+    .await
+    .map_err(database_error)?;
+    Ok(Json(rows.into_iter().map(Rate::from).collect()))
+}
+
+async fn list(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    query: Result<Query<ListQuery>, QueryRejection>,
+) -> Result<Json<Vec<Value>>, AppError> {
+    require_management(&state, &caller).await?;
+    let Query(query) = query?;
+    let limit = query.limit.unwrap_or(50);
+    if limit == 0 || limit > 100 {
+        return Err(AppError::InvalidRequest("Invalid shipment limit".into()));
+    }
+    let status = query.status.map(ShipmentStatus::value);
+    let rows: Vec<String> = sqlx::query_scalar(&format!(
+        "SELECT JSON_OBJECT({SUMMARY_FIELDS}) FROM DEV_shipment s
+        JOIN DEV_customer c ON c.id=s.customer_id WHERE (? IS NULL OR s.status=?)
+        ORDER BY s.created_at DESC,s.id DESC LIMIT ? OFFSET ?"
+    ))
+    .bind(status)
+    .bind(status)
+    .bind(u32::from(limit))
+    .bind(query.offset.unwrap_or_default())
+    .fetch_all(&state.database)
+    .await
+    .map_err(database_error)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|row| decode(&row))
+            .collect::<Result<Vec<_>, _>>()?,
+    ))
+}
+
+async fn get_one(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    path: Result<Path<i32>, PathRejection>,
+) -> Result<Json<Value>, AppError> {
+    require_management(&state, &caller).await?;
+    let Path(id) = path?;
+    let mut tx = state.database.begin().await.map_err(database_error)?;
+    let shipment = details(&mut tx, id).await?;
+    tx.commit().await.map_err(database_error)?;
+    Ok(Json(shipment))
+}
+
+async fn create(
+    State(state): State<AppState>,
+    caller: CurrentUser,
+    body: Result<Json<NewShipment>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), AppError> {
+    require_management(&state, &EmployeeAccess { user_id: caller.id }).await?;
+    let Json(input) =
+        body.map_err(|_| AppError::InvalidRequest("Invalid shipment request".into()))?;
+    input.validate()?;
+    let mut tx = state.database.begin().await.map_err(database_error)?;
+    let customer: Option<i32> =
+        sqlx::query_scalar("SELECT id FROM DEV_customer WHERE id=? AND active=1 FOR UPDATE")
+            .bind(input.customer_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(database_error)?;
+    if customer.is_none() {
+        return Err(AppError::NotFound("Customer"));
+    }
+    let rows = sqlx::query_as::<_, RateRow>(&format!(
+        "SELECT {RATE_COLUMNS} FROM DEV_rate WHERE active=1 AND type=? ORDER BY price_cents,id"
+    ))
+    .bind(input.kind.value())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    let rate = rows
+        .into_iter()
+        .map(Rate::from)
+        .find(|rate| rate.accepts(&input))
+        .ok_or(AppError::Unprocessable {
+            code: "NO_APPLICABLE_RATE",
+            message: "No active rate fits this shipment".into(),
+        })?;
+
+    let (id, tracking_code) = insert(&mut tx, caller.id, &input, &rate).await?;
+    sqlx::query(
+        "INSERT INTO DEV_shipment_status_history (shipment_id,status,user_id,changed_at)
+                 VALUES (?,'registered',?,UTC_TIMESTAMP())",
+    )
+    .bind(id)
+    .bind(caller.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    let shipment = details(&mut tx, id).await?;
+    audit::record(&mut tx, caller.id, "create", "shipment", id, None,
+        Some(json!({"tracking_code":tracking_code,"customer_id":input.customer_id,"rate_id":rate.id,"status":"registered","amount_cents":rate.price_cents}))).await?;
+    tx.commit().await.map_err(database_error)?;
+    state.events.publish(
+        Some(&caller.email),
+        DomainEvent::ShipmentRegistered {
+            shipment_id: id as u64,
+            tracking_code,
+        },
+    );
+    Ok((StatusCode::CREATED, Json(shipment)))
+}
+
+async fn insert(
+    tx: &mut Tx<'_>,
+    actor: i32,
+    input: &NewShipment,
+    rate: &Rate,
+) -> Result<(i32, String), AppError> {
+    for _ in 0..3 {
+        let random = Uuid::new_v4().simple().to_string();
+        let code = format!("AMS-{}", random[..16].to_ascii_uppercase());
+        let result = sqlx::query("INSERT INTO DEV_shipment
+          (tracking_code,qr_code,customer_id,rate_id,sender_name,sender_address,recipient_name,recipient_phone,recipient_email,
+           recipient_address,recipient_postal_code,recipient_city,weight_g,length_cm,width_cm,height_cm,amount_cents,status,
+           created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'registered',?,UTC_TIMESTAMP(),UTC_TIMESTAMP())")
+            .bind(&code).bind(&code).bind(input.customer_id).bind(rate.id)
+            .bind(input.sender_name.trim()).bind(input.sender_address.trim()).bind(input.recipient_name.trim())
+            .bind(&input.recipient_phone).bind(&input.recipient_email).bind(input.recipient_address.trim())
+            .bind(&input.recipient_postal_code).bind(input.recipient_city.trim()).bind(input.weight_grams)
+            .bind(input.length_cm).bind(input.width_cm).bind(input.height_cm).bind(rate.price_cents).bind(actor)
+            .execute(&mut **tx).await;
+        match result {
+            Ok(result) => {
+                let id = i32::try_from(result.last_insert_id())
+                    .map_err(|_| AppError::Internal("Invalid shipment ID".into()))?;
+                return Ok((id, code));
+            }
+            Err(error)
+                if error
+                    .as_database_error()
+                    .is_some_and(|error| error.is_unique_violation()) =>
+            {
+                continue;
+            }
+            Err(error) => return Err(database_error(error)),
+        }
+    }
+    Err(AppError::Internal(
+        "Could not assign a unique shipment code".into(),
+    ))
+}
+
+async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
+    let row: String = sqlx::query_scalar(&format!(
+        "SELECT JSON_OBJECT({SUMMARY_FIELDS},{DETAIL_FIELDS}) FROM DEV_shipment s
+        JOIN DEV_customer c ON c.id=s.customer_id JOIN DEV_rate r ON r.id=s.rate_id WHERE s.id=?"
+    ))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Shipment"))?;
+    let mut detail = decode(&row)?;
+    let rows = sqlx::query_as::<_, HistoryRow>("SELECT CAST(h.status AS CHAR), CAST(h.changed_at AS CHAR), u.email, h.comment
+        FROM DEV_shipment_status_history h LEFT JOIN DEV_app_user u ON u.id=h.user_id WHERE h.shipment_id=? ORDER BY h.changed_at,h.id")
+        .bind(id).fetch_all(&mut **tx).await.map_err(database_error)?;
+    detail["history"] = Value::Array(rows.into_iter().map(|(status, at, user, comment)| {
+        Ok(json!({"status":status,"changed_at":wire_time(&at)?,"changed_by":user,"comment":comment}))
+    }).collect::<Result<Vec<_>, AppError>>()?);
+    Ok(detail)
+}
+
+async fn label(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    path: Result<Path<i32>, PathRejection>,
+) -> Result<([(header::HeaderName, &'static str); 1], Html<String>), AppError> {
+    require_management(&state, &caller).await?;
+    let Path(id) = path?;
+    let (code, payload, recipient, address, postal, city): LabelRow = sqlx::query_as(
+        "SELECT tracking_code,qr_code,recipient_name,recipient_address,recipient_postal_code,recipient_city FROM DEV_shipment WHERE id=?",
+    ).bind(id).fetch_optional(&state.database).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment"))?;
+    let graphic = QrCode::new(payload.as_bytes())
+        .map_err(|_| AppError::Internal("Shipment QR could not be generated".into()))?
+        .render::<svg::Color>()
+        .min_dimensions(180, 180)
+        .build();
+    // Drop the XML declaration before embedding the generated SVG in HTML.
+    let svg = graphic
+        .find("<svg")
+        .map_or(graphic.as_str(), |index| &graphic[index..]);
+    Ok((
+        [(header::CACHE_CONTROL, "private, no-store")],
+        Html(format!(
+            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Shipment label</title>\
+        <main><h1>{}</h1>{svg}<p>{}<br>{}<br>{} {}</p></main></html>",
+            escape(&code),
+            escape(&recipient),
+            escape(&address),
+            escape(&postal),
+            escape(&city)
+        )),
+    ))
+}
+
+fn escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn decode(row: &str) -> Result<Value, AppError> {
+    let mut value: Value = serde_json::from_str(row)
+        .map_err(|_| AppError::Internal("Invalid shipment database row".into()))?;
+    let time = value["created_at"]
+        .as_str()
+        .ok_or(AppError::Internal("Missing shipment timestamp".into()))?;
+    value["created_at"] = json!(wire_time(time)?);
+    Ok(value)
+}
+
+fn wire_time(value: &str) -> Result<String, AppError> {
+    let instant: DateTime<Utc> = NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f")
+        .map_err(|_| AppError::Internal("Invalid shipment timestamp".into()))?
+        .and_utc();
+    Ok(domain::time::to_madrid_string(&instant))
+}
+
+async fn require_management(state: &AppState, caller: &EmployeeAccess) -> Result<(), AppError> {
+    if caller.allows(&state.database, MANAGE).await? {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden)
+    }
+}
+
+fn database_error(_: sqlx::Error) -> AppError {
+    AppError::Internal("Shipment database operation failed".into())
+}
