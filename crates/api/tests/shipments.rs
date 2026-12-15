@@ -46,7 +46,8 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
            customer_id INT,rate_id INT,sender_name VARCHAR(150),sender_address VARCHAR(200),recipient_name VARCHAR(150),recipient_phone VARCHAR(20),
            recipient_email VARCHAR(150),recipient_address VARCHAR(200),recipient_postal_code CHAR(5),recipient_city VARCHAR(80),
            weight_g INT,length_cm SMALLINT,width_cm SMALLINT,height_cm SMALLINT,amount_cents INT,status VARCHAR(25),
-           estimated_time DATETIME NULL,created_by INT,created_at DATETIME,updated_at DATETIME);
+           estimated_time DATETIME NULL,pickup_point_id INT NULL,created_by INT,created_at DATETIME,updated_at DATETIME);
+         CREATE TABLE DEV_pickup_point (id INT PRIMARY KEY,city VARCHAR(80));
          CREATE TABLE DEV_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT,status VARCHAR(25),
            user_id INT, latitude DECIMAL(9,6),longitude DECIMAL(9,6),comment VARCHAR(255),changed_at DATETIME);
          CREATE TABLE DEV_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
@@ -209,6 +210,70 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(status, StatusCode::OK, "{cancelled}");
     assert_eq!(cancelled["status"], "cancelled");
     assert_eq!(cancelled["history"].as_array().unwrap().len(), 3);
+
+    let tracked_id = second["id"].as_i64().unwrap();
+    let tracking_code = second["tracking_code"].as_str().unwrap();
+    let tracked_status = format!("{shipments}/{tracked_id}/status");
+    for next in ["paid", "in_warehouse", "assigned", "out_for_delivery"] {
+        let (status,response) = call(&api,&state,Some(1),"PATCH",&tracked_status,
+            Some(json!({"status":next,"comment":"Private phone 555555555","latitude":36.72,"longitude":-4.42}))).await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+    }
+    sqlx::query("UPDATE DEV_shipment SET estimated_time='2026-12-16 17:00:00' WHERE id=?")
+        .bind(tracked_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, public) = call(
+        &api,
+        &state,
+        None,
+        "GET",
+        &format!(
+            "/api/v1/public/tracking/{}",
+            tracking_code.to_ascii_lowercase()
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{public}");
+    assert_eq!(public.as_object().unwrap().len(), 5);
+    assert_eq!(public["tracking_code"], tracking_code);
+    assert_eq!(public["status"], "out_for_delivery");
+    assert_eq!(public["approximate_location"], "Málaga");
+    assert_eq!(public["estimated_delivery"], "2026-12-16T18:00:00+01:00");
+    assert_eq!(public["history"][0]["status"], "registered");
+    assert_eq!(public["history"][4]["location"], "Málaga");
+    for change in public["history"].as_array().unwrap() {
+        assert_eq!(change.as_object().unwrap().len(), 3);
+        assert!(change["at"].as_str().unwrap().contains('T'));
+    }
+    let encoded = public.to_string();
+    for private in [
+        "Test Street",
+        "<Test>",
+        "logistics@amason.test",
+        "555555555",
+        "36.72",
+        "recipient_name",
+        "comment",
+    ] {
+        assert!(!encoded.contains(private));
+    }
+    let (status, unknown) = call(
+        &api,
+        &state,
+        None,
+        "GET",
+        "/api/v1/public/tracking/AMS-000000",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        unknown,
+        json!({"code":"NOT_FOUND","message":"Shipment not found"})
+    );
 }
 
 async fn call(

@@ -22,6 +22,7 @@ use crate::{
     error::AppError,
 };
 
+mod public_tracking;
 mod status;
 
 const MANAGE: &str = "shipments.manage";
@@ -57,6 +58,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/shipments", get(list).post(create))
         .route("/api/v1/shipments/{id}", get(get_one))
         .merge(status::routes())
+        .merge(public_tracking::routes())
         .route("/api/v1/shipments/{id}/label", get(label))
 }
 
@@ -76,7 +78,7 @@ impl ShipmentType {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum ShipmentStatus {
     Registered,
@@ -91,6 +93,11 @@ enum ShipmentStatus {
 }
 
 impl ShipmentStatus {
+    fn from_database(status: String) -> Result<Self, AppError> {
+        serde_json::from_value(Value::String(status))
+            .map_err(|_| AppError::Internal("Invalid stored shipment status".into()))
+    }
+
     fn value(self) -> &'static str {
         match self {
             Self::Registered => "registered",

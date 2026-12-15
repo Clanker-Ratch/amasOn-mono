@@ -123,6 +123,15 @@ To obtain another access token, send the refresh cookie or
 `{"refresh_token":"..."}` to `POST /api/v1/auth/refresh`. After five failed
 password attempts the account is locked for 15 minutes.
 
+### Public shipment tracking
+
+`GET /api/v1/public/tracking/{code}` is available without a token. The response
+contains `tracking_code`, `status`, `estimated_delivery`,
+`approximate_location` and `history`. The history is oldest first and contains
+only `status`, `at` and `location` per entry. Dates use the Madrid offset.
+`estimated_delivery`, `approximate_location` and history `location` are `null`
+when unavailable. An unknown code returns the shared `404` error.
+
 ## Local mail capture
 
 Run `docker compose up -d --wait` to start Mailpit. Its SMTP port is `1025`
