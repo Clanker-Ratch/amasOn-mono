@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for a new amasOn release every 2 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=2min
+
+[Install]
+WantedBy=timers.target

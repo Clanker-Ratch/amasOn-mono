@@ -11,6 +11,26 @@ PATH="$PATH:/snap/bin"
 cd /opt/amason
 umask 077
 
+# The updater and its timer are files of this bundle too: install the ones
+# that changed, so even they never need the VM to be recreated or opened.
+# Replaced by rename, so the updater that is running this script is not
+# rewritten under its feet.
+vm_files_changed=false
+install_if_changed() {
+	if ! cmp -s "$1" "$2"; then
+		install -m "$3" "$1" "$2.new"
+		mv "$2.new" "$2"
+		vm_files_changed=true
+	fi
+}
+install_if_changed gcp-vm/amason-update /usr/local/bin/amason-update 0755
+install_if_changed gcp-vm/amason-update.service /etc/systemd/system/amason-update.service 0644
+install_if_changed gcp-vm/amason-update.timer /etc/systemd/system/amason-update.timer 0644
+if $vm_files_changed; then
+	systemctl daemon-reload
+	systemctl restart amason-update.timer
+fi
+
 # One secret of this environment. The VM's service account can only read
 # amason-<its environment>-* (see infra/gcp/main.tf).
 secret() {
