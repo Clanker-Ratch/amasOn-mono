@@ -144,7 +144,8 @@ resource "google_compute_instance" "dev" {
 # and refresh themselves (update-gcp.sh), so they never need this. Only what
 # cloud-init does once on the first boot does (installing Docker or gcloud,
 # /etc/amason.env): raise the number in the same PR that changes that, and the
-# next apply recreates the VM, which boots with the new cloud-init. The static IP, the secrets and the DuckDNS name are kept; the
+# next apply recreates the VM, which boots with the new cloud-init. The
+# static IP, the secrets and the DuckDNS name are kept; the
 # Docker volumes (Caddy's certificate, local documents) are rebuilt.
 # 1: the updater runs update-gcp.sh from the deploy image (FTP server, #143).
 resource "terraform_data" "bootstrap" {
