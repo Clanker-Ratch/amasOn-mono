@@ -50,7 +50,9 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
            status ENUM('registered','paid','in_warehouse','assigned','out_for_delivery','at_pickup_point','delivered','cancelled','incident') NOT NULL,
            user_id INT, latitude DECIMAL(9,6),longitude DECIMAL(9,6),comment VARCHAR(255),changed_at DATETIME,
            UNIQUE KEY (shipment_id,sequence));
-         CREATE TABLE DEV_route_stop (id INT PRIMARY KEY,route_id INT,stop_order INT,type VARCHAR(20),shipment_id INT,status VARCHAR(20),estimated_time DATETIME);
+         CREATE TABLE DEV_route_stop (id INT PRIMARY KEY,route_id INT,stop_order SMALLINT,
+           type ENUM('delivery','pickup','pickup_point'),shipment_id INT,
+           status ENUM('pending','done','cancelled','failed','reassigned'),estimated_time DATETIME);
          CREATE VIEW DEV_v_shipment AS SELECT s.*,h.status,h.sequence AS status_sequence,h.changed_at AS status_changed_at,
            (SELECT t.estimated_time FROM DEV_route_stop t WHERE t.shipment_id=s.id AND t.status<>'reassigned' ORDER BY t.id DESC LIMIT 1) AS estimated_time
            FROM DEV_shipment s LEFT JOIN DEV_shipment_status_history h ON h.shipment_id=s.id AND h.sequence=(
@@ -61,7 +63,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
          INSERT INTO DEV_driver VALUES (10,4),(20,5);
          CREATE TABLE DEV_vehicle_assignment (id INT PRIMARY KEY,driver_id INT);
          INSERT INTO DEV_vehicle_assignment VALUES (50,10);
-         CREATE TABLE DEV_route (id INT PRIMARY KEY,assignment_id INT,status VARCHAR(25));
+         CREATE TABLE DEV_route (id INT PRIMARY KEY,assignment_id INT,status ENUM('proposed','confirmed','in_progress','closed'));
          INSERT INTO DEV_route VALUES (60,50,'confirmed');",
     ).execute(&pool).await.unwrap();
     let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
