@@ -26,14 +26,12 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
         "CREATE TABLE DEV_app_user (id INT PRIMARY KEY,email VARCHAR(150),active TINYINT(1),type VARCHAR(20),department_id INT);
          INSERT INTO DEV_app_user VALUES (1,'logistics@amason.test',1,'employee',10),(2,'accounting@amason.test',1,'employee',20),
            (3,'sales@amason.test',1,'employee',30),(4,'driver@amason.test',1,'employee',10),(5,'other-driver@amason.test',1,'employee',10);
-         CREATE TABLE DEV_department (id INT PRIMARY KEY,name VARCHAR(50));
-         INSERT INTO DEV_department VALUES (10,'Logística'),(20,'Contabilidad'),(30,'Comercial');
          CREATE TABLE DEV_role (id INT PRIMARY KEY,department_id INT);
          INSERT INTO DEV_role VALUES (1,10),(2,20),(3,10);
          CREATE TABLE DEV_user_role (user_id INT,role_id INT,PRIMARY KEY(user_id,role_id));
          INSERT INTO DEV_user_role VALUES (1,1),(2,2),(4,3),(5,3);
          CREATE TABLE DEV_permission (id INT PRIMARY KEY,code VARCHAR(80),department_id INT);
-         INSERT INTO DEV_permission VALUES (1,'shipments.manage',10),(2,'invoices.manage',20),(3,'routes.drive',10);
+         INSERT INTO DEV_permission VALUES (1,'shipments.manage',10),(2,'shipments.view_delivery',20),(3,'routes.drive',10);
          CREATE TABLE DEV_role_permission (role_id INT,permission_id INT,PRIMARY KEY(role_id,permission_id));
          INSERT INTO DEV_role_permission VALUES (1,1),(2,2),(3,3);
          CREATE TABLE DEV_customer (id INT PRIMARY KEY,name VARCHAR(150),active TINYINT(1));
@@ -196,7 +194,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
         Some(1),
         "PATCH",
         &status_path,
-        Some(json!({"status":"paid","latitude":36.72,"longitude":-4.42,"comment":"Paid"})),
+        Some(json!({"status":"paid","latitude":36.72,"longitude":-4.42,"comment":"  Paid  "})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
