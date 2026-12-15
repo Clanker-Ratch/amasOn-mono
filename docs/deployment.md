@@ -89,6 +89,13 @@ new one within 2 minutes. At the end it prints `GCP_PROJECT_ID` and
 *Actions > Infrastructure > Run workflow*, with `cloud: gcp`, then `plan` or
 `apply`. The run summary shows the IP and the hostname.
 
+The VM updates the app by itself, but not the small wrapper and timer that
+cloud-init wrote on its first boot. When a PR changes those, it raises the
+revision of `terraform_data.bootstrap` in `infra/gcp/main.tf`, and the next
+`apply` recreates the VM (about 5 minutes without service). The IP, the
+secrets and the DuckDNS name stay; Caddy requests its certificate again and
+documents kept on the local volume are lost. Nobody has to log in to the VM.
+
 ### Look inside the VM
 
 ```sh
