@@ -22,7 +22,7 @@ secret() {
 
 required_secret() {
 	if ! value=$(secret "$1") || [ -z "$value" ]; then
-		echo "Could not read amason-$AMASON_ENV-$1: create it in the amason vault (infra/README.md)" >&2
+		echo "Could not read amason-$AMASON_ENV-$1: create it in the amason vault (docs/deployment.md)" >&2
 		exit 1
 	fi
 	printf '%s' "$value"
