@@ -31,3 +31,8 @@ configured outside Git. If the certificate identifies the public hostname and
 the API connects over an internal hostname, set `DOCUMENT_FTP_TLS_NAME` to the
 certificate hostname. The deployment and firewall changes belong to #143 and
 its linked infrastructure work.
+For a private CA, mount its public PEM bundle and set `DOCUMENT_FTP_CA_FILE`.
+The API adds those roots to the system trust store and verifies the server name.
+
+Uploads hold the folder lock while storing the file so permission changes and
+folder updates cannot race the upload. The FTPS storage operation has a 15-second timeout.

@@ -18,7 +18,6 @@ This version aligns the specification with what is already built on `dev` and wi
 
 > **Still to decide:**
 > - How `dev` and `prod` tables are told apart in the single shared database: the code uses the `DEV_` prefix, this document used `dev_`, and the names are case-sensitive on Linux.
-> - Whether the FTP server uses FTPS (FTP over TLS) or plain FTP.
 > - The delivered model has no `service` user type and no `event` table, which the simulator account and the event log need (see [Data model](#data-model)).
 
 ## Changes from the December 10 version

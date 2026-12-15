@@ -1,6 +1,9 @@
 use std::{env, io::ErrorKind, path::PathBuf, sync::Arc, time::Duration};
 
-use rustls::{ClientConfig, RootCertStore};
+use rustls::{
+    ClientConfig, RootCertStore,
+    pki_types::{CertificateDer, pem::PemObject},
+};
 use suppaftp::{
     FtpError, Mode, Status,
     tokio::{AsyncRustlsConnector, AsyncRustlsFtpStream},
@@ -160,6 +163,22 @@ impl FtpStorage {
                 }
                 let mut roots = RootCertStore::empty();
                 roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+                if let Some(path) = env::var_os("DOCUMENT_FTP_CA_FILE") {
+                    let certificates = CertificateDer::pem_file_iter(path)
+                        .map_err(|_| "Cannot read DOCUMENT_FTP_CA_FILE")?;
+                    let mut loaded = false;
+                    for certificate in certificates {
+                        let certificate =
+                            certificate.map_err(|_| "Invalid PEM in DOCUMENT_FTP_CA_FILE")?;
+                        roots
+                            .add(certificate)
+                            .map_err(|_| "Invalid CA in DOCUMENT_FTP_CA_FILE")?;
+                        loaded = true;
+                    }
+                    if !loaded {
+                        return Err("DOCUMENT_FTP_CA_FILE contains no certificates");
+                    }
+                }
                 if roots.is_empty() {
                     return Err("No trusted certificates are available for document FTPS");
                 }
