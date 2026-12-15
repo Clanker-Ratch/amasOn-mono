@@ -9,3 +9,12 @@ Monorepo for amasOn: a Rust API and fleet simulator, and one Angular application
 - [Architecture decisions](docs/adr/README.md).
 - [Contributing](CONTRIBUTING.md): workflow, commits, PRs and code review.
 - [AI rules](AGENTS.md): shared instructions for every AI tool.
+
+### Public shipment tracking
+
+`GET /api/v1/public/tracking/{code}` is available without a token. The response
+contains `tracking_code`, `status`, `estimated_delivery`,
+`approximate_location` and `history`. The history is oldest first and contains
+only `status`, `at` and `location` per entry. Dates use the Madrid offset.
+`estimated_delivery`, `approximate_location` and history `location` are `null`
+when unavailable. An unknown code returns the shared `404` error.

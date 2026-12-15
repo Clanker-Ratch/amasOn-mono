@@ -57,6 +57,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
            (SELECT t.estimated_time FROM DEV_route_stop t WHERE t.shipment_id=s.id AND t.status<>'reassigned' ORDER BY t.id DESC LIMIT 1) AS estimated_time
            FROM DEV_shipment s LEFT JOIN DEV_shipment_status_history h ON h.shipment_id=s.id AND h.sequence=(
              SELECT MAX(x.sequence) FROM DEV_shipment_status_history x WHERE x.shipment_id=s.id);
+         CREATE TABLE DEV_pickup_point (id INT PRIMARY KEY,city VARCHAR(80));
          CREATE TABLE DEV_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
          CREATE TABLE DEV_driver (id INT PRIMARY KEY,user_id INT);
@@ -242,6 +243,70 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     .unwrap();
     assert_eq!(sequence, [1, 2, 3]);
 
+    let tracked_id = second["id"].as_i64().unwrap();
+    let tracking_code = second["tracking_code"].as_str().unwrap();
+    let tracked_status = format!("{shipments}/{tracked_id}/status");
+    for next in ["paid", "in_warehouse", "assigned", "out_for_delivery"] {
+        let (status,response) = call(&api,&state,Some(1),"PATCH",&tracked_status,
+            Some(json!({"status":next,"comment":"Private phone 555555555","latitude":36.72,"longitude":-4.42}))).await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+    }
+    sqlx::query("INSERT INTO DEV_route_stop (id,shipment_id,estimated_time,status) VALUES (9,?,'2026-12-16 17:00:00','pending')")
+        .bind(tracked_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, public) = call(
+        &api,
+        &state,
+        None,
+        "GET",
+        &format!(
+            "/api/v1/public/tracking/{}",
+            tracking_code.to_ascii_lowercase()
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{public}");
+    assert_eq!(public.as_object().unwrap().len(), 5);
+    assert_eq!(public["tracking_code"], tracking_code);
+    assert_eq!(public["status"], "out_for_delivery");
+    assert_eq!(public["approximate_location"], "Málaga");
+    assert_eq!(public["estimated_delivery"], "2026-12-16T18:00:00+01:00");
+    assert_eq!(public["history"][0]["status"], "registered");
+    assert_eq!(public["history"][4]["location"], "Málaga");
+    for change in public["history"].as_array().unwrap() {
+        assert_eq!(change.as_object().unwrap().len(), 3);
+        assert!(change["at"].as_str().unwrap().contains('T'));
+    }
+    let encoded = public.to_string();
+    for private in [
+        "Test Street",
+        "<Test>",
+        "logistics@amason.test",
+        "555555555",
+        "36.72",
+        "recipient_name",
+        "comment",
+    ] {
+        assert!(!encoded.contains(private));
+    }
+    let (status, unknown) = call(
+        &api,
+        &state,
+        None,
+        "GET",
+        "/api/v1/public/tracking/AMS-000000",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        unknown,
+        json!({"code":"NOT_FOUND","message":"Shipment not found"})
+    );
+
     let input = json!({"recipient_postal_code":"28001","recipient_city":"Madrid"});
     let (status, _) = call(
         &api,
@@ -253,26 +318,17 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
-    let second_id = second["id"].as_i64().unwrap();
-    let second_status = format!("{shipments}/{second_id}/status");
-    for next in [
-        "paid",
-        "in_warehouse",
-        "assigned",
-        "out_for_delivery",
-        "delivered",
-    ] {
-        let (status, details) = call(
-            &api,
-            &state,
-            Some(1),
-            "PATCH",
-            &second_status,
-            Some(json!({"status":next})),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{details}");
-    }
+    let second_id = tracked_id;
+    let (status, details) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &tracked_status,
+        Some(json!({"status":"delivered"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{details}");
     let returns = format!("{shipments}/{second_id}/return");
     let (status, returned) =
         call(&api, &state, Some(1), "POST", &returns, Some(input.clone())).await;
