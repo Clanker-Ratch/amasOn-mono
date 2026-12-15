@@ -201,6 +201,12 @@ The service worker caches the whole web, the management pages too. After a
 new version is deployed, the next page load downloads it and the one after
 that uses it.
 
+The public tracking page (`web/public/track/`, PUB-01) is plain HTML outside
+Angular. `navigationUrls` in `web/ngsw-config.json` leaves `/track` out, so
+the service worker never answers it with the Angular app, and
+`web/Caddyfile` sends `/track` to `/track/`. In the build served above, open
+http://localhost:8080/track/ with the trailing slash.
+
 ### Add a section to the management web
 
 Add one entry to `SECTIONS` in `web/src/app/management/sections.ts` with its
