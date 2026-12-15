@@ -12,7 +12,7 @@ your computer is in [development.md](development.md).
 
 The `infra/` folder holds:
 
-- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh`), shipped as the `deploy` image. `dev.env` and `prod.env` hold the settings of each environment that are not secret, such as `DB_TABLE_PREFIX`.
+- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh` for Oracle and `update-gcp.sh` for Google Cloud, the FTP server in `ftp/`), shipped as the `deploy` image. The same image runs the FTP server. `dev.env` and `prod.env` hold the settings of each environment that are not secret, such as `DB_TABLE_PREFIX`.
 - `gcp/`: the `dev` VM on Google Cloud.
 - `terraform/`: network, VMs, buckets and vault on Oracle Cloud.
 
@@ -36,19 +36,35 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 
 | Name | Content |
 |---|---|
-| `database-url` | `DATABASE_URL` of the shared database (from the database team) |
+| `database-url` | `DATABASE_URL` of the shared database, with the [API account](#database-account) |
 | `jwt-secret` | At least 32 random bytes, for example from `[Convert]::ToBase64String((1..48 \| % { Get-Random -Max 256 }))` in PowerShell |
 | `duckdns-token` | DuckDNS account token. Without it, the VM serves `<ip-with-dashes>.sslip.io` |
 | `simulator-token` | Optional: the fleet simulator only runs when it has a value |
+| `ftp-password` | Optional: password of the FTP account `amason`. With a value, the FTP server runs and the API stores documents on it; without one, they stay on the local volume |
 
 A simulator token is issued on the VM with
 `sudo docker compose -f docker-compose.prod.yml run --rm api --issue-simulator-token <USER_ID>`
 (see [Fleet simulator](development.md#fleet-simulator) for the account it needs).
 
+### Database account
+
+The API must not be able to change the audit log, so it does not use the account
+that creates the tables. The administrator of the database server:
+
+1. Creates the account: `CREATE USER 'amason_dev_api'@'%' IDENTIFIED BY '<password>';`
+2. Runs [`amason_dev_app_privileges.sql`](database/amason_dev_app_privileges.sql)
+   on the shared database. The result must show only `INSERT, SELECT` for the
+   audit log.
+3. Puts the new account in the `database-url` secret. The VM picks it up within
+   2 minutes.
+
+Run the script again after adding a table or a view: until then the API cannot
+use it. Changes to the structure keep using the previous account.
+
 ## dev on Google Cloud
 
-The VM runs Ubuntu 24.04 with a 30 GB disk and a static IP. Ports 80/443 TCP
-and 443 UDP are open; SSH only goes through Google's IAP tunnel. The Terraform
+The VM runs Ubuntu 24.04 with a 30 GB disk and a static IP. Ports 80/443 TCP,
+443 UDP and the FTP ports (21 and 30000-30009 TCP) are open; SSH only goes through Google's IAP tunnel. The Terraform
 state is in the bucket `<project>-tfstate`.
 
 ### One-time setup (Cloud Shell)
@@ -73,12 +89,69 @@ new one within 2 minutes. At the end it prints `GCP_PROJECT_ID` and
 *Actions > Infrastructure > Run workflow*, with `cloud: gcp`, then `plan` or
 `apply`. The run summary shows the IP and the hostname.
 
+The VM updates itself: every 2 minutes its updater fetches the `deploy` image
+and runs `update-gcp.sh` from it, which also reinstalls the updater and its
+timer (`infra/deploy/gcp-vm`) when they change. A change to any file of the
+bundle, or to a secret, reaches the VM without anyone logging in.
+
+Only what cloud-init does once on the first boot (installing Docker and gcloud,
+`/etc/amason.env`) needs the VM to be recreated. A PR that changes that raises
+the revision of `terraform_data.bootstrap` in `infra/gcp/main.tf`, and the next
+`apply` recreates the VM (about 5 minutes without service). The IP, the
+secrets and the DuckDNS name stay; Caddy requests its certificate again and
+documents kept on the local volume are lost.
+
 ### Look inside the VM
 
 ```sh
 gcloud compute ssh amason-dev --zone europe-southwest1-a --tunnel-through-iap
 journalctl -u amason-update -n 50
 ```
+
+## Reaching dev without the DuckDNS domain
+
+DuckDNS can fail or change, so `update-gcp.sh` makes the same site answer on
+three addresses, all served by the edge Caddy (`infra/deploy/Caddyfile`):
+
+| Address | Certificate |
+|---|---|
+| `https://amason-dev.duckdns.org` | Let's Encrypt, 90 days |
+| `https://<ip-with-dashes>.sslip.io` | Let's Encrypt, 90 days. Always on, no account or token |
+| `https://<public ip>` | Let's Encrypt IP certificate, short-lived profile (6 days, renewed by Caddy) |
+
+- **No domain and no code change are needed** to use the last two. The API has
+  no CORS configuration (the web and the API share an origin behind Caddy) and
+  the refresh cookie has no `Domain` attribute, so `Secure; SameSite=Strict`
+  works on each host separately. A session started on one host is not shared
+  with another.
+- **IP certificates** need ports 80 and 443 reachable from the internet (already
+  open in `infra/gcp/main.tf`) and Caddy 2.11 or newer. There is no self-signed
+  fallback: if Let's Encrypt refuses to issue, `https://<ip>` fails instead of
+  showing a certificate warning. Check with `docker compose logs caddy`.
+- **FTPS** keeps using the certificate of `SITE_ADDRESS` (the DuckDNS name, or
+  the sslip.io name when `duckdns_subdomain` is empty). If the DuckDNS domain is
+  lost, set `duckdns_subdomain` to `""` and the FTP server follows the sslip.io
+  certificate; FileZilla then connects to `<ip-with-dashes>.sslip.io`.
+
+## Document FTP server
+
+When the environment has the `ftp-password` secret, `update.sh` starts the
+`ftp` service (vsftpd) and points the API at it (`DOCUMENT_STORAGE_BACKEND=ftp`).
+It serves the `documents` volume, so the files the API kept on local disk stay
+available.
+
+- **Explicit FTPS only.** It reuses the Let's Encrypt certificate that Caddy
+  keeps for the environment's hostname and restarts by itself when Caddy
+  renews it. The API connects to the container `ftp` and checks the
+  certificate against that hostname (`DOCUMENT_FTP_TLS_NAME`), so no private
+  CA is needed. Plain FTP needs `FTP_TLS=false` in the VM's `.env` and
+  `DOCUMENT_FTP_TLS=false` in `api.env`, and is not used in any environment.
+- **Ports.** 21 for control and 30000-30009 for passive data, published by
+  Compose and opened by Terraform. Outside clients are sent to the VM's public IP.
+- **Connect with FileZilla.** Host `amason-dev.duckdns.org`, port 21, protocol
+  *FTP*, encryption *Require explicit FTP over TLS*, user `amason`, the password
+  of the secret. Files have UUID names: download them through the API, which
+  checks permissions.
 
 ## prod on Oracle Cloud
 

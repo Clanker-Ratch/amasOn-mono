@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# GCP variant of infra/deploy/update.sh: same steps, but the secrets come from
-# Secret Manager and the public IP from the metadata server. cloud-init installs
-# it on the VM, which runs it every 2 minutes (amason-update.timer).
+# GCP variant of update.sh: same steps, but the secrets come from
+# Secret Manager and the public IP from the metadata server. Like update.sh, it
+# reaches the VM in the "deploy" image, which runs it every 2 minutes.
 # pipefail: a failed gcloud call must not hide behind another command.
 set -euo pipefail
 # The google-cloud-cli snap lives in /snap/bin, which systemd leaves out.
@@ -11,8 +11,28 @@ PATH="$PATH:/snap/bin"
 cd /opt/amason
 umask 077
 
+# The updater and its timer are files of this bundle too: install the ones
+# that changed, so even they never need the VM to be recreated or opened.
+# Replaced by rename, so the updater that is running this script is not
+# rewritten under its feet.
+vm_files_changed=false
+install_if_changed() {
+	if ! cmp -s "$1" "$2"; then
+		install -m "$3" "$1" "$2.new"
+		mv "$2.new" "$2"
+		vm_files_changed=true
+	fi
+}
+install_if_changed gcp-vm/amason-update /usr/local/bin/amason-update 0755
+install_if_changed gcp-vm/amason-update.service /etc/systemd/system/amason-update.service 0644
+install_if_changed gcp-vm/amason-update.timer /etc/systemd/system/amason-update.timer 0644
+if $vm_files_changed; then
+	systemctl daemon-reload
+	systemctl restart amason-update.timer
+fi
+
 # One secret of this environment. The VM's service account can only read
-# amason-<its environment>-* (see main.tf).
+# amason-<its environment>-* (see infra/gcp/main.tf).
 secret() {
 	gcloud secrets versions access latest --secret "amason-$AMASON_ENV-$1" --quiet
 }
@@ -39,6 +59,9 @@ database_url=$(required_secret database-url)
 jwt_secret=$(required_secret jwt-secret)
 # Optional: the simulator only runs when this secret exists.
 simulator_token=$(secret simulator-token 2> /dev/null || true)
+# Optional: the document FTP server only runs when this secret exists. Without
+# it the API keeps documents on the local volume.
+ftp_password=$(secret ftp-password 2> /dev/null || true)
 
 # The public IP is static, so it is asked once and kept.
 [ -s public-ip ] || curl -fsS -H 'Metadata-Flavor: Google' \
@@ -59,24 +82,47 @@ if [ -n "${DUCKDNS_SUBDOMAIN:-}" ] && [ -n "$duckdns_token" ]; then
 		echo "$public_ip" > duckdns-ip
 	fi
 	site_address="$DUCKDNS_SUBDOMAIN.duckdns.org"
-else
-	# sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without any domain.
-	site_address="$(tr . - < public-ip).sslip.io"
 fi
+# sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without owning a domain.
+# It is always served, so the site survives losing or changing the DuckDNS name.
+sslip_address="$(tr . - < public-ip).sslip.io"
+site_address=${site_address:-$sslip_address}
+site_addresses=$site_address
+[ "$site_address" = "$sslip_address" ] || site_addresses="$site_address, $sslip_address"
 
 {
 	echo "IMAGE_PREFIX=$IMAGE_PREFIX"
 	echo "IMAGE_TAG=$AMASON_ENV"
+	# SITE_ADDRESS is the name the FTPS server's certificate is issued for.
 	echo "SITE_ADDRESS=$site_address"
+	echo "SITE_ADDRESSES=$site_addresses"
+	# https://<ip> works too, with a short-lived Let's Encrypt IP certificate.
+	echo "IP_ADDRESS=$public_ip"
+	profiles=
 	if [ -n "$simulator_token" ]; then
-		echo "COMPOSE_PROFILES=simulator"
+		profiles=simulator
 		echo "SIMULATOR_TOKEN=$(esc "$simulator_token")"
 	fi
+	if [ -n "$ftp_password" ]; then
+		profiles=${profiles:+$profiles,}ftp
+		echo "FTP_PASSWORD=$(esc "$ftp_password")"
+		echo "FTP_PUBLIC_IP=$public_ip"
+	fi
+	[ -z "$profiles" ] || echo "COMPOSE_PROFILES=$profiles"
 } | write_if_changed .env
 
 {
 	echo "DATABASE_URL=$(esc "$database_url")"
 	echo "JWT_SECRET=$(esc "$jwt_secret")"
+	if [ -n "$ftp_password" ]; then
+		# The API reaches the FTP container by its service name and checks the
+		# certificate against the public hostname it was issued for.
+		echo "DOCUMENT_STORAGE_BACKEND=ftp"
+		echo "DOCUMENT_FTP_HOST=ftp"
+		echo "DOCUMENT_FTP_USERNAME=amason"
+		echo "DOCUMENT_FTP_PASSWORD=$(esc "$ftp_password")"
+		echo "DOCUMENT_FTP_TLS_NAME=$site_address"
+	fi
 } | write_if_changed api.env
 
 docker compose -f docker-compose.prod.yml pull --quiet

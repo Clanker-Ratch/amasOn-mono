@@ -51,7 +51,7 @@ gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.worklo
 # The app secrets. The containers are created here, not by Terraform, so the
 # values can be added before the first apply. Terraform only lets the VM
 # read them.
-for name in database-url jwt-secret duckdns-token simulator-token; do
+for name in database-url jwt-secret duckdns-token simulator-token ftp-password; do
 	secret="amason-dev-$name"
 	if ! gcloud secrets describe "$secret" > /dev/null 2>&1; then
 		gcloud secrets create "$secret" --replication-policy=user-managed --locations="$REGION"

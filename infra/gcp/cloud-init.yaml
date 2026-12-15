@@ -15,43 +15,19 @@ write_files:
       AMASON_ENV=${environment}
       IMAGE_PREFIX=${image_prefix}
       DUCKDNS_SUBDOMAIN=${duckdns_subdomain}
-  - path: /usr/local/lib/amason/update.sh
-    permissions: "0755"
-    content: |
-      ${indent(6, update_script)}
-  # Bootstrap: the Compose file and the Caddyfile come from the "deploy"
-  # image, so they follow the dev tag without recreating the VM. Its
-  # update.sh is the Oracle one, so the GCP variant above runs instead.
+  # Bootstrap: the updater and its timer. They are the files in
+  # infra/deploy/gcp-vm, and update-gcp.sh keeps them up to date from the
+  # "deploy" image afterwards, so they never need the VM to be recreated.
   - path: /usr/local/bin/amason-update
     permissions: "0755"
     content: |
-      #!/bin/sh
-      set -eu
-      . /etc/amason.env
-      bundle="$IMAGE_PREFIX/deploy:$AMASON_ENV"
-      docker pull -q "$bundle" > /dev/null
-      id=$(docker create "$bundle")
-      trap 'docker rm "$id" > /dev/null' EXIT
-      docker cp "$id:/deploy/." /opt/amason/
-      bash /usr/local/lib/amason/update.sh
+      ${indent(6, updater)}
   - path: /etc/systemd/system/amason-update.service
     content: |
-      [Unit]
-      Description=Pull and start the latest amasOn release
-      After=docker.service network-online.target
-      Wants=network-online.target
-      [Service]
-      Type=oneshot
-      ExecStart=/usr/local/bin/amason-update
+      ${indent(6, updater_service)}
   - path: /etc/systemd/system/amason-update.timer
     content: |
-      [Unit]
-      Description=Check for a new amasOn release every 2 minutes
-      [Timer]
-      OnBootSec=1min
-      OnUnitInactiveSec=2min
-      [Install]
-      WantedBy=timers.target
+      ${indent(6, updater_timer)}
 
 runcmd:
   # Docker Engine and the Compose plugin from Docker's own repository

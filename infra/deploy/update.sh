@@ -42,6 +42,9 @@ database_url=$(required_secret database-url)
 jwt_secret=$(required_secret jwt-secret)
 # Optional: the simulator only runs when this secret exists.
 simulator_token=$(secret simulator-token 2> /dev/null || true)
+# Optional: the document FTP server only runs when this secret exists. Without
+# it the API keeps documents on the local volume.
+ftp_password=$(secret ftp-password 2> /dev/null || true)
 
 # The public IP (reserved, so it does not change) is not in the instance
 # metadata, so it is asked once and kept.
@@ -71,15 +74,31 @@ fi
 	echo "IMAGE_PREFIX=$IMAGE_PREFIX"
 	echo "IMAGE_TAG=$AMASON_ENV"
 	echo "SITE_ADDRESS=$site_address"
+	profiles=
 	if [ -n "$simulator_token" ]; then
-		echo "COMPOSE_PROFILES=simulator"
+		profiles=simulator
 		echo "SIMULATOR_TOKEN=$(esc "$simulator_token")"
 	fi
+	if [ -n "$ftp_password" ]; then
+		profiles=${profiles:+$profiles,}ftp
+		echo "FTP_PASSWORD=$(esc "$ftp_password")"
+		echo "FTP_PUBLIC_IP=$public_ip"
+	fi
+	[ -z "$profiles" ] || echo "COMPOSE_PROFILES=$profiles"
 } | write_if_changed .env
 
 {
 	echo "DATABASE_URL=$(esc "$database_url")"
 	echo "JWT_SECRET=$(esc "$jwt_secret")"
+	if [ -n "$ftp_password" ]; then
+		# The API reaches the FTP container by its service name and checks the
+		# certificate against the public hostname it was issued for.
+		echo "DOCUMENT_STORAGE_BACKEND=ftp"
+		echo "DOCUMENT_FTP_HOST=ftp"
+		echo "DOCUMENT_FTP_USERNAME=amason"
+		echo "DOCUMENT_FTP_PASSWORD=$(esc "$ftp_password")"
+		echo "DOCUMENT_FTP_TLS_NAME=$site_address"
+	fi
 } | write_if_changed api.env
 
 docker compose -f docker-compose.prod.yml pull --quiet

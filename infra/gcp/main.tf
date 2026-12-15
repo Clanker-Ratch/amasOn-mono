@@ -5,7 +5,7 @@ locals {
   name        = "amason-${local.environment}"
   # Secrets the VM reads. setup.sh creates them and asks for the values in
   # Cloud Shell, so they never pass through Terraform or GitHub.
-  secrets = ["database-url", "jwt-secret", "duckdns-token", "simulator-token"]
+  secrets = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password"]
 }
 
 resource "google_compute_network" "main" {
@@ -34,6 +34,20 @@ resource "google_compute_firewall" "web" {
   allow {
     protocol = "udp"
     ports    = ["443"]
+  }
+}
+
+# Document FTP server (#143, #144): control port and the passive range of
+# infra/deploy/ftp/vsftpd.conf. Logins are forced onto explicit TLS.
+resource "google_compute_firewall" "ftp" {
+  name          = "amason-ftp"
+  network       = google_compute_network.main.name
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["amason-web"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["21", "30000-30009"]
   }
 }
 
@@ -108,15 +122,32 @@ resource "google_compute_instance" "dev" {
       environment       = local.environment
       image_prefix      = var.image_prefix
       duckdns_subdomain = var.duckdns_subdomain
-      update_script     = file("${path.module}/update.sh")
+      updater           = file("${path.module}/../deploy/gcp-vm/amason-update")
+      updater_service   = file("${path.module}/../deploy/gcp-vm/amason-update.service")
+      updater_timer     = file("${path.module}/../deploy/gcp-vm/amason-update.timer")
     })
   }
 
   allow_stopping_for_update = true
 
   # A newer Ubuntu image or an edited cloud-init must not recreate a running
-  # VM. The app itself is updated by the VM (see update.sh).
+  # VM. The app itself is updated by the VM (see infra/deploy/update-gcp.sh).
+  # What cloud-init does on the first boot is the one thing the VM cannot
+  # update by itself: see terraform_data.bootstrap below.
   lifecycle {
-    ignore_changes = [boot_disk[0].initialize_params[0].image, metadata["user-data"]]
+    ignore_changes       = [boot_disk[0].initialize_params[0].image, metadata["user-data"]]
+    replace_triggered_by = [terraform_data.bootstrap]
   }
+}
+
+# The updater, its timer and the update script come from the "deploy" image
+# and refresh themselves (update-gcp.sh), so they never need this. Only what
+# cloud-init does once on the first boot does (installing Docker or gcloud,
+# /etc/amason.env): raise the number in the same PR that changes that, and the
+# next apply recreates the VM, which boots with the new cloud-init. The
+# static IP, the secrets and the DuckDNS name are kept; the
+# Docker volumes (Caddy's certificate, local documents) are rebuilt.
+# 1: the updater runs update-gcp.sh from the deploy image (FTP server, #143).
+resource "terraform_data" "bootstrap" {
+  input = 1
 }

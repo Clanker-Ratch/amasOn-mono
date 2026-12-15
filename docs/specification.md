@@ -7,20 +7,17 @@ Version 3 · December 15, 2026 · Tore
 This version aligns the specification with what is already built on `dev` and with the decisions taken since December 11, and lists the client requirements that were missing, pending the Product Owner's approval.
 
 - **Team roles:** Tore is the Product Owner and jgargal98 the Scrum Master.
-- **Data model:** the database team delivered the model in [`data-model.md`](data-model.md). Table, column and state names are now in English, and the table in [Data model](#data-model) uses them.
+- **Data model:** [`data-model.md`](data-model.md) describes the shared database as it is, after the database team normalised it. Table, column and state names are in English, and the table in [Data model](#data-model) uses them.
 - **Table prefix:** the tables of `dev` carry the lowercase `dev_` prefix and the tables of `prod` have none, in the one shared database ([ADR 0007](adr/0007-environments-mail-and-documents.md)).
 - **Errors:** the error body uses English keys, `{"code": "...", "message": "..."}` ([ADR 0004](adr/0004-api-error-format.md)).
 - **Backend modules:** the folder and file names in the backend are in English (`mail/`, `documents`, `routes.rs`, `service.rs`...).
 - **Mail:** external mail goes out and comes in through the project's Gmail account (SMTP and IMAP), because the free sending services need a paid domain ([ADR 0007](adr/0007-environments-mail-and-documents.md)). Mailpit stays for local development.
-- **Documents:** files are stored on an FTP server in the deployment, as the teacher requires ([ADR 0007](adr/0007-environments-mail-and-documents.md)). Until that storage is built, the API keeps them on a local disk volume.
+- **Documents:** files are stored on an FTP server in the deployment, as the teacher requires ([ADR 0007](adr/0007-environments-mail-and-documents.md)). An environment without an FTP password keeps them on a local disk volume.
 - **Deployment:** the `dev` environment runs on a Google Cloud VM with Docker Compose and Caddy at `amason-dev.duckdns.org` ([ADR 0007](adr/0007-environments-mail-and-documents.md)). `prod` is planned on Oracle Cloud Always Free ([ADR 0006](adr/0006-deploy-on-oracle-cloud-always-free.md)) and is not created yet.
 - **Public tracking page:** plain HTML, CSS and JavaScript in `web/public/track/`, with no build step, reading `GET /api/v1/public/tracking/{code}`.
 - **Sessions and permissions:** a new [Sessions and tokens](#sessions-and-tokens) section describes the login as built (token lifetimes, refresh cookie, lock), the endpoints the clients still need (`/auth/me`, `/auth/logout`, `/auth/password`), the simulator token and the permission each WebSocket requires, and a [catalogue of permission codes](#permission-catalogue).
 - **Marketplace and collaborators:** the online store is also a marketplace where approved outside sellers publish their products. A new [Marketplace and collaborators](#marketplace-and-collaborators) section describes logistics and sales collaborators and how each one is admitted, as the PO approved on December 15.
 - **Requirements pending PO approval:** a new section lists what the client asked for in the meetings that this document did not cover yet, and the points to confirm. None of it is in scope until the PO approves it.
-
-> **Still to decide:**
-> - The delivered model has no `service` user type and no `event` table, which the simulator account and the event log need (see [Data model](#data-model)).
 
 ## Changes from the December 10 version
 
@@ -134,53 +131,53 @@ The shared Axum state (`AppState`) holds the connection pool, the configuration,
 
 ## Data model
 
-The database team delivered the model in [`data-model.md`](data-model.md): schema `amason_db`, 39 tables, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Primary keys are auto-increment integers. Every table has `created_at` and, when modified, `updated_at`, of type `TIMESTAMP`. Soft delete (`active = 0`) is used instead of deleting rows, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
+The database is described in [`data-model.md`](data-model.md): 47 tables and 10 views, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Most primary keys are auto-increment integers. Dates with a time are `DATETIME`, and the tables that need them have `created_at` and `updated_at`. Data that other data gives is not stored: a view (`v_shipment`, `v_invoice`…) exposes it. Soft delete (`active = 0`) is used instead of deleting rows in the tables that have the column, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
 
-**Table prefix.** Both environments share one database, so the tables of each environment need a different name: the tables of `dev` carry the lowercase `dev_` prefix (`dev_shipment`) and the tables of `prod` have no prefix (`shipment`) ([ADR 0007](adr/0007-environments-mail-and-documents.md)). The API takes the prefix from `DB_TABLE_PREFIX` (`dev_` in `dev`, empty in `prod`) and does not start if it is missing. Some names differ from the delivered model (for example `app_user` for `user`).
+**Table prefix.** Both environments share one database, so the tables of each environment need a different name: the tables of `dev` carry the lowercase `dev_` prefix (`dev_shipment`) and the tables of `prod` have no prefix (`shipment`) ([ADR 0007](adr/0007-environments-mail-and-documents.md)). The API takes the prefix from `DB_TABLE_PREFIX` (`dev_` in `dev`, empty in `prod`) and does not start if it is missing.
 
 What the database team must deliver: the tables loaded on the shared MariaDB server, made-up test data, and a database user for the application without `UPDATE` or `DELETE` permissions on the audit log.
 
 | Area | Table | Key fields | Relationship |
 |---|---|---|---|
-| Users and permissions | `department` | name, manager | 1–N users |
-| | `user` | corporate email, password hash, type (`admin`, `employee`, `collaborator`, `customer`), active, failed login attempts, locked until | belongs to a department (if an employee) |
+| Users and permissions | `department` | name, description | 1–N users; the head is a user with `is_department_head` |
+| | `app_user` | corporate email, password hash, type (`admin`, `employee`, `collaborator`, `customer`, `service`), active, failed login attempts, locked until | belongs to a department (if an employee) |
 | | `role` | name, department, created by | created by the administrator |
 | | `permission` | code (`shipments.create`, `invoices.read`…), department | role N–N permission (`role_permission`); user N–N role (`user_role`, with who assigned it) |
 | | `audit_log` | user, action, target table and record, IP, date, old and new data (JSON) | inserts only, never modified |
-| | `system_setting` | key, value | thresholds, default terms, opening hours |
-| Mail | `message` | sender, subject, body, internal or external, status (`draft`, `sent`, `error`) | N recipients (`message_recipient`, `to` or `cc`) and N attachments (`message_attachment`) |
+| | `event` | type, data (JSON), actor, date | log of domain events; the API does not write it yet |
+| | `setting` | key, value | thresholds, default terms, opening hours |
+| Mail | `message` | sender, subject, body, status (`draft`, `sent`, `error`); internal or external in `v_message` | N recipients (`message_recipient`, `to` or `cc`) and N attachments (`message_attachment`) |
 | Documents | `folder` / `document` | name, file path, size, MIME type, owner | hierarchical folders; permissions per folder and role (`folder_permission`: view, edit) |
-| Master data | `customer` | tax ID, name, type (`individual`, `company`), payment mode (`immediate`, `monthly_fixed`), payment day, max. instalments (1–3), coordinates | 1–N orders and shipments |
-| | `supplier` | tax ID, name, contact | 1–N items |
-| | `item` | reference, name, price, VAT, weight, stock, minimum stock, own product | from a supplier |
-| Sales and billing | `customer_order` | number, customer, date, channel, net amount, taxes, total, status | N lines (`order_line`: item, quantity, price, VAT) |
+| Master data | `customer` | tax ID, name, type (`individual`, `company`), payment mode (`immediate`, `fixed_date`), payment day, max. instalments (1–3), postal code, coordinates; province in `v_customer` | 1–N orders and shipments |
+| | `supplier` | tax ID, name, contact | 1–N products |
+| | `product` | reference, name, price, VAT, weight, stock, minimum stock, own product | from a supplier |
+| Sales and billing | `customer_order` | number, customer, date, channel, status; net amount, taxes and total in `v_customer_order` | N lines (`order_line`: product, quantity, price, VAT) |
 | | `delivery_note` | number, delivery date | 1–1 with an order; optional: the invoice that groups it |
-| | `invoice` | number, issue and due dates, total, instalments, status (`pending`, `paid`, `overdue`, `voided`) | groups N delivery notes from one customer |
-| | `payment` | amount, method (`cash`, `card`, `redsys`, `transfer`), instalment number, status, Redsys reference | of an invoice or a shipment |
+| | `invoice` | number, issue and due dates, total, instalments, voided; status (`pending`, `paid`, `overdue`, `voided`) in `v_invoice` | groups N delivery notes from one customer |
+| | `payment` | amount, method (`cash`, `card`, `redsys`, `bank_transfer`), instalment number, status, Redsys reference | of an invoice or a shipment |
 | Shipments | `rate` | type (`letter`, `parcel`), max. weight and size, price | configured from administration |
-| | `pickup_point` | name, address, location, own or external, commission %, active | created by the super admin; commissions in `pickup_commission` |
-| | `shipment` | tracking code, QR, customer, sender, recipient, weight, size, amount to collect, declared value, PIN hash (if high value), status, estimated arrival | optional: order; return → `original_shipment_id` |
-| | `shipment_history` | status, date, user, location, comment | N per shipment (full history) |
-| | `claim` | customer, shipment or order, channel, description, status | customer claims |
-| Fleet | `vehicle` | plate, type (`motorcycle`, `van`, `truck`), max. load and volume, required licence, mileage, MOT (`itv_date`) and next service, status (`active`, `broken_down`, `in_workshop`, `decommissioned`) | — |
-| | `driver` | user, licences (A, B, C), available | N vehicle assignments |
+| | `pickup_point` | name, address, location, own or external, commission %, active | created by the super admin; opening hours in `pickup_point_hours`, commissions in `commission` |
+| | `warehouse` / `warehouse_sector` | name, address, location / code, capacity in parcels | a warehouse has N sectors; a sector holds N shipments |
+| | `shipment` | tracking code, QR, customer, sender, recipient, weight, size, amount to collect, declared value, PIN hash (if high value), warehouse sector; status and estimated arrival in `v_shipment` | optional: order; return → `original_shipment_id` |
+| | `shipment_status_history` | status, date, user, location, comment | N per shipment (full history) |
+| | `complaint` | customer, shipment or order, channel, description, status | customer claims |
+| Fleet | `vehicle` | plate, type (`motorbike`, `van`, `truck`), max. load and volume, mileage, MOT (`inspection_date`) and next service, status (`active`, `broken_down`, `in_workshop`, `decommissioned`) | make and model in `vehicle_model`, required licence in `vehicle_type`; all in `v_vehicle` |
+| | `driver` | user, available | licences (A, B, C) in `driver_license`; N vehicle assignments |
 | | `vehicle_assignment` | vehicle, driver, date, origin (`automatic`, `manual`, `rescue`), status (`proposed`, `confirmed`, `cancelled`) | history of who drives each vehicle each day |
-| | `vehicle_maintenance` | type (`inspection`, `itv`, `repair`), workshop, dates, mileage, cost, invoice (document), status | of a vehicle; optional: the incident that caused it |
-| | `route_incident` | type (`breakdown`, `flat_tire`, `accident`, `out_of_fuel`, `other`), origin (`driver`, `system`, `manager`), location, status (`open`, `rescue_in_progress`, `resolved`) | vehicle, driver and affected route; rescue route and vehicle |
-| Routes and delivery | `route` | date, vehicle, driver, status (`proposed`, `confirmed`, `in_progress`, `closed`), deviation threshold in metres, trace | N stops |
+| | `vehicle_maintenance` | type (`service`, `inspection` for the MOT, `repair`), workshop, dates, mileage, cost, invoice (document), status | of a vehicle, or of the incident that caused it |
+| | `vehicle_incident` | type (`breakdown`, `flat_tire`, `accident`, `out_of_fuel`, `other`), origin (`app_button`, `automatic_detection`, `manager`), location, status (`open`, `rescue_in_progress`, `resolved`) | of a route, or of a vehicle without one; rescue route. Vehicle and driver in `v_vehicle_incident` |
+| Routes and delivery | `route` | status (`proposed`, `confirmed`, `in_progress`, `closed`), deviation threshold in metres, trace | of a vehicle assignment, which gives its date, vehicle and driver (`v_route`); N stops |
 | | `route_stop` | order, type, shipment or pickup point, estimated and actual time, status, original route if reassigned | of a route |
-| | `vehicle_position` | vehicle, route, location, speed, simulated or not, date | many per route; purged after 30 days |
+| | `vehicle_position` | route or vehicle, location, speed, simulated or not, date | many per route; purged after 30 days |
 | | `delivery` | shipment, driver, signature (image path), ID number and whether it is valid, PIN verified, location, date | 1–1 with a delivered shipment |
 | Alerts | `alert` | type (low stock, unpaid, deviation, invalid ID, cancellation in delivery, breakdown, stopped vehicle, upcoming maintenance…), target, message, read | addressed to a department or a user |
 
-**Gaps in the delivered model (to decide with the database team).**
+**Gaps in the database (to decide with the database team).**
 
-- `user.type` has no `service` value. The simulator needs a service account that does not log in with a password (see [Real time over WebSocket](#real-time-over-websocket)).
-- `user` has no column to invalidate the tokens of one user (`token_version`), which logout everywhere and password changes would need (see [Requirements pending PO approval](#requirements-pending-po-approval)).
-- There is no `event` table. Until it exists, the event recorder keeps the events in memory ([ADR 0005](adr/0005-domain-event-bus.md)).
+- `app_user` has no column to invalidate the tokens of one user (`token_version`), which logout everywhere and password changes would need (see [Requirements pending PO approval](#requirements-pending-po-approval)).
 - There are no tables for collaborators, their admission or the marketplace agreements. The proposal for the database team is in [Marketplace and collaborators](#marketplace-and-collaborators).
 
-Shipment states, as in the delivered model: `registered → paid → in_warehouse → assigned → out_for_delivery → delivered`, with exits to `at_pickup_point`, `cancelled` and `incident`. A return is a new shipment with its own QR code and a reference to the original one.
+Shipment states, as in the database: `registered → paid → in_warehouse → assigned → out_for_delivery → delivered`, with exits to `at_pickup_point`, `cancelled` and `incident`. A return is a new shipment with its own QR code and a reference to the original one.
 
 ## REST API and WebSockets
 
@@ -222,11 +219,11 @@ When any WebSocket opens, the client's first message is a JSON text with its tok
 
 If the PWA loses its connection, it keeps positions and deliveries in the browser (IndexedDB) and sends them when it reconnects, with the original time in the same format.
 
-**Simulator token.** The simulator uses a service account (a `user` of type `service`, still missing from the delivered model) with a role that only has the permission to send positions. The backend issues its token with `api --issue-simulator-token <USER_ID>`, which only works for an active `service` account whose only permission is `tracking.positions.send`, and the token is stored in `SIMULATOR_TOKEN`. It lasts 30 days, so the copy kept in each environment's secret store does not stop working overnight, and it is issued again before it expires. The API checks on every message that the account is still active. What it sends is recorded in the audit log under that account, and if the token leaks it is enough to deactivate the account.
+**Simulator token.** The simulator uses a service account (an `app_user` of type `service`) with a role that only has the permission to send positions. The backend issues its token with `api --issue-simulator-token <USER_ID>`, which only works for an active `service` account whose only permission is `tracking.positions.send`, and the token is stored in `SIMULATOR_TOKEN`. It lasts 30 days, so the copy kept in each environment's secret store does not stop working overnight, and it is issued again before it expires. The API checks on every message that the account is still active. What it sends is recorded in the audit log under that account, and if the token leaks it is enough to deactivate the account.
 
 ## Domain events
 
-Modules talk to each other through domain events on the API's in-process bus ([ADR 0005](adr/0005-domain-event-bus.md)). A module publishes an event once something has happened, any module subscribes to the events it needs, and a recorder keeps every event in the event log (the `event` table, still missing from the delivered model; kept in memory until then). Events are defined once in `domain::events`. Vehicle positions are not events: they keep their own channel ([ADR 0003](adr/0003-position-websocket-protocol.md)).
+Modules talk to each other through domain events on the API's in-process bus ([ADR 0005](adr/0005-domain-event-bus.md)). A module publishes an event once something has happened, any module subscribes to the events it needs, and a recorder keeps every event in the event log (kept in memory until the API writes the `event` table, [#89](https://github.com/Clanker-Ratch/amasOn-mono/issues/89)). Events are defined once in `domain::events`. Vehicle positions are not events: they keep their own channel ([ADR 0003](adr/0003-position-websocket-protocol.md)).
 
 Every event has this shape, with the date format above:
 
@@ -307,8 +304,12 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments | `/shipments` |
+| `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
+| `routes.drive` | See the return pickups of the driver's own route | `GET /driver/returns` |
 | `tracking.view` | See the live map | `/ws/tracking` |
 | `tracking.positions.send` | Send vehicle positions | `/ws/positions` |
+
+A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service.
 
 Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the audit log is for heads of department, and user and role management is for the administrator and the heads of department.
 
@@ -316,7 +317,7 @@ Some routes do not use a code: internal mail is open to every employee, document
 
 Every external integration sits behind a Rust trait with two implementations: the real one and a fake one for development and tests. This way the team works without depending on external services.
 
-**Corporate mail.** Internal mail never leaves the system: it is the `message` table, with addresses such as name@amason.com. External mail goes through the project's Gmail account: it is sent over SMTP with `lettre`, only to accounts registered as collaborators: the recipient must be the email of an active `user` of type `collaborator`, and if not, the API returns 409. Internal mail has no such limit. There is no list of approved contacts: the collaborator's account is the approval. Replies and new mail from outside are read from the same account over IMAP: the API checks the inbox every minute and delivers each message to the internal mailbox named after the `+` in the address it was sent to (for example, `<account>+sales@gmail.com` goes to sales), reading each message only once. How mail from unknown senders is handled is listed in [Requirements pending PO approval](#requirements-pending-po-approval). Gmail is used because the free sending services (such as Resend) need a domain of our own, and the project has none. Its credentials (an app password) are a secret of each environment, never in the repository. In local development, SMTP points to Mailpit, which captures emails and shows them in a web page without sending them.
+**Corporate mail.** Internal mail never leaves the system: it is the `message` table, with addresses such as name@amason.com. External mail goes through the project's Gmail account: it is sent over SMTP with `lettre`, only to accounts registered as collaborators: the recipient must be the email of an active `app_user` of type `collaborator`, and if not, the API returns 409. Internal mail has no such limit. There is no list of approved contacts: the collaborator's account is the approval. Replies and new mail from outside are read from the same account over IMAP: the API checks the inbox every minute and delivers each message to the internal mailbox named after the `+` in the address it was sent to (for example, `<account>+sales@gmail.com` goes to sales), reading each message only once. How mail from unknown senders is handled is listed in [Requirements pending PO approval](#requirements-pending-po-approval). Gmail is used because the free sending services (such as Resend) need a domain of our own, and the project has none. Its credentials (an app password) are a secret of each environment, never in the repository. In local development, SMTP points to Mailpit, which captures emails and shows them in a web page without sending them.
 
 **Document storage (FTP).** The teacher requires a real FTP server. The API reads and writes documents behind a storage trait. Local development uses `DOCUMENT_STORAGE_DIR`. The FTP backend defaults to explicit FTPS with certificate validation. Plain FTP requires an explicit configuration change. See [ADR 0008](adr/0008-document-storage-over-ftps.md).
 
@@ -371,7 +372,7 @@ The online store (amaSón store) is also a **marketplace**: besides the company'
 
 **Selling.** Only a seller with an agreement in force can publish products. Each sale keeps the commission of the agreement in force at that moment. When an agreement is suspended or terminated, the seller's products stop being sold.
 
-**Payouts.** The seller receives the sale price minus the commission, and when depends only on its sales volume. A seller with occasional sales is paid for each sale as soon as the end customer confirms receipt. A seller above a monthly volume threshold, kept in `system_setting`, is paid once a month on the payout day of its agreement.
+**Payouts.** The seller receives the sale price minus the commission, and when depends only on its sales volume. A seller with occasional sales is paid for each sale as soon as the end customer confirms receipt. A seller above a monthly volume threshold, kept in `setting`, is paid once a month on the payout day of its agreement.
 
 **Delivery.** amaSón Logistics delivers the marketplace orders. The marketplace talks to logistics only through the API, as any other client would, so the two areas stay separate.
 
@@ -379,7 +380,7 @@ The online store (amaSón store) is also a **marketplace**: besides the company'
 
 **Data model.** The database team receives this proposal, which keeps the shared part in one table and each area in its own tables:
 
-- `collaborator`: individual or company, unique tax ID, legal and trade name, contact details, address, IBAN for payouts and active. Rows are never deleted. Each `user` of type `collaborator` belongs to one (`user.collaborator_id`), and a company can have several users.
+- `collaborator`: individual or company, unique tax ID, legal and trade name, contact details, address, IBAN for payouts and active. Rows are never deleted. Each `app_user` of type `collaborator` belongs to one (`app_user.collaborator_id`), and a company can have several users.
 - Logistics: `logistics_application` (collaborator, service, status `pending`, `approved`, `rejected` or `revoked`, reviewer, date and reason). An outside driver is a `driver` whose user is a collaborator with an approved driver application. `pickup_point` points to its collaborator; an own point has none.
 - Sales: `sales_agreement` (status `negotiating`, `agreed`, `rejected`, `suspended` or `terminated`, commission, payout day, dates, signed contract, who negotiated it) and `sales_negotiation_step` (each proposal of the negotiation). Items get the `marketplace` ownership and the seller, and each order line keeps the seller's commission.
 - New alert types: a pending logistics application, for the logistics manager, and a change in a negotiation, for administration.
@@ -454,7 +455,7 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Customer login | Do customers log in (customer account area, PUB-03), or do they only follow their shipment with the tracking code? Until the PO decides, only employees and administrators log in. The marketplace needs customers to apply as collaborators and collaborators to log in, so it depends on this answer. |
 | Collaborator screens | What does each collaborator see: a seller panel for products, sales and payouts, the pickup point screen, the driver PWA for outside drivers? |
 | Seller payout threshold | What monthly sales volume moves a seller from a payout per sale to a monthly payout, and is it measured in sales or in euros? |
-| Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
+| Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `app_user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
 
 ## Deployment, environments and performance
 
@@ -463,10 +464,10 @@ The API, the web and the supporting services fit on a single small server per en
 **Environments.**
 
 - **Local development:** `docker compose up` starts Mailpit. The API connects to the shared MariaDB server through `DATABASE_URL`, runs with `cargo run`, and the web runs with the Angular development server (`ng serve`). OSRM joins the local Compose when route calculation is built. A seed script fills the database with made-up data (customers, items, 10 vans, shipments).
-- **`dev`:** built from the `dev` branch and running at `https://amason-dev.duckdns.org`. Because Oracle Cloud had no free ARM capacity in Madrid, it runs on one Google Cloud VM (`e2-medium`: 2 vCPU and 4 GB, `europe-southwest1`, paid by the free trial credit) with a static IP. Only ports 80 and 443 are open; SSH goes only through Google's IAP tunnel. The VM is described with Terraform in `infra/gcp` and its secrets are in Google Secret Manager ([ADR 0007](adr/0007-environments-mail-and-documents.md), [`deployment.md`](deployment.md)).
+- **`dev`:** built from the `dev` branch and running at `https://amason-dev.duckdns.org`. Because Oracle Cloud had no free ARM capacity in Madrid, it runs on one Google Cloud VM (`e2-medium`: 2 vCPU and 4 GB, `europe-southwest1`, paid by the free trial credit) with a static IP. Only ports 80 and 443 (web) and 21 and 30000-30009 (FTP) are open; SSH goes only through Google's IAP tunnel. The VM is described with Terraform in `infra/gcp` and its secrets are in Google Secret Manager ([ADR 0007](adr/0007-environments-mail-and-documents.md), [`deployment.md`](deployment.md)).
 - **`prod`:** built from `main`, planned on Oracle Cloud Always Free with the same Compose ([ADR 0006](adr/0006-deploy-on-oracle-cloud-always-free.md), `infra/terraform`). It is not created yet: it waits for the `prod` tables and for ARM capacity.
 
-**How an environment runs.** The Compose file in `infra/deploy` runs Caddy (automatic HTTPS with Let's Encrypt and routing of `/api` and `/ws` to the API), the API built in release mode, the web built as static files, NATS JetStream (running but not used yet: the event bus is in process, [ADR 0005](adr/0005-domain-event-bus.md)) and the simulator, which only starts when the environment has a `SIMULATOR_TOKEN`. The FTP server joins it when document storage is built, with its ports opened in the firewall. Each environment has a free DuckDNS name that the server points at its own IP. Redsys stays in sandbox.
+**How an environment runs.** The Compose file in `infra/deploy` runs Caddy (automatic HTTPS with Let's Encrypt and routing of `/api` and `/ws` to the API), the API built in release mode, the web built as static files, NATS JetStream (running but not used yet: the event bus is in process, [ADR 0005](adr/0005-domain-event-bus.md)) and the simulator, which only starts when the environment has a `SIMULATOR_TOKEN`. The document FTP server (vsftpd, explicit FTPS with Caddy's certificate) only starts when the environment has an FTP password, and then the API stores documents on it. Each environment has a free DuckDNS name that the server points at its own IP. Redsys stays in sandbox.
 
 **Deploy.** GitHub Actions builds the images (ARM64 and AMD64) only when their sources change and publishes them to the GitHub Container Registry (GHCR), then moves the environment's tag. It never connects to the servers: each server checks its tag every 2 minutes, reads its secrets and restarts what changed. Moving `prod` needs the Scrum Master's approval.
 
