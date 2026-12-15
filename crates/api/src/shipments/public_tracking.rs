@@ -50,12 +50,12 @@ async fn track(
     // Select only the public shipment fields and the locality names.
     let (id, tracking_code, status, estimated, destination, pickup): TrackingRow = sqlx::query_as(
         "SELECT s.id,s.tracking_code,CAST(s.status AS CHAR),CAST(s.estimated_time AS CHAR),s.recipient_city,p.city
-         FROM DEV_shipment s LEFT JOIN DEV_pickup_point p ON p.id=s.pickup_point_id WHERE s.tracking_code=?",
+         FROM DEV_v_shipment s LEFT JOIN DEV_pickup_point p ON p.id=s.pickup_point_id WHERE s.tracking_code=? AND s.status IS NOT NULL",
     ).bind(code).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment"))?;
 
     let changes = sqlx::query_as::<_, (String, String)>(
         "SELECT CAST(status AS CHAR),CAST(changed_at AS CHAR)
-        FROM DEV_shipment_status_history WHERE shipment_id=? ORDER BY changed_at,id",
+        FROM DEV_shipment_status_history WHERE shipment_id=? ORDER BY sequence",
     )
     .bind(id)
     .fetch_all(&mut *tx)
