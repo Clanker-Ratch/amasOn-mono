@@ -5,8 +5,134 @@
 
 <main>
   <p class="account">{{ user()?.email }}</p>
-  <section class="card empty">
-    <h2>No route yet</h2>
-    <p class="hint">Your stops will appear here once the manager confirms today's route.</p>
-  </section>
+
+  @if (error(); as text) {
+    <section class="card" role="alert">
+      <p class="error">{{ text }}</p>
+      <button type="button" [disabled]="busy()" (click)="load()">Try again</button>
+    </section>
+  }
+
+  @if (route(); as route) {
+    <section class="card summary">
+      <h2>Vehicle {{ route.vehicle }}</h2>
+      @if (route.status === 'confirmed') {
+        <p>
+          <strong>{{ parcels().length - missing().length }} of {{ parcels().length }}</strong>
+          parcels on board
+        </p>
+        @if (missing().length) {
+          <p class="hint">Scan every parcel while you load the vehicle.</p>
+        } @else {
+          <button type="button" [disabled]="busy()" (click)="start()">Start route</button>
+        }
+      } @else {
+        <p class="location" [class.error]="location().failed" role="status">
+          {{ location().text }}
+        </p>
+        @if (!current()) {
+          <p>There are no stops left.</p>
+        }
+      }
+
+      @if (result(); as result) {
+        <p class="result" [class.wrong]="!result.right" role="alert">{{ result.text }}</p>
+      }
+      @if (scanning()) {
+        <app-qr-scanner (scanned)="onScanned($event)" />
+      }
+      @if (canScan()) {
+        <button type="button" [class.secondary]="scanning()" (click)="toggleScanner()">
+          {{ scanning() ? 'Close camera' : 'Scan parcel' }}
+        </button>
+      } @else if (current(); as stop) {
+        <!-- A stop without a parcel of its own has nothing to scan. -->
+        <button type="button" (click)="ask('confirm')">{{ closingText[stop.type].confirm }}</button>
+      }
+      @if (current()) {
+        <button type="button" class="secondary" (click)="ask('reason')">
+          Can't complete this stop
+        </button>
+      }
+    </section>
+
+    <ol class="stops">
+      @for (stop of route.stops; track stop.id) {
+        <li
+          class="card"
+          [class.current]="stop === current()"
+          [class.locked]="current() && stop !== current()"
+          [attr.aria-current]="stop === current() ? 'step' : null"
+        >
+          <header>
+            <h2>{{ stop.order }}. {{ stop.name }}</h2>
+            @if (stop.status === 'done') {
+              <span class="badge delivered">{{ closingText[stop.type].done }}</span>
+            } @else if (stop.status === 'failed') {
+              <span class="badge incident">Not completed</span>
+            } @else if (route.status === 'confirmed' && isChecked(stop)) {
+              <span class="badge delivered">On board</span>
+            } @else {
+              <span class="badge">{{ stopTypes[stop.type] }}</span>
+            }
+          </header>
+          <p>{{ stop.address }}, {{ stop.postal_code }} {{ stop.city }}</p>
+          <p class="hint">
+            {{ stop.qr_code }}
+            @if (stop.estimated_time; as time) {
+              · {{ time.slice(11, 16) }}
+            }
+          </p>
+          @if (stop === current() && stop.phone) {
+            <a href="tel:{{ stop.phone }}">Call {{ stop.phone }}</a>
+          }
+        </li>
+      }
+    </ol>
+  } @else if (!error()) {
+    <section class="card empty">
+      @if (busy()) {
+        <p class="hint" role="status">Loading your route…</p>
+      } @else {
+        <h2>No route yet</h2>
+        <p class="hint">Your stops will appear here once the manager confirms today's route.</p>
+        <button type="button" class="secondary" (click)="load()">Check again</button>
+      }
+    </section>
+  }
 </main>
+
+<dialog #notice aria-labelledby="notice-title" (close)="closing.set(null)">
+  @if (current(); as stop) {
+    @if (closing() === 'confirm') {
+      <h2 id="notice-title">{{ closingText[stop.type].question }}</h2>
+      <p>
+        <strong>{{ stop.name }}</strong>
+      </p>
+      <p>{{ stop.address }}, {{ stop.postal_code }} {{ stop.city }}</p>
+      <p class="hint">{{ stop.qr_code }}</p>
+      <button
+        type="button"
+        [disabled]="busy()"
+        (click)="close({ result: 'done', qr_code: stop.qr_code })"
+      >
+        {{ closingText[stop.type].confirm }}
+      </button>
+    } @else if (closing() === 'reason') {
+      <h2 id="notice-title">Why can't you complete stop {{ stop.order }}?</h2>
+      <p>{{ stop.name }}</p>
+      @for (item of failureReasons; track item.reason) {
+        <button
+          type="button"
+          [disabled]="busy()"
+          (click)="close({ result: 'failed', reason: item.reason })"
+        >
+          {{ item.text }}
+        </button>
+      }
+    }
+  }
+  <button type="button" class="secondary" [disabled]="busy()" (click)="closing.set(null)">
+    Cancel
+  </button>
+</dialog>

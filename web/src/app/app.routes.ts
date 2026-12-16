@@ -15,8 +15,8 @@ export const routes: Routes = [
     loadChildren: () => import('./management/management.routes').then((m) => m.managementRoutes),
   },
   {
-    // Driver app (APP-01), the page the installed PWA opens. For now any
-    // logged-in employee can open it.
+    // Driver app (APP-01), the page the installed PWA opens. Any logged-in
+    // employee can open it, but the API only gives a route to drivers.
     path: 'driver',
     title: "Today's route · amaSón",
     canActivate: [authGuard],

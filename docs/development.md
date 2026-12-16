@@ -74,8 +74,8 @@ cargo run -p api
 
 The API connects to MariaDB before opening its HTTP listener, and listens on
 `127.0.0.1:3000` (change it with `API_BIND_ADDR`). It serves the REST API
-under `/api/v1` (login, internal mail, master data, shipments, users, audit
-and documents) and the real-time tracking WebSockets:
+under `/api/v1` (login, internal mail, master data, shipments, the driver's
+route, users, audit and documents) and the real-time tracking WebSockets:
 
 - `/ws/positions`: the driver app and the simulator send positions.
 - `/ws/tracking`: the logistics panel receives them as they arrive.

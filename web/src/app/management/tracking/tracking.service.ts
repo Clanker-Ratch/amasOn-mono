@@ -1,5 +1,5 @@
 import { DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
-import { ApiSession } from '../../auth/api-session';
+import { LiveSocket, LiveSocketConfig, liveSocketConfig } from '../../api/live-socket';
 
 /** A vehicle position as `/ws/tracking` sends it (ADR 0003). */
 export interface VehiclePosition {
@@ -12,35 +12,10 @@ export interface VehiclePosition {
   readonly timestamp: string;
 }
 
-export type TrackingStatus = 'connecting' | 'connected' | 'reconnecting' | 'unauthorized';
-
-export interface TrackingConfig {
-  readonly url: string;
-  /** The user's access token, read at each connection because it changes. */
-  readonly token: () => string | null;
-  /** Gets a new access token; false when the session is over. */
-  readonly renew: () => Promise<boolean>;
-}
-
-/**
- * Where the tracking socket is and how to authenticate. In development the
- * Angular dev server proxies `/ws` to the API (see `proxy.conf.json`).
- */
-export const TRACKING_CONFIG = new InjectionToken<TrackingConfig>('TRACKING_CONFIG', {
-  factory: () => {
-    const session = inject(ApiSession);
-    return {
-      url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/tracking`,
-      token: () => session.accessToken(),
-      renew: () => session.refresh(),
-    };
-  },
+/** Where the tracking socket is and how to authenticate. */
+export const TRACKING_CONFIG = new InjectionToken<LiveSocketConfig>('TRACKING_CONFIG', {
+  factory: () => liveSocketConfig('/ws/tracking'),
 });
-
-/** Close code the API uses for a missing or wrong token (ADR 0003). */
-const POLICY_VIOLATION = 1008;
-const FIRST_RETRY_MS = 1_000;
-const MAX_RETRY_MS = 30_000;
 
 /**
  * Live positions of the fleet, one per vehicle, from `/ws/tracking`.
@@ -48,72 +23,20 @@ const MAX_RETRY_MS = 30_000;
  */
 @Injectable()
 export class TrackingService {
-  private readonly config = inject(TRACKING_CONFIG);
   private readonly latest = signal<ReadonlyMap<string, VehiclePosition>>(new Map());
-  private readonly state = signal<TrackingStatus>('connecting');
-  private socket?: WebSocket;
-  private retryTimer?: ReturnType<typeof setTimeout>;
-  private retryMs = FIRST_RETRY_MS;
-  private stopped = false;
-  /** One new token per rejection, so a user without the permission is not retried forever. */
-  private renewed = false;
+  private readonly socket = new LiveSocket(inject(TRACKING_CONFIG), (data) => {
+    const position = parsePosition(data);
+    if (position) {
+      this.latest.update((positions) => new Map(positions).set(position.vehicle, position));
+    }
+  });
 
   /** Last known position of each vehicle. */
   readonly positions = this.latest.asReadonly();
-  readonly status = this.state.asReadonly();
+  readonly status = this.socket.status;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.stop());
-    this.connect();
-  }
-
-  private connect(): void {
-    const socket = new WebSocket(this.config.url);
-    this.socket = socket;
-    socket.onopen = () => {
-      socket.send(JSON.stringify({ token: this.config.token() }));
-      this.state.set('connected');
-      this.retryMs = FIRST_RETRY_MS;
-    };
-    socket.onmessage = (event) => {
-      const position = parsePosition(event.data);
-      if (position) {
-        // The token was accepted: a later rejection may renew it again.
-        this.renewed = false;
-        this.latest.update((positions) => new Map(positions).set(position.vehicle, position));
-      }
-    };
-    socket.onclose = (event) => {
-      if (this.stopped) return;
-      // The access token lasts 15 minutes and the map stays open all day: an
-      // expired token is renewed once. Retrying with the same one would be
-      // rejected again.
-      if (event.code === POLICY_VIOLATION) {
-        if (this.renewed) {
-          this.state.set('unauthorized');
-          return;
-        }
-        this.renewed = true;
-        this.state.set('reconnecting');
-        void this.config.renew().then((renewed) => {
-          if (this.stopped) return;
-          if (renewed) this.connect();
-          else this.state.set('unauthorized');
-        });
-        return;
-      }
-      this.state.set('reconnecting');
-      // Back off so a stopped API is not hammered, but keep trying: the
-      // dashboard stays open all day and must recover from API restarts.
-      this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
-      this.retryMs = Math.min(this.retryMs * 2, MAX_RETRY_MS);
-    };
-  }
-
-  private stop(): void {
-    this.stopped = true;
-    clearTimeout(this.retryTimer);
-    this.socket?.close();
+    inject(DestroyRef).onDestroy(() => this.socket.close());
   }
 }
 

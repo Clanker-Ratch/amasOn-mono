@@ -203,7 +203,9 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /shipments · GET /shipments/{id} · POST /shipments/{id}/cancel · POST /shipments/{id}/return                               | Shipment lifecycle                                                         | logistics or customer       |
 | POST /warehouse/scan (QR code)                                                                                           | Returns the shipment and the proposed vehicle                              | logistics                   |
 | POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder)                                                      | Routes proposed and confirmed by the manager                               | logistics manager           |
-| GET /driver/todays-route · POST /deliveries                                                                                 | Today's route and delivery with signature, ID and PIN                      | driver                      |
+| GET /driver/todays-route · POST /driver/todays-route/start (scanned QR codes)                                                | Today's route, and its start after the load check                          | driver                      |
+| POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop, without proof of delivery until APP-03            | driver                      |
+| POST /deliveries                                                                                                            | Delivery with signature, ID and PIN                                        | driver                      |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
 | GET /alerts · GET /dashboard/today                                                                                             | Alerts and daily dashboard                                                 | per role                    |
@@ -307,7 +309,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments | `/shipments` |
 | `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
-| `routes.drive` | See the return pickups of the driver's own route | `GET /driver/returns` |
+| `routes.drive` | See the driver's own route of today, start it, close its stops and see its return pickups | `/driver/todays-route`, `GET /driver/returns` |
 | `tracking.view` | See the live map | `/ws/tracking` |
 | `tracking.positions.send` | Send vehicle positions | `/ws/positions` |
 
@@ -444,6 +446,7 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Customer history | A full history per customer in the first version? |
 | Document versions | Is a version history of each document needed? |
 | Return deadline | The client mentioned 3 days from reception; the law gives 14. |
+| Return labels | Who puts the QR label on a return: the driver, who carries it printed and sticks it on at pickup, or the customer? If it is the driver, who prints it and when? |
 | Route deviation | The client mentioned about 50 km; this document says 2 km by default and 10 km at most. At least allow configuring it up to 50 km. |
 | Long stops | A stop timer the driver starts, instead of detecting a stopped vehicle automatically? |
 | Estimated time | Estimated by distance, as the client described, instead of OSRM times? |
