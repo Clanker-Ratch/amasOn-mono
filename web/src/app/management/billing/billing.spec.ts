@@ -59,7 +59,7 @@ describe('Delivery notes and invoices page', () => {
     input.dispatchEvent(new Event('input'));
   }
 
-  it('is closed to employees who are not heads of department', async () => {
+  it('is closed to employees without billing.issue', async () => {
     const page = await openAs('sales@amason.com');
 
     expect(page.textContent).not.toContain('Delivery notes and invoices');

@@ -30,6 +30,10 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
          INSERT INTO dev_role VALUES (10,20),(11,NULL);
          CREATE TABLE dev_user_role (user_id INT,role_id INT,PRIMARY KEY (user_id,role_id));
          INSERT INTO dev_user_role VALUES (2,10),(3,11),(4,11);
+         CREATE TABLE dev_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
+         INSERT INTO dev_permission VALUES (1,'billing.issue',20);
+         CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
+         INSERT INTO dev_role_permission VALUES (10,1),(11,1);
          CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,created_at DATETIME);
          CREATE TABLE dev_folder_permission (folder_id INT,role_id INT,access_level ENUM('view','edit'),PRIMARY KEY(folder_id,role_id));
          CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME);
@@ -192,7 +196,8 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         tokio::fs::remove_file(root.join(key)).await.unwrap();
     }
 
-    // Delivery notes and invoices: heads of department and the administrator.
+    // Delivery notes and invoices: billing.issue, which belongs to department
+    // 20, so user 3 (department 10) lacks it although role 11 grants it.
     let invoice = json!({
         "number": "F-1", "date": "2026-12-16", "tax_rate": 21,
         "customer": {"name": "Ferretería Núñez", "tax_id": "B12345678", "address": "Calle Mayor 1"},
@@ -226,7 +231,7 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
             .unwrap()
             .starts_with(b"%PDF-")
     );
-    // The shared folder is read-only for heads and hidden from the rest.
+    // The shared folder is read-only for billing.issue and hidden from the rest.
     let folders = |id| {
         let (client, state) = (client.clone(), state.clone());
         async move {
@@ -256,7 +261,7 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     assert_eq!(billing["name"], "Invoices");
     assert_eq!(billing["can_edit"], false);
     assert!(
-        folders(4)
+        folders(3)
             .await
             .as_array()
             .unwrap()

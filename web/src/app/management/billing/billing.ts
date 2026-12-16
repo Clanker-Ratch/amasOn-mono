@@ -30,8 +30,9 @@ export function toCents(value: string): number | null {
 
 /**
  * Delivery notes and invoices filled in by hand. The API draws the PDF and
- * keeps it in Documents; the page then downloads it. Heads of department
- * and the administrator open it; the API checks it again.
+ * keeps it in Documents; the page then downloads it. It needs
+ * `billing.issue` (the administration department) or the administrator;
+ * the API checks it again.
  */
 @Component({
   selector: 'app-billing',

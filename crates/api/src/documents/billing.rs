@@ -1,7 +1,9 @@
 //! Delivery notes and invoices filled in by hand. Each one becomes a PDF that
 //! is stored as a document in a shared folder ("Delivery notes" or
 //! "Invoices"), so the audit log and the document permissions apply to it as
-//! to any other file. Heads of department and administrators may issue them.
+//! to any other file. It needs `billing.issue`, which belongs to the
+//! administration department (PO decision, 2026-12-16); the administrator
+//! passes as always.
 
 use axum::{
     Json, Router,
@@ -25,6 +27,8 @@ mod pdf;
 
 use pdf::Kind;
 
+/// Permission code, also named in the folder rule of `documents.rs`.
+const ISSUE: &str = "billing.issue";
 const MAX_LINES: usize = 25;
 const MAX_QUANTITY: i64 = 1_000_000;
 const MAX_UNIT_PRICE_CENTS: i64 = 100_000_000;
@@ -95,10 +99,10 @@ async fn create(
     let sheet = validate(form, kind)?;
     let file = pdf::render(&sheet);
 
-    let mut tx = state.database.begin().await.map_err(database_error)?;
-    if !may_issue(&mut tx, caller.user_id).await? {
+    if !caller.allows(&state.database, ISSUE).await? {
         return Err(AppError::Forbidden);
     }
+    let mut tx = state.database.begin().await.map_err(database_error)?;
     let folder_id = billing_folder(&mut tx, caller.user_id, kind).await?;
     let name = format!("{} {}.pdf", kind.title(), sheet.number);
     let taken: bool = sqlx::query_scalar(&sql(
@@ -147,21 +151,8 @@ async fn create(
     Ok((StatusCode::CREATED, Json(document)))
 }
 
-/// Heads of department and administrators issue delivery notes and
-/// invoices (PO decision, 2026-12-16).
-async fn may_issue(tx: &mut Tx<'_>, user: i32) -> Result<bool, AppError> {
-    sqlx::query_scalar(&sql(
-        "SELECT EXISTS(SELECT 1 FROM {prefix}app_user WHERE id=? AND active=1
-         AND (type='admin' OR (type='employee' AND is_department_head=1)))",
-    ))
-    .bind(user)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(database_error)
-}
-
 /// The shared top-level folder of the kind, created on first use. The
-/// documents module lets heads of department read it by its name.
+/// documents module lets holders of `billing.issue` read it by its name.
 async fn billing_folder(tx: &mut Tx<'_>, user: i32, kind: Kind) -> Result<i32, AppError> {
     let name = kind.folder();
     let existing: Option<i32> = sqlx::query_scalar(&sql(

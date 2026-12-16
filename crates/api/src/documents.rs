@@ -30,12 +30,21 @@ type DocumentRow = (i32, i32, String, String, i64, String, String, String);
 
 // Folder grants apply only through a role held by the employee. A folder or
 // role scoped to a department also requires the employee to belong to it.
-// An administrator can edit every folder of every department, and heads of
-// department can read the shared billing folders that `billing` fills.
+// An administrator can edit every folder of every department, and whoever
+// may issue billing documents (`billing.issue`, with the same department
+// rules as `EmployeeAccess::allows`) can read the shared folders that
+// `billing` fills.
 const FOLDER_ACCESS: &str = "SELECT f.id, f.parent_folder_id, f.name, f.department_id,
     CASE WHEN u.type = 'admin' THEN 2 ELSE GREATEST(
-      CASE WHEN u.is_department_head = 1 AND f.parent_folder_id IS NULL AND f.department_id IS NULL
-        AND f.name IN ('Delivery notes', 'Invoices') THEN 1 ELSE 0 END,
+      CASE WHEN f.parent_folder_id IS NULL AND f.department_id IS NULL
+        AND f.name IN ('Delivery notes', 'Invoices') AND EXISTS(
+          SELECT 1 FROM {prefix}user_role bur JOIN {prefix}role br ON br.id = bur.role_id
+          JOIN {prefix}role_permission brp ON brp.role_id = br.id
+          JOIN {prefix}permission bp ON bp.id = brp.permission_id
+          WHERE bur.user_id = u.id AND bp.code = 'billing.issue'
+            AND (br.department_id IS NULL OR br.department_id = u.department_id)
+            AND (bp.department_id IS NULL OR bp.department_id = u.department_id))
+        THEN 1 ELSE 0 END,
       COALESCE((SELECT MAX(CASE fp.access_level WHEN 'edit' THEN 2 WHEN 'view' THEN 1 ELSE 0 END)
       FROM {prefix}folder_permission fp JOIN {prefix}user_role ur ON ur.role_id = fp.role_id AND ur.user_id = u.id
       JOIN {prefix}role r ON r.id = fp.role_id WHERE fp.folder_id = f.id
