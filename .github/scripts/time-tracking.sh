@@ -39,7 +39,7 @@ minutes_in_body() {
       }
       if ((i = index($0, name)) > 0) {
         rest = substr($0, i + length(name))
-        if (match(rest, /^[^0-9]*[0-9]+/)) {
+        if (match(rest, /^[[:space:]:=*_`-]*[0-9]+/)) {
           v = substr(rest, RSTART, RLENGTH); gsub(/[^0-9]/, "", v); print v; done = 1; next
         }
         # A heading of an issue form: the number is on the next line.
