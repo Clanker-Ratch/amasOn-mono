@@ -66,18 +66,20 @@
             <tbody>
               @for (document of documents; track document.id) {
                 <tr>
-                  <td>{{ document.name }}</td>
-                  <td>{{ formatSize(document.size) }}</td>
-                  <td>{{ document.owner }}</td>
+                  <td class="document-name" [title]="document.name">{{ document.name }}</td>
+                  <td class="document-size">{{ formatSize(document.size) }}</td>
+                  <td class="document-owner">{{ document.owner }}</td>
                   <td>
                     <time [attr.datetime]="document.created_at">{{
                       formatDate(document.created_at)
                     }}</time>
                   </td>
-                  <td>
+                  <td class="document-actions">
                     @if (confirming() === document.id) {
                       <div class="row-actions confirm-delete">
-                        <span>Delete {{ document.name }}?</span>
+                        <span
+                          >Delete <strong>{{ document.name }}</strong>?</span
+                        >
                         <button
                           #confirmDelete
                           type="button"
@@ -104,7 +106,7 @@
                         @if (folder.can_edit) {
                           <button
                             type="button"
-                            class="secondary delete"
+                            class="secondary danger delete"
                             [attr.aria-label]="'Delete ' + document.name"
                             (click)="confirming.set(document.id)"
                           >
