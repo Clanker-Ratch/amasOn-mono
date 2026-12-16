@@ -129,6 +129,10 @@ resource "google_compute_instance" "vm" {
 
   metadata = {
     block-project-ssh-keys = "true"
+    # Read by update-gcp.sh on every run, so changing them here reaches the
+    # running VM without recreating it (cloud-init only runs on the first boot).
+    amason-image-prefix      = var.image_prefix
+    amason-duckdns-subdomain = lookup(var.duckdns_subdomains, each.key, "")
     user-data = templatefile("${path.module}/cloud-init.yaml", {
       environment       = each.key
       image_prefix      = var.image_prefix
