@@ -186,6 +186,7 @@ fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
         .next()
         .and_then(|value| value.as_text());
     let authenticated = verdict.is_some_and(|verdict| vouches_for(verdict, &from));
+    let checks = verdict.map_or_else(|| "no verdict".to_owned(), checks_of);
     Some(InboundMail {
         id: uid,
         from,
@@ -197,6 +198,7 @@ fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
             body.chars().take(MAX_BODY_CHARS).collect()
         },
         authenticated,
+        checks,
     })
 }
 
@@ -211,17 +213,7 @@ fn vouches_for(verdict: &str, from: &str) -> bool {
         return false;
     };
     let domain = domain.to_lowercase();
-    // Comments such as `(p=NONE sp=NONE)` carry nothing we check.
-    let mut text = String::with_capacity(verdict.len());
-    let mut depth = 0usize;
-    for c in verdict.chars() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            _ if depth == 0 => text.push(c),
-            _ => {}
-        }
-    }
+    let text = without_comments(verdict);
     let mut parts = text.split(';');
     let verifier = parts.next().unwrap_or("").trim().to_lowercase();
     if verifier.split_whitespace().next() != Some(GMAIL_VERIFIER) {
@@ -257,6 +249,50 @@ fn vouches_for(verdict: &str, from: &str) -> bool {
             _ => false,
         }
     })
+}
+
+/// The verdict without its comments: `(p=NONE sp=NONE)` or the sender's
+/// address in the SPF comment carry nothing we check.
+fn without_comments(verdict: &str) -> String {
+    let mut text = String::with_capacity(verdict.len());
+    let mut depth = 0usize;
+    for c in verdict.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => text.push(c),
+            _ => {}
+        }
+    }
+    text
+}
+
+/// Longest summary of the checks kept for the log: the header may come from
+/// the sender when Gmail's verdict is missing.
+const MAX_CHECKS_CHARS: usize = 200;
+
+/// Who wrote the verdict and each method with its result, such as
+/// `mx.google.com: dkim=pass spf=softfail dmarc=fail`. For the log, so it
+/// says which check failed; it never holds an address.
+fn checks_of(verdict: &str) -> String {
+    let text = without_comments(verdict);
+    let mut parts = text.split(';');
+    let verifier = parts
+        .next()
+        .and_then(|first| first.split_whitespace().next())
+        .unwrap_or("unknown")
+        .to_lowercase();
+    let results: Vec<String> = parts
+        .filter_map(|result| result.split_whitespace().next())
+        .filter(|method| method.contains('='))
+        .map(str::to_lowercase)
+        .collect();
+    let summary = if results.is_empty() {
+        format!("{verifier}: no results")
+    } else {
+        format!("{verifier}: {}", results.join(" "))
+    };
+    summary.chars().take(MAX_CHECKS_CHARS).collect()
 }
 
 fn addresses(address: Option<&Address<'_>>) -> Vec<String> {
@@ -323,6 +359,26 @@ mod tests {
             VERIFIED
         );
         assert!(!parse(1, &with_headers(&headers)).unwrap().authenticated);
+    }
+
+    #[test]
+    fn summarises_which_checks_failed_without_addresses() {
+        let failed = "Authentication-Results: mx.google.com;\r\n       dkim=pass header.i=@example-com.gappssmtp.com;\r\n       spf=softfail (google.com: domain of partner@example.com does not designate 1.2.3.4) smtp.mailfrom=partner@example.com;\r\n       dmarc=fail (p=NONE) header.from=example.com\r\n";
+        let mail = parse(1, &with_headers(failed)).unwrap();
+        assert!(!mail.authenticated);
+        assert_eq!(
+            mail.checks,
+            "mx.google.com: dkim=pass spf=softfail dmarc=fail"
+        );
+        assert!(!mail.checks.contains('@'));
+        assert_eq!(parse(1, &with_headers("")).unwrap().checks, "no verdict");
+        // A sender-written header cannot flood the log.
+        let long = format!(
+            "Authentication-Results: evil.test; {}\r\n",
+            "x=y; ".repeat(500)
+        );
+        let checks = parse(1, &with_headers(&long)).unwrap().checks;
+        assert_eq!(checks.chars().count(), MAX_CHECKS_CHARS);
     }
 
     #[test]

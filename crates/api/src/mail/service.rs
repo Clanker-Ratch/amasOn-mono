@@ -126,9 +126,12 @@ impl<R: MessageRepo> MailService<R> {
     }
 
     /// Delivers a message that arrived from outside to an internal mailbox
-    /// (COM-04). Anyone may write in (PO, December 16): the IMAP reader only
-    /// hands over mail whose sender Gmail authenticated, and a sender without
-    /// an account is stored with no sender id, so it is in nobody's sent folder.
+    /// (COM-04). Anyone may write in (PO, December 16), authenticated or not
+    /// (issue 197). A sender without an account is stored with no sender id,
+    /// so it is in nobody's sent folder. So is a registered user's address
+    /// that Gmail did not authenticate, because `From` is trivially forged.
+    /// Its `from` still shows that address: what is guaranteed is only that
+    /// the message is not attributed to the user's account.
     pub async fn receive(
         &self,
         internal_domain: &str,
@@ -149,7 +152,23 @@ impl<R: MessageRepo> MailService<R> {
             return Ok(Delivery::UnknownMailbox);
         };
         let from = mail.from.trim().to_lowercase();
-        let sender_id = lookup(from.clone(), "'collaborator', 'employee', 'admin'").await?;
+        let registered = lookup(from.clone(), "'collaborator', 'employee', 'admin'").await?;
+        let sender_id = sender_account(registered, mail.authenticated);
+        if !mail.authenticated {
+            // The domain is enough to spot a pattern; the full address stays out of logs.
+            let domain = from
+                .rsplit_once('@')
+                .map_or("unknown", |(_, domain)| domain);
+            let outcome = if registered.is_some() {
+                "names a registered user, delivered as an external sender"
+            } else {
+                "delivered as an external sender"
+            };
+            eprintln!(
+                "incoming mail {} from {domain} not authenticated ({}): {outcome}",
+                mail.id, mail.checks
+            );
+        }
         let message = NewMessage {
             to: vec![address.clone()],
             subject: mail.subject.clone(),
@@ -206,6 +225,13 @@ impl<R: MessageRepo> MailService<R> {
             None => Err(AppError::NotFound("message")),
         }
     }
+}
+
+/// The account a received message is filed under. Only mail Gmail
+/// authenticated is ever attributed to a registered user: otherwise anyone
+/// could write in their name and fill their sent folder.
+fn sender_account(registered: Option<i32>, authenticated: bool) -> Option<i32> {
+    registered.filter(|_| authenticated)
 }
 
 fn is_participant(message: &StoredMessage, user: &CurrentUser) -> bool {
@@ -319,6 +345,15 @@ mod tests {
     fn unknown_address_in_the_company_domain_is_unprocessable() {
         let error = classify("a@amason.com", "nobody@amason.com", None).unwrap_err();
         assert!(matches!(error, AppError::Unprocessable { .. }));
+    }
+
+    #[test]
+    fn only_authenticated_mail_is_attributed_to_a_registered_user() {
+        assert_eq!(sender_account(Some(7), true), Some(7));
+        // A forged From naming a registered user stays an external sender.
+        assert_eq!(sender_account(Some(7), false), None);
+        assert_eq!(sender_account(None, false), None);
+        assert_eq!(sender_account(None, true), None);
     }
 
     #[test]
