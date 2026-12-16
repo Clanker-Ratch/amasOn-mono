@@ -51,8 +51,7 @@ body:
     attributes:
       label: Estimate (min)
       description: >-
-        Minutes you expect it to take. Copy the same number to the Estimate (min) field of the card on the board.
-        When you finish, add a line "Actual (min): N" to this issue and fill in the board field too.
+        Minutes you expect it to take. A workflow copies it to the Estimate (min) field of the board card, so do not edit that field by hand.
       placeholder: "60"
     validations:
       required: true
