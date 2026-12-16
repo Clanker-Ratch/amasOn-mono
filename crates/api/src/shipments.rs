@@ -23,6 +23,7 @@ use crate::{
     tables::sql,
 };
 
+mod driver_route;
 mod public_tracking;
 mod returns;
 mod status;
@@ -69,6 +70,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(status::routes())
         .merge(public_tracking::routes())
         .merge(returns::routes())
+        .merge(driver_route::routes())
         .route("/api/v1/shipments/{id}/label", get(label))
 }
 

@@ -19,7 +19,7 @@ use crate::{
     tables::sql,
 };
 
-struct DriveRoutes;
+pub(super) struct DriveRoutes;
 
 impl RoutePermission for DriveRoutes {
     const CODE: &'static str = "routes.drive";

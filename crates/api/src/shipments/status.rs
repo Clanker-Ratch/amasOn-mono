@@ -10,10 +10,10 @@ use domain::events::DomainEvent;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ManageShipments, ShipmentStatus, current_user, database_error, details};
+use super::{ManageShipments, ShipmentStatus, Tx, current_user, database_error, details};
 use crate::{
     AppState, audit,
-    auth::{EmployeeAccess, RequirePermission},
+    auth::{CurrentUser, EmployeeAccess, RequirePermission},
     error::AppError,
     tables::sql,
 };
@@ -26,11 +26,30 @@ pub(super) fn routes() -> Router<AppState> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct StatusUpdate {
-    status: ShipmentStatus,
+pub(super) struct StatusUpdate {
+    pub(super) status: ShipmentStatus,
     latitude: Option<f64>,
     longitude: Option<f64>,
     comment: Option<String>,
+}
+
+impl StatusUpdate {
+    /// A change without place or comment.
+    pub(super) fn to(status: ShipmentStatus) -> Self {
+        Self {
+            status,
+            latitude: None,
+            longitude: None,
+            comment: None,
+        }
+    }
+
+    fn comment(&self) -> Option<&str> {
+        self.comment
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    }
 }
 
 impl ShipmentStatus {
@@ -76,12 +95,7 @@ async fn cancel(
         &state,
         access.employee.user_id,
         id,
-        StatusUpdate {
-            status: ShipmentStatus::Cancelled,
-            latitude: None,
-            longitude: None,
-            comment: None,
-        },
+        StatusUpdate::to(ShipmentStatus::Cancelled),
     )
     .await
     .map(Json)
@@ -98,13 +112,10 @@ async fn change(
         (Some(lat), Some(lon)) => (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon),
         _ => false,
     };
-    let comment = update
-        .comment
-        .as_deref()
-        .map(str::trim)
-        .filter(|text| !text.is_empty());
     if !valid_coordinates
-        || comment.is_some_and(|text| text.chars().count() > 255)
+        || update
+            .comment()
+            .is_some_and(|text| text.chars().count() > 255)
         || update
             .comment
             .as_deref()
@@ -116,23 +127,39 @@ async fn change(
     }
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, actor_id).await?;
+    let previous = move_to(&mut tx, &caller, id, &update).await?;
+    let result = details(&mut tx, id).await?;
+    tx.commit().await.map_err(database_error)?;
+    if let Some(previous) = previous {
+        publish_change(state, &caller, id, previous, update.status);
+    }
+    Ok(result)
+}
+
+/// Moves a shipment to another status inside the caller's transaction. Returns
+/// the status it had, or `None` when it was already there. The caller publishes
+/// the change with [`publish_change`] once the transaction is committed.
+pub(super) async fn move_to(
+    tx: &mut Tx<'_>,
+    caller: &CurrentUser,
+    id: i32,
+    update: &StatusUpdate,
+) -> Result<Option<ShipmentStatus>, AppError> {
     // The shipment row serializes all writers before they choose the next sequence.
     let _: i32 = sqlx::query_scalar(&sql(
         "SELECT id FROM {prefix}shipment WHERE id=? FOR UPDATE",
     ))
     .bind(id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Shipment"))?;
     let (sequence, raw): (i32,String) = sqlx::query_as(&sql("SELECT sequence,CAST(status AS CHAR)
         FROM {prefix}shipment_status_history WHERE shipment_id=? ORDER BY sequence DESC LIMIT 1 FOR UPDATE"))
-        .bind(id).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment history"))?;
+        .bind(id).fetch_optional(&mut **tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment history"))?;
     let previous = ShipmentStatus::from_database(raw)?;
     if previous == update.status {
-        let result = details(&mut tx, id).await?;
-        tx.commit().await.map_err(database_error)?;
-        return Ok(result);
+        return Ok(None);
     }
     if !previous.allows(update.status) {
         return Err(AppError::Conflict {
@@ -147,15 +174,15 @@ async fn change(
         "UPDATE {prefix}shipment SET updated_at=UTC_TIMESTAMP() WHERE id=?",
     ))
     .bind(id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(database_error)?;
     sqlx::query(&sql("INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,latitude,longitude,comment,changed_at)
         VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP())"))
-        .bind(id).bind(next_sequence).bind(update.status.value()).bind(caller.id).bind(update.latitude).bind(update.longitude).bind(comment)
-        .execute(&mut *tx).await.map_err(database_error)?;
+        .bind(id).bind(next_sequence).bind(update.status.value()).bind(caller.id).bind(update.latitude).bind(update.longitude).bind(update.comment())
+        .execute(&mut **tx).await.map_err(database_error)?;
     audit::record(
-        &mut tx,
+        tx,
         caller.id,
         "update",
         "shipment",
@@ -164,18 +191,26 @@ async fn change(
         Some(json!({"status":update.status.value()})),
     )
     .await?;
-    let result = details(&mut tx, id).await?;
-    tx.commit().await.map_err(database_error)?;
+    Ok(Some(previous))
+}
 
+/// Tells the rest of the system about a change that is already committed.
+pub(super) fn publish_change(
+    state: &AppState,
+    caller: &CurrentUser,
+    id: i32,
+    previous: ShipmentStatus,
+    status: ShipmentStatus,
+) {
     state.events.publish(
         Some(&caller.email),
         DomainEvent::ShipmentStatusChanged {
             shipment_id: id as u64,
             from: previous.value().into(),
-            to: update.status.value().into(),
+            to: status.value().into(),
         },
     );
-    if update.status == ShipmentStatus::Cancelled {
+    if status == ShipmentStatus::Cancelled {
         state.events.publish(
             Some(&caller.email),
             DomainEvent::ShipmentCancelled {
@@ -184,7 +219,6 @@ async fn change(
             },
         );
     }
-    Ok(result)
 }
 
 pub(super) async fn accounting_summary(

@@ -5,7 +5,7 @@
 //! and `+02:00` in summer. Values are kept as UTC inside the code, so only
 //! the wire format depends on the zone.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Europe::Madrid;
 use serde::{Deserialize, Deserializer, Serializer};
 
@@ -14,6 +14,12 @@ pub fn to_madrid_string(value: &DateTime<Utc>) -> String {
     value
         .with_timezone(&Madrid)
         .to_rfc3339_opts(SecondsFormat::Secs, false)
+}
+
+/// The calendar day of an instant in Madrid: what "today" means for a route,
+/// also between midnight in Madrid and midnight in UTC.
+pub fn madrid_date(value: &DateTime<Utc>) -> NaiveDate {
+    value.with_timezone(&Madrid).date_naive()
 }
 
 /// Serde adapter for `#[serde(with = "domain::time::madrid")]` fields.
@@ -61,5 +67,13 @@ mod tests {
         let value = Utc.with_ymd_and_hms(2026, 12, 11, 10, 46, 0).unwrap()
             + chrono::Duration::milliseconds(750);
         assert_eq!(to_madrid_string(&value), "2026-12-11T11:46:00+01:00");
+    }
+
+    #[test]
+    fn the_day_changes_at_midnight_in_madrid() {
+        let before = Utc.with_ymd_and_hms(2026, 12, 15, 22, 59, 59).unwrap();
+        let after = Utc.with_ymd_and_hms(2026, 12, 15, 23, 0, 0).unwrap();
+        assert_eq!(madrid_date(&before).to_string(), "2026-12-15");
+        assert_eq!(madrid_date(&after).to_string(), "2026-12-16");
     }
 }

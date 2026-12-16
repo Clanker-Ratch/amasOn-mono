@@ -52,3 +52,78 @@ main {
   margin-top: 0;
   font-size: 1.1rem;
 }
+
+.summary h2,
+dialog h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+/* Big enough to press with gloves on. */
+.summary button,
+dialog button {
+  display: block;
+  width: 100%;
+  min-height: 3.25rem;
+  margin-top: 0.75rem;
+  font-size: 1.05rem;
+}
+
+button:disabled {
+  opacity: 0.6;
+}
+
+.location {
+  font-size: 0.9rem;
+}
+
+.result {
+  padding: 0.75rem;
+  border-radius: 8px;
+  background: #dcf1e4;
+  color: var(--success);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.result.wrong {
+  background: #fbe3e1;
+  color: var(--danger);
+}
+
+dialog {
+  width: min(24rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 0;
+  border-radius: 10px;
+  box-sizing: border-box;
+  background: var(--surface);
+  color: inherit;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+dialog p {
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.stops p {
+  margin: 0.5rem 0 0;
+}
+
+.stops a {
+  display: inline-block;
+  padding: 0.75rem 0 0;
+  color: var(--brand);
+}
+
+.current {
+  border: 2px solid var(--brand);
+}
+
+.locked {
+  opacity: 0.6;
+}

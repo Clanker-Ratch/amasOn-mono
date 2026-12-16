@@ -52,20 +52,25 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
            UNIQUE KEY (shipment_id,sequence));
          CREATE TABLE dev_route_stop (id INT PRIMARY KEY,route_id INT,stop_order SMALLINT,
            type ENUM('delivery','pickup','pickup_point'),shipment_id INT,
-           status ENUM('pending','done','cancelled','failed','reassigned'),estimated_time DATETIME);
+           status ENUM('pending','done','cancelled','failed','reassigned'),estimated_time DATETIME,pickup_point_id INT,
+           actual_time DATETIME,failure_reason VARCHAR(255));
          CREATE VIEW dev_v_shipment AS SELECT s.*,h.status,h.sequence AS status_sequence,h.changed_at AS status_changed_at,
            (SELECT t.estimated_time FROM dev_route_stop t WHERE t.shipment_id=s.id AND t.status<>'reassigned' ORDER BY t.id DESC LIMIT 1) AS estimated_time
            FROM dev_shipment s LEFT JOIN dev_shipment_status_history h ON h.shipment_id=s.id AND h.sequence=(
              SELECT MAX(x.sequence) FROM dev_shipment_status_history x WHERE x.shipment_id=s.id);
-         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY,city VARCHAR(80));
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY,city VARCHAR(80),name VARCHAR(150),address VARCHAR(200),
+           postal_code CHAR(5),phone VARCHAR(20));
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
          CREATE TABLE dev_driver (id INT PRIMARY KEY,user_id INT);
          INSERT INTO dev_driver VALUES (10,4),(20,5);
-         CREATE TABLE dev_vehicle_assignment (id INT PRIMARY KEY,driver_id INT);
-         INSERT INTO dev_vehicle_assignment VALUES (50,10);
-         CREATE TABLE dev_route (id INT PRIMARY KEY,assignment_id INT,status ENUM('proposed','confirmed','in_progress','closed'));
-         INSERT INTO dev_route VALUES (60,50,'confirmed');",
+         CREATE TABLE dev_vehicle (id INT PRIMARY KEY,plate_number VARCHAR(10));
+         INSERT INTO dev_vehicle VALUES (30,'1234LMN');
+         CREATE TABLE dev_vehicle_assignment (id INT PRIMARY KEY,driver_id INT,vehicle_id INT,assignment_date DATE,
+           status ENUM('proposed','confirmed','cancelled') NOT NULL DEFAULT 'confirmed');
+         INSERT INTO dev_vehicle_assignment (id,driver_id) VALUES (50,10);
+         CREATE TABLE dev_route (id INT PRIMARY KEY,assignment_id INT,status ENUM('proposed','confirmed','in_progress','closed'),started_at DATETIME);
+         INSERT INTO dev_route (id,assignment_id,status) VALUES (60,50,'confirmed');",
     ).execute(&pool).await.unwrap();
     let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
     let mut events = state.events.subscribe();
@@ -353,6 +358,267 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(pickups[0]["pickup_address"], "Test Street");
     let (_, pickups) = call(&api, &state, Some(5), "GET", driver_route, None).await;
     assert_eq!(pickups, json!([]));
+
+    driver_checks_the_load_and_starts_the_route(&api, &state).await;
+    driver_closes_the_stops_in_order(&api, &state).await;
+}
+
+/// The driver 5 has a route for today (APP-02) with four parcels to load and a
+/// return to collect. Uses its own ids, apart from the shipments created above.
+async fn driver_checks_the_load_and_starts_the_route(api: &Router, state: &AppState) {
+    let pool = &state.database;
+    let today = domain::time::madrid_date(&chrono::Utc::now()).to_string();
+    sqlx::raw_sql(&format!(
+        "INSERT INTO dev_vehicle_assignment (id,driver_id,vehicle_id,assignment_date) VALUES
+           (500,20,30,'{today}' - INTERVAL 1 DAY),(501,20,30,'{today}');
+         INSERT INTO dev_route (id,assignment_id,status) VALUES (600,500,'confirmed'),(601,501,'proposed');
+         INSERT INTO dev_pickup_point VALUES (900,'Málaga','Corner shop','Shop Street 1','29003','952000000');
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,sender_name,sender_address,recipient_name,recipient_phone,
+             recipient_address,recipient_postal_code,recipient_city,original_shipment_id) VALUES
+           (701,'R-701','QR-701','Sender','Warehouse','Ana','600000701','First Street','29001','Málaga',NULL),
+           (702,'R-702','QR-702','Sender','Warehouse','Luis',NULL,'Second Street','29002','Málaga',NULL),
+           (703,'R-703','QR-703','Sender','Warehouse','Eva',NULL,'Third Street','29004','Málaga',NULL),
+           (704,'R-704','QR-704','Sender','Warehouse','Old owner','600000704','Return Street','29005','Málaga',NULL),
+           (705,'R-705','QR-705','Old owner','Return Street','Sender',NULL,'Warehouse','29010','Málaga',704),
+           (706,'R-706','QR-706','Sender','Warehouse','Moved',NULL,'Other Street','29006','Málaga',NULL);
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
+           (701,1,'assigned',UTC_TIMESTAMP()),(702,1,'in_warehouse',UTC_TIMESTAMP()),(703,1,'cancelled',UTC_TIMESTAMP()),
+           (704,1,'delivered',UTC_TIMESTAMP()),(705,1,'registered',UTC_TIMESTAMP()),(706,1,'assigned',UTC_TIMESTAMP());
+         INSERT INTO dev_route_stop (id,route_id,stop_order,type,shipment_id,status,estimated_time,pickup_point_id) VALUES
+           (801,601,2,'delivery',701,'pending','2026-12-16 09:15:00',NULL),
+           (802,601,1,'pickup_point',702,'pending',NULL,900),
+           (803,601,3,'delivery',703,'pending',NULL,NULL),
+           (804,601,4,'pickup',705,'pending',NULL,NULL),
+           (805,601,5,'delivery',706,'reassigned',NULL,NULL);"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    let path = "/api/v1/driver/todays-route";
+    let start = "/api/v1/driver/todays-route/start";
+    let load = |codes: &[&str]| Some(json!({ "scanned": codes }));
+
+    // Yesterday's route is not today's, and today's is not confirmed yet.
+    let (status, route) = call(api, state, Some(5), "GET", path, None).await;
+    assert_eq!((status, route), (StatusCode::OK, Value::Null));
+    let (status, _) = call(api, state, Some(5), "POST", start, load(&[])).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    sqlx::query("UPDATE dev_route SET status='confirmed' WHERE id=601")
+        .execute(pool)
+        .await
+        .unwrap();
+    let (status, route) = call(api, state, Some(5), "GET", path, None).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["id"], 601);
+    assert_eq!(route["status"], "confirmed");
+    assert_eq!(route["vehicle"], "1234LMN");
+    assert_eq!(
+        route["stops"],
+        json!([
+            {"id":802,"order":1,"type":"pickup_point","status":"pending","name":"Corner shop",
+             "address":"Shop Street 1","postal_code":"29003","city":"Málaga","phone":"952000000",
+             "qr_code":"QR-702","estimated_time":null},
+            {"id":801,"order":2,"type":"delivery","status":"pending","name":"Ana",
+             "address":"First Street","postal_code":"29001","city":"Málaga","phone":"600000701",
+             "qr_code":"QR-701","estimated_time":"2026-12-16T10:15:00+01:00"},
+            {"id":804,"order":4,"type":"pickup","status":"pending","name":"Old owner",
+             "address":"Return Street","postal_code":"29005","city":"Málaga","phone":"600000704",
+             "qr_code":"QR-705","estimated_time":null}
+        ])
+    );
+
+    // Only a driver, and only their own route.
+    let (status, _) = call(api, state, Some(1), "GET", path, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(api, state, Some(1), "POST", start, load(&[])).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, other) = call(api, state, Some(4), "GET", path, None).await;
+    assert_eq!(other, Value::Null);
+
+    // A missing parcel, one of another route, and a return still at the customer's.
+    for codes in [
+        &["QR-701"][..],
+        &["QR-701", "QR-702", "QR-706"],
+        &["QR-701", "QR-702", "QR-705"],
+    ] {
+        let (status, error) = call(api, state, Some(5), "POST", start, load(codes)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "LOAD_MISMATCH");
+    }
+    let (status, _) = call(api, state, Some(5), "POST", start, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // One parcel was never assigned: nothing changes, not even the others.
+    let complete = ["QR-701", "QR-702", "QR-702"];
+    let (status, error) = call(api, state, Some(5), "POST", start, load(&complete)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["code"], "INVALID_SHIPMENT_TRANSITION");
+    assert_eq!(status_of(state, 701).await, "assigned");
+    let (_, route) = call(api, state, Some(5), "GET", path, None).await;
+    assert_eq!(route["status"], "confirmed");
+
+    sqlx::query("UPDATE dev_shipment_status_history SET status='assigned' WHERE shipment_id=702")
+        .execute(pool)
+        .await
+        .unwrap();
+    let mut events = state.events.subscribe();
+    let (status, route) = call(api, state, Some(5), "POST", start, load(&complete)).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["status"], "in_progress");
+    assert_eq!(status_of(state, 701).await, "out_for_delivery");
+    assert_eq!(status_of(state, 702).await, "out_for_delivery");
+    assert_eq!(status_of(state, 705).await, "registered");
+    for id in [701, 702] {
+        assert!(matches!(
+            &events.recv().await.unwrap().event,
+            DomainEvent::ShipmentStatusChanged { shipment_id, from, to }
+                if *shipment_id == id && from == "assigned" && to == "out_for_delivery"
+        ));
+    }
+
+    // A retry after a lost answer changes nothing.
+    let (status, again) = call(api, state, Some(5), "POST", start, load(&[])).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again, route);
+    let (started, entries): (bool, i64) = sqlx::query_as(
+        "SELECT started_at IS NOT NULL,(SELECT COUNT(*) FROM dev_audit_log WHERE entity='route' AND entity_id=601)
+         FROM dev_route WHERE id=601",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!((started, entries), (true, 1));
+}
+
+/// Goes on with the route that was started above: a pickup point, a delivery
+/// and a return.
+async fn driver_closes_the_stops_in_order(api: &Router, state: &AppState) {
+    let pool = &state.database;
+    let close = |stop: i32| format!("/api/v1/driver/todays-route/stops/{stop}/close");
+    let done = |code: &str| Some(json!({"result":"done","qr_code":code}));
+    let failed = |reason: &str| Some(json!({"result":"failed","reason":reason}));
+
+    for body in [
+        json!({}),
+        json!({"result":"done","qr_code":"QR-702","extra":1}),
+        json!({"result":"failed"}),
+        json!({"result":"failed","reason":"too far"}),
+    ] {
+        let (status, error) = call(api, state, Some(5), "POST", &close(802), Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    }
+    let (status, _) = call(api, state, Some(1), "POST", &close(802), done("QR-702")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Another driver without a route today, and a stop that left the route.
+    let (status, _) = call(api, state, Some(4), "POST", &close(802), done("QR-702")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(api, state, Some(5), "POST", &close(805), done("QR-706")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A later stop, not even to say that nobody was there, and a wrong parcel.
+    for body in [done("QR-701"), failed("absent")] {
+        let (status, error) = call(api, state, Some(5), "POST", &close(801), body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "STOP_NOT_CURRENT");
+    }
+    for body in [done("QR-701"), Some(json!({"result":"done"}))] {
+        let (status, error) = call(api, state, Some(5), "POST", &close(802), body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "PARCEL_MISMATCH");
+    }
+    assert_eq!(status_of(state, 702).await, "out_for_delivery");
+
+    // Nothing can be closed before the route starts.
+    let set_route = "UPDATE dev_route SET status=? WHERE id=601";
+    sqlx::query(set_route)
+        .bind("confirmed")
+        .execute(pool)
+        .await
+        .unwrap();
+    let (status, error) = call(api, state, Some(5), "POST", &close(802), done("QR-702")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["code"], "STOP_NOT_CURRENT");
+    sqlx::query(set_route)
+        .bind("in_progress")
+        .execute(pool)
+        .await
+        .unwrap();
+
+    let mut events = state.events.subscribe();
+    let (status, route) = call(api, state, Some(5), "POST", &close(802), done("QR-702")).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["stops"][0]["status"], "done");
+    assert_eq!(status_of(state, 702).await, "at_pickup_point");
+    // A retry after a lost answer changes nothing, but the result is final.
+    let (status, again) = call(api, state, Some(5), "POST", &close(802), done("QR-702")).await;
+    assert_eq!((status, again), (StatusCode::OK, route));
+    let (status, error) = call(api, state, Some(5), "POST", &close(802), failed("absent")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+
+    // Nobody was there: the parcel is still in the vehicle and the route goes on.
+    let (status, route) = call(api, state, Some(5), "POST", &close(801), failed("absent")).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["stops"][1]["status"], "failed");
+    assert_eq!(status_of(state, 701).await, "out_for_delivery");
+
+    // The same stop again, this time delivered.
+    sqlx::query("UPDATE dev_route_stop SET status='pending',failure_reason=NULL WHERE id=801")
+        .execute(pool)
+        .await
+        .unwrap();
+    let (status, route) = call(api, state, Some(5), "POST", &close(801), done("QR-701")).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(status_of(state, 701).await, "delivered");
+
+    // A collected return changes when the warehouse receives it, not before.
+    let (status, route) = call(api, state, Some(5), "POST", &close(804), done("QR-705")).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["status"], "in_progress");
+    assert_eq!(status_of(state, 705).await, "registered");
+    for (id, status) in [(702, "at_pickup_point"), (701, "delivered")] {
+        assert!(matches!(
+            &events.recv().await.unwrap().event,
+            DomainEvent::ShipmentStatusChanged { shipment_id, from, to }
+                if *shipment_id == id && from == "out_for_delivery" && to == status
+        ));
+    }
+
+    let audited: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT entity_id,data_after FROM dev_audit_log WHERE entity='route_stop' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let audited: Vec<(i64, Value)> = audited
+        .into_iter()
+        .map(|(id, after)| (id, serde_json::from_str(&after).unwrap()))
+        .collect();
+    let closed = |status: &str, reason: Value| json!({"status":status,"failure_reason":reason});
+    assert_eq!(
+        audited,
+        [
+            (802, closed("done", Value::Null)),
+            (801, closed("failed", json!("Nobody was there"))),
+            (801, closed("done", Value::Null)),
+            (804, closed("done", Value::Null)),
+        ]
+    );
+    let untimed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_route_stop WHERE id IN (801,802,804) AND actual_time IS NULL",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(untimed, 0);
+}
+
+async fn status_of(state: &AppState, shipment_id: i32) -> String {
+    sqlx::query_scalar("SELECT CAST(status AS CHAR) FROM dev_v_shipment WHERE id=?")
+        .bind(shipment_id)
+        .fetch_one(&state.database)
+        .await
+        .unwrap()
 }
 
 async fn call(
