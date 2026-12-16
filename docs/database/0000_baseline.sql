@@ -1,0 +1,15 @@
+-- =====================================================================
+-- amasOn: baseline of the database (PENDING, nothing here yet)
+--
+-- This file must hold the structure of the shared database as it is today:
+-- 60 tables, 17 views and 26 triggers, with the dev_ prefix. The database
+-- team creates it with:
+--
+--   mysqldump --no-data --routines --triggers --skip-add-drop-table <database>
+--
+-- and removes the data-only parts, the DEFINER clauses and any table
+-- without the dev_ prefix. Do not write columns by hand: copy the export.
+--
+-- Do NOT run this file until it is filled in. The same export is used to
+-- finish docs/data-model.md ("Pending confirmation").
+-- =====================================================================

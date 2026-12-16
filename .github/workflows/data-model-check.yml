@@ -17,18 +17,25 @@ jobs:
     # A PR from a fork gets a read-only token and the comment would fail.
     continue-on-error: true
     steps:
-      - name: Comment when the schema scripts change without the data model
+      - name: Comment and label when the schema scripts change without the data model
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
           files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')
-          if ! echo "$files" | grep -q '^docs/database/' || echo "$files" | grep -qx 'docs/data-model.md'; then
-            echo "Nothing to remind."
+          if ! echo "$files" | grep -q '^docs/database/.*\.sql$'; then
+            echo "No schema script changed."
+            exit 0
+          fi
+          if echo "$files" | grep -qx 'docs/data-model.md'; then
+            # Fixed after the reminder: the label no longer applies.
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/needs-data-model" > /dev/null 2>&1 || true
             exit 0
           fi
           marker='<!-- data-model-check -->'
+          # The label is created by GitHub the first time it is used.
+          gh api "repos/$REPO/issues/$PR/labels" -f 'labels[]=needs-data-model' > /dev/null
           if gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[].body' | grep -qF "$marker"; then
             echo "Already commented."
             exit 0

@@ -76,9 +76,9 @@ Important decisions are documented as ADRs in `docs/adr/`. To propose one, open 
 
 The shared database is described in [`docs/data-model.md`](docs/data-model.md), and the database wins when they disagree. To keep them equal:
 
-- **Every schema change is a SQL script in [`docs/database/`](docs/database/)**, named `amason_dev_<what>.sql` like the existing ones, and goes through a PR. Nobody alters tables in the shared database by hand without a script in the repository.
+- **Every schema change is a numbered SQL script in [`docs/database/`](docs/database/)** (`NNNN_short_description.sql`) and goes through a PR. Nobody alters tables in the shared database by hand without a script in the repository. The folder's [README](docs/database/README.md) explains the naming, the `dev_` prefix and who runs the scripts and when: the database team runs them by hand, never the API or a deploy.
 - **The same PR updates `docs/data-model.md`** (tables, columns, keys, indexes, checks, views and triggers). The PR template has a checkbox for it.
-- A non-blocking CI job comments on a PR that changes `docs/database/*.sql` and does not touch `docs/data-model.md`. It never stops a merge: the reviewer decides.
+- A non-blocking CI job comments, and labels `needs-data-model`, on a PR that changes `docs/database/*.sql` and does not touch `docs/data-model.md`. It never stops a merge: the reviewer decides.
 - If you find that the database differs from the document, open an issue or fix the document with the real definitions (`SHOW CREATE TABLE`). Do not guess columns.
 
 ## Communication
