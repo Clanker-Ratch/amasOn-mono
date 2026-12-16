@@ -47,7 +47,8 @@ jobs:
         with:
           sparse-checkout: .github/scripts
       - name: Check the estimate and the actual time
-        shell: bash
+        # bash {0}: no -e, so one failing grep does not end the job silently.
+        shell: bash {0}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
@@ -74,7 +75,7 @@ jobs:
         with:
           sparse-checkout: .github/scripts
       - name: Look for Closes #N
-        shell: bash
+        shell: bash {0}
         # Never fails the PR (fork PRs have a read-only token).
         continue-on-error: true
         env:
@@ -98,7 +99,7 @@ jobs:
         with:
           sparse-checkout: .github/scripts
       - name: Complete the cards in Done
-        shell: bash
+        shell: bash {0}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}

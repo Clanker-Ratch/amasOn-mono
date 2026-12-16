@@ -20,25 +20,30 @@ SP_LABEL='Story points'
 
 # Prints the number that follows "<label>" in an issue body, or nothing.
 # Accepts "Estimate (min): 60" and the layout of an issue form
-# ("### Estimate (min)", a blank line and the number).
+# ("### Estimate (min)", a blank line and the number). A body can mention the
+# label in prose ("add `Estimate (min): N`"), so it keeps reading until one
+# occurrence has a number.
 minutes_in_body() {
   local label body="$2"
   label=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
   # Lower-cased first: IGNORECASE is not portable across awk versions.
   printf '%s' "$body" | tr -d '\r' | tr '[:upper:]' '[:lower:]' | awk -v name="$label" '
     {
-      if (found == 0 && (i = index($0, name)) > 0) {
-        rest = substr($0, i + length(name))
-        found = 1
-        if (match(rest, /[0-9]+/)) { print substr(rest, RSTART, RLENGTH); exit }
-        next
-      }
-      if (found == 1) {
+      if (done) next
+      if (pending) {
         if ($0 ~ /^[[:space:]]*$/) next
+        pending = 0
         if (match($0, /^[[:space:]*_`]*[0-9]+/)) {
-          v = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", v); print v
+          v = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", v); print v; done = 1; next
         }
-        exit
+      }
+      if ((i = index($0, name)) > 0) {
+        rest = substr($0, i + length(name))
+        if (match(rest, /^[^0-9]*[0-9]+/)) {
+          v = substr(rest, RSTART, RLENGTH); gsub(/[^0-9]/, "", v); print v; done = 1; next
+        }
+        # A heading of an issue form: the number is on the next line.
+        if ($0 ~ /^[[:space:]]*#/) pending = 1
       }
     }'
 }
@@ -49,16 +54,17 @@ sprint_in_body() {
   printf '%s' "$1" | tr -d '\r' | awk '
     function trim(v) { gsub(/^[[:space:]*_`]+|[[:space:]*_`]+$/, "", v); return v }
     {
+      if (done) next
       line = $0; low = tolower(line); sub(/^[[:space:]]*[-*][[:space:]]+/, "", low)
       if (want) {
         if (line ~ /^[[:space:]]*$/) next
         v = trim(line); if (tolower(v) != "no response") print v
-        exit
+        done = 1; next
       }
       if (low ~ /^#+[[:space:]]*sprint[[:space:]]*$/) { want = 1; next }
       if (low ~ /^[[:space:]*_`]*sprint[[:space:]*_`]*:/) {
         i = index(line, ":"); v = trim(substr(line, i + 1)); if (v != "") print v
-        exit
+        done = 1; next
       }
     }'
 }
@@ -66,12 +72,14 @@ sprint_in_body() {
 # Prints the number on the same line as "Time spent:" in a PR body, or nothing.
 # Same line only: the PR template has a heading and a comment with that text.
 time_spent_in_pr() {
-  printf '%s' "$1" | tr -d '\r' | grep -i -o -E 'time spent:[[:space:]]*\**[0-9]+' | head -1 | grep -o -E '[0-9]+$'
+  # Only a line that starts with "Time spent:" counts, so the same words in a
+  # sentence or in the test steps are ignored. The last one wins.
+  printf '%s' "$1" | tr -d '\r' | grep -i -E '^[[:space:]*_]*time spent:[[:space:]]*[*_]*[0-9]+' | tail -n 1 | grep -o -E '[0-9]+' | awk 'NR == 1' || true
 }
 
 # The numbers of the issues a PR closes ("Closes #12", "fixes #3", ...).
 closed_issues_in_pr() {
-  printf '%s' "$1" | tr -d '\r' | grep -i -o -E '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' | grep -o -E '[0-9]+$' | sort -un
+  printf '%s' "$1" | tr -d '\r' | grep -i -o -E '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' | grep -o -E '[0-9]+$' | sort -un || true
 }
 
 # Succeeds when the value is a positive whole number.
@@ -82,7 +90,7 @@ is_positive() { [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -gt 0 ]; }
 actual_in_comments() {
   local repo="$1" number="$2" text
   text=$(gh api "repos/$repo/issues/$number/comments" --paginate --jq '.[].body' 2>/dev/null || true)
-  printf '%s' "$text" | grep -i -o -E 'actual \(min\):[[:space:]]*\**[0-9]+' | tail -1 | grep -o -E '[0-9]+$'
+  printf '%s' "$text" | grep -i -o -E 'actual \(min\):[[:space:]]*\**[0-9]+' | tail -1 | grep -o -E '[0-9]+$' || true
 }
 
 # ---------------------------------------------------------- labels, comment
@@ -143,16 +151,22 @@ board_enabled() { [ -n "${PROJECT_TOKEN:-}" ]; }
 # Loads the project and its fields once.
 board_init() {
   [ -n "${BOARD_JSON:-}" ] && return 0
+  local err; err=$(mktemp)
   BOARD_JSON=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f org="$ORG" -F n="${PROJECT_NUMBER:-1}" -f query='
     query($org:String!,$n:Int!){organization(login:$org){projectV2(number:$n){id
       fields(first:50){nodes{
         ...on ProjectV2Field{id name}
         ...on ProjectV2IterationField{id name configuration{iterations{id title startDate duration}}}}}}}}' \
-    --jq .data.organization.projectV2) && [ -n "$BOARD_JSON" ]
+    --jq .data.organization.projectV2 2>"$err")
+  if [ -z "$BOARD_JSON" ] || [ "$BOARD_JSON" = null ]; then
+    echo "::error::Could not read project $PROJECT_NUMBER of $ORG with PROJECT_TOKEN (needs the project scope, SSO authorization for the organization, and access to the project): $(head -c 500 "$err")"
+    BOARD_JSON=''
+    return 1
+  fi
 }
 
 # Id of a field of the board, by name.
-board_field() { printf '%s' "$BOARD_JSON" | jq -r --arg n "$1" '.fields.nodes[] | select(.name == $n) | .id' | head -1; }
+board_field() { printf '%s' "$BOARD_JSON" | jq -r --arg n "$1" '.fields.nodes[] | select(.name == $n) | .id' | awk 'NR == 1'; }
 
 # Id of the iteration whose title is, or starts with, the given text (case
 # ignored), or nothing.
@@ -187,7 +201,7 @@ board_number() {
 board_sync() {
   board_enabled || return 0
   local repo="$1" number="$2" est="${3:-}" sp="${4:-}" act="${5:-}" title="${6:-}" node item sprint current
-  board_init || { echo "::warning::Could not read the board"; return 0; }
+  board_init || return 0
   BOARD_PROJECT_ID=$(printf '%s' "$BOARD_JSON" | jq -r .id)
   node=$(gh api "repos/$repo/issues/$number" --jq .node_id) || return 0
   item=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$BOARD_PROJECT_ID" -f content="$node" -f query='
@@ -228,20 +242,23 @@ write_actual_in_body() {
 Actual (min): $minutes" >/dev/null
 }
 
-# The commit that closed the issue (a merged PR leaves one), or nothing.
-closing_commit() {
-  gh api "repos/$1/issues/$2/events" --paginate --jq '[.[] | select(.event=="closed")] | last | .commit_id // empty' 2>/dev/null || true
+# Body of the merged PR that closed the issue, or nothing. The "closed" event
+# of an issue does not name the PR, so it is found from the issue timeline: the
+# PRs that mention the issue, newest first, that are merged and say "Closes #N".
+closing_pr_body() {
+  local repo="$1" number="$2" pr json
+  for pr in $(gh api "repos/$repo/issues/$number/timeline" --paginate \
+      --jq '.[] | select(.event == "cross-referenced" and .source.issue.pull_request != null) | .source.issue.number' 2>/dev/null | sort -rn | uniq); do
+    json=$(gh api "repos/$repo/pulls/$pr" --jq 'select(.merged_at != null) | .body // ""' 2>/dev/null) || continue
+    [ -n "$json" ] || continue
+    if closed_issues_in_pr "$json" | grep -qx "$number"; then printf '%s' "$json"; return 0; fi
+  done
+  return 0
 }
 
-# "Time spent" of the PR that closed the issue, or nothing. The PR is found
-# from the closing commit, so no event of the PR itself is needed (the
-# pull_request_target trigger is restricted on public repositories).
+# "Time spent" of the PR that closed the issue, or nothing.
 time_spent_of_closing_pr() {
-  local repo="$1" commit body
-  commit=$(closing_commit "$repo" "$2")
-  [ -n "$commit" ] || return 0
-  body=$(gh api "repos/$repo/commits/$commit/pulls" --jq '[.[] | select(.merged_at != null)] | first | .body // ""' 2>/dev/null || true)
-  time_spent_in_pr "$body"
+  time_spent_in_pr "$(closing_pr_body "$1" "$2")"
 }
 
 # handle_issue: an issue was opened, edited, closed or reopened, or got a
@@ -276,7 +293,8 @@ handle_issue() {
 # from the issue body and labels what is still missing. Needs ORG REPO SINCE.
 audit_board() {
   board_enabled || { echo "PROJECT_TOKEN is not set: the board audit is skipped."; return 0; }
-  local rows number est act who body e a missing
+  local rows number est act who body e a missing err failed=0
+  err=$(mktemp)
   rows=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql --paginate -f org="$ORG" -F n="${PROJECT_NUMBER:-1}" -f query='
     query($org:String!,$n:Int!,$endCursor:String){organization(login:$org){projectV2(number:$n){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor}nodes{
       status:fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}
@@ -285,7 +303,11 @@ audit_board() {
       content{...on Issue{number state closedAt repository{nameWithOwner} assignees(first:5){nodes{login}}}}}}}}}' \
     --jq '.data.organization.projectV2.items.nodes[]
           | select(.status.name == "Done" and .content.repository.nameWithOwner == env.REPO and .content.state == "CLOSED" and .content.closedAt >= env.SINCE)
-          | [.content.number, (.est.number // 0), (.act.number // 0), ([.content.assignees.nodes[].login] | join(" "))] | @tsv')
+          | [.content.number, (.est.number // 0), (.act.number // 0), ([.content.assignees.nodes[].login] | join(" "))] | @tsv' 2>"$err") || {
+    echo "::error::Could not read the cards of project $PROJECT_NUMBER of $ORG with PROJECT_TOKEN (needs the project scope, SSO authorization for the organization, and access to the project): $(head -c 500 "$err")"
+    return 1
+  }
+  echo "Cards in Done since $SINCE: $(printf '%s' "$rows" | grep -c . || true)"
   while IFS=$'\t' read -r number est act who; do
     [ -n "$number" ] || continue
     body=$(gh api "repos/$REPO/issues/$number" --jq '.body // ""')
