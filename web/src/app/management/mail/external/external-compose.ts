@@ -5,15 +5,19 @@ import {
   MailService,
   MAX_BODY_LENGTH,
   MAX_SUBJECT_LENGTH,
-  RecipientNotApprovedError,
+  RecipientNotCollaboratorError,
 } from '../mail.service';
-import { TrustedContact, TrustedContactsService } from '../trusted-contacts.service';
 import { errorMessage } from '../../../api/api-error';
 
+/** An outside address: internal ones go through the internal compose page. */
+const EXTERNAL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const INTERNAL_DOMAIN = '@amason.com';
+
 /**
- * Writes to customers and suppliers outside the company (WEB-03). Only
- * approved trusted contacts can be picked; an address that is not one gets a
- * warning instead of a checkbox.
+ * Writes outside the company (WEB-03). External mail only goes to accounts
+ * registered as collaborators (COM-02). The API has no directory of them for
+ * every employee, so addresses are typed and the API refuses (409) any that
+ * is not a collaborator.
  */
 @Component({
   selector: 'app-external-compose',
@@ -31,58 +35,38 @@ export class ExternalCompose {
     body: ['', [Validators.required, Validators.maxLength(MAX_BODY_LENGTH)]],
   });
 
-  protected readonly contacts = signal<TrustedContact[] | null>(null);
-  protected readonly approved = computed(() =>
-    (this.contacts() ?? []).filter((contact) => contact.status === 'approved'),
-  );
   protected readonly selected = signal<string[]>([]);
   protected readonly search = signal('');
-  protected readonly matches = computed(() => {
+  /** A typed outside address that is not picked yet. */
+  protected readonly typed = computed(() => {
     const text = this.search().trim().toLowerCase();
-    return this.approved().filter((contact) =>
-      [contact.email, contact.name, contact.company.name].some((value) =>
-        value.toLowerCase().includes(text),
-      ),
-    );
+    return EXTERNAL_ADDRESS.test(text) &&
+      !text.endsWith(INTERNAL_DOMAIN) &&
+      !this.selected().includes(text)
+      ? text
+      : null;
   });
-  /**
-   * An address typed in the search box that is a known contact but not an
-   * approved one, or not a contact at all: the user is told why they cannot
-   * write to it.
-   */
-  protected readonly notApproved = computed(() => {
-    const text = this.search().trim().toLowerCase();
-    if (!text.includes('@')) return null;
-    if (this.approved().some((contact) => contact.email === text)) return null;
-    const known = (this.contacts() ?? []).find((contact) => contact.email === text);
-    return { email: text, status: known?.status ?? null };
-  });
+  protected readonly isInternal = computed(() =>
+    this.search().trim().toLowerCase().endsWith(INTERNAL_DOMAIN),
+  );
   protected readonly refused = signal<readonly string[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
-  constructor() {
-    inject(TrustedContactsService)
-      .list()
-      .then(
-        (contacts) => this.contacts.set(contacts),
-        () => this.error.set('Could not load the trusted contacts. Try again.'),
-      );
+  protected add(address: string): void {
+    this.selected.update((selected) => [...selected, address]);
+    this.search.set('');
   }
 
-  protected toggle(address: string): void {
-    this.selected.update((selected) =>
-      selected.includes(address)
-        ? selected.filter((other) => other !== address)
-        : [...selected, address],
-    );
+  protected remove(address: string): void {
+    this.selected.update((selected) => selected.filter((other) => other !== address));
   }
 
   protected async submit(): Promise<void> {
     const { subject, body } = this.form.getRawValue();
     this.refused.set([]);
     if (this.selected().length === 0) {
-      this.error.set('Pick at least one approved contact.');
+      this.error.set('Add at least one collaborator.');
       return;
     }
     if (this.form.invalid || !subject.trim() || !body.trim()) {
@@ -96,8 +80,7 @@ export class ExternalCompose {
       await this.mail.sendExternal({ to: this.selected(), subject: subject.trim(), body });
       await this.router.navigate(['/app/mail'], { queryParams: { sent: 1 } });
     } catch (error) {
-      // A contact can be rejected between loading the page and sending.
-      if (error instanceof RecipientNotApprovedError) {
+      if (error instanceof RecipientNotCollaboratorError) {
         this.refused.set(error.recipients);
       } else {
         this.error.set(errorMessage(error, 'Could not send the email. Try again.'));

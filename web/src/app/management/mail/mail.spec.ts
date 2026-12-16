@@ -6,9 +6,7 @@ import { routes } from '../../app.routes';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeMailService } from './fake-mail.service';
-import { FakeTrustedContactsService } from './fake-trusted-contacts.service';
 import { MailService } from './mail.service';
-import { TrustedContactsService } from './trusted-contacts.service';
 
 describe('Mail pages', () => {
   let harness: RouterTestingHarness;
@@ -20,7 +18,6 @@ describe('Mail pages', () => {
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
         { provide: MailService, useClass: FakeMailService },
-        { provide: TrustedContactsService, useClass: FakeTrustedContactsService },
       ],
     });
     harness = await RouterTestingHarness.create();
