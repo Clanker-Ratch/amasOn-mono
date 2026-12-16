@@ -38,7 +38,7 @@ pub type InboxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, InboxError>>
 pub trait Inbox: Send + Sync + 'static {
     fn fetch_unread(&self) -> InboxFuture<'_, Vec<InboundMail>>;
     fn mark_read(&self, ids: Vec<u32>) -> InboxFuture<'_, ()>;
-    /// Messages left unread on purpose (unknown senders). Later fetches skip
+    /// Messages left unread on purpose (senders Gmail did not authenticate). Later fetches skip
     /// them, so they cannot fill every batch and stop new mail from arriving.
     fn set_aside(&self, ids: Vec<u32>);
     /// A delivery of this message failed. After a few failures in a row the
@@ -55,9 +55,6 @@ pub enum Delivery {
     Delivered,
     /// No active employee has that mailbox. Nobody can ever read the message.
     UnknownMailbox,
-    /// The sender is not a registered user. How to treat these is pending PO
-    /// approval in the specification, so the message stays unread.
-    UnknownSender,
 }
 
 pub type SinkFuture<'a> = Pin<Box<dyn Future<Output = Result<Delivery, String>> + Send + 'a>>;
@@ -121,7 +118,7 @@ pub async fn poll_once(
     let mut aside = Vec::new();
     for mail in inbox.fetch_unread().await? {
         if !mail.authenticated {
-            // Treated like an unknown sender: kept unread, out of later batches.
+            // Nobody vouches for this sender: kept unread, out of later batches.
             eprintln!("incoming mail from an unauthenticated sender left unread");
             report.pending += 1;
             aside.push(mail.id);
@@ -142,10 +139,6 @@ pub async fn poll_once(
                 eprintln!("incoming mail for unknown mailbox {mailbox}");
                 report.discarded += 1;
                 done.push(mail.id);
-            }
-            Ok(Delivery::UnknownSender) => {
-                report.pending += 1;
-                aside.push(mail.id);
             }
             Err(error) => {
                 eprintln!("incoming mail not delivered: {error}");
@@ -360,9 +353,6 @@ mod tests {
     impl MailSink for FakeSink {
         fn deliver<'a>(&'a self, mailbox: &'a str, mail: &'a InboundMail) -> SinkFuture<'a> {
             Box::pin(async move {
-                if mail.from == "stranger@example.com" {
-                    return Ok(Delivery::UnknownSender);
-                }
                 if mail.from == "broken@example.com" {
                     return Err("database down".to_owned());
                 }
@@ -404,9 +394,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn undeliverable_mail_is_marked_read_but_unknown_senders_wait() {
+    async fn undeliverable_mail_is_marked_read_but_unverified_senders_wait() {
         let mut stranger = mail(3, &["amason.project+sales@gmail.com"]);
-        stranger.from = "stranger@example.com".to_owned();
+        stranger.authenticated = false;
         let inbox = FakeInbox::with(vec![
             mail(1, &[ACCOUNT]),
             mail(2, &["amason.project+nobody@gmail.com"]),
@@ -428,10 +418,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unknown_senders_do_not_block_new_mail() {
+    async fn unverified_senders_do_not_block_new_mail() {
         let stranger = |id| {
             let mut mail = mail(id, &["amason.project+sales@gmail.com"]);
-            mail.from = "stranger@example.com".to_owned();
+            mail.authenticated = false;
             mail
         };
         let inbox = FakeInbox::with(vec![
@@ -441,7 +431,7 @@ mod tests {
             mail(4, &["amason.project+sales@gmail.com"]),
         ]);
         let sink = FakeSink::default();
-        // The first batch is full of unknown senders; the next one still
+        // The first batch is full of unverified senders; the next one still
         // reaches the message behind them.
         poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
         let second = poll_once(&inbox, &sink, ACCOUNT).await.unwrap();

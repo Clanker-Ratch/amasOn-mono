@@ -21,6 +21,10 @@ pub struct MailService<R> {
     transport: Option<Arc<dyn MailTransport>>,
 }
 
+/// Sender id of mail from someone without an account. No `app_user` has it
+/// (ids start at 1), so nobody sees that mail in their sent folder.
+pub const EXTERNAL_SENDER: i32 = 0;
+
 /// Where an address leads, from the `app_user` row it belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Destination {
@@ -120,8 +124,9 @@ impl<R: MessageRepo> MailService<R> {
     }
 
     /// Delivers a message that arrived from outside to an internal mailbox
-    /// (COM-04). The sender must be a registered user: other senders wait
-    /// for the PO to decide how they are handled.
+    /// (COM-04). Anyone may write in (PO, December 16): the IMAP reader only
+    /// hands over mail whose sender Gmail authenticated, and a sender without
+    /// an account is stored as [`EXTERNAL_SENDER`].
     pub async fn receive(
         &self,
         internal_domain: &str,
@@ -142,10 +147,9 @@ impl<R: MessageRepo> MailService<R> {
             return Ok(Delivery::UnknownMailbox);
         };
         let from = mail.from.trim().to_lowercase();
-        let Some(sender_id) = lookup(from.clone(), "'collaborator', 'employee', 'admin'").await?
-        else {
-            return Ok(Delivery::UnknownSender);
-        };
+        let sender_id = lookup(from.clone(), "'collaborator', 'employee', 'admin'")
+            .await?
+            .unwrap_or(EXTERNAL_SENDER);
         let sender = CurrentUser {
             id: sender_id,
             email: from,

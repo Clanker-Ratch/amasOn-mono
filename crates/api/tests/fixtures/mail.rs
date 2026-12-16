@@ -529,8 +529,7 @@ async fn checks_token_purpose_and_keeps_mail_with_its_account(
 
 /// COM-04: what the IMAP reader hands over is delivered with the real lookups.
 async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, base: &MailFixture) {
-    // Runs after the COM-03 check, which registered PARTNER (active) and
-    // FORMER_PARTNER (inactive) as collaborators.
+    // Runs after the COM-03 check, which registered PARTNER as a collaborator.
     let shared = AppState::new(state.jwt.clone(), state.database.clone());
     let sink = IncomingMail {
         service: shared.mail.clone(),
@@ -554,9 +553,8 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
         // Only an active employee or admin has a mailbox.
         ("nobody", PARTNER, Delivery::UnknownMailbox),
         ("partner", LOGISTICS, Delivery::UnknownMailbox),
-        // The sender must be an active registered user.
-        ("sales", "stranger@example.com", Delivery::UnknownSender),
-        ("sales", FORMER_PARTNER, Delivery::UnknownSender),
+        // Anyone outside may write in (the reader already checked who sent it).
+        ("sales", "stranger@example.com", Delivery::Delivered),
     ];
     for (mailbox, from, expected) in cases {
         let delivery = sink.deliver(mailbox, &incoming(from)).await.unwrap();
@@ -565,8 +563,12 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
 
     let (_, inbox) = call(&router, Method::GET, "/api/v1/messages", Some(SALES), None).await;
     let inbox = inbox.as_array().unwrap();
-    assert_eq!(inbox.len(), 1, "{inbox:?}");
-    assert_eq!(inbox[0]["from"], PARTNER);
-    assert_eq!(inbox[0]["subject"], "Re: Offer");
-    assert_eq!(inbox[0]["read"], false);
+    assert_eq!(inbox.len(), 2, "{inbox:?}");
+    let senders: Vec<&str> = inbox.iter().map(|m| m["from"].as_str().unwrap()).collect();
+    assert!(senders.contains(&PARTNER) && senders.contains(&"stranger@example.com"));
+    assert!(
+        inbox
+            .iter()
+            .all(|m| m["subject"] == "Re: Offer" && m["read"] == false)
+    );
 }
