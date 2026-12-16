@@ -1,6 +1,7 @@
 //! Internal mail API (COM-01), driven through the router as a client would.
 
 use api::jwt::Purpose;
+use api::mail::{Delivery, InboundMail, IncomingMail, MailSink, RecordingTransport};
 use api::{AppState, app};
 use axum::Router;
 use axum::body::Body;
@@ -8,6 +9,7 @@ use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use tower::ServiceExt;
 
@@ -74,6 +76,105 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
     rejects_callers_who_are_not_known_employees(fixture.fresh(state)).await;
     rejects_invalid_messages_with_the_common_error_format(fixture.fresh(state)).await;
     checks_token_purpose_and_keeps_mail_with_its_account(state, fixture.fresh(state)).await;
+    external_mail_goes_only_to_active_collaborators(state, &fixture).await;
+    incoming_mail_reaches_the_mailbox_in_its_plus_part(state, &fixture).await;
+}
+
+const PARTNER: &str = "partner@example.com";
+const FORMER_PARTNER: &str = "former@example.com";
+
+/// COM-03: collaborators receive the message over SMTP, anyone else is a 409.
+async fn external_mail_goes_only_to_active_collaborators(state: &AppState, base: &MailFixture) {
+    for (id, email, active) in [(13, PARTNER, 1), (14, FORMER_PARTNER, 0)] {
+        sqlx::query(
+            "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at)
+                     VALUES (?, ?, 'unused', 'collaborator', ?, UTC_TIMESTAMP())",
+        )
+        .bind(id)
+        .bind(email)
+        .bind(active)
+        .execute(&state.database)
+        .await
+        .unwrap();
+    }
+    let transport = Arc::new(RecordingTransport::default());
+    let router = MailFixture {
+        router: app(AppState::new(state.jwt.clone(), state.database.clone())
+            .with_mail_transport(transport.clone())),
+        tokens: base.tokens.clone(),
+    };
+    let post = |to: Value| {
+        call(
+            &router,
+            Method::POST,
+            "/api/v1/messages",
+            Some(SALES),
+            Some(json!({ "to": to, "subject": "Offer", "body": "Hello" })),
+        )
+    };
+
+    let (status, _) = post(json!([PARTNER, LOGISTICS])).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 1);
+    // Colleagues never leave the system: only the collaborator is an SMTP recipient.
+    assert_eq!(sent[0].to, [PARTNER]);
+    assert_eq!(sent[0].sender, SALES);
+
+    let (_, sent_folder) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages?folder=sent",
+        Some(SALES),
+        None,
+    )
+    .await;
+    assert_eq!(sent_folder.as_array().unwrap().len(), 1);
+
+    for rejected in [FORMER_PARTNER, "stranger@example.com"] {
+        let (status, error) = post(json!([rejected])).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{rejected}");
+        assert_eq!(error["code"], "RECIPIENT_NOT_COLLABORATOR");
+    }
+    assert_eq!(transport.sent().len(), 1);
+
+    // Without SMTP settings the API refuses instead of pretending to send.
+    let (status, error) = call(
+        &base.fresh(state),
+        Method::POST,
+        "/api/v1/messages",
+        Some(SALES),
+        Some(json!({ "to": [PARTNER], "subject": "Offer", "body": "Hello" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(error["code"], "EXTERNAL_MAIL_UNAVAILABLE");
+
+    // A failed delivery leaves nothing in the sent folder.
+    let failing = MailFixture {
+        router: app(AppState::new(state.jwt.clone(), state.database.clone())
+            .with_mail_transport(Arc::new(RecordingTransport::failing()))),
+        tokens: base.tokens.clone(),
+    };
+    let (status, error) = call(
+        &failing,
+        Method::POST,
+        "/api/v1/messages",
+        Some(SALES),
+        Some(json!({ "to": [PARTNER], "subject": "Offer", "body": "Hello" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(error["code"], "EXTERNAL_MAIL_FAILED");
+    let (_, sent_folder) = call(
+        &failing,
+        Method::GET,
+        "/api/v1/messages?folder=sent",
+        Some(SALES),
+        None,
+    )
+    .await;
+    assert!(sent_folder.as_array().unwrap().is_empty());
 }
 
 async fn call(
@@ -424,4 +525,48 @@ async fn checks_token_purpose_and_keeps_mail_with_its_account(
             .0,
         StatusCode::NOT_FOUND
     );
+}
+
+/// COM-04: what the IMAP reader hands over is delivered with the real lookups.
+async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, base: &MailFixture) {
+    // Runs after the COM-03 check, which registered PARTNER (active) and
+    // FORMER_PARTNER (inactive) as collaborators.
+    let shared = AppState::new(state.jwt.clone(), state.database.clone());
+    let sink = IncomingMail {
+        service: shared.mail.clone(),
+        internal_domain: "amason.com".to_owned(),
+    };
+    let router = MailFixture {
+        router: app(shared),
+        tokens: base.tokens.clone(),
+    };
+    let incoming = |from: &str| InboundMail {
+        id: 1,
+        from: from.to_owned(),
+        recipients: vec!["amason.project+sales@gmail.com".to_owned()],
+        subject: "Re: Offer".to_owned(),
+        body: "Deal".to_owned(),
+        authenticated: true,
+    };
+
+    let cases = [
+        ("sales", PARTNER, Delivery::Delivered),
+        // Only an active employee or admin has a mailbox.
+        ("nobody", PARTNER, Delivery::UnknownMailbox),
+        ("partner", LOGISTICS, Delivery::UnknownMailbox),
+        // The sender must be an active registered user.
+        ("sales", "stranger@example.com", Delivery::UnknownSender),
+        ("sales", FORMER_PARTNER, Delivery::UnknownSender),
+    ];
+    for (mailbox, from, expected) in cases {
+        let delivery = sink.deliver(mailbox, &incoming(from)).await.unwrap();
+        assert_eq!(delivery, expected, "{mailbox} from {from}");
+    }
+
+    let (_, inbox) = call(&router, Method::GET, "/api/v1/messages", Some(SALES), None).await;
+    let inbox = inbox.as_array().unwrap();
+    assert_eq!(inbox.len(), 1, "{inbox:?}");
+    assert_eq!(inbox[0]["from"], PARTNER);
+    assert_eq!(inbox[0]["subject"], "Re: Offer");
+    assert_eq!(inbox[0]["read"], false);
 }

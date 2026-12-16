@@ -32,6 +32,12 @@ pub enum AppError {
     /// Well-formed but breaks a business rule.
     #[error("{message}")]
     Unprocessable { code: &'static str, message: String },
+    /// An external service the request needs is off or failed.
+    #[error("{message}")]
+    Unavailable {
+        code: &'static str,
+        message: &'static str,
+    },
     /// Something failed on our side. The detail is logged, never returned.
     #[error("internal error")]
     Internal(String),
@@ -52,6 +58,7 @@ impl AppError {
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
             Self::Conflict { code, .. } => (StatusCode::CONFLICT, code),
             Self::Unprocessable { code, .. } => (StatusCode::UNPROCESSABLE_ENTITY, code),
+            Self::Unavailable { code, .. } => (StatusCode::SERVICE_UNAVAILABLE, code),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
         }
     }
