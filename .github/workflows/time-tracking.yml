@@ -26,6 +26,20 @@ on:
   schedule:
     - cron: "0 7 * * *"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "audit: the daily check. backfill-sprint: give a Sprint to the cards in Done that have none"
+        type: choice
+        options: [audit, backfill-sprint]
+        default: audit
+      dry_run:
+        description: "backfill-sprint only: just list what would change"
+        type: boolean
+        default: true
+      report_issue:
+        description: "backfill-sprint only: number of the issue that receives the list"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -109,6 +123,9 @@ jobs:
           # Cards closed before this date are ignored, so the first run does not
           # comment on the whole history.
           SINCE: ${{ vars.TIME_TRACKING_SINCE || '2026-12-17' }}
+          MODE: ${{ inputs.mode || 'audit' }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          REPORT_ISSUE: ${{ inputs.report_issue }}
         run: |
           source .github/scripts/time-tracking.sh
-          audit_board
+          if [ "$MODE" = backfill-sprint ]; then backfill_sprint; else audit_board; fi

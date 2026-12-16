@@ -156,7 +156,7 @@ board_init() {
     query($org:String!,$n:Int!){organization(login:$org){projectV2(number:$n){id
       fields(first:50){nodes{
         ...on ProjectV2Field{id name}
-        ...on ProjectV2IterationField{id name configuration{iterations{id title startDate duration}}}}}}}}' \
+        ...on ProjectV2IterationField{id name configuration{iterations{id title startDate duration} completedIterations{id title startDate duration}}}}}}}}' \
     --jq .data.organization.projectV2 2>"$err")
   if [ -z "$BOARD_JSON" ] || [ "$BOARD_JSON" = null ]; then
     echo "::error::Could not read project $PROJECT_NUMBER of $ORG with PROJECT_TOKEN (needs the project scope, SSO authorization for the organization, and access to the project): $(head -c 500 "$err")"
@@ -172,7 +172,7 @@ board_field() { printf '%s' "$BOARD_JSON" | jq -r --arg n "$1" '.fields.nodes[] 
 # ignored), or nothing.
 iteration_by_title() {
   printf '%s' "$BOARD_JSON" | jq -r --arg t "$1" \
-    '[.fields.nodes[] | select(.name == "Sprint") | .configuration.iterations[]? | select((.title | ascii_downcase) | startswith($t | ascii_downcase))] | sort_by(.startDate) | first | .id // empty'
+    '[.fields.nodes[] | select(.name == "Sprint") | .configuration | ((.iterations // []) + (.completedIterations // []))[] | select((.title | ascii_downcase) | startswith($t | ascii_downcase))] | sort_by(.startDate) | first | .id // empty'
 }
 
 # Id of the iteration (sprint) that contains today, or the latest one that
@@ -328,6 +328,73 @@ audit_board() {
     fi
     if [ -n "$missing" ]; then report_missing "$REPO" "$number" "$missing" "$who"; else report_ok "$REPO" "$number"; fi
   done <<<"$rows"
+}
+
+# board_set_iteration ITEM ITERATION_ID: sets the Sprint field of a card.
+board_set_iteration() {
+  local field
+  field=$(board_field Sprint)
+  [ -n "$field" ] || { echo "::warning::The board has no Sprint field"; return 1; }
+  GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$BOARD_PROJECT_ID" -f item="$1" -f field="$field" -f it="$2" -f query='
+    mutation($project:ID!,$item:ID!,$field:ID!,$it:String!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{iterationId:$it}}){projectV2Item{id}}}' \
+    >/dev/null || { echo "::warning::Could not set Sprint"; return 1; }
+}
+
+# Sprint (id, title) whose dates contain a day, or nothing. The sprint lasts
+# from its start date for "duration" days.
+iteration_on() {
+  printf '%s' "$BOARD_JSON" | jq -r --arg d "$1" '
+    [.fields.nodes[] | select(.name == "Sprint") | .configuration | ((.iterations // []) + (.completedIterations // []))[]
+     | select(.startDate <= $d and ((.startDate + "T00:00:00Z" | fromdate) + (.duration * 86400) | strftime("%Y-%m-%d")) > $d)]
+    | first | if . == null then empty else [.id, .title] | @tsv end'
+}
+
+# backfill_sprint: gives a Sprint to the cards in Done that have none, from the
+# day the issue or PR was closed (Europe/Madrid). One-off, run by hand.
+# Needs ORG REPO DRY_RUN (true by default) and optionally REPORT_ISSUE, the
+# issue that receives the list: the Actions log is not readable from outside.
+# Never touches Status and never overwrites a Sprint that is set.
+backfill_sprint() {
+  board_enabled || { echo "::error::PROJECT_TOKEN is not set"; return 1; }
+  board_init || return 1
+  BOARD_PROJECT_ID=$(printf '%s' "$BOARD_JSON" | jq -r .id)
+  local err rows item number closed day hit it title milestone report n_done=0 n_skip=0
+  err=$(mktemp)
+  rows=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql --paginate -f org="$ORG" -F n="${PROJECT_NUMBER:-1}" -f query='
+    query($org:String!,$n:Int!,$endCursor:String){organization(login:$org){projectV2(number:$n){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor}nodes{
+      id
+      status:fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}
+      sprint:fieldValueByName(name:"Sprint"){...on ProjectV2ItemFieldIterationValue{iterationId}}
+      content{
+        ...on Issue{number closedAt repository{nameWithOwner} milestone{title}}
+        ...on PullRequest{number closedAt repository{nameWithOwner} milestone{title}}}}}}}}' \
+    --jq '.data.organization.projectV2.items.nodes[]
+          | select(.status.name == "Done" and (.sprint.iterationId // "") == "" and .content.repository.nameWithOwner == env.REPO and .content.closedAt != null)
+          | [.id, .content.number, .content.closedAt, (.content.milestone.title // "-")] | @tsv' 2>"$err") || {
+    echo "::error::Could not read the cards of project $PROJECT_NUMBER of $ORG: $(head -c 500 "$err")"
+    return 1
+  }
+  report="Sprint backfill (dry run: ${DRY_RUN:-true}). Cards in Done with no Sprint:"$'\n\n'"| Issue | Closed (Madrid) | Sprint | Milestone |"$'\n'"|---|---|---|---|"$'\n'
+  while IFS=$'\t' read -r item number closed milestone; do
+    [ -n "$item" ] || continue
+    day=$(TZ=Europe/Madrid date -d "$closed" +%F)
+    hit=$(iteration_on "$day")
+    if [ -z "$hit" ]; then
+      report+="| #$number | $day | none: no sprint contains this date | $milestone |"$'\n'; n_skip=$((n_skip + 1)); continue
+    fi
+    IFS=$'\t' read -r it title <<<"$hit"
+    case "$milestone" in "$title"*|-) ;; *) milestone="$milestone (differs)";; esac
+    report+="| #$number | $day | $title | $milestone |"$'\n'
+    if [ "${DRY_RUN:-true}" != true ]; then
+      board_set_iteration "$item" "$it" && n_done=$((n_done + 1))
+    fi
+  done <<<"$rows"
+  report+=$'\n'"Skipped: $n_skip. Set: $n_done."
+  printf '%s\n' "$report"
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n' "$report" >> "$GITHUB_STEP_SUMMARY"
+  if [ -n "${REPORT_ISSUE:-}" ]; then
+    gh api -X POST "repos/$REPO/issues/$REPORT_ISSUE/comments" -f body="$report" >/dev/null || echo "::warning::Could not post the report"
+  fi
 }
 
 # check_pr_link: every PR must close an issue. Labels and comments the PR when
