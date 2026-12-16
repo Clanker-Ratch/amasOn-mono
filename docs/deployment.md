@@ -8,13 +8,13 @@ your computer is in [development.md](development.md).
 | Environment | Branch | Image tag | Where | Address |
 |---|---|---|---|---|
 | dev | `dev` | `dev` | Google Cloud, VM `amason-dev` (`e2-medium`, `europe-southwest1`), Terraform in `infra/gcp` | `https://amason-dev.duckdns.org` |
-| prod | `main` | `prod` | Oracle Cloud Always Free, VM `amason-prod` (A1, 1 OCPU / 6 GB), Terraform in `infra/terraform`. Not created yet | `https://amason-prod.duckdns.org` |
+| prod | `main` | `prod` | Google Cloud, VM `amason-prod` (`e2-medium`, `europe-southwest1`), Terraform in `infra/gcp` | `https://amason-prod.duckdns.org` |
 
 The `infra/` folder holds:
 
 - `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh` for Oracle and `update-gcp.sh` for Google Cloud, the FTP server in `ftp/`), shipped as the `deploy` image. The same image runs the FTP server. `dev.env` and `prod.env` hold the settings of each environment that are not secret, such as `DB_TABLE_PREFIX`.
-- `gcp/`: the `dev` VM on Google Cloud.
-- `terraform/`: network, VMs, buckets and vault on Oracle Cloud.
+- `gcp/`: the `dev` and `prod` VMs on Google Cloud.
+- `terraform/`: network, VMs, buckets and vault on Oracle Cloud. Oracle has had no free capacity, so no environment runs there for now.
 
 Nothing needs to be installed locally: Terraform runs in GitHub Actions, and
 the VMs update themselves. Both environments use the shared MariaDB server;
@@ -63,9 +63,9 @@ that creates the tables. The administrator of the database server:
 Run the script again after adding a table or a view: until then the API cannot
 use it. Changes to the structure keep using the previous account.
 
-## dev on Google Cloud
+## dev and prod on Google Cloud
 
-The VM runs Ubuntu 24.04 with a 30 GB disk and a static IP. Ports 80/443 TCP,
+Each VM (`vm_environments` in `infra/gcp/variables.tf`, `dev` and `prod`) runs Ubuntu 24.04 with a 30 GB disk and a static IP. Ports 80/443 TCP,
 443 UDP and the FTP ports (21 and 30000-30009 TCP) are open; SSH only goes through Google's IAP tunnel. The Terraform
 state is in the bucket `<project>-tfstate`.
 
@@ -78,6 +78,9 @@ does not break it).
 ```sh
 bash <(curl -fsSL https://raw.githubusercontent.com/Clanker-Ratch/amasOn-mono/dev/infra/gcp/setup.sh) <project-id>
 ```
+
+It asks for the secrets of `dev` and then of `prod`. To ask only for one
+environment, add its name: `... setup.sh <project-id> prod`.
 
 [`setup.sh`](../infra/gcp/setup.sh) enables the APIs and creates the state
 bucket, the `amason-terraform` account, the trust and the app secrets, asking
@@ -106,7 +109,7 @@ documents kept on the local volume are lost.
 ### Look inside the VM
 
 ```sh
-gcloud compute ssh amason-dev --zone europe-southwest1-a --tunnel-through-iap
+gcloud compute ssh amason-<env> --zone europe-southwest1-a --tunnel-through-iap
 journalctl -u amason-update -n 50
 ```
 
@@ -131,8 +134,8 @@ three addresses, all served by the edge Caddy (`infra/deploy/Caddyfile`):
   fallback: if Let's Encrypt refuses to issue, `https://<ip>` fails instead of
   showing a certificate warning. Check with `docker compose logs caddy`.
 - **FTPS** keeps using the certificate of `SITE_ADDRESS` (the DuckDNS name, or
-  the sslip.io name when `duckdns_subdomain` is empty). If the DuckDNS domain is
-  lost, set `duckdns_subdomain` to `""` and the FTP server follows the sslip.io
+  the sslip.io name when `duckdns_subdomains` has no entry for the environment). If the DuckDNS domain is
+  lost, set its entry of `duckdns_subdomains` to `""` and the FTP server follows the sslip.io
   certificate; FileZilla then connects to `<ip-with-dashes>.sslip.io`.
 
 ## Document FTP server
@@ -155,10 +158,35 @@ available.
   of the secret. Files have UUID names: download them through the API, which
   checks permissions.
 
-## prod on Oracle Cloud
+## prod on Google Cloud
+
+prod is a second VM next to dev, with its own static IP, service account and
+`amason-prod-*` secrets (it cannot read dev's). Same code and same updater;
+what differs is the `prod` tag it pulls and `infra/deploy/prod.env`, which
+leaves `DB_TABLE_PREFIX` empty so the API uses the tables without prefix.
+
+Cost: a second `e2-medium` spends the free-trial credit about twice as fast.
+Remove `prod` from `vm_environments` and apply to delete it when it is not
+needed; its IP is released with it.
+
+### Deploy to prod
+
+1. Once: run `setup.sh` (see above) and fill the `amason-prod-*` secrets.
+   `database-url` must point to the shared database with an account that can
+   use the tables without prefix. Then *Actions > Infrastructure* with
+   `cloud: gcp`, `plan` and `apply`: the run summary shows the IP of prod.
+   Send it to the database team so they allow the connection.
+2. Merge `dev` into `main`. **Deploy** builds the images and waits for the
+   approval of the `prod` environment; once approved it moves the `prod` tag.
+   Within 2 minutes the VM pulls it and starts the app at
+   `https://amason-prod.duckdns.org`.
+3. Open the site and log in. If prod is wrong, re-run **Deploy** for the
+   previous good commit on `main`: it moves the tag back.
+
+## Oracle Cloud (not used for now)
 
 The Terraform in `infra/terraform` only creates a VM for the environments
-listed in `vm_environments`. Add `prod` there through a PR when it is deployed.
+listed in `vm_environments`, `dev` by default.
 
 ### One-time setup
 
