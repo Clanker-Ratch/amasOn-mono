@@ -97,6 +97,33 @@ button.folder.open {
   font-weight: 600;
 }
 
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* The question names the document, so it may wrap; the buttons stay together. */
+.confirm-delete {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+button.danger,
+button.danger:hover {
+  background: var(--danger);
+}
+
+button.danger:hover {
+  filter: brightness(0.9);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

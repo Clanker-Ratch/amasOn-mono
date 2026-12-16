@@ -1,6 +1,12 @@
 import { Injectable, inject } from '@angular/core';
 import { AuthService } from '../../auth/auth.service';
-import { DocumentSummary, DocumentsService, Folder, NoPermissionError } from './documents.service';
+import {
+  DocumentNotFoundError,
+  DocumentSummary,
+  DocumentsService,
+  Folder,
+  NoPermissionError,
+} from './documents.service';
 
 // TODO(#29): replace with an implementation that calls /api/v1/folders and
 // /api/v1/documents once DOC-01 is merged.
@@ -152,6 +158,17 @@ export class FakeDocumentsService extends DocumentsService {
     if (!document) throw new Error('This document does not exist.');
     this.access(document.folder_id);
     return document.content;
+  }
+
+  async delete(documentId: number): Promise<void> {
+    const document = this.stored.find((candidate) => candidate.id === documentId);
+    // Like the API, a document in a folder the user cannot view does not exist for them.
+    const access =
+      document &&
+      FOLDERS.find((folder) => folder.id === document.folder_id)?.access[this.department()];
+    if (!document || !access) throw new DocumentNotFoundError();
+    if (access !== 'edit') throw new NoPermissionError();
+    this.stored.splice(this.stored.indexOf(document), 1);
   }
 
   private department(): string {
