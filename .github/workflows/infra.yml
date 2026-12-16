@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       cloud:
-        description: "oracle runs infra/terraform; gcp runs infra/gcp (dev only)"
+        description: "oracle runs infra/terraform; gcp runs infra/gcp (dev and prod VMs)"
         type: choice
         options: [oracle, gcp]
         default: oracle
@@ -214,9 +214,9 @@ jobs:
         if: inputs.action == 'apply'
         run: |
           {
-            echo "## dev on GCP"
+            echo "## VMs on GCP"
             echo
-            echo "Send the IP to the database team so they allow the connections."
+            echo "Send each IP to the database team so they allow the connections."
             echo
             echo '```json'
             terraform output -json

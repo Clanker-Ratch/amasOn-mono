@@ -4,7 +4,10 @@
 # Workload Identity Federation trust with this repository. Safe to run again.
 set -euo pipefail
 
-PROJECT_ID=${1:?usage: setup.sh <project-id>}
+PROJECT_ID=${1:?usage: setup.sh <project-id> [environment...]}
+shift
+# The environments whose secrets are asked for: dev and prod by default.
+ENVIRONMENTS=${*:-dev prod}
 REGION=europe-southwest1
 # Clanker-Ratch/amasOn-mono. The id, unlike the name, survives a rename.
 REPO_ID=1490975970
@@ -51,18 +54,20 @@ gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.worklo
 # The app secrets. The containers are created here, not by Terraform, so the
 # values can be added before the first apply. Terraform only lets the VM
 # read them.
-for name in database-url jwt-secret duckdns-token simulator-token ftp-password mail-address mail-password; do
-	secret="amason-dev-$name"
-	if ! gcloud secrets describe "$secret" > /dev/null 2>&1; then
-		gcloud secrets create "$secret" --replication-policy=user-managed --locations="$REGION"
-	fi
-	# read -s: the value is neither shown nor kept in the shell history.
-	read -rsp "Value for $secret (Enter keeps the current one): " value
-	echo
-	if [ -n "$value" ]; then
-		printf '%s' "$value" | gcloud secrets versions add "$secret" --data-file=- > /dev/null
-		echo "  saved"
-	fi
+for env in $ENVIRONMENTS; do
+	for name in database-url jwt-secret duckdns-token simulator-token ftp-password mail-address mail-password; do
+		secret="amason-$env-$name"
+		if ! gcloud secrets describe "$secret" > /dev/null 2>&1; then
+			gcloud secrets create "$secret" --replication-policy=user-managed --locations="$REGION"
+		fi
+		# read -s: the value is neither shown nor kept in the shell history.
+		read -rsp "Value for $secret (Enter keeps the current one): " value
+		echo
+		if [ -n "$value" ]; then
+			printf '%s' "$value" | gcloud secrets versions add "$secret" --data-file=- > /dev/null
+			echo "  saved"
+		fi
+	done
 done
 
 echo

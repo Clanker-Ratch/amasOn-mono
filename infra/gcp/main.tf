@@ -1,11 +1,15 @@
-# Only dev runs on GCP for now, while Oracle has no A1 capacity. prod stays
-# on Oracle (infra/terraform).
+# One VM per environment in var.vm_environments: dev always, prod when it is
+# added (#145). They share the network and the firewall rules.
 locals {
-  environment = "dev"
-  name        = "amason-${local.environment}"
-  # Secrets the VM reads. setup.sh creates them and asks for the values in
+  # Secrets each VM reads. setup.sh creates them and asks for the values in
   # Cloud Shell, so they never pass through Terraform or GitHub.
-  secrets = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password"]
+  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password"]
+
+  # One entry per (environment, secret), the shape for_each needs.
+  vm_secrets = {
+    for pair in setproduct(var.vm_environments, local.secret_names) :
+    "${pair[0]}/${pair[1]}" => { environment = pair[0], name = pair[1] }
+  }
 }
 
 resource "google_compute_network" "main" {
@@ -67,28 +71,35 @@ resource "google_compute_firewall" "iap_ssh" {
 
 # Static, so the DuckDNS name and the database team's allowlist survive a
 # recreated VM.
-resource "google_compute_address" "dev" {
-  name = local.name
+resource "google_compute_address" "vm" {
+  for_each = toset(var.vm_environments)
+
+  name = "amason-${each.key}"
 }
 
 # The VM's own identity: it can only read its secrets, nothing else.
 resource "google_service_account" "vm" {
-  account_id   = "${local.name}-vm"
-  display_name = "amasOn ${local.environment} VM"
+  for_each = toset(var.vm_environments)
+
+  account_id   = "amason-${each.key}-vm"
+  display_name = "amasOn ${each.key} VM"
 }
 
 # The secrets themselves are created by setup.sh, so their values can be
-# added before the first apply. Terraform only lets the VM read them.
+# added before the first apply. Terraform only lets each VM read the ones of
+# its own environment: prod cannot read dev's and the other way round.
 resource "google_secret_manager_secret_iam_member" "vm" {
-  for_each = toset(local.secrets)
+  for_each = local.vm_secrets
 
-  secret_id = "${local.name}-${each.key}"
+  secret_id = "amason-${each.value.environment}-${each.value.name}"
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.vm.email}"
+  member    = "serviceAccount:${google_service_account.vm[each.value.environment].email}"
 }
 
-resource "google_compute_instance" "dev" {
-  name         = local.name
+resource "google_compute_instance" "vm" {
+  for_each = toset(var.vm_environments)
+
+  name         = "amason-${each.key}"
   machine_type = var.machine_type
   tags         = ["amason-web"]
 
@@ -103,12 +114,12 @@ resource "google_compute_instance" "dev" {
   network_interface {
     subnetwork = google_compute_subnetwork.main.id
     access_config {
-      nat_ip = google_compute_address.dev.address
+      nat_ip = google_compute_address.vm[each.key].address
     }
   }
 
   service_account {
-    email  = google_service_account.vm.email
+    email  = google_service_account.vm[each.key].email
     scopes = ["cloud-platform"] # Access is limited by IAM, not by scopes.
   }
 
@@ -119,9 +130,9 @@ resource "google_compute_instance" "dev" {
   metadata = {
     block-project-ssh-keys = "true"
     user-data = templatefile("${path.module}/cloud-init.yaml", {
-      environment       = local.environment
+      environment       = each.key
       image_prefix      = var.image_prefix
-      duckdns_subdomain = var.duckdns_subdomain
+      duckdns_subdomain = lookup(var.duckdns_subdomains, each.key, "")
       updater           = file("${path.module}/../deploy/gcp-vm/amason-update")
       updater_service   = file("${path.module}/../deploy/gcp-vm/amason-update.service")
       updater_timer     = file("${path.module}/../deploy/gcp-vm/amason-update.timer")
@@ -136,7 +147,7 @@ resource "google_compute_instance" "dev" {
   # update by itself: see terraform_data.bootstrap below.
   lifecycle {
     ignore_changes       = [boot_disk[0].initialize_params[0].image, metadata["user-data"]]
-    replace_triggered_by = [terraform_data.bootstrap]
+    replace_triggered_by = [terraform_data.bootstrap[each.key]]
   }
 }
 
@@ -144,10 +155,59 @@ resource "google_compute_instance" "dev" {
 # and refresh themselves (update-gcp.sh), so they never need this. Only what
 # cloud-init does once on the first boot does (installing Docker or gcloud,
 # /etc/amason.env): raise the number in the same PR that changes that, and the
-# next apply recreates the VM, which boots with the new cloud-init. The
+# next apply recreates the VMs, which boot with the new cloud-init. The
 # static IP, the secrets and the DuckDNS name are kept; the
 # Docker volumes (Caddy's certificate, local documents) are rebuilt.
 # 1: the updater runs update-gcp.sh from the deploy image (FTP server, #143).
 resource "terraform_data" "bootstrap" {
+  for_each = toset(var.vm_environments)
+
   input = 1
+}
+
+# The dev VM was the only one before #145: keep it, its IP and its identity
+# instead of recreating them under the new addresses.
+moved {
+  from = google_compute_address.dev
+  to   = google_compute_address.vm["dev"]
+}
+
+moved {
+  from = google_service_account.vm
+  to   = google_service_account.vm["dev"]
+}
+
+moved {
+  from = google_compute_instance.dev
+  to   = google_compute_instance.vm["dev"]
+}
+
+moved {
+  from = terraform_data.bootstrap
+  to   = terraform_data.bootstrap["dev"]
+}
+
+moved {
+  from = google_secret_manager_secret_iam_member.vm["database-url"]
+  to   = google_secret_manager_secret_iam_member.vm["dev/database-url"]
+}
+
+moved {
+  from = google_secret_manager_secret_iam_member.vm["jwt-secret"]
+  to   = google_secret_manager_secret_iam_member.vm["dev/jwt-secret"]
+}
+
+moved {
+  from = google_secret_manager_secret_iam_member.vm["duckdns-token"]
+  to   = google_secret_manager_secret_iam_member.vm["dev/duckdns-token"]
+}
+
+moved {
+  from = google_secret_manager_secret_iam_member.vm["simulator-token"]
+  to   = google_secret_manager_secret_iam_member.vm["dev/simulator-token"]
+}
+
+moved {
+  from = google_secret_manager_secret_iam_member.vm["ftp-password"]
+  to   = google_secret_manager_secret_iam_member.vm["dev/ftp-password"]
 }
