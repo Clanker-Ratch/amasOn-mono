@@ -267,6 +267,10 @@ fn without_comments(verdict: &str) -> String {
     text
 }
 
+/// Longest summary of the checks kept for the log: the header may come from
+/// the sender when Gmail's verdict is missing.
+const MAX_CHECKS_CHARS: usize = 200;
+
 /// Who wrote the verdict and each method with its result, such as
 /// `mx.google.com: dkim=pass spf=softfail dmarc=fail`. For the log, so it
 /// says which check failed; it never holds an address.
@@ -283,11 +287,12 @@ fn checks_of(verdict: &str) -> String {
         .filter(|method| method.contains('='))
         .map(str::to_lowercase)
         .collect();
-    if results.is_empty() {
+    let summary = if results.is_empty() {
         format!("{verifier}: no results")
     } else {
         format!("{verifier}: {}", results.join(" "))
-    }
+    };
+    summary.chars().take(MAX_CHECKS_CHARS).collect()
 }
 
 fn addresses(address: Option<&Address<'_>>) -> Vec<String> {
@@ -367,6 +372,13 @@ mod tests {
         );
         assert!(!mail.checks.contains('@'));
         assert_eq!(parse(1, &with_headers("")).unwrap().checks, "no verdict");
+        // A sender-written header cannot flood the log.
+        let long = format!(
+            "Authentication-Results: evil.test; {}\r\n",
+            "x=y; ".repeat(500)
+        );
+        let checks = parse(1, &with_headers(&long)).unwrap().checks;
+        assert_eq!(checks.chars().count(), MAX_CHECKS_CHARS);
     }
 
     #[test]

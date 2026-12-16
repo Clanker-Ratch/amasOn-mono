@@ -129,7 +129,9 @@ impl<R: MessageRepo> MailService<R> {
     /// (COM-04). Anyone may write in (PO, December 16), authenticated or not
     /// (issue 197). A sender without an account is stored with no sender id,
     /// so it is in nobody's sent folder. So is a registered user's address
-    /// that Gmail did not authenticate: `From` is trivially forged.
+    /// that Gmail did not authenticate, because `From` is trivially forged.
+    /// Its `from` still shows that address: what is guaranteed is only that
+    /// the message is not attributed to the user's account.
     pub async fn receive(
         &self,
         internal_domain: &str,
