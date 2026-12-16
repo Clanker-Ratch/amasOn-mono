@@ -85,6 +85,7 @@ describe('apiAuthInterceptor', () => {
       email: 'sales@amason.com',
       department: 'sales',
       is_department_head: false,
+      type: 'employee',
       permissions: [],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);

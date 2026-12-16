@@ -334,6 +334,21 @@ async fn check_current_user_and_password_change(state: &AppState, email: &str) {
         .unwrap();
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
 
+    // The administrator holds every code of the catalogue without any role.
+    sqlx::query(
+        "INSERT INTO dev_app_user (id, email, password_hash, name, type, active, updated_at)
+         VALUES (50, 'admin@amason.test', 'unused', 'Admin', 'admin', 1, UTC_TIMESTAMP())",
+    )
+    .execute(&state.database)
+    .await
+    .unwrap();
+    let admin_token = state.jwt.issue(50, Purpose::Access).unwrap();
+    let admin = authorized(state, Request::get("/api/v1/auth/me"), &admin_token, None).await;
+    assert_eq!(
+        json_body(admin).await["permissions"],
+        json!(["fleet.manage", "invoices.read", "tracking.view"])
+    );
+
     let change =
         |current: &str, new: &str| json!({"current_password": current, "new_password": new});
     let weak = authorized(

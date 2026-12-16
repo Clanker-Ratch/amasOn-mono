@@ -1,0 +1,216 @@
+<h1>Delivery notes and invoices</h1>
+<p class="hint">
+  Fill in the document by hand. Its PDF is saved in Documents, in the
+  {{ isInvoice() ? 'Invoices' : 'Delivery notes' }} folder, and downloaded.
+</p>
+
+<div class="kinds" role="group" aria-label="Document">
+  <button type="button" [class.secondary]="!isInvoice()" (click)="setKind('invoice')">
+    Invoice
+  </button>
+  <button type="button" [class.secondary]="isInvoice()" (click)="setKind('delivery_note')">
+    Delivery note
+  </button>
+</div>
+
+<form class="card billing-form" (submit)="$event.preventDefault(); submit()">
+  <fieldset>
+    <legend>Document</legend>
+    <label>
+      Number
+      <input
+        name="number"
+        required
+        maxlength="20"
+        [placeholder]="isInvoice() ? 'F-2026-0001' : 'A-2026-0001'"
+        [value]="number()"
+        (input)="number.set($any($event.target).value)"
+      />
+    </label>
+    <label>
+      Date
+      <input
+        name="date"
+        type="date"
+        required
+        [value]="date()"
+        (input)="date.set($any($event.target).value)"
+      />
+    </label>
+    @if (isInvoice()) {
+      <label>
+        Due date
+        <input
+          name="due_date"
+          type="date"
+          [min]="date()"
+          [value]="dueDate()"
+          (input)="dueDate.set($any($event.target).value)"
+        />
+      </label>
+      <label>
+        VAT %
+        <input
+          name="tax_rate"
+          type="number"
+          min="0"
+          max="100"
+          step="1"
+          required
+          [value]="taxRate()"
+          (input)="taxRate.set($any($event.target).value)"
+        />
+      </label>
+    }
+  </fieldset>
+
+  <fieldset>
+    <legend>Customer</legend>
+    <label>
+      Name
+      <input
+        name="customer_name"
+        required
+        maxlength="100"
+        [value]="customerName()"
+        (input)="customerName.set($any($event.target).value)"
+      />
+    </label>
+    <label>
+      Tax ID
+      <input
+        name="tax_id"
+        required
+        maxlength="20"
+        [value]="taxId()"
+        (input)="taxId.set($any($event.target).value)"
+      />
+    </label>
+    <label class="wide">
+      Address
+      <input
+        name="address"
+        required
+        maxlength="200"
+        [value]="address()"
+        (input)="address.set($any($event.target).value)"
+      />
+    </label>
+    @if (!isInvoice()) {
+      <label class="wide">
+        Delivery address (if different)
+        <input
+          name="delivery_address"
+          maxlength="200"
+          [value]="deliveryAddress()"
+          (input)="deliveryAddress.set($any($event.target).value)"
+        />
+      </label>
+    }
+  </fieldset>
+
+  <table class="lines">
+    <thead>
+      <tr>
+        <th scope="col">Description</th>
+        <th scope="col">Quantity</th>
+        @if (isInvoice()) {
+          <th scope="col">Unit price (€)</th>
+        }
+        <th scope="col"><span class="visually-hidden">Remove</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (line of lines(); track line.id; let i = $index) {
+        <tr>
+          <td>
+            <input
+              [attr.aria-label]="'Description of line ' + (i + 1)"
+              maxlength="80"
+              [value]="line.description"
+              (input)="editLine(line.id, 'description', $any($event.target).value)"
+            />
+          </td>
+          <td>
+            <input
+              [attr.aria-label]="'Quantity of line ' + (i + 1)"
+              type="number"
+              min="1"
+              step="1"
+              [value]="line.quantity"
+              (input)="editLine(line.id, 'quantity', $any($event.target).value)"
+            />
+          </td>
+          @if (isInvoice()) {
+            <td>
+              <input
+                [attr.aria-label]="'Unit price of line ' + (i + 1)"
+                inputmode="decimal"
+                placeholder="0.00"
+                [value]="line.price"
+                (input)="editLine(line.id, 'price', $any($event.target).value)"
+              />
+            </td>
+          }
+          <td>
+            <button
+              type="button"
+              class="secondary"
+              [disabled]="lines().length === 1"
+              [attr.aria-label]="'Remove line ' + (i + 1)"
+              (click)="removeLine(line.id)"
+            >
+              ✕
+            </button>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+  <button
+    type="button"
+    class="secondary"
+    [disabled]="lines().length >= maxLines"
+    (click)="addLine()"
+  >
+    Add line
+  </button>
+
+  @if (isInvoice() && totals(); as totals) {
+    <dl class="totals">
+      <dt>Taxable base</dt>
+      <dd>{{ money(totals.base) }}</dd>
+      <dt>VAT {{ taxRate() }}%</dt>
+      <dd>{{ money(totals.tax) }}</dd>
+      <dt>Total</dt>
+      <dd>
+        <strong>{{ money(totals.total) }}</strong>
+      </dd>
+    </dl>
+  }
+
+  <label class="wide">
+    Notes
+    <textarea
+      name="notes"
+      maxlength="300"
+      rows="2"
+      [value]="notes()"
+      (input)="notes.set($any($event.target).value)"
+    ></textarea>
+  </label>
+
+  @if (error(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+  @if (issued(); as issued) {
+    <p class="notice" role="status">
+      {{ issued.name }} saved in Documents.
+      <button type="button" class="link" (click)="download(issued)">Download again</button>
+    </p>
+  }
+
+  <button type="submit" [disabled]="sending()">
+    {{ sending() ? 'Creating…' : isInvoice() ? 'Create invoice PDF' : 'Create delivery note PDF' }}
+  </button>
+</form>

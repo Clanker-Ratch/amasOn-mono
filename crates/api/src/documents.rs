@@ -17,6 +17,7 @@ use serde_json::json;
 use sqlx::{MySql, Transaction};
 use uuid::Uuid;
 
+mod billing;
 pub(crate) mod storage;
 use storage::DocumentStorage;
 
@@ -29,13 +30,18 @@ type DocumentRow = (i32, i32, String, String, i64, String, String, String);
 
 // Folder grants apply only through a role held by the employee. A folder or
 // role scoped to a department also requires the employee to belong to it.
+// An administrator can edit every folder of every department, and heads of
+// department can read the shared billing folders that `billing` fills.
 const FOLDER_ACCESS: &str = "SELECT f.id, f.parent_folder_id, f.name, f.department_id,
-    COALESCE((SELECT MAX(CASE fp.access_level WHEN 'edit' THEN 2 WHEN 'view' THEN 1 ELSE 0 END)
+    CASE WHEN u.type = 'admin' THEN 2 ELSE GREATEST(
+      CASE WHEN u.is_department_head = 1 AND f.parent_folder_id IS NULL AND f.department_id IS NULL
+        AND f.name IN ('Delivery notes', 'Invoices') THEN 1 ELSE 0 END,
+      COALESCE((SELECT MAX(CASE fp.access_level WHEN 'edit' THEN 2 WHEN 'view' THEN 1 ELSE 0 END)
       FROM {prefix}folder_permission fp JOIN {prefix}user_role ur ON ur.role_id = fp.role_id AND ur.user_id = u.id
       JOIN {prefix}role r ON r.id = fp.role_id WHERE fp.folder_id = f.id
-        AND (r.department_id IS NULL OR r.department_id = u.department_id)), 0) AS grant_level
+        AND (r.department_id IS NULL OR r.department_id = u.department_id)), 0)) END AS grant_level
     FROM {prefix}folder f JOIN {prefix}app_user u ON u.id = ? AND u.active = 1
-    WHERE (f.department_id IS NULL OR f.department_id = u.department_id)";
+    WHERE (u.type = 'admin' OR f.department_id IS NULL OR f.department_id = u.department_id)";
 
 const DOCUMENT_COLUMNS: &str = "d.id, d.folder_id, d.name, d.mime_type, d.size_bytes,
     (SELECT u.email FROM {prefix}app_user u WHERE u.id = d.owner_id),
@@ -58,6 +64,7 @@ pub(crate) fn routes() -> Router<AppState> {
             axum::routing::delete(delete_document),
         )
         .route("/api/v1/documents/{id}/download", get(download))
+        .merge(billing::routes())
 }
 
 #[derive(Serialize)]
