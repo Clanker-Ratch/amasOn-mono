@@ -5,6 +5,7 @@ use domain::mail::{Folder, Message, MessageSummary, NewMessage};
 use sqlx::MySqlPool;
 
 use super::external::is_collaborator;
+use super::inbound::{Delivery, InboundMail, MailSink, SinkFuture};
 use super::repo::{MessageRepo, Recipient, StoredMessage};
 use super::transport::{MailTransport, OutgoingMail};
 use crate::auth::CurrentUser;
@@ -118,6 +119,53 @@ impl<R: MessageRepo> MailService<R> {
         })
     }
 
+    /// Delivers a message that arrived from outside to an internal mailbox
+    /// (COM-04). The sender must be a registered user: other senders wait
+    /// for the PO to decide how they are handled.
+    pub async fn receive(
+        &self,
+        internal_domain: &str,
+        mailbox: &str,
+        mail: &InboundMail,
+    ) -> Result<Delivery, AppError> {
+        let lookup = |email: String, kinds: &'static str| async move {
+            sqlx::query_scalar::<_, i32>(&sql(&format!(
+                "SELECT id FROM {{prefix}}app_user WHERE email = ? AND active = 1 AND type IN ({kinds})"
+            )))
+            .bind(email)
+            .fetch_optional(&self.database)
+            .await
+            .map_err(|_| AppError::Internal("Incoming mail lookup failed".into()))
+        };
+        let address = format!("{mailbox}@{internal_domain}");
+        let Some(recipient_id) = lookup(address.clone(), "'employee', 'admin'").await? else {
+            return Ok(Delivery::UnknownMailbox);
+        };
+        let from = mail.from.trim().to_lowercase();
+        let Some(sender_id) = lookup(from.clone(), "'collaborator', 'employee', 'admin'").await?
+        else {
+            return Ok(Delivery::UnknownSender);
+        };
+        let sender = CurrentUser {
+            id: sender_id,
+            email: from,
+        };
+        let message = NewMessage {
+            to: vec![address.clone()],
+            subject: mail.subject.clone(),
+            body: mail.body.clone(),
+        };
+        let recipients = vec![Recipient {
+            user_id: recipient_id,
+            email: address,
+            read_at: None,
+        }];
+        self.repo
+            .insert(&sender, recipients, message, Utc::now())
+            .await?;
+        Ok(Delivery::Delivered)
+    }
+
     pub async fn list(
         &self,
         user: &CurrentUser,
@@ -222,6 +270,23 @@ fn not_a_collaborator() -> AppError {
     AppError::Conflict {
         code: "RECIPIENT_NOT_COLLABORATOR",
         message: "external mail can only go to registered collaborators",
+    }
+}
+
+/// The service as the destination of the IMAP reader.
+pub struct IncomingMail<R> {
+    pub service: Arc<MailService<R>>,
+    pub internal_domain: String,
+}
+
+impl<R: MessageRepo> MailSink for IncomingMail<R> {
+    fn deliver<'a>(&'a self, mailbox: &'a str, mail: &'a InboundMail) -> SinkFuture<'a> {
+        Box::pin(async move {
+            self.service
+                .receive(&self.internal_domain, mailbox, mail)
+                .await
+                .map_err(|error| error.to_string())
+        })
     }
 }
 

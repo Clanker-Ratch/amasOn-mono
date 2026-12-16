@@ -1,7 +1,7 @@
 //! Internal mail API (COM-01), driven through the router as a client would.
 
 use api::jwt::Purpose;
-use api::mail::RecordingTransport;
+use api::mail::{Delivery, InboundMail, IncomingMail, MailSink, RecordingTransport};
 use api::{AppState, app};
 use axum::Router;
 use axum::body::Body;
@@ -77,6 +77,7 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
     rejects_invalid_messages_with_the_common_error_format(fixture.fresh(state)).await;
     checks_token_purpose_and_keeps_mail_with_its_account(state, fixture.fresh(state)).await;
     external_mail_goes_only_to_active_collaborators(state, &fixture).await;
+    incoming_mail_reaches_the_mailbox_in_its_plus_part(state, &fixture).await;
 }
 
 const PARTNER: &str = "partner@example.com";
@@ -524,4 +525,48 @@ async fn checks_token_purpose_and_keeps_mail_with_its_account(
             .0,
         StatusCode::NOT_FOUND
     );
+}
+
+/// COM-04: what the IMAP reader hands over is delivered with the real lookups.
+async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, base: &MailFixture) {
+    // Runs after the COM-03 check, which registered PARTNER (active) and
+    // FORMER_PARTNER (inactive) as collaborators.
+    let shared = AppState::new(state.jwt.clone(), state.database.clone());
+    let sink = IncomingMail {
+        service: shared.mail.clone(),
+        internal_domain: "amason.com".to_owned(),
+    };
+    let router = MailFixture {
+        router: app(shared),
+        tokens: base.tokens.clone(),
+    };
+    let incoming = |from: &str| InboundMail {
+        id: 1,
+        from: from.to_owned(),
+        recipients: vec!["amason.project+sales@gmail.com".to_owned()],
+        subject: "Re: Offer".to_owned(),
+        body: "Deal".to_owned(),
+        authenticated: true,
+    };
+
+    let cases = [
+        ("sales", PARTNER, Delivery::Delivered),
+        // Only an active employee or admin has a mailbox.
+        ("nobody", PARTNER, Delivery::UnknownMailbox),
+        ("partner", LOGISTICS, Delivery::UnknownMailbox),
+        // The sender must be an active registered user.
+        ("sales", "stranger@example.com", Delivery::UnknownSender),
+        ("sales", FORMER_PARTNER, Delivery::UnknownSender),
+    ];
+    for (mailbox, from, expected) in cases {
+        let delivery = sink.deliver(mailbox, &incoming(from)).await.unwrap();
+        assert_eq!(delivery, expected, "{mailbox} from {from}");
+    }
+
+    let (_, inbox) = call(&router, Method::GET, "/api/v1/messages", Some(SALES), None).await;
+    let inbox = inbox.as_array().unwrap();
+    assert_eq!(inbox.len(), 1, "{inbox:?}");
+    assert_eq!(inbox[0]["from"], PARTNER);
+    assert_eq!(inbox[0]["subject"], "Re: Offer");
+    assert_eq!(inbox[0]["read"], false);
 }

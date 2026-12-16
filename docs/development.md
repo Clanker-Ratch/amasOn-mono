@@ -132,6 +132,17 @@ default. Replies are addressed to `<account>+<mailbox>@<domain>` so that they
 can be routed to that mailbox when they come back. Without `MAIL_SMTP_HOST`,
 sending to a collaborator answers 503.
 
+Incoming external mail needs a real Gmail account: set the `MAIL_IMAP_*`
+variables of `.env.example` to read it. Without `MAIL_IMAP_HOST` the reader is
+off. The reader marks the messages it delivers as read in Gmail, and also the
+ones that cannot reach any mailbox, such as Google notices. Only mail that
+Gmail authenticated for its sender (DMARC, or SPF or DKIM for the domain in
+`From`) is delivered; the rest, like mail from unknown senders, stays unread.
+
+Messages are still kept in memory, like the rest of the mail, until the mail
+module uses the `message` tables. Restarting the API loses them, and incoming
+mail is not fetched again because Gmail already has it marked read.
+
 ## Fleet simulator
 
 The simulator drives 10 vans on fixed routes in Málaga and sends one position
