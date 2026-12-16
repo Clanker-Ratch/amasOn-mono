@@ -5,6 +5,8 @@
 -- delivery notes and invoices by hand. This script adds the permission
 -- `billing.issue`, makes it belong to administration and gives it to every
 -- role of that department. The administrator passes every check anyway.
+-- There is no separate accounting department for billing (PO, same day),
+-- so the old `invoices.manage` permission is retired.
 --
 -- It only changes rows, in one transaction, and can run more than once. Run
 -- it with "stop on error" on, the default in Workbench and in the command
@@ -38,6 +40,12 @@ SELECT r.id, p.id FROM dev_role r JOIN dev_permission p ON p.code = 'billing.iss
 WHERE r.department_id = @administration
   AND NOT EXISTS (SELECT 1 FROM dev_role_permission rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
 
+-- Retire invoices.manage: no route checks it.
+DELETE rp FROM dev_role_permission rp
+JOIN dev_permission p ON p.id = rp.permission_id
+WHERE p.code = 'invoices.manage';
+DELETE FROM dev_permission WHERE code = 'invoices.manage';
+
 COMMIT;
 
 -- Result --------------------------------------------------------------
@@ -47,5 +55,5 @@ FROM dev_permission p
 LEFT JOIN dev_department d ON d.id = p.department_id
 LEFT JOIN dev_role_permission rp ON rp.permission_id = p.id
 LEFT JOIN dev_role r ON r.id = rp.role_id
-WHERE p.code = 'billing.issue'
+WHERE p.code IN ('billing.issue', 'invoices.manage')
 GROUP BY p.id, p.code, d.name;
