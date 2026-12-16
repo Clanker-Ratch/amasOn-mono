@@ -165,7 +165,8 @@ describe('Audit log page', () => {
 
   it('exports what the filters show as a file', async () => {
     const createObjectURL = vi.fn(() => 'blob:test');
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
     stub.all = [entry(1, 1), entry(2, 2)];
     const page = await open();
     rows(page)[1].querySelector<HTMLButtonElement>('button.link')!.click();
@@ -176,6 +177,7 @@ describe('Audit log page', () => {
     await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
     expect(stub.exports).toEqual([['pdf', expect.objectContaining({ user: 2 })]]);
     expect(stub.exports[0][1]).not.toHaveProperty('limit');
+    await vi.waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:test'));
     vi.unstubAllGlobals();
   });
 

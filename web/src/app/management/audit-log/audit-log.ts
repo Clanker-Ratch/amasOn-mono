@@ -92,7 +92,9 @@ export class AuditLog {
         download: `audit-log-${new Date().toLocaleDateString('sv')}.${format}`,
       });
       link.click();
-      URL.revokeObjectURL(url);
+      // Firefox and Safari can cancel the download if the URL is revoked
+      // in the same task as the click.
+      setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (error) {
       this.error.set(errorMessage(error, 'Could not export the audit log. Try again.'));
     } finally {
