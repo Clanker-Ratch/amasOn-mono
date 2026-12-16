@@ -99,6 +99,12 @@ and runs `update-gcp.sh` from it, which also reinstalls the updater and its
 timer (`infra/deploy/gcp-vm`) when they change. A change to any file of the
 bundle, or to a secret, reaches the VM without anyone logging in.
 
+The image prefix and the DuckDNS name are instance metadata
+(`amason-image-prefix`, `amason-duckdns-subdomain`) that `update-gcp.sh` reads on
+every run, so changing them in `infra/gcp` and running `apply` updates the VM
+in place. If DuckDNS rejects the update, the deploy goes on and the site is
+served on its sslip.io name until the next run succeeds.
+
 Only what cloud-init does once on the first boot (installing Docker and gcloud,
 `/etc/amason.env`) needs the VM to be recreated. A PR that changes that raises
 the revision of `terraform_data.bootstrap` in `infra/gcp/main.tf`, and the next

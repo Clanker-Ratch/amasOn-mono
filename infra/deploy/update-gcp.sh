@@ -11,6 +11,20 @@ PATH="$PATH:/snap/bin"
 cd /opt/amason
 umask 077
 
+# Settings that are not secret come from the instance metadata, which
+# Terraform updates in place: /etc/amason.env is written once, on the first
+# boot, so a change there would only reach a recreated VM. A key the VM does
+# not have (it was created before these keys existed) keeps the value of
+# /etc/amason.env. A key that is there but empty is a real value (no DuckDNS
+# name), so it is not replaced.
+metadata_url=http://metadata.google.internal/computeMetadata/v1/instance/attributes
+setting() {
+	# $1 is the metadata key, $2 the current value. curl -f makes a 404 fail.
+	curl -fsS -H 'Metadata-Flavor: Google' "$metadata_url/$1" 2> /dev/null || printf '%s' "$2"
+}
+IMAGE_PREFIX=$(setting amason-image-prefix "$IMAGE_PREFIX")
+DUCKDNS_SUBDOMAIN=$(setting amason-duckdns-subdomain "${DUCKDNS_SUBDOMAIN:-}")
+
 # The updater and its timer are files of this bundle too: install the ones
 # that changed, so even they never need the VM to be recreated or opened.
 # Replaced by rename, so the updater that is running this script is not
@@ -78,16 +92,23 @@ duckdns_token=$(secret duckdns-token 2> /dev/null || true)
 if [ -n "${DUCKDNS_SUBDOMAIN:-}" ] && [ -n "$duckdns_token" ]; then
 	# Point the DuckDNS name at this VM, once per IP. The URL holding the token
 	# goes through stdin (-K -), so it never shows up in the process list.
-	if [ "$(cat duckdns-ip 2> /dev/null)" != "$public_ip" ]; then
+	# duckdns-ip remembers the name and the IP that DuckDNS accepted, so a
+	# renamed subdomain is sent again even when the IP is the same.
+	duckdns_state="$DUCKDNS_SUBDOMAIN $public_ip"
+	if [ "$(cat duckdns-ip 2> /dev/null)" != "$duckdns_state" ]; then
+		# A DuckDNS failure must not stop the deploy: the app is still served
+		# on its sslip.io name, and the next run tries again because the name and
+		# the IP are only remembered once DuckDNS accepts them.
 		answer=$(printf 'url = "https://www.duckdns.org/update?domains=%s&token=%s&ip=%s"\n' \
-			"$DUCKDNS_SUBDOMAIN" "$duckdns_token" "$public_ip" | curl -fsS -K -)
-		if [ "$answer" != "OK" ]; then
-			echo "DuckDNS did not accept the update: check the subdomain and amason-$AMASON_ENV-duckdns-token" >&2
-			exit 1
+			"$DUCKDNS_SUBDOMAIN" "$duckdns_token" "$public_ip" | curl -fsS -K - 2> /dev/null || true)
+		if [ "$answer" = "OK" ]; then
+			echo "$duckdns_state" > duckdns-ip
+		else
+			echo "DuckDNS did not accept the update: check the subdomain $DUCKDNS_SUBDOMAIN and amason-$AMASON_ENV-duckdns-token. Serving the sslip.io name only." >&2
 		fi
-		echo "$public_ip" > duckdns-ip
 	fi
-	site_address="$DUCKDNS_SUBDOMAIN.duckdns.org"
+	# The name is served only once DuckDNS points it at this IP.
+	[ "$(cat duckdns-ip 2> /dev/null)" != "$duckdns_state" ] || site_address="$DUCKDNS_SUBDOMAIN.duckdns.org"
 fi
 # sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without owning a domain.
 # It is always served, so the site survives losing or changing the DuckDNS name.
