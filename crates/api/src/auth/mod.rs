@@ -1,0 +1,49 @@
+//! Employee identity verified through an access JWT.
+
+use axum::extract::FromRequestParts;
+use axum::http::{HeaderMap, header, request::Parts};
+
+use crate::{AppState, error::AppError, jwt::Purpose, tables::sql};
+
+mod permissions;
+
+pub use permissions::{EmployeeAccess, RequirePermission, RoutePermission};
+
+/// Identity plus the current email for HTTP services that display it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurrentUser {
+    pub id: i32,
+    pub email: String,
+}
+
+impl FromRequestParts<AppState> for CurrentUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let id = access_user_id(&parts.headers, state)?;
+        let email: String = sqlx::query_scalar(
+            &sql("SELECT email FROM {prefix}app_user WHERE id = ? AND active = 1 AND type IN ('employee', 'admin')"),
+        )
+        .bind(id)
+        .fetch_optional(&state.database)
+        .await
+        .map_err(|_| AppError::Internal("Employee identity lookup failed".into()))?
+        .ok_or(AppError::Unauthenticated)?;
+        Ok(Self {
+            id,
+            email: email.to_lowercase(),
+        })
+    }
+}
+
+fn access_user_id(headers: &HeaderMap, state: &AppState) -> Result<i32, AppError> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .and_then(|(_, token)| state.jwt.verify(token))
+        .filter(|session| session.purpose == Purpose::Access)
+        .map(|session| session.user_id)
+        .ok_or(AppError::Unauthenticated)
+}

@@ -1,0 +1,109 @@
+<h1>Audit log</h1>
+<p class="hint">
+  Activity of your department (every department for the administrator), newest first.
+</p>
+
+<form class="card audit-filters" (submit)="$event.preventDefault(); search()">
+  <label>
+    Entity
+    <input
+      name="entity"
+      placeholder="document, user…"
+      maxlength="50"
+      [value]="entity()"
+      (input)="entity.set($any($event.target).value)"
+    />
+  </label>
+  <label>
+    From
+    <input name="from" type="date" [value]="from()" (input)="from.set($any($event.target).value)" />
+  </label>
+  <label>
+    To
+    <input name="to" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
+  </label>
+  <button type="submit">Search</button>
+  <button type="button" class="secondary" (click)="clearFilters()">Clear</button>
+  <span class="export">
+    @for (format of exportFormats; track format) {
+      <button
+        type="button"
+        class="secondary"
+        [attr.data-format]="format"
+        [disabled]="exporting() !== null"
+        (click)="export(format)"
+      >
+        {{ exporting() === format ? 'Exporting…' : 'Export ' + format.toUpperCase() }}
+      </button>
+    }
+  </span>
+</form>
+
+@if (user(); as user) {
+  <p class="active-filter">
+    Only <strong>{{ user.email }}</strong>
+    <button type="button" class="secondary" (click)="clearUser()">Show everyone</button>
+  </p>
+}
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+}
+
+<section class="card" aria-live="polite">
+  @if (entries(); as entries) {
+    @if (entries.length === 0) {
+      @if (!error()) {
+        <p class="hint">No activity matches these filters.</p>
+      }
+    } @else {
+      <table class="audit-list">
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">User</th>
+            <th scope="col">Action</th>
+            <th scope="col">Entity</th>
+            <th scope="col">Record</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (entry of entries; track entry.id) {
+            <tr>
+              <td>
+                <time [attr.datetime]="entry.occurred_at">{{ formatDate(entry.occurred_at) }}</time>
+              </td>
+              <td>
+                <button
+                  type="button"
+                  class="link"
+                  title="Show only this user"
+                  (click)="filterByUser(entry)"
+                >
+                  {{ entry.user_email }}
+                </button>
+              </td>
+              <td>
+                <span class="badge">{{ entry.action }}</span>
+              </td>
+              <td>{{ entry.entity }}</td>
+              <td>{{ entry.entity_id ?? '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (hasMore()) {
+        <button
+          type="button"
+          class="secondary load-more"
+          [disabled]="loadingMore()"
+          (click)="loadMore()"
+        >
+          {{ loadingMore() ? 'Loading…' : 'Load more' }}
+        </button>
+      }
+    }
+  } @else {
+    <p class="hint">Loading activity…</p>
+  }
+</section>

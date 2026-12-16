@@ -1,0 +1,69 @@
+import { Type } from '@angular/core';
+import { Routes } from '@angular/router';
+import { Access } from '../auth/auth.service';
+
+/** One section of the management web: a menu entry and its page. */
+export interface Section {
+  readonly path: string;
+  readonly label: string;
+  /** Who sees and opens it, with the codes of the permission catalogue. */
+  readonly access: Access;
+  /** A one-page section. */
+  readonly loadComponent?: () => Promise<Type<unknown>>;
+  /** A section with several pages. */
+  readonly loadChildren?: () => Promise<Routes>;
+}
+
+const placeholder = () =>
+  import('./section-placeholder/section-placeholder').then((m) => m.SectionPlaceholder);
+
+/**
+ * Every section of the management web. The menu and the routes are built
+ * from this list, so a feature is added or removed by its entry alone.
+ * Each issue replaces the placeholder with its own page.
+ */
+export const SECTIONS: readonly Section[] = [
+  {
+    path: 'mail',
+    label: 'Mail',
+    access: {},
+    loadChildren: () => import('./mail/mail.routes').then((m) => m.mailRoutes),
+  },
+  {
+    path: 'tracking',
+    label: 'Live map',
+    access: { permission: 'tracking.view' },
+    loadComponent: () => import('./tracking/tracking-map').then((m) => m.TrackingMap),
+  },
+  {
+    path: 'shipments',
+    label: 'Shipments',
+    access: { permission: 'shipments.manage' },
+    loadChildren: () => import('./shipments/shipments.routes').then((m) => m.shipmentRoutes),
+  },
+  {
+    path: 'documents',
+    label: 'Documents',
+    access: {},
+    loadComponent: () => import('./documents/documents').then((m) => m.Documents),
+  },
+  {
+    path: 'fleet',
+    label: 'Fleet',
+    access: { permission: 'fleet.manage' },
+    loadComponent: placeholder,
+  },
+  {
+    path: 'billing',
+    label: 'Delivery notes and invoices',
+    // The administration department issues them (PO decision); the administrator too.
+    access: { permission: 'billing.issue' },
+    loadComponent: () => import('./billing/billing').then((m) => m.Billing),
+  },
+  {
+    path: 'audit-log',
+    label: 'Audit log',
+    access: { departmentHead: true },
+    loadComponent: () => import('./audit-log/audit-log').then((m) => m.AuditLog),
+  },
+];

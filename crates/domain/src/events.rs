@@ -1,0 +1,205 @@
+//! Domain events: what happened in the business, published on the API's
+//! event bus (ADR 0005).
+//!
+//! Each variant is one row of the catalog in `docs/specification.md`. On the
+//! wire an event is `{"type": "...", "data": {...}, "actor": ..., "occurred_at": "..."}`.
+//! Change the catalog here and in the specification together, so every
+//! publisher and listener keeps agreeing on it.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+/// One thing that happened, with who caused it and when.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventEnvelope {
+    #[serde(flatten)]
+    pub event: DomainEvent,
+    /// Email of the user or service account that caused it. `None` when the
+    /// system acts on its own, as in the automatic rescue.
+    pub actor: Option<String>,
+    #[serde(with = "crate::time::madrid")]
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl EventEnvelope {
+    pub fn new(event: DomainEvent, actor: Option<String>, occurred_at: DateTime<Utc>) -> Self {
+        Self {
+            event,
+            actor,
+            occurred_at,
+        }
+    }
+}
+
+/// The event catalog. Ids are the database ids of the records involved.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "data")]
+pub enum DomainEvent {
+    /// The actor logged in.
+    #[serde(rename = "user.logged_in")]
+    UserLoggedIn {},
+    /// Someone tried to log in with this email and failed. There is no
+    /// actor: the caller is not authenticated.
+    #[serde(rename = "user.login_failed")]
+    UserLoginFailed { email: String },
+    #[serde(rename = "message.sent")]
+    MessageSent {
+        message_id: u64,
+        from: String,
+        to: Vec<String>,
+    },
+    /// The actor downloaded a document.
+    #[serde(rename = "document.downloaded")]
+    DocumentDownloaded { document_id: u64 },
+    #[serde(rename = "shipment.registered")]
+    ShipmentRegistered {
+        shipment_id: u64,
+        tracking_code: String,
+    },
+    /// `from` and `to` are values of the shipment `status` column in
+    /// `docs/data-model.md`, such as `in_warehouse` or `out_for_delivery`.
+    #[serde(rename = "shipment.status_changed")]
+    ShipmentStatusChanged {
+        shipment_id: u64,
+        from: String,
+        to: String,
+    },
+    #[serde(rename = "shipment.cancelled")]
+    ShipmentCancelled {
+        shipment_id: u64,
+        /// The shipment was already on a van, so its driver must be warned.
+        during_delivery: bool,
+    },
+    #[serde(rename = "route.confirmed")]
+    RouteConfirmed {
+        route_id: u64,
+        vehicle: String,
+        driver: String,
+    },
+    /// The vehicle has been off its route for longer than allowed.
+    #[serde(rename = "vehicle.deviated")]
+    VehicleDeviated {
+        vehicle: String,
+        route_id: u64,
+        distance_m: u32,
+    },
+    #[serde(rename = "vehicle.broke_down")]
+    VehicleBrokeDown {
+        vehicle: String,
+        /// The route it was driving, if any.
+        route_id: Option<u64>,
+        lat: f64,
+        lon: f64,
+        origin: BreakdownOrigin,
+    },
+    /// The pending stops of a broken-down route moved to another vehicle.
+    #[serde(rename = "route.rescued")]
+    RouteRescued {
+        route_id: u64,
+        rescue_route_id: u64,
+        rescue_vehicle: String,
+        stops_moved: u32,
+    },
+    /// The actor, a driver or a pickup point, handed the shipment over.
+    #[serde(rename = "delivery.completed")]
+    DeliveryCompleted { shipment_id: u64 },
+}
+
+/// How a breakdown was reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BreakdownOrigin {
+    /// The driver pressed "I'm stranded" in the PWA.
+    AppButton,
+    /// The vehicle stood still away from a stop for too long.
+    AutomaticDetection,
+    /// The logistics manager reported it.
+    Manager,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+    use serde_json::json;
+
+    fn at_quarter_to_twelve() -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, 14, 10, 45, 0).unwrap()
+    }
+
+    #[test]
+    fn envelope_uses_the_documented_wire_format() {
+        let envelope = EventEnvelope::new(
+            DomainEvent::ShipmentStatusChanged {
+                shipment_id: 42,
+                from: "in_warehouse".into(),
+                to: "out_for_delivery".into(),
+            },
+            Some("logistics@amason.com".into()),
+            at_quarter_to_twelve(),
+        );
+
+        assert_eq!(
+            serde_json::to_value(&envelope).unwrap(),
+            json!({
+                "type": "shipment.status_changed",
+                "data": {"shipment_id": 42, "from": "in_warehouse", "to": "out_for_delivery"},
+                "actor": "logistics@amason.com",
+                "occurred_at": "2026-12-14T11:45:00+01:00"
+            })
+        );
+    }
+
+    #[test]
+    fn envelope_reads_back_what_it_writes() {
+        let envelope = EventEnvelope::new(
+            DomainEvent::VehicleBrokeDown {
+                vehicle: "van-3".into(),
+                route_id: Some(7),
+                lat: 36.72,
+                lon: -4.42,
+                origin: BreakdownOrigin::AppButton,
+            },
+            Some("driver3@amason.com".into()),
+            at_quarter_to_twelve(),
+        );
+
+        let text = serde_json::to_string(&envelope).unwrap();
+        assert_eq!(
+            serde_json::from_str::<EventEnvelope>(&text).unwrap(),
+            envelope
+        );
+    }
+
+    #[test]
+    fn system_events_have_no_actor() {
+        let envelope = EventEnvelope::new(
+            DomainEvent::RouteRescued {
+                route_id: 7,
+                rescue_route_id: 9,
+                rescue_vehicle: "van-5".into(),
+                stops_moved: 12,
+            },
+            None,
+            at_quarter_to_twelve(),
+        );
+
+        let value = serde_json::to_value(&envelope).unwrap();
+        assert_eq!(value["type"], "route.rescued");
+        assert_eq!(value["actor"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn events_without_fields_still_carry_empty_data() {
+        let value = serde_json::to_value(DomainEvent::UserLoggedIn {}).unwrap();
+        assert_eq!(value, json!({"type": "user.logged_in", "data": {}}));
+    }
+
+    #[test]
+    fn breakdown_origin_is_snake_case() {
+        assert_eq!(
+            serde_json::to_value(BreakdownOrigin::AutomaticDetection).unwrap(),
+            json!("automatic_detection")
+        );
+    }
+}

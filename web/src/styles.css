@@ -1,0 +1,249 @@
+/* Shared styles for the whole web application. */
+
+/* Brand typeface for the wordmark and headings, served from public/fonts
+   (SIL Open Font License, see public/fonts/OFL.txt) so the driver PWA keeps it offline. */
+@font-face {
+  font-family: Outfit;
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url('/fonts/outfit-latin.woff2') format('woff2');
+}
+
+/*
+ * Brand tokens. amaSón has two sibling brands: amaSón Logistics (management web
+ * and driver app) and amaSón store (public pages). Each one only sets the
+ * --brand-* variables; components read those and never the raw colours, so a
+ * page changes brand with the .brand-store class alone.
+ */
+:root {
+  --logistics: #0d6e6e;
+  --logistics-dark: #094f4f;
+  --logistics-light: #e3f3f1;
+  --logistics-background: #f5f7f6;
+  --store: #7b2d6b;
+  --store-dark: #561d4b;
+  --store-light: #f4e6f1;
+  --store-background: #fcf8fb;
+  /* Shared by both brands: the main action, deals and the active item. Never white text on it. */
+  --accent: #ffb703;
+  --accent-text: #14181d;
+
+  --brand: var(--logistics);
+  --brand-dark: var(--logistics-dark);
+  --brand-light: var(--logistics-light);
+  --background: var(--logistics-background);
+  --surface: #fff;
+  --text: #14181d;
+  --muted: #5b6470;
+  --border: #d5dae1;
+  --success: #1e7a46;
+  --danger: #b3261e;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  color: var(--text);
+  background: var(--background);
+}
+
+.brand-store {
+  --brand: var(--store);
+  --brand-dark: var(--store-dark);
+  --brand-light: var(--store-light);
+  --background: var(--store-background);
+
+  background: var(--background);
+}
+
+h1,
+h2 {
+  font-family: Outfit, system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  margin-top: 0;
+}
+
+.card {
+  margin-bottom: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--danger);
+}
+
+fieldset {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+
+input,
+select {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+}
+
+input.ng-touched.ng-invalid {
+  border-color: var(--danger);
+}
+
+button,
+.button {
+  display: inline-block;
+  padding: 0.55rem 1rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--brand);
+  color: #fff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:hover,
+.button:hover {
+  background: var(--brand-dark);
+}
+
+button.secondary,
+.button.secondary {
+  background: transparent;
+  color: var(--brand);
+  border: 1px solid var(--brand);
+}
+
+button.secondary:hover,
+.button.secondary:hover {
+  background: var(--brand-light);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.success {
+  border-color: var(--success);
+}
+
+.tracking-code {
+  font-size: 1.8rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.search label {
+  flex: 1;
+}
+
+.status {
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--brand);
+}
+
+.timeline {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.timeline span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.stops {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stops header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.stops h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.badge {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--brand-light);
+  font-size: 0.8rem;
+}
+
+.badge.delivered {
+  background: #dcf1e4;
+  color: var(--success);
+}
+
+.badge.incident {
+  background: #fbe3e1;
+  color: var(--danger);
+}
+
+/* Printing a shipping label (WEB-06) leaves out the menu and the buttons. */
+@media print {
+  body:has(.shipping-label) .topbar,
+  body:has(.shipping-label) nav,
+  .no-print {
+    display: none !important;
+  }
+
+  body:has(.shipping-label) {
+    background: #fff;
+  }
+}

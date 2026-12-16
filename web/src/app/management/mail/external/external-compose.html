@@ -1,0 +1,53 @@
+<a routerLink="/app/mail">← Back to the inbox</a>
+<h1>New external email</h1>
+<p class="hint">
+  You can only write to accounts registered as collaborators, such as outside drivers, pickup points
+  and sellers.
+</p>
+
+<form class="compose" [formGroup]="form" (ngSubmit)="submit()">
+  <fieldset class="card">
+    <legend>To</legend>
+    <p class="hint">{{ selected().length ? selected().join(', ') : 'Nobody added yet.' }}</p>
+    <label>
+      Type the collaborator's email
+      <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" />
+    </label>
+    @if (typed(); as address) {
+      <button type="button" class="secondary" (click)="add(address)">Add {{ address }}</button>
+    } @else if (isInternal()) {
+      <p class="hint">Write to colleagues from <a routerLink="/app/mail/new">New message</a>.</p>
+    }
+    <div class="colleagues">
+      @for (address of selected(); track address) {
+        <label>
+          <input type="checkbox" checked (change)="remove(address)" />
+          {{ address }}
+        </label>
+      }
+    </div>
+  </fieldset>
+
+  <label>
+    Subject
+    <input type="text" formControlName="subject" [maxlength]="maxSubject" />
+  </label>
+  <label>
+    Message
+    <textarea formControlName="body" rows="8"></textarea>
+  </label>
+
+  @if (refused().length) {
+    <p class="warning" role="alert">
+      <strong>Not sent.</strong> Only registered collaborators can receive external email. Check
+      {{ refused().join(', ') }} and try again.
+    </p>
+  }
+  @if (error(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+
+  <div class="actions">
+    <button type="submit" [disabled]="busy()">{{ busy() ? 'Sending…' : 'Send' }}</button>
+  </div>
+</form>

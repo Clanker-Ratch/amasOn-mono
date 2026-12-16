@@ -1,45 +1,21 @@
 # amasOn
 
-Monorepo for the amasOn project: web, app, mobile app and an ERP integration.
+Monorepo for amasOn: a Rust API and fleet simulator, and one Angular application for the management web, the public web and the driver PWA.
 
-> **Status:** initial setup. The proposed stack is documented in [ADR 0002](docs/adr/0002-record-the-application-stack.md).
-
-## Repository structure
-
-```
-crates/domain/     Shared Rust business types and rules
-crates/api/        Rust HTTP API
-crates/simulator/  Rust fleet simulator
-web/               Management and public web application
-android/           Driver application
-integrations/      Connections to external systems (ERP)
-infra/             Deployment and local services (Docker, ERP configuration)
-docs/              Documentation and architecture decisions (docs/adr/)
-```
-
-## Start the Rust workspace
-
-Install a stable Rust toolchain with Cargo that supports Rust 2024. From the
-repository root, run:
-
-```text
-cargo build --workspace
-cargo test --workspace
-```
-
-To smoke-test the API and simulator binaries, run:
-
-```text
-cargo run -p api
-cargo run -p simulator
-```
-
-Both entry points exit immediately at this stage. MySQL and Mailpit setup is
-covered by INF-03. See the [web](web/README.md) and [Android](android/README.md)
-directories for their status.
-
-## Documentation
-
+- [Technical specification](docs/specification.md): requirements, API and plan.
+- [Data model](docs/data-model.md): tables and columns of the shared database.
+- [Development](docs/development.md): build, run and test on your computer.
+- [Deployment](docs/deployment.md): environments, servers and releases.
+- [Architecture decisions](docs/adr/README.md).
+- [Web app and brand](web/README.md): colour tokens and logos of amaSón Logistics and amaSón store.
 - [Contributing](CONTRIBUTING.md): workflow, commits, PRs and code review.
 - [AI rules](AGENTS.md): shared instructions for every AI tool.
-- [Architecture decisions](docs/adr/README.md).
+
+### Public shipment tracking
+
+`GET /api/v1/public/tracking/{code}` is available without a token. The response
+contains `tracking_code`, `status`, `estimated_delivery`,
+`approximate_location` and `history`. The history is oldest first and contains
+only `status`, `at` and `location` per entry. Dates use the Madrid offset.
+`estimated_delivery`, `approximate_location` and history `location` are `null`
+when unavailable. An unknown code returns the shared `404` error.

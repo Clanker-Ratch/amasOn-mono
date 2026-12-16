@@ -1,0 +1,107 @@
+# Runs one environment (dev or prod) on its VM. update.sh writes .env and
+# api.env next to it, with the secrets read from OCI Vault.
+# The database is not here: it is the shared MariaDB server (DATABASE_URL).
+
+name: amason
+
+x-logging: &logging
+  # Caps the logs so they cannot fill the 50 GB boot volume.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set by the deploy workflow}
+      # Every hostname that gets a certificate (default: just SITE_ADDRESS).
+      SITE_ADDRESSES: ${SITE_ADDRESSES:-${SITE_ADDRESS}}
+      # Public IP served over HTTPS without a domain. Left unset where the
+      # environment does not use it: Caddy then only answers on localhost.
+      IP_ADDRESS: ${IP_ADDRESS:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api, web]
+    logging: *logging
+
+  api:
+    image: ${IMAGE_PREFIX:?}/api:${IMAGE_TAG:?}
+    restart: unless-stopped
+    # api.env has the secrets. dev.env or prod.env, chosen by the tag, has the
+    # settings of the environment, such as DB_TABLE_PREFIX.
+    env_file:
+      - api.env
+      - ${IMAGE_TAG:?}.env
+    environment:
+      API_BIND_ADDR: 0.0.0.0:3000
+      DOCUMENT_STORAGE_DIR: /var/lib/amason/documents
+    volumes:
+      - documents:/var/lib/amason/documents
+    logging: *logging
+
+  web:
+    image: ${IMAGE_PREFIX:?}/web:${IMAGE_TAG:?}
+    restart: unless-stopped
+    logging: *logging
+
+  nats:
+    image: nats:2.15-alpine
+    restart: unless-stopped
+    # JetStream on, stored in a volume. No published port: only reachable
+    # from the containers of this Compose project.
+    command: ["--jetstream", "--store_dir", "/data"]
+    volumes:
+      - nats-data:/data
+    logging: *logging
+
+  # Document FTP server (#143), on the "deploy" image (see its Dockerfile).
+  # Only started when the environment has an FTP password; update.sh then
+  # points the API at it (DOCUMENT_STORAGE_BACKEND=ftp in api.env).
+  ftp:
+    image: ${IMAGE_PREFIX:?}/deploy:${IMAGE_TAG:?}
+    profiles: [ftp]
+    restart: unless-stopped
+    entrypoint: ["/deploy/ftp/entrypoint.sh"]
+    ports:
+      - "21:21"
+      # Passive data ports: the same range as vsftpd.conf and the firewall.
+      - "30000-30009:30000-30009"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?}
+      FTP_PUBLIC_IP: ${FTP_PUBLIC_IP:-}
+      FTP_USERNAME: ${FTP_USERNAME:-amason}
+      FTP_PASSWORD: ${FTP_PASSWORD:-}
+      FTP_TLS: ${FTP_TLS:-true}
+    volumes:
+      # The volume the API used for local storage, so existing files remain.
+      - documents:/srv/ftp
+      # Caddy's certificate for SITE_ADDRESS, reused for explicit FTPS.
+      - caddy-data:/caddy:ro
+    depends_on: [caddy]
+    logging: *logging
+
+  simulator:
+    image: ${IMAGE_PREFIX:?}/simulator:${IMAGE_TAG:?}
+    # Only started when the environment has a SIMULATOR_TOKEN.
+    profiles: [simulator]
+    restart: unless-stopped
+    environment:
+      SIMULATOR_WS_URL: ws://api:3000/ws/positions
+      SIMULATOR_TOKEN: ${SIMULATOR_TOKEN:-}
+    depends_on: [api]
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:
+  documents:
+  nats-data:

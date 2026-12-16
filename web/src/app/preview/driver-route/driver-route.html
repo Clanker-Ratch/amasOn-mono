@@ -1,0 +1,49 @@
+<h1>Driver view</h1>
+<p class="hint">
+  Today's route for the sample driver. Each update shows up at once in the tracker.
+</p>
+
+<ul class="stops">
+  @for (shipment of stops(); track shipment.trackingCode) {
+    @let status = currentStatus(shipment);
+    <li class="card" [attr.data-testid]="shipment.trackingCode">
+      <header>
+        <h2>{{ shipment.trackingCode }}</h2>
+        <span class="badge" [class]="status.status">{{ labels[status.status] }}</span>
+      </header>
+      <p>{{ shipment.recipient.name }}, {{ shipment.recipient.address }}</p>
+      <p class="hint">Last location: {{ status.location }}</p>
+
+      <div class="update">
+        <label>
+          Status
+          <select #newStatus [attr.aria-label]="'Status of ' + shipment.trackingCode">
+            @for (option of statuses; track option) {
+              <option [value]="option" [selected]="option === status.status">
+                {{ labels[option] }}
+              </option>
+            }
+          </select>
+        </label>
+        <label>
+          Location
+          <select #newLocation [attr.aria-label]="'Location of ' + shipment.trackingCode">
+            @for (location of locations; track location) {
+              <option [value]="location" [selected]="location === status.location">
+                {{ location }}
+              </option>
+            }
+          </select>
+        </label>
+        <button
+          type="button"
+          (click)="update(shipment.trackingCode, newStatus.value, newLocation.value)"
+        >
+          Update
+        </button>
+      </div>
+    </li>
+  } @empty {
+    <li class="card">No stops on today's route.</li>
+  }
+</ul>

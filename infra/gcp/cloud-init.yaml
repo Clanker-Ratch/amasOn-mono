@@ -1,0 +1,46 @@
+#cloud-config
+# Runs once, on the first boot of the VM (Ubuntu 24.04, amd64).
+
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - unattended-upgrades
+
+write_files:
+  # Rendered by Terraform; read by the updater.
+  - path: /etc/amason.env
+    content: |
+      AMASON_ENV=${environment}
+      IMAGE_PREFIX=${image_prefix}
+      DUCKDNS_SUBDOMAIN=${duckdns_subdomain}
+  # Bootstrap: the updater and its timer. They are the files in
+  # infra/deploy/gcp-vm, and update-gcp.sh keeps them up to date from the
+  # "deploy" image afterwards, so they never need the VM to be recreated.
+  - path: /usr/local/bin/amason-update
+    permissions: "0755"
+    content: |
+      ${indent(6, updater)}
+  - path: /etc/systemd/system/amason-update.service
+    content: |
+      ${indent(6, updater_service)}
+  - path: /etc/systemd/system/amason-update.timer
+    content: |
+      ${indent(6, updater_timer)}
+
+runcmd:
+  # Docker Engine and the Compose plugin from Docker's own repository
+  # (Ubuntu's docker.io package has no Compose v2).
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  # gcloud reads the secrets. Google's Ubuntu images ship it; install it if not.
+  - command -v gcloud || [ -x /snap/bin/gcloud ] || snap install google-cloud-cli --classic
+  - install -d /opt/amason
+  - systemctl daemon-reload
+  - systemctl enable --now amason-update.timer

@@ -1,0 +1,37 @@
+<h1>Track a parcel</h1>
+
+<form class="card search" (submit)="search($event)">
+  <label>
+    Tracking code
+    <input
+      name="code"
+      placeholder="AMS-100001"
+      [value]="query()"
+      (input)="query.set($any($event.target).value)"
+    />
+  </label>
+  <button type="submit">Search</button>
+</form>
+<p class="hint">Try AMS-100001, AMS-100002, AMS-100003 or AMS-100004.</p>
+
+@if (shipment(); as shipment) {
+  <!-- Public tracking only shows status, approximate location and time: never names or addresses. -->
+  <section class="card" aria-live="polite">
+    <h2>{{ shipment.trackingCode }}</h2>
+    <p class="status" data-testid="status">{{ labels[status()!.status] }}</p>
+    <p>Last known location: {{ status()!.location }}</p>
+    @if (status()!.status !== 'delivered') {
+      <p>Estimated delivery: {{ shipment.estimatedDelivery }}</p>
+    }
+    <ol class="timeline">
+      @for (event of shipment.history; track $index) {
+        <li>
+          <strong>{{ labels[event.status] }}</strong>
+          <span>{{ event.at | date: 'short' }} · {{ event.location }}</span>
+        </li>
+      }
+    </ol>
+  </section>
+} @else if (code()) {
+  <p class="card error" role="alert">No shipment has the code {{ code() }}.</p>
+}

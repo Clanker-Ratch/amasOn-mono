@@ -1,1 +1,192 @@
-fn main() {}
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::{env, io, time::Duration};
+
+use api::events::{InMemoryEventLog, spawn_recorder};
+use api::mail::{ImapConfig, ImapInbox, IncomingMail, SmtpConfig, SmtpTransport, spawn_poller};
+use api::{
+    AppState, app,
+    credentials::active_simulator,
+    jwt::{Jwt, Purpose},
+    tables,
+};
+use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
+use tokio::net::TcpListener;
+
+/// Same address the simulator uses by default.
+const DEFAULT_BIND_ADDR: &str = "127.0.0.1:3000";
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match dotenvy::dotenv() {
+        Ok(_) => {}
+        Err(dotenvy::Error::Io(error)) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(_) => {
+            eprintln!("Could not load local configuration");
+            return ExitCode::FAILURE;
+        }
+    }
+
+    let Some(jwt) = env::var("JWT_SECRET")
+        .ok()
+        .and_then(|secret| Jwt::new(secret.as_bytes()))
+    else {
+        eprintln!("JWT_SECRET must contain at least 32 bytes (see .env.example)");
+        return ExitCode::FAILURE;
+    };
+    let mut args = env::args().skip(1);
+    let simulator_id = match (args.next(), args.next(), args.next()) {
+        (None, None, None) => None,
+        (Some(flag), Some(id), None) if flag == "--issue-simulator-token" => {
+            match id.parse::<i32>().ok().filter(|id| *id > 0) {
+                Some(id) => Some(id),
+                None => {
+                    eprintln!("A positive service account ID is required");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        _ => {
+            eprintln!("Usage: api [--issue-simulator-token USER_ID]");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Ok(database_url) = env::var("DATABASE_URL") else {
+        eprintln!("DATABASE_URL must be set (see .env.example)");
+        return ExitCode::FAILURE;
+    };
+    // Required even when empty: a forgotten variable must not select prod.
+    let Ok(table_prefix) = env::var("DB_TABLE_PREFIX") else {
+        eprintln!("DB_TABLE_PREFIX must be set: dev_ in dev, empty in prod (see .env.example)");
+        return ExitCode::FAILURE;
+    };
+    if let Err(message) = tables::set_prefix(&table_prefix) {
+        eprintln!("{message}");
+        return ExitCode::FAILURE;
+    }
+    let database = match connect_database(&database_url).await {
+        Ok(database) => database,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    if let Some(user_id) = simulator_id {
+        if !matches!(active_simulator(&database, user_id).await, Ok(true)) {
+            eprintln!("The service account must be active and have only tracking.positions.send");
+            return ExitCode::FAILURE;
+        }
+        return match jwt.issue(user_id, Purpose::Simulator) {
+            Ok(token) => {
+                println!("{token}");
+                ExitCode::SUCCESS
+            }
+            Err(_) => {
+                eprintln!("Could not issue the simulator token");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    let addr = env::var("API_BIND_ADDR").unwrap_or_else(|_| DEFAULT_BIND_ADDR.to_owned());
+    let listener = match TcpListener::bind(&addr).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("could not listen on {addr}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("API listening on {addr}");
+
+    let state = match AppState::new(jwt, database).with_configured_document_storage() {
+        Ok(state) => state,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let state = match SmtpConfig::from_env().and_then(|config| match config {
+        Some(config) => {
+            let transport = SmtpTransport::new(&config)?;
+            Ok(state.with_mail_transport(Arc::new(transport)))
+        }
+        None => {
+            println!("MAIL_SMTP_HOST is not set: external mail is off");
+            Ok(state)
+        }
+    }) {
+        Ok(state) => state,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match ImapConfig::from_env() {
+        Ok(Some(config)) => {
+            let sink = IncomingMail {
+                service: state.mail.clone(),
+                internal_domain: config.internal_domain.clone(),
+            };
+            let account = config.username.to_lowercase();
+            spawn_poller(
+                Arc::new(ImapInbox::new(config)),
+                Arc::new(sink),
+                account,
+                Duration::from_secs(60),
+            );
+        }
+        Ok(None) => println!("MAIL_IMAP_HOST is not set: incoming external mail is off"),
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    }
+    // Kept in memory until the event table exists (EVT-02).
+    spawn_recorder(&state.events, Arc::new(InMemoryEventLog::default()));
+
+    match axum::serve(listener, app(state)).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("API stopped: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn connect_database(database_url: &str) -> Result<MySqlPool, &'static str> {
+    if !database_url.starts_with("mysql://") {
+        return Err("DATABASE_URL must use mysql:// for MariaDB");
+    }
+
+    MySqlPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(database_url)
+        .await
+        .map_err(|_| "Could not connect to MariaDB. Check DATABASE_URL and the database service")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn rejects_a_non_mysql_url_before_connecting() {
+        let error = connect_database("postgresql://test:test@localhost/app")
+            .await
+            .unwrap_err();
+        assert_eq!(error, "DATABASE_URL must use mysql:// for MariaDB");
+    }
+
+    #[tokio::test]
+    async fn database_connection_errors_do_not_include_the_url() {
+        let error = connect_database("mysql://test:test@[invalid/app")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            "Could not connect to MariaDB. Check DATABASE_URL and the database service"
+        );
+    }
+}

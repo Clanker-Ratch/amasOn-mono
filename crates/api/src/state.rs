@@ -1,0 +1,68 @@
+//! State shared by every request handler.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use domain::tracking::TrackingEvent;
+use sqlx::MySqlPool;
+use tokio::sync::broadcast;
+
+use crate::documents::storage::Storage;
+use crate::events::EventBus;
+use crate::jwt::Jwt;
+use crate::mail::{InMemoryMessages, MailService, MailTransport};
+
+/// Events kept for a panel that falls behind. At one position per van every
+/// 5 seconds this is several ticks of a large fleet; older ones are dropped.
+const TRACKING_CAPACITY: usize = 1024;
+
+#[derive(Clone)]
+pub struct AppState {
+    /// Connection pool for backend database access.
+    pub database: MySqlPool,
+    /// Fan-out from the positions socket to every connected panel.
+    pub tracking: broadcast::Sender<TrackingEvent>,
+    pub jwt: Jwt,
+    /// Messages are kept in memory; those to collaborators also go by SMTP.
+    pub mail: Arc<MailService<InMemoryMessages>>,
+    /// Domain events between modules (ADR 0005).
+    pub events: EventBus,
+    /// Private storage for uploaded documents.
+    pub(crate) document_storage: Storage,
+}
+
+impl AppState {
+    pub fn new(jwt: Jwt, database: MySqlPool) -> Self {
+        let (tracking, _) = broadcast::channel(TRACKING_CAPACITY);
+        Self {
+            mail: Arc::new(MailService::new(
+                InMemoryMessages::default(),
+                database.clone(),
+            )),
+            database,
+            tracking,
+            jwt,
+            events: EventBus::new(),
+            document_storage: Storage::local_default(),
+        }
+    }
+
+    /// Turns external mail on with the given transport (SMTP or a fake).
+    pub fn with_mail_transport(mut self, transport: Arc<dyn MailTransport>) -> Self {
+        self.mail = Arc::new(
+            MailService::new(InMemoryMessages::default(), self.database.clone())
+                .with_transport(transport),
+        );
+        self
+    }
+
+    pub fn with_document_root(mut self, root: PathBuf) -> Self {
+        self.document_storage = Storage::local(root);
+        self
+    }
+
+    pub fn with_configured_document_storage(mut self) -> Result<Self, &'static str> {
+        self.document_storage = Storage::from_env()?;
+        Ok(self)
+    }
+}

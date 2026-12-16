@@ -1,0 +1,255 @@
+.documents-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) 3fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+.folder-tree ul {
+  margin: 0;
+  padding-left: 1rem;
+  list-style: none;
+}
+
+.folder-tree > ul {
+  padding-left: 0;
+}
+
+button.folder {
+  display: block;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+button.folder:hover {
+  background: var(--background);
+}
+
+/* The open folder: bold and a bar, not only colour. */
+button.folder.open {
+  font-weight: 700;
+  box-shadow: inset 3px 0 var(--brand);
+  background: var(--brand-light);
+}
+
+.folder-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.folder-header h2 {
+  margin: 0;
+}
+
+.drop-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  padding: 1.25rem;
+  border: 2px dashed var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.drop-zone.dragging {
+  border-color: var(--brand);
+  background: var(--brand-light);
+}
+
+.drop-zone p {
+  margin: 0;
+}
+
+.success-text {
+  color: var(--success);
+}
+
+/* Notices and errors may name a document with a long name without spaces. */
+.success-text,
+.error {
+  overflow-wrap: anywhere;
+}
+
+.document-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+/* The list switches to cards by the width it gets, not the window's. */
+.folder-content {
+  container-type: inline-size;
+}
+
+.document-list th,
+.document-list td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+/*
+ * Names and emails wrap; sizes, dates, headers and buttons never. `anywhere`,
+ * unlike `break-word`, also lets the column shrink below a name without spaces,
+ * so the table never grows past the page.
+ */
+.document-list .document-name,
+.document-list .document-owner {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Fixed widths for everything but the name, which takes the rest: in an
+ * automatic layout a long name or an open confirmation squeezes the others.
+ */
+.document-list {
+  table-layout: fixed;
+}
+
+.document-list th:nth-child(2) {
+  width: 5.5rem;
+}
+
+.document-list th:nth-child(3) {
+  width: 11rem;
+}
+
+.document-list th:nth-child(4) {
+  width: 9.5rem;
+}
+
+.document-list th:nth-child(5) {
+  width: 14rem;
+}
+
+.document-list th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* Too narrow for five columns and a readable name: each document becomes a card. */
+@container (max-width: 50rem) {
+  .document-list,
+  .document-list tbody {
+    display: block;
+  }
+
+  .document-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .document-list tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .document-list td {
+    padding: 0;
+    border: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  .document-list .document-name {
+    flex: 1 1 100%;
+    color: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  .document-list .document-actions {
+    flex: 1 1 100%;
+    margin-top: 0.25rem;
+  }
+
+  .document-actions .row-actions {
+    justify-content: flex-start;
+  }
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* The question names the document, so it may wrap; the buttons stay together. */
+.confirm-delete {
+  flex-wrap: wrap;
+  max-width: 24rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
+  white-space: normal;
+}
+
+.confirm-delete span {
+  flex: 1 1 100%;
+  color: var(--text);
+  /* Room for the underscores of a long name that wraps. */
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Solid red only to confirm; on the row it is an outline, so the list is not full of red. */
+button.danger,
+button.danger:hover {
+  background: var(--danger);
+}
+
+button.danger:hover {
+  filter: brightness(0.9);
+}
+
+button.secondary.danger {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+button.secondary.danger:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  filter: none;
+}
+
+button.danger:focus-visible {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 48rem) {
+  .documents-layout {
+    grid-template-columns: 1fr;
+  }
+}

@@ -32,11 +32,12 @@ body:
       label: Where it happens
       multiple: true
       options:
-        - Web
-        - App
-        - Mobile
+        - Management web
+        - Public web
+        - Driver app (PWA)
         - API
-        - ERP / integration
+        - Simulator
+        - Deployment
         - Not sure
     validations:
       required: true
@@ -44,4 +45,4 @@ body:
     id: version
     attributes:
       label: Commit or version
-      description: Commit on main or version where it was seen.
+      description: Commit on dev, or the environment (dev or prod), where it was seen.

@@ -1,0 +1,656 @@
+use api::{
+    AppState, app,
+    jwt::{Jwt, Purpose},
+};
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+};
+use domain::events::DomainEvent;
+use serde_json::{Value, json};
+use sqlx::mysql::MySqlPoolOptions;
+use tower::ServiceExt;
+
+#[tokio::test]
+#[ignore = "requires an empty disposable MariaDB database named amason_shipments_test"]
+async fn registers_shipments_with_rate_label_and_initial_history() {
+    let url = std::env::var("SHIPMENTS_TEST_DATABASE_URL").unwrap();
+    let pool = MySqlPoolOptions::new().connect(&url).await.unwrap();
+    let database: String = sqlx::query_scalar("SELECT DATABASE()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(database, "amason_shipments_test");
+    sqlx::raw_sql(
+        "CREATE TABLE dev_app_user (id INT PRIMARY KEY,email VARCHAR(150),active TINYINT(1),type VARCHAR(20),department_id INT);
+         INSERT INTO dev_app_user VALUES (1,'logistics@amason.test',1,'employee',10),(2,'accounting@amason.test',1,'employee',20),
+           (3,'sales@amason.test',1,'employee',30),(4,'driver@amason.test',1,'employee',10),(5,'other-driver@amason.test',1,'employee',10);
+         CREATE TABLE dev_role (id INT PRIMARY KEY,department_id INT);
+         INSERT INTO dev_role VALUES (1,10),(2,20),(3,10);
+         CREATE TABLE dev_user_role (user_id INT,role_id INT,PRIMARY KEY(user_id,role_id));
+         INSERT INTO dev_user_role VALUES (1,1),(2,2),(4,3),(5,3);
+         CREATE TABLE dev_permission (id INT PRIMARY KEY,code VARCHAR(80),department_id INT);
+         INSERT INTO dev_permission VALUES (1,'shipments.manage',10),(2,'shipments.view_delivery',20),(3,'routes.drive',10);
+         CREATE TABLE dev_role_permission (role_id INT,permission_id INT,PRIMARY KEY(role_id,permission_id));
+         INSERT INTO dev_role_permission VALUES (1,1),(2,2),(3,3);
+         CREATE TABLE dev_customer (id INT PRIMARY KEY,name VARCHAR(150),active TINYINT(1));
+         INSERT INTO dev_customer VALUES (7,'Amasón Test',1),(8,'Inactive',0);
+         CREATE TABLE dev_rate (id INT PRIMARY KEY,type ENUM('letter','parcel'),name VARCHAR(80),max_weight_g INT,
+           max_length_cm SMALLINT,max_width_cm SMALLINT,max_height_cm SMALLINT,price_cents INT,active TINYINT(1));
+         INSERT INTO dev_rate VALUES (1,'parcel','Small',1000,25,15,10,290,1), (2,'parcel','Large',3000,70,50,35,590,1),
+           (3,'parcel','Inactive',5000,NULL,NULL,NULL,100,0),(4,'letter','Envelope',500,NULL,NULL,NULL,120,1);
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY AUTO_INCREMENT,tracking_code VARCHAR(20) UNIQUE,qr_code VARCHAR(64) UNIQUE,
+           customer_id INT,rate_id INT,sender_name VARCHAR(150),sender_address VARCHAR(200),recipient_name VARCHAR(150),recipient_phone VARCHAR(20),
+           recipient_email VARCHAR(150),recipient_address VARCHAR(200),recipient_postal_code CHAR(5),recipient_city VARCHAR(80),
+           weight_g INT,length_cm SMALLINT,width_cm SMALLINT,height_cm SMALLINT,amount_cents INT,
+           original_shipment_id INT NULL,is_return TINYINT(1) AS (original_shipment_id IS NOT NULL) VIRTUAL,pickup_point_id INT NULL,
+           created_by INT,created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0);
+         CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
+           status ENUM('registered','paid','in_warehouse','assigned','out_for_delivery','at_pickup_point','delivered','cancelled','incident') NOT NULL,
+           user_id INT, latitude DECIMAL(9,6),longitude DECIMAL(9,6),comment VARCHAR(255),changed_at DATETIME,
+           UNIQUE KEY (shipment_id,sequence));
+         CREATE TABLE dev_route_stop (id INT PRIMARY KEY,route_id INT,stop_order SMALLINT,
+           type ENUM('delivery','pickup','pickup_point'),shipment_id INT,
+           status ENUM('pending','done','cancelled','failed','reassigned'),estimated_time DATETIME,pickup_point_id INT,
+           actual_time DATETIME,failure_reason VARCHAR(255));
+         CREATE VIEW dev_v_shipment AS SELECT s.*,h.status,h.sequence AS status_sequence,h.changed_at AS status_changed_at,
+           (SELECT t.estimated_time FROM dev_route_stop t WHERE t.shipment_id=s.id AND t.status<>'reassigned' ORDER BY t.id DESC LIMIT 1) AS estimated_time
+           FROM dev_shipment s LEFT JOIN dev_shipment_status_history h ON h.shipment_id=s.id AND h.sequence=(
+             SELECT MAX(x.sequence) FROM dev_shipment_status_history x WHERE x.shipment_id=s.id);
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY,city VARCHAR(80),name VARCHAR(150),address VARCHAR(200),
+           postal_code CHAR(5),phone VARCHAR(20));
+         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
+           data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
+         CREATE TABLE dev_driver (id INT PRIMARY KEY,user_id INT);
+         INSERT INTO dev_driver VALUES (10,4),(20,5);
+         CREATE TABLE dev_vehicle (id INT PRIMARY KEY,plate_number VARCHAR(10));
+         INSERT INTO dev_vehicle VALUES (30,'1234LMN');
+         CREATE TABLE dev_vehicle_assignment (id INT PRIMARY KEY,driver_id INT,vehicle_id INT,assignment_date DATE,
+           status ENUM('proposed','confirmed','cancelled') NOT NULL DEFAULT 'confirmed');
+         INSERT INTO dev_vehicle_assignment (id,driver_id) VALUES (50,10);
+         CREATE TABLE dev_route (id INT PRIMARY KEY,assignment_id INT,status ENUM('proposed','confirmed','in_progress','closed'),started_at DATETIME);
+         INSERT INTO dev_route (id,assignment_id,status) VALUES (60,50,'confirmed');",
+    ).execute(&pool).await.unwrap();
+    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+    let mut events = state.events.subscribe();
+    let api = app(state.clone());
+    let shipments = "/api/v1/shipments";
+    let input = json!({"type":"parcel","weight_grams":500,"length_cm":10,"width_cm":20,"height_cm":14,
+        "customer_id":7,"sender_name":"Sender","sender_address":"Warehouse street","recipient_name":"<Test>",
+        "recipient_address":"Test Street","recipient_postal_code":"29001","recipient_city":"Málaga",
+        "recipient_email":"  fixture@amason.test  ","recipient_phone":"   5551234  "});
+
+    let (status, _) = call(
+        &api,
+        &state,
+        Some(2),
+        "POST",
+        shipments,
+        Some(input.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, created) = call(
+        &api,
+        &state,
+        Some(1),
+        "POST",
+        shipments,
+        Some(input.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_i64().unwrap();
+    let code = created["tracking_code"].as_str().unwrap();
+    assert!(code.starts_with("AMS-") && code.len() <= 20);
+    assert_eq!(created["qr_code"], code);
+    assert_eq!(created["amount_cents"], 290);
+    assert_eq!(created["rate"]["id"], 1);
+    assert_eq!(created["customer"]["name"], "Amasón Test");
+    assert_eq!(created["history"][0]["status"], "registered");
+    assert_eq!(created["recipient_email"], "fixture@amason.test");
+    assert_eq!(created["recipient_phone"], "5551234");
+    let version: (i32, i32) =
+        sqlx::query_as("SELECT row_version,status_sequence FROM dev_v_shipment WHERE id=?")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(version, (0, 1));
+    assert_eq!(created["history"][0]["changed_by"], "logistics@amason.test");
+    assert!(
+        matches!(events.recv().await.unwrap().event, DomainEvent::ShipmentRegistered { shipment_id, .. } if shipment_id == id as u64)
+    );
+
+    let (status, listed) = call(
+        &api,
+        &state,
+        Some(1),
+        "GET",
+        &format!("{shipments}?status=registered"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed[0]["id"], id);
+    let (status, detail) = call(
+        &api,
+        &state,
+        Some(1),
+        "GET",
+        &format!("{shipments}/{id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    let (status, label) = call(
+        &api,
+        &state,
+        Some(1),
+        "GET",
+        &format!("{shipments}/{id}/label"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{label}");
+    let label = label.as_str().unwrap();
+    assert!(label.contains("<svg") && label.contains(code) && label.contains("&lt;Test&gt;"));
+
+    let mut oversized = input.clone();
+    oversized["weight_grams"] = json!(3200);
+    let (status, rejected) = call(&api, &state, Some(1), "POST", shipments, Some(oversized)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(rejected["code"], "NO_APPLICABLE_RATE");
+    let (_, second) = call(&api, &state, Some(1), "POST", shipments, Some(input)).await;
+    assert_ne!(second["tracking_code"], code);
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM dev_audit_log WHERE entity='shipment'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(count, 2);
+
+    let status_path = format!("{shipments}/{id}/status");
+    let (status, error) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"delivered"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "INVALID_SHIPMENT_TRANSITION");
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            Some(2),
+            "PATCH",
+            &status_path,
+            Some(json!({"status":"paid"}))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, changed) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"paid","latitude":36.72,"longitude":-4.42,"comment":"  Paid  "})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["history"][1]["location"], "36.720000, -4.420000");
+    assert_eq!(changed["history"][1]["changed_by"], "logistics@amason.test");
+    assert_eq!(changed["history"][1]["comment"], "Paid");
+    let (_, same) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"paid"})),
+    )
+    .await;
+    assert_eq!(same["history"].as_array().unwrap().len(), 2);
+    let item = format!("{shipments}/{id}");
+    let (status, summary) = call(&api, &state, Some(2), "GET", &item, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(summary, json!({"id":id,"delivered":false}));
+    assert_eq!(
+        call(&api, &state, Some(3), "GET", &item, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, cancelled) = call(
+        &api,
+        &state,
+        Some(1),
+        "POST",
+        &format!("{item}/cancel"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(cancelled["history"].as_array().unwrap().len(), 3);
+    let sequence: Vec<i32> = sqlx::query_scalar(
+        "SELECT sequence FROM dev_shipment_status_history WHERE shipment_id=? ORDER BY sequence",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sequence, [1, 2, 3]);
+
+    let tracked_id = second["id"].as_i64().unwrap();
+    let tracking_code = second["tracking_code"].as_str().unwrap();
+    let tracked_status = format!("{shipments}/{tracked_id}/status");
+    for next in ["paid", "in_warehouse", "assigned", "out_for_delivery"] {
+        let (status,response) = call(&api,&state,Some(1),"PATCH",&tracked_status,
+            Some(json!({"status":next,"comment":"Private phone 555555555","latitude":36.72,"longitude":-4.42}))).await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+    }
+    sqlx::query("INSERT INTO dev_route_stop (id,shipment_id,estimated_time,status) VALUES (9,?,'2026-12-16 17:00:00','pending')")
+        .bind(tracked_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, public) = call(
+        &api,
+        &state,
+        None,
+        "GET",
+        &format!(
+            "/api/v1/public/tracking/{}",
+            tracking_code.to_ascii_lowercase()
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{public}");
+    assert_eq!(public.as_object().unwrap().len(), 5);
+    assert_eq!(public["tracking_code"], tracking_code);
+    assert_eq!(public["status"], "out_for_delivery");
+    assert_eq!(public["approximate_location"], "Málaga");
+    assert_eq!(public["estimated_delivery"], "2026-12-16T18:00:00+01:00");
+    assert_eq!(public["history"][0]["status"], "registered");
+    assert_eq!(public["history"][4]["location"], "Málaga");
+    for change in public["history"].as_array().unwrap() {
+        assert_eq!(change.as_object().unwrap().len(), 3);
+        assert!(change["at"].as_str().unwrap().contains('T'));
+    }
+    let encoded = public.to_string();
+    for private in [
+        "Test Street",
+        "<Test>",
+        "logistics@amason.test",
+        "555555555",
+        "36.72",
+        "recipient_name",
+        "comment",
+    ] {
+        assert!(!encoded.contains(private));
+    }
+    let (status, unknown) = call(
+        &api,
+        &state,
+        None,
+        "GET",
+        "/api/v1/public/tracking/AMS-000000",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        unknown,
+        json!({"code":"NOT_FOUND","message":"Shipment not found"})
+    );
+
+    let input = json!({"recipient_postal_code":"28001","recipient_city":"Madrid"});
+    let (status, _) = call(
+        &api,
+        &state,
+        Some(1),
+        "POST",
+        &format!("{item}/return"),
+        Some(input.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let second_id = tracked_id;
+    let (status, details) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &tracked_status,
+        Some(json!({"status":"delivered"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{details}");
+    let returns = format!("{shipments}/{second_id}/return");
+    let (status, returned) =
+        call(&api, &state, Some(1), "POST", &returns, Some(input.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{returned}");
+    assert_eq!(returned["original_shipment_id"], second_id);
+    assert_ne!(returned["qr_code"], second["qr_code"]);
+    assert_eq!(returned["recipient_name"], "Sender");
+    assert_eq!(returned["sender_address"], "Test Street");
+    let (status, duplicate) = call(&api, &state, Some(1), "POST", &returns, Some(input)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(duplicate["code"], "RETURN_ALREADY_EXISTS");
+    let return_id = returned["id"].as_i64().unwrap();
+    sqlx::query("INSERT INTO dev_route_stop (id,route_id,stop_order,type,shipment_id,status) VALUES (1,60,1,'pickup',?,'pending')")
+        .bind(return_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let driver_route = "/api/v1/driver/returns";
+    let (status, pickups) = call(&api, &state, Some(4), "GET", driver_route, None).await;
+    assert_eq!(status, StatusCode::OK, "{pickups}");
+    assert_eq!(pickups[0]["id"], return_id);
+    assert_eq!(pickups[0]["pickup_address"], "Test Street");
+    let (_, pickups) = call(&api, &state, Some(5), "GET", driver_route, None).await;
+    assert_eq!(pickups, json!([]));
+
+    driver_checks_the_load_and_starts_the_route(&api, &state).await;
+    driver_closes_the_stops_in_order(&api, &state).await;
+}
+
+/// The driver 5 has a route for today (APP-02) with four parcels to load and a
+/// return to collect. Uses its own ids, apart from the shipments created above.
+async fn driver_checks_the_load_and_starts_the_route(api: &Router, state: &AppState) {
+    let pool = &state.database;
+    let today = domain::time::madrid_date(&chrono::Utc::now()).to_string();
+    sqlx::raw_sql(&format!(
+        "INSERT INTO dev_vehicle_assignment (id,driver_id,vehicle_id,assignment_date) VALUES
+           (500,20,30,'{today}' - INTERVAL 1 DAY),(501,20,30,'{today}');
+         INSERT INTO dev_route (id,assignment_id,status) VALUES (600,500,'confirmed'),(601,501,'proposed');
+         INSERT INTO dev_pickup_point VALUES (900,'Málaga','Corner shop','Shop Street 1','29003','952000000');
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,sender_name,sender_address,recipient_name,recipient_phone,
+             recipient_address,recipient_postal_code,recipient_city,original_shipment_id) VALUES
+           (701,'R-701','QR-701','Sender','Warehouse','Ana','600000701','First Street','29001','Málaga',NULL),
+           (702,'R-702','QR-702','Sender','Warehouse','Luis',NULL,'Second Street','29002','Málaga',NULL),
+           (703,'R-703','QR-703','Sender','Warehouse','Eva',NULL,'Third Street','29004','Málaga',NULL),
+           (704,'R-704','QR-704','Sender','Warehouse','Old owner','600000704','Return Street','29005','Málaga',NULL),
+           (705,'R-705','QR-705','Old owner','Return Street','Sender',NULL,'Warehouse','29010','Málaga',704),
+           (706,'R-706','QR-706','Sender','Warehouse','Moved',NULL,'Other Street','29006','Málaga',NULL);
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
+           (701,1,'assigned',UTC_TIMESTAMP()),(702,1,'in_warehouse',UTC_TIMESTAMP()),(703,1,'cancelled',UTC_TIMESTAMP()),
+           (704,1,'delivered',UTC_TIMESTAMP()),(705,1,'registered',UTC_TIMESTAMP()),(706,1,'assigned',UTC_TIMESTAMP());
+         INSERT INTO dev_route_stop (id,route_id,stop_order,type,shipment_id,status,estimated_time,pickup_point_id) VALUES
+           (801,601,2,'delivery',701,'pending','2026-12-16 09:15:00',NULL),
+           (802,601,1,'pickup_point',702,'pending',NULL,900),
+           (803,601,3,'delivery',703,'pending',NULL,NULL),
+           (804,601,4,'pickup',705,'pending',NULL,NULL),
+           (805,601,5,'delivery',706,'reassigned',NULL,NULL);"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    let path = "/api/v1/driver/todays-route";
+    let start = "/api/v1/driver/todays-route/start";
+    let load = |codes: &[&str]| Some(json!({ "scanned": codes }));
+
+    // Yesterday's route is not today's, and today's is not confirmed yet.
+    let (status, route) = call(api, state, Some(5), "GET", path, None).await;
+    assert_eq!((status, route), (StatusCode::OK, Value::Null));
+    let (status, _) = call(api, state, Some(5), "POST", start, load(&[])).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    sqlx::query("UPDATE dev_route SET status='confirmed' WHERE id=601")
+        .execute(pool)
+        .await
+        .unwrap();
+    let (status, route) = call(api, state, Some(5), "GET", path, None).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["id"], 601);
+    assert_eq!(route["status"], "confirmed");
+    assert_eq!(route["vehicle"], "1234LMN");
+    assert_eq!(
+        route["stops"],
+        json!([
+            {"id":802,"order":1,"type":"pickup_point","status":"pending","name":"Corner shop",
+             "address":"Shop Street 1","postal_code":"29003","city":"Málaga","phone":"952000000",
+             "qr_code":"QR-702","estimated_time":null},
+            {"id":801,"order":2,"type":"delivery","status":"pending","name":"Ana",
+             "address":"First Street","postal_code":"29001","city":"Málaga","phone":"600000701",
+             "qr_code":"QR-701","estimated_time":"2026-12-16T10:15:00+01:00"},
+            {"id":804,"order":4,"type":"pickup","status":"pending","name":"Old owner",
+             "address":"Return Street","postal_code":"29005","city":"Málaga","phone":"600000704",
+             "qr_code":"QR-705","estimated_time":null}
+        ])
+    );
+
+    // Only a driver, and only their own route.
+    let (status, _) = call(api, state, Some(1), "GET", path, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(api, state, Some(1), "POST", start, load(&[])).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, other) = call(api, state, Some(4), "GET", path, None).await;
+    assert_eq!(other, Value::Null);
+
+    // A missing parcel, one of another route, and a return still at the customer's.
+    for codes in [
+        &["QR-701"][..],
+        &["QR-701", "QR-702", "QR-706"],
+        &["QR-701", "QR-702", "QR-705"],
+    ] {
+        let (status, error) = call(api, state, Some(5), "POST", start, load(codes)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "LOAD_MISMATCH");
+    }
+    let (status, _) = call(api, state, Some(5), "POST", start, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // One parcel was never assigned: nothing changes, not even the others.
+    let complete = ["QR-701", "QR-702", "QR-702"];
+    let (status, error) = call(api, state, Some(5), "POST", start, load(&complete)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["code"], "INVALID_SHIPMENT_TRANSITION");
+    assert_eq!(status_of(state, 701).await, "assigned");
+    let (_, route) = call(api, state, Some(5), "GET", path, None).await;
+    assert_eq!(route["status"], "confirmed");
+
+    sqlx::query("UPDATE dev_shipment_status_history SET status='assigned' WHERE shipment_id=702")
+        .execute(pool)
+        .await
+        .unwrap();
+    let mut events = state.events.subscribe();
+    let (status, route) = call(api, state, Some(5), "POST", start, load(&complete)).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["status"], "in_progress");
+    assert_eq!(status_of(state, 701).await, "out_for_delivery");
+    assert_eq!(status_of(state, 702).await, "out_for_delivery");
+    assert_eq!(status_of(state, 705).await, "registered");
+    for id in [701, 702] {
+        assert!(matches!(
+            &events.recv().await.unwrap().event,
+            DomainEvent::ShipmentStatusChanged { shipment_id, from, to }
+                if *shipment_id == id && from == "assigned" && to == "out_for_delivery"
+        ));
+    }
+
+    // A retry after a lost answer changes nothing.
+    let (status, again) = call(api, state, Some(5), "POST", start, load(&[])).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again, route);
+    let (started, entries): (bool, i64) = sqlx::query_as(
+        "SELECT started_at IS NOT NULL,(SELECT COUNT(*) FROM dev_audit_log WHERE entity='route' AND entity_id=601)
+         FROM dev_route WHERE id=601",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!((started, entries), (true, 1));
+}
+
+/// Goes on with the route that was started above: a pickup point, a delivery
+/// and a return.
+async fn driver_closes_the_stops_in_order(api: &Router, state: &AppState) {
+    let pool = &state.database;
+    let close = |stop: i32| format!("/api/v1/driver/todays-route/stops/{stop}/close");
+    let done = |code: &str| Some(json!({"result":"done","qr_code":code}));
+    let failed = |reason: &str| Some(json!({"result":"failed","reason":reason}));
+
+    for body in [
+        json!({}),
+        json!({"result":"done","qr_code":"QR-702","extra":1}),
+        json!({"result":"failed"}),
+        json!({"result":"failed","reason":"too far"}),
+    ] {
+        let (status, error) = call(api, state, Some(5), "POST", &close(802), Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    }
+    let (status, _) = call(api, state, Some(1), "POST", &close(802), done("QR-702")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Another driver without a route today, and a stop that left the route.
+    let (status, _) = call(api, state, Some(4), "POST", &close(802), done("QR-702")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(api, state, Some(5), "POST", &close(805), done("QR-706")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A later stop, not even to say that nobody was there, and a wrong parcel.
+    for body in [done("QR-701"), failed("absent")] {
+        let (status, error) = call(api, state, Some(5), "POST", &close(801), body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "STOP_NOT_CURRENT");
+    }
+    for body in [done("QR-701"), Some(json!({"result":"done"}))] {
+        let (status, error) = call(api, state, Some(5), "POST", &close(802), body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "PARCEL_MISMATCH");
+    }
+    assert_eq!(status_of(state, 702).await, "out_for_delivery");
+
+    // Nothing can be closed before the route starts.
+    let set_route = "UPDATE dev_route SET status=? WHERE id=601";
+    sqlx::query(set_route)
+        .bind("confirmed")
+        .execute(pool)
+        .await
+        .unwrap();
+    let (status, error) = call(api, state, Some(5), "POST", &close(802), done("QR-702")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["code"], "STOP_NOT_CURRENT");
+    sqlx::query(set_route)
+        .bind("in_progress")
+        .execute(pool)
+        .await
+        .unwrap();
+
+    let mut events = state.events.subscribe();
+    let (status, route) = call(api, state, Some(5), "POST", &close(802), done("QR-702")).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["stops"][0]["status"], "done");
+    assert_eq!(status_of(state, 702).await, "at_pickup_point");
+    // A retry after a lost answer changes nothing, but the result is final.
+    let (status, again) = call(api, state, Some(5), "POST", &close(802), done("QR-702")).await;
+    assert_eq!((status, again), (StatusCode::OK, route));
+    let (status, error) = call(api, state, Some(5), "POST", &close(802), failed("absent")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+
+    // Nobody was there: the parcel is still in the vehicle and the route goes on.
+    let (status, route) = call(api, state, Some(5), "POST", &close(801), failed("absent")).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["stops"][1]["status"], "failed");
+    assert_eq!(status_of(state, 701).await, "out_for_delivery");
+
+    // The same stop again, this time delivered.
+    sqlx::query("UPDATE dev_route_stop SET status='pending',failure_reason=NULL WHERE id=801")
+        .execute(pool)
+        .await
+        .unwrap();
+    let (status, route) = call(api, state, Some(5), "POST", &close(801), done("QR-701")).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(status_of(state, 701).await, "delivered");
+
+    // A collected return changes when the warehouse receives it, not before.
+    let (status, route) = call(api, state, Some(5), "POST", &close(804), done("QR-705")).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["status"], "in_progress");
+    assert_eq!(status_of(state, 705).await, "registered");
+    for (id, status) in [(702, "at_pickup_point"), (701, "delivered")] {
+        assert!(matches!(
+            &events.recv().await.unwrap().event,
+            DomainEvent::ShipmentStatusChanged { shipment_id, from, to }
+                if *shipment_id == id && from == "out_for_delivery" && to == status
+        ));
+    }
+
+    let audited: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT entity_id,data_after FROM dev_audit_log WHERE entity='route_stop' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let audited: Vec<(i64, Value)> = audited
+        .into_iter()
+        .map(|(id, after)| (id, serde_json::from_str(&after).unwrap()))
+        .collect();
+    let closed = |status: &str, reason: Value| json!({"status":status,"failure_reason":reason});
+    assert_eq!(
+        audited,
+        [
+            (802, closed("done", Value::Null)),
+            (801, closed("failed", json!("Nobody was there"))),
+            (801, closed("done", Value::Null)),
+            (804, closed("done", Value::Null)),
+        ]
+    );
+    let untimed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_route_stop WHERE id IN (801,802,804) AND actual_time IS NULL",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(untimed, 0);
+}
+
+async fn status_of(state: &AppState, shipment_id: i32) -> String {
+    sqlx::query_scalar("SELECT CAST(status AS CHAR) FROM dev_v_shipment WHERE id=?")
+        .bind(shipment_id)
+        .fetch_one(&state.database)
+        .await
+        .unwrap()
+}
+
+async fn call(
+    api: &Router,
+    state: &AppState,
+    user: Option<i32>,
+    method: &str,
+    path: &str,
+    payload: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json");
+    if let Some(id) = user {
+        request = request.header(
+            "authorization",
+            format!("Bearer {}", state.jwt.issue(id, Purpose::Access).unwrap()),
+        );
+    }
+    let response = api
+        .clone()
+        .oneshot(
+            request
+                .body(payload.map_or_else(Body::empty, |value| Body::from(value.to_string())))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 262144).await.unwrap();
+    let value = serde_json::from_slice(&body)
+        .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&body).into_owned()));
+    (status, value)
+}

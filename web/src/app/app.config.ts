@@ -1,0 +1,51 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import {
+  ApplicationConfig,
+  inject,
+  isDevMode,
+  provideAppInitializer,
+  provideBrowserGlobalErrorListeners,
+} from '@angular/core';
+import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { provideServiceWorker } from '@angular/service-worker';
+import { routes } from './app.routes';
+import { apiAuthInterceptor } from './auth/api-auth.interceptor';
+import { ApiAuthService } from './auth/api-auth.service';
+import { AuthService } from './auth/auth.service';
+import { ApiMailService } from './management/mail/api-mail.service';
+import { MailService } from './management/mail/mail.service';
+import { ApiAuditLogService } from './management/audit-log/api-audit-log.service';
+import { AuditLogService } from './management/audit-log/audit-log.service';
+import { ApiBillingService } from './management/billing/api-billing.service';
+import { BillingService } from './management/billing/billing.service';
+import { FakeShipmentsService } from './management/shipments/fake-shipments.service';
+import { ShipmentsService } from './management/shipments/shipments.service';
+import { ApiDocumentsService } from './management/documents/api-documents.service';
+import { DocumentsService } from './management/documents/documents.service';
+import { FakePickupPointsService } from './public/pickup-points/fake-pickup-points.service';
+import { PickupPointsService } from './public/pickup-points/pickup-points.service';
+
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideBrowserGlobalErrorListeners(),
+    provideRouter(routes, withComponentInputBinding()),
+    provideHttpClient(withInterceptors([apiAuthInterceptor])),
+    { provide: AuthService, useExisting: ApiAuthService },
+    // Before the first page opens, so a reload keeps the employee logged in.
+    provideAppInitializer(() => inject(ApiAuthService).restore()),
+    { provide: MailService, useClass: ApiMailService },
+    // TODO(#32, #33): switch to the API implementation when the shipments API exists.
+    { provide: ShipmentsService, useClass: FakeShipmentsService },
+    { provide: DocumentsService, useClass: ApiDocumentsService },
+    { provide: AuditLogService, useClass: ApiAuditLogService },
+    { provide: BillingService, useClass: ApiBillingService },
+    // TODO: switch to the API implementation once GET /api/v1/public/pickup-points exists.
+    { provide: PickupPointsService, useClass: FakePickupPointsService },
+    // Makes the web installable as the driver app (APP-01). Off with `npm start`,
+    // so the dev server always serves fresh files instead of a cached copy.
+    provideServiceWorker('ngsw-worker.js', {
+      enabled: !isDevMode(),
+      registrationStrategy: 'registerWhenStable:30000',
+    }),
+  ],
+};

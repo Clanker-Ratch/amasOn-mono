@@ -1,0 +1,39 @@
+{
+	# Browsers that open https://<ip> send no server name. Behind the cloud's
+	# NAT the VM never sees its public IP as the local address, so Caddy must
+	# be told which certificate to serve then.
+	default_sni {$IP_ADDRESS:localhost}
+}
+
+(app) {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+	handle /ws/* {
+		reverse_proxy api:3000
+	}
+	handle {
+		reverse_proxy web:8080
+	}
+}
+
+# Hostnames: the DuckDNS name and the sslip.io name, each with a normal Let's
+# Encrypt certificate. The deploy script lists them without repeating any.
+{$SITE_ADDRESSES} {
+	import app
+}
+
+# The bare public IP. Let's Encrypt only issues IP certificates under its
+# short-lived profile (6 days); Caddy renews them by itself. If issuance
+# fails, the IP simply does not answer over HTTPS: there is no self-signed
+# fallback that would show a browser warning.
+{$IP_ADDRESS:localhost} {
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+	import app
+}

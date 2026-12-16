@@ -1,0 +1,152 @@
+<h1>Documents</h1>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+}
+
+<div class="documents-layout">
+  <nav class="card folder-tree" aria-label="Folders">
+    @if (folders() === null) {
+      @if (!error()) {
+        <p class="hint">Loading folders…</p>
+      }
+    } @else if (tree().length === 0) {
+      <p class="hint">You cannot see any folder.</p>
+    } @else {
+      <ng-container *ngTemplateOutlet="branch; context: { $implicit: tree() }" />
+    }
+  </nav>
+
+  <section class="card folder-content" aria-live="polite">
+    @if (current(); as folder) {
+      <header class="folder-header">
+        <h2>{{ folder.name }}</h2>
+        @if (!folder.can_edit) {
+          <span class="badge">View only</span>
+        }
+      </header>
+
+      @if (folder.can_edit) {
+        <div
+          class="drop-zone"
+          [class.dragging]="dragging()"
+          (dragover)="onDragOver($event)"
+          (dragleave)="dragging.set(false)"
+          (drop)="onDrop($event)"
+        >
+          @if (uploading()) {
+            <p>Uploading…</p>
+          } @else {
+            <p>Drag files here or</p>
+            <label class="button">
+              Choose files
+              <input #picker type="file" multiple hidden (change)="onPick(picker)" />
+            </label>
+          }
+        </div>
+      }
+      @if (notice(); as notice) {
+        <p class="success-text" role="status">{{ notice }}</p>
+      }
+
+      @if (documents(); as documents) {
+        @if (documents.length === 0) {
+          <p class="hint">This folder is empty.</p>
+        } @else {
+          <table class="document-list">
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Size</th>
+                <th scope="col">Uploaded by</th>
+                <th scope="col">Date</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (document of documents; track document.id) {
+                <tr>
+                  <td class="document-name" [title]="document.name">{{ document.name }}</td>
+                  <td class="document-size">{{ formatSize(document.size) }}</td>
+                  <td class="document-owner">{{ document.owner }}</td>
+                  <td>
+                    <time [attr.datetime]="document.created_at">{{
+                      formatDate(document.created_at)
+                    }}</time>
+                  </td>
+                  <td class="document-actions">
+                    @if (confirming() === document.id) {
+                      <div class="row-actions confirm-delete">
+                        <span
+                          >Delete <strong>{{ document.name }}</strong>?</span
+                        >
+                        <button
+                          #confirmDelete
+                          type="button"
+                          class="danger"
+                          [disabled]="deleting()"
+                          (click)="delete(document)"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          class="secondary"
+                          [disabled]="deleting()"
+                          (click)="confirming.set(null)"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    } @else {
+                      <div class="row-actions">
+                        <button type="button" class="secondary" (click)="download(document)">
+                          Download
+                        </button>
+                        @if (folder.can_edit) {
+                          <button
+                            type="button"
+                            class="secondary danger delete"
+                            [attr.aria-label]="'Delete ' + document.name"
+                            (click)="confirming.set(document.id)"
+                          >
+                            Delete
+                          </button>
+                        }
+                      </div>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      } @else {
+        <p class="hint">Loading documents…</p>
+      }
+    } @else {
+      <p class="hint">Pick a folder to see its documents.</p>
+    }
+  </section>
+</div>
+
+<ng-template #branch let-nodes>
+  <ul>
+    @for (node of nodes; track node.id) {
+      <li>
+        <button
+          type="button"
+          class="folder"
+          [class.open]="node.id === current()?.id"
+          [attr.aria-current]="node.id === current()?.id ? 'page' : null"
+          (click)="open(node)"
+        >
+          {{ node.name }}
+        </button>
+        @if (node.children.length) {
+          <ng-container *ngTemplateOutlet="branch; context: { $implicit: node.children }" />
+        }
+      </li>
+    }
+  </ul>
+</ng-template>

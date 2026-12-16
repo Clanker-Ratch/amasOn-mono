@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# GCP variant of update.sh: same steps, but the secrets come from
+# Secret Manager and the public IP from the metadata server. Like update.sh, it
+# reaches the VM in the "deploy" image, which runs it every 2 minutes.
+# pipefail: a failed gcloud call must not hide behind another command.
+set -euo pipefail
+# The google-cloud-cli snap lives in /snap/bin, which systemd leaves out.
+PATH="$PATH:/snap/bin"
+# shellcheck source=/dev/null # Written by cloud-init.
+. /etc/amason.env
+cd /opt/amason
+umask 077
+
+# The updater and its timer are files of this bundle too: install the ones
+# that changed, so even they never need the VM to be recreated or opened.
+# Replaced by rename, so the updater that is running this script is not
+# rewritten under its feet.
+vm_files_changed=false
+install_if_changed() {
+	if ! cmp -s "$1" "$2"; then
+		install -m "$3" "$1" "$2.new"
+		mv "$2.new" "$2"
+		vm_files_changed=true
+	fi
+}
+install_if_changed gcp-vm/amason-update /usr/local/bin/amason-update 0755
+install_if_changed gcp-vm/amason-update.service /etc/systemd/system/amason-update.service 0644
+install_if_changed gcp-vm/amason-update.timer /etc/systemd/system/amason-update.timer 0644
+if $vm_files_changed; then
+	systemctl daemon-reload
+	systemctl restart amason-update.timer
+fi
+
+# One secret of this environment. The VM's service account can only read
+# amason-<its environment>-* (see infra/gcp/main.tf).
+secret() {
+	gcloud secrets versions access latest --secret "amason-$AMASON_ENV-$1" --quiet
+}
+
+required_secret() {
+	if ! value=$(secret "$1") || [ -z "$value" ]; then
+		echo "Could not read amason-$AMASON_ENV-$1: add a value in Secret Manager (docs/deployment.md)" >&2
+		exit 1
+	fi
+	printf '%s' "$value"
+}
+
+# Compose expands "$" inside env files, so it is doubled to keep values intact.
+esc() { printf '%s' "$1" | sed 's/\$/$$/g'; }
+
+# Writes the file only when its content changes: Compose then restarts only
+# the containers whose configuration really changed.
+write_if_changed() {
+	cat > "$1.new"
+	if cmp -s "$1.new" "$1"; then rm "$1.new"; else mv "$1.new" "$1"; fi
+}
+
+database_url=$(required_secret database-url)
+jwt_secret=$(required_secret jwt-secret)
+# Optional: the simulator only runs when this secret exists.
+simulator_token=$(secret simulator-token 2> /dev/null || true)
+# Optional: the document FTP server only runs when this secret exists. Without
+# it the API keeps documents on the local volume.
+ftp_password=$(secret ftp-password 2> /dev/null || true)
+
+# Optional: external mail through the project's Gmail account, sent over
+# SMTP and read over IMAP. Both secrets are needed; without them the API
+# starts with external mail switched off.
+mail_address=$(secret mail-address 2> /dev/null || true)
+mail_password=$(secret mail-password 2> /dev/null || true)
+
+# The public IP is static, so it is asked once and kept.
+[ -s public-ip ] || curl -fsS -H 'Metadata-Flavor: Google' \
+	http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip > public-ip
+public_ip=$(cat public-ip)
+duckdns_token=$(secret duckdns-token 2> /dev/null || true)
+
+if [ -n "${DUCKDNS_SUBDOMAIN:-}" ] && [ -n "$duckdns_token" ]; then
+	# Point the DuckDNS name at this VM, once per IP. The URL holding the token
+	# goes through stdin (-K -), so it never shows up in the process list.
+	if [ "$(cat duckdns-ip 2> /dev/null)" != "$public_ip" ]; then
+		answer=$(printf 'url = "https://www.duckdns.org/update?domains=%s&token=%s&ip=%s"\n' \
+			"$DUCKDNS_SUBDOMAIN" "$duckdns_token" "$public_ip" | curl -fsS -K -)
+		if [ "$answer" != "OK" ]; then
+			echo "DuckDNS did not accept the update: check the subdomain and amason-$AMASON_ENV-duckdns-token" >&2
+			exit 1
+		fi
+		echo "$public_ip" > duckdns-ip
+	fi
+	site_address="$DUCKDNS_SUBDOMAIN.duckdns.org"
+fi
+# sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without owning a domain.
+# It is always served, so the site survives losing or changing the DuckDNS name.
+sslip_address="$(tr . - < public-ip).sslip.io"
+site_address=${site_address:-$sslip_address}
+site_addresses=$site_address
+[ "$site_address" = "$sslip_address" ] || site_addresses="$site_address, $sslip_address"
+
+{
+	echo "IMAGE_PREFIX=$IMAGE_PREFIX"
+	echo "IMAGE_TAG=$AMASON_ENV"
+	# SITE_ADDRESS is the name the FTPS server's certificate is issued for.
+	echo "SITE_ADDRESS=$site_address"
+	echo "SITE_ADDRESSES=$site_addresses"
+	# https://<ip> works too, with a short-lived Let's Encrypt IP certificate.
+	echo "IP_ADDRESS=$public_ip"
+	profiles=
+	if [ -n "$simulator_token" ]; then
+		profiles=simulator
+		echo "SIMULATOR_TOKEN=$(esc "$simulator_token")"
+	fi
+	if [ -n "$ftp_password" ]; then
+		profiles=${profiles:+$profiles,}ftp
+		echo "FTP_PASSWORD=$(esc "$ftp_password")"
+		echo "FTP_PUBLIC_IP=$public_ip"
+	fi
+	[ -z "$profiles" ] || echo "COMPOSE_PROFILES=$profiles"
+} | write_if_changed .env
+
+{
+	echo "DATABASE_URL=$(esc "$database_url")"
+	echo "JWT_SECRET=$(esc "$jwt_secret")"
+	if [ -n "$ftp_password" ]; then
+		# The API reaches the FTP container by its service name and checks the
+		# certificate against the public hostname it was issued for.
+		echo "DOCUMENT_STORAGE_BACKEND=ftp"
+		echo "DOCUMENT_FTP_HOST=ftp"
+		echo "DOCUMENT_FTP_USERNAME=amason"
+		echo "DOCUMENT_FTP_PASSWORD=$(esc "$ftp_password")"
+		echo "DOCUMENT_FTP_TLS_NAME=$site_address"
+	fi
+	if [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
+		# Gmail needs the app password and the full address as user name.
+		echo "MAIL_SMTP_HOST=smtp.gmail.com"
+		echo "MAIL_SMTP_PORT=587"
+		echo "MAIL_SMTP_USERNAME=$(esc "$mail_address")"
+		echo "MAIL_SMTP_PASSWORD=$(esc "$mail_password")"
+		echo "MAIL_ACCOUNT_ADDRESS=$(esc "$mail_address")"
+		echo "MAIL_IMAP_HOST=imap.gmail.com"
+		echo "MAIL_IMAP_USERNAME=$(esc "$mail_address")"
+		echo "MAIL_IMAP_PASSWORD=$(esc "$mail_password")"
+	fi
+} | write_if_changed api.env
+
+docker compose -f docker-compose.prod.yml pull --quiet
+docker compose -f docker-compose.prod.yml up -d --remove-orphans
+docker image prune -f > /dev/null

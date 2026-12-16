@@ -1,0 +1,222 @@
+name: CI
+
+on:
+  pull_request:
+  # Runs on dev too so the Rust and npm caches are saved on the base branch,
+  # where every PR can read them (caches saved in a PR are only visible to that PR).
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels its older runs; runs on dev always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      # paths-filter lists the PR files through the API, without a checkout.
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - name: Filter changed paths
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            rust:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
+              - '.github/fixtures/document-ftps.sh'
+            web:
+              - 'web/**'
+              - '.github/workflows/ci.yml'
+
+  rust:
+    # Keeps the name of the old required check, so the ruleset works
+    # until it is switched to "CI result".
+    name: Rust workspace checks
+    needs: changes
+    # !cancelled() lets this job run on push, where "changes" is skipped.
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.outputs.rust == 'true') }}
+    runs-on: ubuntu-latest
+    services:
+      # Disposable, empty database for the tests marked #[ignore] that need
+      # MariaDB. The credentials only exist inside this job.
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_auth_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports:
+          - 3306:3306
+        # Wait until the server accepts connections before running the steps.
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      shipment-mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_shipments_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      master-data-mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_master_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports:
+          - 3309:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      document-mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_documents_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_ROOT_PASSWORD: fixture_only
+        ports:
+          - 3308:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Only dev saves the cache: one shared entry instead of one per PR
+          # filling the repository's 10 GB cache quota.
+          save-if: ${{ github.event_name == 'push' }}
+
+      - name: Check formatting
+        run: cargo +stable fmt --all --check
+
+      - name: Run Clippy
+        run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo +stable test --workspace --locked
+
+      - name: Run MariaDB integration tests
+        env:
+          AUTH_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3306/amason_auth_test
+        run: cargo +stable test -p api --locked --test credentials --test tracking --test collaborators -- --ignored
+
+      - name: Run shipment integration tests against MariaDB
+        env:
+          SHIPMENTS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3307/amason_shipments_test
+        run: cargo +stable test -p api --locked --test shipments -- --ignored
+
+      - name: Run master data integration tests against MariaDB
+        env:
+          MASTER_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3309/amason_master_test
+        run: cargo +stable test -p api --locked --test master_data -- --ignored
+
+      - name: Run document integration tests on disk and FTPS
+        env:
+          DOCUMENTS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3308/amason_documents_test
+          DOCUMENT_DB_CONTAINER: ${{ job.services.document-mariadb.id }}
+          DOCUMENT_STORAGE_BACKEND: ftp
+          DOCUMENT_FTP_HOST: 127.0.0.1
+          DOCUMENT_FTP_PORT: 2121
+          DOCUMENT_FTP_TLS_NAME: localhost
+          DOCUMENT_FTP_USERNAME: fixture
+          DOCUMENT_FTP_PASSWORD: fixture_only
+        run: |
+          cargo +stable test -p api --locked --test documents -- --ignored
+          docker exec "$DOCUMENT_DB_CONTAINER" mariadb -uroot -pfixture_only \
+            -e 'DROP DATABASE amason_documents_test; CREATE DATABASE amason_documents_test'
+          trust="$RUNNER_TEMP/document-ftps"
+          mkdir -p "$trust"
+          docker run -d --rm --name document-ftps-test --network host \
+            -v "$PWD/.github/fixtures/document-ftps.sh:/fixture.sh:ro" \
+            -v "$trust:/trust" python:3.12-slim-bookworm sh /fixture.sh
+          trap 'docker logs --tail 20 document-ftps-test; docker stop document-ftps-test' EXIT
+          timeout 90 bash -c 'until (echo > /dev/tcp/127.0.0.1/2121) 2>/dev/null; do sleep 1; done'
+          DOCUMENTS_TEST_FTP=1 DOCUMENT_FTP_CA_FILE="$trust/ca.pem" \
+            cargo +stable test -p api --locked --test documents -- --ignored
+
+  web:
+    name: Web checks
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.outputs.web == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Supported by Angular 22, see docs/development.md.
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npx prettier --check .
+
+      - name: Build
+        run: npm run build
+
+      - name: Run tests
+        run: npm test -- --watch=false
+
+  ci-result:
+    # The only check the ruleset needs to require. A skipped job counts as
+    # passed, so without this one a failure in "changes" would skip the
+    # checks and still let the PR merge.
+    name: CI result
+    needs: [changes, rust, web]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: exit 1

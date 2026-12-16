@@ -1,0 +1,344 @@
+use api::{
+    AppState, app,
+    credentials::authenticate_employee,
+    jwt::{Jwt, Purpose},
+};
+use axum::{
+    body::{Body, to_bytes},
+    http::{Method, Request, StatusCode, header},
+};
+use serde_json::{Value, json};
+use sqlx::mysql::MySqlPoolOptions;
+use tower::ServiceExt;
+
+type AuditEntry = (i32, String, String, Option<String>, Option<String>);
+
+#[tokio::test]
+#[ignore = "requires an empty disposable MariaDB database named amason_users_test"]
+async fn managers_can_change_and_audit_users_only_within_their_department() {
+    let url = std::env::var("USERS_TEST_DATABASE_URL").unwrap();
+    let pool = MySqlPoolOptions::new().connect(&url).await.unwrap();
+    let database: String = sqlx::query_scalar("SELECT DATABASE()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(database, "amason_users_test");
+    sqlx::raw_sql(
+        "CREATE TABLE dev_department (id INT PRIMARY KEY);
+         INSERT INTO dev_department VALUES (10), (20);
+         CREATE TABLE dev_app_user (
+           id INT PRIMARY KEY AUTO_INCREMENT, email VARCHAR(150) UNIQUE NOT NULL, password_hash VARCHAR(255) NOT NULL,
+           name VARCHAR(80) NOT NULL, last_name VARCHAR(120), phone VARCHAR(20), type ENUM('admin','employee','collaborator','customer','service') NOT NULL,
+           department_id INT, is_department_head TINYINT(1) NOT NULL DEFAULT 0, active TINYINT(1) NOT NULL DEFAULT 1,
+           failed_attempts TINYINT NOT NULL DEFAULT 0, locked_until DATETIME, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+           FOREIGN KEY (department_id) REFERENCES dev_department(id));
+         INSERT INTO dev_app_user (id, email, password_hash, name, type, department_id, is_department_head, created_at, updated_at)
+           VALUES (1,'manager@amason.test','unused','Manager','employee',10,1,UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+                  (2,'worker@amason.test','unused','Worker','employee',10,0,UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+                  (3,'other@amason.test','unused','Other','employee',20,0,UTC_TIMESTAMP(),UTC_TIMESTAMP());
+         CREATE TABLE dev_role (id INT PRIMARY KEY, name VARCHAR(60), department_id INT);
+         INSERT INTO dev_role VALUES (10,'Sales',10),(20,'Accounting',20),(30,'Shared',NULL);
+         CREATE TABLE dev_user_role (
+           user_id INT, role_id INT, assigned_by INT NOT NULL, assigned_at DATETIME NOT NULL, PRIMARY KEY (user_id,role_id));
+         CREATE TABLE dev_audit_log (
+           id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
+           entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3) NOT NULL);",
+    ).execute(&pool).await.unwrap();
+    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+
+    let create = json!({"email":"NEW@amason.test", "name":"New User", "phone":"5551234",
+        "password":"test fixture password", "department_id":10});
+    assert_eq!(
+        call(
+            &state,
+            2,
+            Method::POST,
+            "/api/v1/users",
+            Some(create.clone())
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&state, 1, Method::GET, "/api/v1/users/3", None)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let created = call(
+        &state,
+        1,
+        Method::POST,
+        "/api/v1/users",
+        Some(create.clone()),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created = body(created).await;
+    let id = created["id"].as_i64().unwrap() as i32;
+    assert_eq!(created["email"], "new@amason.test");
+    assert!(created.get("password_hash").is_none());
+    assert_eq!(
+        authenticate_employee(&pool, "new@amason.test", "test fixture password".into(), 15)
+            .await
+            .unwrap(),
+        Some(id)
+    );
+    assert_eq!(
+        call(&state, 1, Method::POST, "/api/v1/users", Some(create))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+
+    let path = format!("/api/v1/users/{id}");
+    let initial = body(call(&state, 1, Method::GET, &path, None).await).await;
+    assert_eq!(initial["role_ids"], json!([]));
+    let edit = call(
+        &state,
+        1,
+        Method::PATCH,
+        &path,
+        Some(json!({"name":"Edited", "phone":null})),
+    )
+    .await;
+    assert_eq!(edit.status(), StatusCode::OK);
+    assert!(body(edit).await["phone"].is_null());
+    assert_eq!(
+        call(
+            &state,
+            1,
+            Method::PATCH,
+            &path,
+            Some(json!({"department_id":20}))
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    for role in [20, 30] {
+        assert_eq!(
+            call(
+                &state,
+                1,
+                Method::PUT,
+                &format!("{path}/roles/{role}"),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    let role = format!("{path}/roles/10");
+    for _ in 0..2 {
+        assert_eq!(
+            call(&state, 1, Method::PUT, &role, None).await.status(),
+            StatusCode::NO_CONTENT
+        );
+    }
+    let with_role = body(call(&state, 1, Method::GET, &path, None).await).await;
+    assert_eq!(with_role["role_ids"], json!([10]));
+    assert_eq!(
+        call(&state, 1, Method::DELETE, &role, None).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&state, 1, Method::DELETE, &path, None).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&state, id, Method::GET, &path, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let entries: Vec<AuditEntry> = sqlx::query_as(
+        "SELECT user_id, action, entity, data_before, data_after FROM dev_audit_log WHERE entity_id = ? ORDER BY id",
+    ).bind(id).fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .map(|(actor, action, entity, _, _)| (*actor, action.as_str(), entity.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (1, "create", "user"),
+            (1, "update", "user"),
+            (1, "create", "user_role"),
+            (1, "delete", "user_role"),
+            (1, "delete", "user")
+        ]
+    );
+    assert!(
+        entries
+            .iter()
+            .flat_map(|(_, _, _, before, after)| before.iter().chain(after))
+            .all(|value| !value.contains("password"))
+    );
+
+    sqlx::query(
+        "INSERT INTO dev_audit_log (user_id, action, entity, entity_id, occurred_at)
+                 VALUES (3,'update','user',3,UTC_TIMESTAMP())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let response = call(
+        &state,
+        1,
+        Method::GET,
+        "/api/v1/audit-log?entity=user&from=2000-01-01T00:00:00Z&limit=2",
+        None,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let records = body(response).await;
+    let records = records.as_array().unwrap();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["action"], "delete");
+    assert_eq!(records[1]["action"], "update");
+    assert!(records.iter().all(|record| record["user_id"] == 1
+        && record["user_email"] == "manager@amason.test"
+        && record.get("data_after").is_none()));
+    let other_department = call(&state, 1, Method::GET, "/api/v1/audit-log?user=3", None).await;
+    assert_eq!(body(other_department).await, json!([]));
+    // The administrator reads the activity of every department.
+    sqlx::query(
+        "INSERT INTO dev_app_user (id, email, password_hash, name, type, created_at, updated_at)
+         VALUES (99,'admin@amason.test','unused','Admin','admin',UTC_TIMESTAMP(),UTC_TIMESTAMP())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let everyone = call(&state, 99, Method::GET, "/api/v1/audit-log?user=3", None).await;
+    assert_eq!(body(everyone).await.as_array().unwrap().len(), 1);
+    assert_eq!(
+        call(&state, 2, Method::GET, "/api/v1/audit-log", None)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(
+            &state,
+            1,
+            Method::GET,
+            "/api/v1/audit-log?from=2026-12-14",
+            None
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // The export answers the same rule and filters, and is audited itself.
+    let csv = call(
+        &state,
+        1,
+        Method::GET,
+        "/api/v1/audit-log/export?format=csv&entity=user",
+        None,
+    )
+    .await;
+    assert_eq!(csv.status(), StatusCode::OK);
+    assert_eq!(
+        csv.headers()[header::CONTENT_TYPE],
+        "text/csv; charset=utf-8"
+    );
+    let text =
+        String::from_utf8(to_bytes(csv.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
+    assert!(
+        text.starts_with("\u{FEFF}id,occurred_at,user_id,user_email,action,entity,entity_id\r\n")
+    );
+    assert!(text.contains("\"manager@amason.test\""));
+    assert!(!text.contains("other@amason.test"));
+    let pdf = call(
+        &state,
+        99,
+        Method::GET,
+        "/api/v1/audit-log/export?format=pdf",
+        None,
+    )
+    .await;
+    assert_eq!(pdf.status(), StatusCode::OK);
+    assert_eq!(pdf.headers()[header::CONTENT_TYPE], "application/pdf");
+    assert!(
+        to_bytes(pdf.into_body(), 1 << 20)
+            .await
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
+    let exports: Vec<(i32, Option<i64>)> = sqlx::query_as(
+        "SELECT user_id, entity_id FROM dev_audit_log WHERE action = 'download' AND entity = 'audit_log' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(exports, vec![(1, None), (99, None)]);
+    for (caller, query, status) in [
+        (2, "format=csv", StatusCode::FORBIDDEN),
+        (1, "format=xlsx", StatusCode::BAD_REQUEST),
+        (1, "format=csv&limit=5", StatusCode::BAD_REQUEST),
+    ] {
+        let path = format!("/api/v1/audit-log/export?{query}");
+        assert_eq!(
+            call(&state, caller, Method::GET, &path, None)
+                .await
+                .status(),
+            status
+        );
+    }
+
+    sqlx::query("ALTER TABLE dev_audit_log ADD CONSTRAINT reject_audit_updates CHECK (action <> 'rollback')")
+        .execute(&pool).await.unwrap();
+    sqlx::query(
+        "CREATE TRIGGER reject_update_audit BEFORE INSERT ON dev_audit_log FOR EACH ROW
+        SET NEW.action = IF(NEW.action = 'update', 'rollback', NEW.action)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        call(
+            &state,
+            1,
+            Method::PATCH,
+            &path,
+            Some(json!({"name":"Rolled back"}))
+        )
+        .await
+        .status(),
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    let current = body(call(&state, 1, Method::GET, &path, None).await).await;
+    assert_eq!(current["name"], "Edited");
+    assert_eq!(current["active"], false);
+}
+
+async fn call(
+    state: &AppState,
+    caller: i32,
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+) -> axum::response::Response {
+    let token = state.jwt.issue(caller, Purpose::Access).unwrap();
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"));
+    let body = if let Some(body) = body {
+        request = request.header(header::CONTENT_TYPE, "application/json");
+        Body::from(body.to_string())
+    } else {
+        Body::empty()
+    };
+    app(state.clone())
+        .oneshot(request.body(body).unwrap())
+        .await
+        .unwrap()
+}
+
+async fn body(response: axum::response::Response) -> Value {
+    serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap()
+}

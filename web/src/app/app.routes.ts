@@ -1,0 +1,38 @@
+import { Routes } from '@angular/router';
+import { authGuard } from './auth/auth.guards';
+
+export const routes: Routes = [
+  { path: '', pathMatch: 'full', redirectTo: 'app' },
+  {
+    path: 'login',
+    title: 'Log in · amaSón',
+    loadComponent: () => import('./auth/login/login').then((m) => m.Login),
+  },
+  {
+    // Management web (WEB-01): every page needs a logged-in employee.
+    path: 'app',
+    canActivate: [authGuard],
+    loadChildren: () => import('./management/management.routes').then((m) => m.managementRoutes),
+  },
+  {
+    // Driver app (APP-01), the page the installed PWA opens. Any logged-in
+    // employee can open it, but the API only gives a route to drivers.
+    path: 'driver',
+    title: "Today's route · amaSón",
+    canActivate: [authGuard],
+    loadComponent: () => import('./driver/driver-home').then((m) => m.DriverHome),
+  },
+  {
+    // Public map of the pickup points (PUB-02): no account needed.
+    path: 'pickup-points',
+    title: 'Pickup points · amasOn',
+    loadComponent: () =>
+      import('./public/pickup-points/pickup-points-map').then((m) => m.PickupPointsMap),
+  },
+  {
+    // Client preview (WEB-00): public sample pages.
+    path: 'preview',
+    loadChildren: () => import('./preview/preview.routes').then((m) => m.previewRoutes),
+  },
+  { path: '**', redirectTo: 'app' },
+];

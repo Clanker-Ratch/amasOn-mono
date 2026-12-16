@@ -1,0 +1,19 @@
+# Static server for the built Angular app, behind the edge Caddy.
+:8080 {
+	root * /srv
+	encode zstd gzip
+
+	# The service worker and the entry page must always be revalidated, or
+	# browsers keep running an old release after a deploy.
+	@revalidate path /index.html /ngsw.json /ngsw-worker.js
+	header @revalidate Cache-Control "no-cache"
+
+	# The public tracking page is a static folder, not an Angular route.
+	# Without the slash, try_files would hand it to Angular, which sends
+	# unknown routes to the management login.
+	redir /track /track/ 308
+
+	# Client-side routes (/app/tracking...) fall back to index.html.
+	try_files {path} /index.html
+	file_server
+}

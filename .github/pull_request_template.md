@@ -1,6 +1,6 @@
 ## What changes
 
-<!-- 2-4 line summary. The PR title follows Conventional Commits: it becomes the commit on main. -->
+<!-- 2-4 line summary. The PR title follows Conventional Commits: it becomes the commit on dev. -->
 
 Closes #
 
@@ -9,6 +9,12 @@ Closes #
 <!-- Steps for the reviewer to check it. -->
 
 1.
+
+## Time spent
+
+<!-- Required before merging. Worked minutes from picking up the issue until this PR is ready for review. Copy the same number to the "Actual (min)" field of the issue on the board. -->
+
+Time spent: min
 
 ## Author checklist
 

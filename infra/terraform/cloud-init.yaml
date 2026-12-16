@@ -1,0 +1,87 @@
+#cloud-config
+# Runs once, on the first boot of each VM.
+
+# The VM boots without a public IP: Terraform attaches the reserved one a
+# minute or two later. Wait for internet before installing packages (up to
+# 10 minutes; on later boots this returns at once).
+bootcmd:
+  - timeout 600 sh -c 'until curl -fsS -o /dev/null https://download.docker.com; do sleep 5; done' || true
+
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - unattended-upgrades
+  - pipx
+
+ssh_pwauth: false
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/90-amason.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin no
+  # Rendered by Terraform; read by the updater.
+  - path: /etc/amason.env
+    content: |
+      AMASON_ENV=${environment}
+      VAULT_OCID=${vault_ocid}
+      IMAGE_PREFIX=${image_prefix}
+      DUCKDNS_SUBDOMAIN=${duckdns_subdomain}
+  # Bootstrap only: everything else comes from the "deploy" image, so changing
+  # the deploy never needs this VM to be recreated.
+  - path: /usr/local/bin/amason-update
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      set -eu
+      . /etc/amason.env
+      bundle="$IMAGE_PREFIX/deploy:$AMASON_ENV"
+      docker pull -q "$bundle" > /dev/null
+      id=$(docker create "$bundle")
+      trap 'docker rm "$id" > /dev/null' EXIT
+      docker cp "$id:/deploy/." /opt/amason/
+      bash /opt/amason/update.sh
+  - path: /etc/systemd/system/amason-update.service
+    content: |
+      [Unit]
+      Description=Pull and start the latest amasOn release
+      After=docker.service network-online.target
+      Wants=network-online.target
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/amason-update
+  - path: /etc/systemd/system/amason-update.timer
+    content: |
+      [Unit]
+      Description=Check for a new amasOn release every 2 minutes
+      [Timer]
+      OnBootSec=1min
+      OnUnitInactiveSec=2min
+      [Install]
+      WantedBy=timers.target
+
+runcmd:
+  # Docker Engine and the Compose plugin from Docker's own repository
+  # (Ubuntu's docker.io package has no Compose v2).
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - usermod -aG docker ubuntu
+  - systemctl enable --now docker
+  # Oracle's Ubuntu images reject everything but SSH in iptables, on top of
+  # the security list. Open HTTP and HTTPS (TCP and QUIC) and keep it on reboot.
+  - iptables -I INPUT 6 -p tcp -m state --state NEW --dport 80 -j ACCEPT
+  - iptables -I INPUT 6 -p tcp -m state --state NEW --dport 443 -j ACCEPT
+  - iptables -I INPUT 6 -p udp --dport 443 -j ACCEPT
+  - netfilter-persistent save
+  - systemctl restart ssh
+  - install -d -o ubuntu -g ubuntu /opt/amason
+  # OCI CLI, used with the instance principal to read the Vault secrets.
+  - PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install oci-cli
+  - systemctl daemon-reload
+  - systemctl enable --now amason-update.timer

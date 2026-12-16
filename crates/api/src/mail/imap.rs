@@ -1,0 +1,388 @@
+//! The real inbox: the project's Gmail account over IMAP with TLS.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
+
+use async_imap::Session;
+use futures_util::TryStreamExt;
+use mail_parser::{Address, MessageParser};
+use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
+use tokio::net::TcpStream;
+use tokio_rustls::{TlsConnector, client::TlsStream};
+
+use super::inbound::{ImapConfig, InboundMail, Inbox, InboxError, InboxFuture, MAX_FAILURES};
+use domain::mail::{MAX_BODY_CHARS, MAX_SUBJECT_CHARS};
+
+/// Messages read per pass, so a flooded account cannot stall the API.
+const BATCH: usize = 20;
+
+pub struct ImapInbox {
+    config: ImapConfig,
+    /// UIDs left unread on purpose, or that could not be parsed. Kept in
+    /// memory: after a restart they are looked at once more and set aside again.
+    aside: Mutex<HashSet<u32>>,
+    /// Failed deliveries per UID, until it reaches [`MAX_FAILURES`].
+    failures: Mutex<HashMap<u32, u8>>,
+}
+
+impl ImapInbox {
+    pub fn new(config: ImapConfig) -> Self {
+        Self {
+            config,
+            aside: Mutex::default(),
+            failures: Mutex::default(),
+        }
+    }
+
+    fn aside(&self) -> std::sync::MutexGuard<'_, HashSet<u32>> {
+        self.aside
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// One connection per pass: it happens once a minute, and a session left
+    /// open would have to survive Gmail's idle timeouts.
+    async fn open(&self) -> Result<Session<TlsStream<TcpStream>>, InboxError> {
+        let fail =
+            |what: &str, error: &dyn std::fmt::Display| InboxError(format!("{what}: {error}"));
+        let mut roots = RootCertStore::empty();
+        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+        let tls = ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let name = ServerName::try_from(self.config.host.clone())
+            .map_err(|error| fail("invalid IMAP host", &error))?;
+        let tcp = TcpStream::connect((self.config.host.as_str(), self.config.port))
+            .await
+            .map_err(|error| fail("IMAP connection", &error))?;
+        let stream = TlsConnector::from(std::sync::Arc::new(tls))
+            .connect(name, tcp)
+            .await
+            .map_err(|error| fail("IMAP TLS", &error))?;
+        let client = async_imap::Client::new(stream);
+        client
+            .login(&self.config.username, &self.config.password)
+            .await
+            .map_err(|(error, _)| fail("IMAP login", &error))
+    }
+}
+
+impl Inbox for ImapInbox {
+    fn fetch_unread(&self) -> InboxFuture<'_, Vec<InboundMail>> {
+        Box::pin(async move {
+            let fail = |error: async_imap::error::Error| InboxError(format!("IMAP: {error}"));
+            let mut session = self.open().await?;
+            session.select("INBOX").await.map_err(fail)?;
+            let mut uids: Vec<u32> = session
+                .uid_search("UNSEEN")
+                .await
+                .map_err(fail)?
+                .into_iter()
+                .collect();
+            {
+                let aside = self.aside();
+                uids.retain(|uid| !aside.contains(uid));
+            }
+            uids.sort_unstable();
+            uids.truncate(BATCH);
+            let mut found = Vec::new();
+            if !uids.is_empty() {
+                let set = uids
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                // BODY.PEEK leaves the message unread until it is delivered.
+                let fetches: Vec<_> = session
+                    .uid_fetch(set, "BODY.PEEK[]")
+                    .await
+                    .map_err(fail)?
+                    .try_collect()
+                    .await
+                    .map_err(fail)?;
+                for fetch in &fetches {
+                    match fetch
+                        .uid
+                        .zip(fetch.body())
+                        .and_then(|(uid, raw)| parse(uid, raw))
+                    {
+                        Some(mail) => found.push(mail),
+                        // Unreadable: skip it from now on, so it cannot stall the batch.
+                        None => {
+                            if let Some(uid) = fetch.uid {
+                                self.aside().insert(uid);
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = session.logout().await;
+            Ok(found)
+        })
+    }
+
+    fn set_aside(&self, ids: Vec<u32>) {
+        self.aside().extend(ids);
+    }
+
+    fn note_failure(&self, id: u32) {
+        let mut failures = self
+            .failures
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let count = failures.entry(id).or_default();
+        *count += 1;
+        if *count >= MAX_FAILURES {
+            failures.remove(&id);
+            drop(failures);
+            self.aside().insert(id);
+        }
+    }
+
+    fn mark_read(&self, ids: Vec<u32>) -> InboxFuture<'_, ()> {
+        Box::pin(async move {
+            let fail = |error: async_imap::error::Error| InboxError(format!("IMAP: {error}"));
+            let mut session = self.open().await?;
+            session.select("INBOX").await.map_err(fail)?;
+            let set = ids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+            let _updates: Vec<_> = session
+                .uid_store(set, "+FLAGS (\\Seen)")
+                .await
+                .map_err(fail)?
+                .try_collect()
+                .await
+                .map_err(fail)?;
+            let _ = session.logout().await;
+            Ok(())
+        })
+    }
+}
+
+/// Turns the raw message into what the mail service needs. A message that
+/// cannot be parsed or has no sender is skipped and stays unread.
+fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
+    let message = MessageParser::default().parse(raw)?;
+    let from = addresses(message.from()).into_iter().next()?;
+    let mut recipients = addresses(message.to());
+    recipients.extend(addresses(message.cc()));
+    // Gmail keeps the address the message was really sent to here, also when
+    // it arrived through a list or a bcc.
+    for header in message.header_values("Delivered-To") {
+        if let Some(text) = header.as_text() {
+            recipients.push(text.trim().to_lowercase());
+        }
+    }
+    let subject = message.subject().unwrap_or("").trim();
+    let subject = if subject.is_empty() {
+        "(no subject)"
+    } else {
+        subject
+    };
+    let body = message.body_text(0).unwrap_or_default();
+    // Gmail adds its verdict on top of the headers; any lower one may be the
+    // sender's own and is not trusted.
+    let verdict = message
+        .header_values("Authentication-Results")
+        .next()
+        .and_then(|value| value.as_text());
+    let authenticated = verdict.is_some_and(|verdict| vouches_for(verdict, &from));
+    let checks = verdict.map_or_else(|| "no verdict".to_owned(), checks_of);
+    Some(InboundMail {
+        id: uid,
+        from,
+        recipients,
+        subject: subject.chars().take(MAX_SUBJECT_CHARS).collect(),
+        body: if body.trim().is_empty() {
+            "(empty message)".to_owned()
+        } else {
+            body.chars().take(MAX_BODY_CHARS).collect()
+        },
+        authenticated,
+        checks,
+    })
+}
+
+/// The server that adds the verdict for the project's Gmail account.
+const GMAIL_VERIFIER: &str = "mx.google.com";
+
+/// Whether an `Authentication-Results` header written by Gmail (RFC 8601)
+/// proves that `from` really sent the message: DMARC passed for its domain,
+/// or DKIM or SPF passed for that same domain.
+fn vouches_for(verdict: &str, from: &str) -> bool {
+    let Some((_, domain)) = from.rsplit_once('@') else {
+        return false;
+    };
+    let domain = domain.to_lowercase();
+    let text = without_comments(verdict);
+    let mut parts = text.split(';');
+    let verifier = parts.next().unwrap_or("").trim().to_lowercase();
+    if verifier.split_whitespace().next() != Some(GMAIL_VERIFIER) {
+        return false;
+    }
+    let domain_of = |value: &str| {
+        value
+            .rsplit_once('@')
+            .map_or(value, |(_, domain)| domain)
+            .to_lowercase()
+    };
+    parts.any(|result| {
+        let mut tokens = result.split_whitespace();
+        let Some((method, outcome)) = tokens.next().and_then(|first| first.split_once('=')) else {
+            return false;
+        };
+        if !outcome.eq_ignore_ascii_case("pass") {
+            return false;
+        }
+        let properties: HashMap<String, String> = tokens
+            .filter_map(|token| token.split_once('='))
+            .map(|(key, value)| (key.to_lowercase(), value.to_owned()))
+            .collect();
+        let names = |keys: &[&str]| {
+            keys.iter()
+                .filter_map(|key| properties.get(*key))
+                .any(|value| domain_of(value) == domain)
+        };
+        match method.to_lowercase().as_str() {
+            "dmarc" => names(&["header.from"]),
+            "dkim" => names(&["header.d", "header.i"]),
+            "spf" => names(&["smtp.mailfrom"]),
+            _ => false,
+        }
+    })
+}
+
+/// The verdict without its comments: `(p=NONE sp=NONE)` or the sender's
+/// address in the SPF comment carry nothing we check.
+fn without_comments(verdict: &str) -> String {
+    let mut text = String::with_capacity(verdict.len());
+    let mut depth = 0usize;
+    for c in verdict.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => text.push(c),
+            _ => {}
+        }
+    }
+    text
+}
+
+/// Longest summary of the checks kept for the log: the header may come from
+/// the sender when Gmail's verdict is missing.
+const MAX_CHECKS_CHARS: usize = 200;
+
+/// Who wrote the verdict and each method with its result, such as
+/// `mx.google.com: dkim=pass spf=softfail dmarc=fail`. For the log, so it
+/// says which check failed; it never holds an address.
+fn checks_of(verdict: &str) -> String {
+    let text = without_comments(verdict);
+    let mut parts = text.split(';');
+    let verifier = parts
+        .next()
+        .and_then(|first| first.split_whitespace().next())
+        .unwrap_or("unknown")
+        .to_lowercase();
+    let results: Vec<String> = parts
+        .filter_map(|result| result.split_whitespace().next())
+        .filter(|method| method.contains('='))
+        .map(str::to_lowercase)
+        .collect();
+    let summary = if results.is_empty() {
+        format!("{verifier}: no results")
+    } else {
+        format!("{verifier}: {}", results.join(" "))
+    };
+    summary.chars().take(MAX_CHECKS_CHARS).collect()
+}
+
+fn addresses(address: Option<&Address<'_>>) -> Vec<String> {
+    address
+        .map(|address| {
+            address
+                .iter()
+                .filter_map(|entry| entry.address())
+                .map(|address| address.trim().to_lowercase())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_sender_recipients_and_text() {
+        let raw = b"From: Partner <Partner@Example.com>\r\nTo: amason.project+sales@gmail.com\r\nDelivered-To: amason.project+sales@gmail.com\r\nSubject: Re: Offer\r\n\r\nThanks!\r\n";
+        let mail = parse(7, raw).unwrap();
+        assert_eq!(mail.id, 7);
+        assert_eq!(mail.from, "partner@example.com");
+        assert!(
+            mail.recipients
+                .contains(&"amason.project+sales@gmail.com".to_owned())
+        );
+        assert_eq!(mail.subject, "Re: Offer");
+        assert_eq!(mail.body.trim(), "Thanks!");
+    }
+
+    const VERIFIED: &str = "Authentication-Results: mx.google.com;\r\n       dkim=pass header.i=@example.com header.s=s1;\r\n       spf=pass (google.com: domain of partner@example.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=partner@example.com;\r\n       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=example.com\r\n";
+
+    fn with_headers(headers: &str) -> Vec<u8> {
+        format!("{headers}From: partner@example.com\r\nTo: amason.project+sales@gmail.com\r\nSubject: Hi\r\n\r\nBody\r\n").into_bytes()
+    }
+
+    #[test]
+    fn trusts_the_sender_when_gmail_verified_it() {
+        assert!(parse(1, &with_headers(VERIFIED)).unwrap().authenticated);
+    }
+
+    #[test]
+    fn does_not_trust_a_forged_or_unverified_sender() {
+        // No verdict at all, as in a message from a server that does not add one.
+        assert!(!parse(1, &with_headers("")).unwrap().authenticated);
+        // Gmail's verdict says the checks failed.
+        let failed = "Authentication-Results: mx.google.com; spf=softfail smtp.mailfrom=partner@example.com; dmarc=fail header.from=example.com\r\n";
+        assert!(!parse(1, &with_headers(failed)).unwrap().authenticated);
+        // The checks passed, but for another domain than the one in From.
+        let other = "Authentication-Results: mx.google.com; dkim=pass header.i=@attacker.test; spf=pass smtp.mailfrom=x@attacker.test\r\n";
+        assert!(!parse(1, &with_headers(other)).unwrap().authenticated);
+        // A verdict written by someone else than Gmail, even on top.
+        let fake = "Authentication-Results: evil.test; dmarc=pass header.from=example.com\r\n";
+        assert!(!parse(1, &with_headers(fake)).unwrap().authenticated);
+    }
+
+    #[test]
+    fn only_gmails_own_verdict_counts() {
+        // A sender's own header below Gmail's does not override a failure.
+        let headers = format!(
+            "Authentication-Results: mx.google.com; dmarc=fail header.from=example.com\r\n{}",
+            VERIFIED
+        );
+        assert!(!parse(1, &with_headers(&headers)).unwrap().authenticated);
+    }
+
+    #[test]
+    fn summarises_which_checks_failed_without_addresses() {
+        let failed = "Authentication-Results: mx.google.com;\r\n       dkim=pass header.i=@example-com.gappssmtp.com;\r\n       spf=softfail (google.com: domain of partner@example.com does not designate 1.2.3.4) smtp.mailfrom=partner@example.com;\r\n       dmarc=fail (p=NONE) header.from=example.com\r\n";
+        let mail = parse(1, &with_headers(failed)).unwrap();
+        assert!(!mail.authenticated);
+        assert_eq!(
+            mail.checks,
+            "mx.google.com: dkim=pass spf=softfail dmarc=fail"
+        );
+        assert!(!mail.checks.contains('@'));
+        assert_eq!(parse(1, &with_headers("")).unwrap().checks, "no verdict");
+        // A sender-written header cannot flood the log.
+        let long = format!(
+            "Authentication-Results: evil.test; {}\r\n",
+            "x=y; ".repeat(500)
+        );
+        let checks = parse(1, &with_headers(&long)).unwrap().checks;
+        assert_eq!(checks.chars().count(), MAX_CHECKS_CHARS);
+    }
+
+    #[test]
+    fn skips_a_message_without_sender() {
+        assert!(parse(1, b"Subject: x\r\n\r\nbody").is_none());
+    }
+}

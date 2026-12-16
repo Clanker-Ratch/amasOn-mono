@@ -1,0 +1,258 @@
+# Development
+
+How to build, run and test amasOn on your computer. How it is deployed is in [deployment.md](deployment.md).
+
+## Start the demo on Windows
+
+From the repository root:
+
+```text
+./scripts/start-demo.ps1
+```
+
+It installs what is missing (Node.js and Rust with winget, the web packages
+with `npm ci` when the lockfile changed, Mailpit with Docker when Docker is
+running) and opens one window per part: the web on http://localhost:4200
+always, and the API and the fleet simulator when `.env` exists and
+`SIMULATOR_TOKEN` is set in the shell. Rust on Windows also needs the
+"Desktop development with C++" workload of Visual Studio Build Tools. Use
+`-WebOnly` to start only the web, which is enough for the screens that use
+sample data. Close a window to stop that part.
+
+## Rust workspace
+
+Install a stable Rust toolchain with Cargo that supports Rust 2024. From the
+repository root:
+
+```text
+cargo build --workspace
+cargo test --workspace
+```
+
+### Integration tests
+
+The tests that need a database are marked `#[ignore]`. CI runs them against a
+disposable MariaDB container. To run them locally, start an empty database
+(never the shared server), point the matching variable at it and run the test
+with `-- --ignored`:
+
+| Test | Variable | Database name |
+|---|---|---|
+| `credentials` (login, refresh, internal mail, simulator grant) | `AUTH_TEST_DATABASE_URL` | `amason_auth_test` |
+| `tracking` (socket authentication and permissions) | `AUTH_TEST_DATABASE_URL` | `amason_auth_test` |
+| `permissions` | `PERMISSIONS_TEST_DATABASE_URL` | `amason_permissions_test` |
+| `user_management` | `USERS_TEST_DATABASE_URL` | `amason_users_test` |
+| `master_data` | `MASTER_TEST_DATABASE_URL` | `amason_master_test` |
+| `shipments` | `SHIPMENTS_TEST_DATABASE_URL` | `amason_shipments_test` |
+| `documents` | `DOCUMENTS_TEST_DATABASE_URL` | `amason_documents_test` |
+
+For example, in PowerShell:
+
+```text
+docker run -d --rm --name amason-test-db -p 127.0.0.1:3306:3306 -e MARIADB_DATABASE=amason_auth_test -e MARIADB_USER=amason -e MARIADB_PASSWORD=amason -e MARIADB_RANDOM_ROOT_PASSWORD=1 mariadb:11.8
+$env:AUTH_TEST_DATABASE_URL = "mysql://amason:amason@127.0.0.1:3306/amason_auth_test"
+cargo test -p api --test credentials -- --ignored
+```
+
+## Run the API
+
+Copy `.env.example` to `.env` and fill in `DATABASE_URL` with the host, port,
+database name and credentials provided by the database team. Use the
+`mysql://` scheme, since SQLx uses its MySQL driver for MariaDB. Set
+`JWT_SECRET` to a cryptographically random secret of at least 32 bytes in the
+same file. Environment variables supplied by the shell take precedence.
+
+Set `DB_TABLE_PREFIX=dev_` as well. It goes before every table name, because
+`dev` and `prod` share one database
+([ADR 0007](adr/0007-environments-mail-and-documents.md)). It is empty only in
+`prod`, and the API does not start if it is missing. In the code, queries write
+`{prefix}app_user` and go through `sql` in `crates/api/src/tables.rs`.
+
+```text
+cargo run -p api
+```
+
+The API connects to MariaDB before opening its HTTP listener, and listens on
+`127.0.0.1:3000` (change it with `API_BIND_ADDR`). It serves the REST API
+under `/api/v1` (login, internal mail, master data, shipments, the driver's
+route, users, audit and documents) and the real-time tracking WebSockets:
+
+- `/ws/positions`: the driver app and the simulator send positions.
+- `/ws/tracking`: the logistics panel receives them as they arrive.
+
+Both expect `{"token": "..."}` as the first message
+([ADR 0003](adr/0003-position-websocket-protocol.md)). Staff use their access
+JWT and need the `tracking.positions.send` permission on `/ws/positions` or
+`tracking.view` on `/ws/tracking`. The simulator JWT is accepted only on
+`/ws/positions`.
+
+### Employee login
+
+Send `email` and `password` as JSON to `POST /api/v1/auth/login`. The
+response contains `access_token` (15 minutes) and `expires_in` in seconds. By
+default the refresh token (8 hours) only comes in an HttpOnly, Secure cookie,
+which is what the web and the driver PWA use; use HTTPS for that flow. Scripts
+and other clients that are not a browser send `"client": "mobile"` to receive
+`refresh_token` in the body instead.
+
+To obtain another access token, send the refresh cookie or
+`{"refresh_token":"..."}` to `POST /api/v1/auth/refresh`. After five failed
+password attempts the account is locked for 15 minutes.
+
+With the access token as `Authorization: Bearer <token>`:
+
+- `GET /api/v1/auth/me` returns the user and the permission codes their roles grant.
+- `POST /api/v1/auth/password` with `current_password` and `new_password`
+  (at least 10 characters) changes the user's own password.
+
+`POST /api/v1/auth/logout` deletes the refresh cookie.
+
+### Document storage
+
+Set `DOCUMENT_STORAGE_DIR` to a persistent directory writable only by the API
+process. The local default is `var/documents`. Keep it outside any web
+server's published paths. Uploads are limited to 10 MiB per file. Set `DOCUMENT_STORAGE_BACKEND=ftp` to use the document FTP server. Explicit FTPS
+verifies the server certificate. Use `DOCUMENT_FTP_TLS_NAME` if the hostname
+on the certificate differs from the internal address, and `DOCUMENT_FTP_CA_FILE`
+for a private CA's PEM bundle. See [ADR 0008](adr/0008-document-storage-over-ftps.md).
+
+Set `DOCUMENTS_TEST_FTP=1` to run the document integration test against a
+dedicated FTPS test server and an empty disposable MariaDB database.
+
+## Local mail capture
+
+Run `docker compose up -d --wait` to start Mailpit. Its SMTP port is `1025`
+and the inbox is at <http://127.0.0.1:8025>. Override the host ports with
+`MAILPIT_SMTP_PORT` and `MAILPIT_UI_PORT` if needed. Run
+`docker compose down` to stop it.
+
+The API sends mail to collaborators through the `MAIL_SMTP_*` and
+`MAIL_ACCOUNT_ADDRESS` variables of `.env.example`, which point to Mailpit by
+default. Replies are addressed to `<account>+<mailbox>@<domain>` so that they
+can be routed to that mailbox when they come back. Without `MAIL_SMTP_HOST`,
+sending to a collaborator answers 503.
+
+Incoming external mail needs a real Gmail account: set the `MAIL_IMAP_*`
+variables of `.env.example` to read it. Without `MAIL_IMAP_HOST` the reader is
+off. The reader marks the messages it delivers as read in Gmail, and also the
+ones that cannot reach any mailbox, such as Google notices. Mail from anyone
+is delivered, with or without an account. It is attributed to a registered
+user's account only when Gmail authenticated its sender (DMARC, or SPF or DKIM
+for the domain in `From`); otherwise it is stored with no sender account,
+still showing the address in `From`, and the API log names the checks Gmail
+reported.
+
+Messages are still kept in memory, like the rest of the mail, until the mail
+module uses the `message` tables. Restarting the API loses them, and incoming
+mail is not fetched again because Gmail already has it marked read.
+
+## Fleet simulator
+
+The simulator drives 10 vans on fixed routes in Málaga and sends one position
+per van every 5 seconds, in the format of
+[ADR 0003](adr/0003-position-websocket-protocol.md).
+
+```text
+# Print the positions as JSON lines, without the API
+cargo run -p simulator -- --stdout
+
+# Send them to the API WebSocket, 10 times faster than real time
+cargo run -p simulator -- --url ws://localhost:3000/ws/positions --speed 10
+```
+
+`SIMULATOR_WS_URL` overrides the default URL, and the token is read from
+`SIMULATOR_TOKEN` in the simulator's environment. If the API is unreachable,
+the simulator retries on the next tick.
+
+The simulator needs a service account: an active `app_user` of type `service`.
+The database team must create it, grant its role only
+`tracking.positions.send` in `permission` and `role_permission`, and assign
+the role in `user_role` (in `dev`, the tables carry the prefix of
+[ADR 0007](adr/0007-environments-mail-and-documents.md)). The account does
+not use employee password login.
+
+The API operator then issues a 30-day simulator JWT with
+`cargo run -p api -- --issue-simulator-token USER_ID` and stores the output in
+`SIMULATOR_TOKEN`. Only the API process needs `JWT_SECRET`. Disabling the
+account blocks new connections and later messages on open ones.
+
+## Web application
+
+One Angular application in `web/` serves the management web (`/app`), the
+public web and the driver PWA (`/driver`).
+
+### Requirements
+
+- Node.js `^22.22.3`, `^24.15.0` or `>=26.0.0` (required by Angular 22)
+- npm
+
+### Start
+
+From `web/`:
+
+```text
+npm ci
+npm start
+```
+
+Open http://localhost:4200. The dev server forwards `/api` and `/ws` to the
+API on `localhost:3000` (`proxy.conf.json`), so [run the API](#run-the-api)
+first and log in with an employee of the development database. The menu shows
+the sections the user's permissions allow (see the permission catalogue in the
+[specification](specification.md#permission-catalogue)). Login, internal mail
+and documents use the API; shipments still use sample
+data kept in the browser tab until their screens are connected. The access
+token is kept only in memory: after a reload the web gets a new one with the
+refresh cookie. The preview pages are `/preview/send`, `/preview/track` and
+`/preview/driver`; sample tracking codes go from `AMS-100001` to
+`AMS-100004`.
+
+### Live map
+
+The map opens `/ws/tracking` with the logged-in user's access token, so the
+user needs the `tracking.view` permission. To see vans moving, start the
+simulator against the same API as described in [Run the API](#run-the-api).
+
+### Driver app
+
+The service worker that makes the web installable only runs in a production
+build, never with `npm start`. Browsers only allow it over HTTPS or on
+`localhost`. Build and serve the output locally:
+
+```text
+npm run build
+npx http-server dist/amason-web/browser -p 8080 -c-1 --proxy http://localhost:8080?
+```
+
+Open http://localhost:8080/driver and install the app from the browser menu.
+In the browser's developer tools, **Application** shows the manifest and the
+service worker. The `--proxy` option sends every page to `index.html`, as the
+server does. This static server does not forward `/api` to the API, so the
+login only works in `npm start` or in the deployed `dev` environment
+(`https://amason-dev.duckdns.org/driver`).
+
+The service worker caches the whole web, the management pages too. After a
+new version is deployed, the next page load downloads it and the one after
+that uses it.
+
+The public tracking page (`web/public/track/`, PUB-01) is plain HTML outside
+Angular. `navigationUrls` in `web/ngsw-config.json` leaves `/track` out, so
+the service worker never answers it with the Angular app, and
+`web/Caddyfile` sends `/track` to `/track/`. In the build served above, open
+http://localhost:8080/track/ with the trailing slash.
+
+### Add a section to the management web
+
+Add one entry to `SECTIONS` in `web/src/app/management/sections.ts` with its
+path, menu label, required permission and page component. The menu and the
+route come from that entry, so removing it removes the section.
+
+### Test and build
+
+```text
+npm test -- --watch=false
+npm run build
+```
+
+The tests run with Vitest through the Angular CLI. The build output goes to
+`web/dist/amason-web/`.

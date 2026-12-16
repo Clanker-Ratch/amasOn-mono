@@ -1,0 +1,640 @@
+//! Internal mail API (COM-01), driven through the router as a client would.
+
+use api::jwt::Purpose;
+use api::mail::{Delivery, InboundMail, IncomingMail, MailSink, RecordingTransport};
+use api::{AppState, app};
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use tower::ServiceExt;
+
+const SALES: &str = "sales@amason.com";
+const LOGISTICS: &str = "logistics@amason.com";
+const ACCOUNTING: &str = "accounting@amason.com";
+const PURCHASING: &str = "purchasing@amason.com";
+const SUPPORT: &str = "support@amason.com";
+
+struct MailFixture {
+    router: Router,
+    tokens: HashMap<&'static str, String>,
+}
+
+impl MailFixture {
+    fn fresh(&self, state: &AppState) -> Self {
+        Self {
+            router: app(AppState::new(state.jwt.clone(), state.database.clone())),
+            tokens: self.tokens.clone(),
+        }
+    }
+}
+
+pub(super) async fn check(state: &AppState, password_hash: &str) {
+    for (id, email) in [(10, SALES), (11, LOGISTICS), (12, ACCOUNTING)] {
+        sqlx::query(
+            "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at)
+                     VALUES (?, ?, ?, 'employee', 1, UTC_TIMESTAMP())",
+        )
+        .bind(id)
+        .bind(email)
+        .bind(password_hash)
+        .execute(&state.database)
+        .await
+        .unwrap();
+    }
+
+    let router = app(state.clone());
+    let mut tokens = HashMap::new();
+    for email in [SALES, LOGISTICS, ACCOUNTING] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"email": email, "password": "correct password"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        tokens.insert(email, body["access_token"].as_str().unwrap().to_owned());
+    }
+    let fixture = MailFixture { router, tokens };
+    sends_a_message_to_several_colleagues(fixture.fresh(state)).await;
+    inbox_and_sent_folders_hold_the_right_messages(fixture.fresh(state)).await;
+    folders_list_the_newest_message_first(fixture.fresh(state)).await;
+    a_recipient_marks_a_message_as_read_and_unread(fixture.fresh(state)).await;
+    opening_a_message_does_not_mark_it_read(fixture.fresh(state)).await;
+    an_employee_never_sees_other_peoples_messages(fixture.fresh(state)).await;
+    only_a_recipient_can_mark_a_message_read(fixture.fresh(state)).await;
+    rejects_callers_who_are_not_known_employees(fixture.fresh(state)).await;
+    rejects_invalid_messages_with_the_common_error_format(fixture.fresh(state)).await;
+    checks_token_purpose_and_keeps_mail_with_its_account(state, fixture.fresh(state)).await;
+    external_mail_goes_only_to_active_collaborators(state, &fixture).await;
+    incoming_mail_reaches_the_mailbox_in_its_plus_part(state, &fixture).await;
+}
+
+const PARTNER: &str = "partner@example.com";
+const FORMER_PARTNER: &str = "former@example.com";
+
+/// COM-03: collaborators receive the message over SMTP, anyone else is a 409.
+async fn external_mail_goes_only_to_active_collaborators(state: &AppState, base: &MailFixture) {
+    for (id, email, active) in [(13, PARTNER, 1), (14, FORMER_PARTNER, 0)] {
+        sqlx::query(
+            "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at)
+                     VALUES (?, ?, 'unused', 'collaborator', ?, UTC_TIMESTAMP())",
+        )
+        .bind(id)
+        .bind(email)
+        .bind(active)
+        .execute(&state.database)
+        .await
+        .unwrap();
+    }
+    let transport = Arc::new(RecordingTransport::default());
+    let router = MailFixture {
+        router: app(AppState::new(state.jwt.clone(), state.database.clone())
+            .with_mail_transport(transport.clone())),
+        tokens: base.tokens.clone(),
+    };
+    let post = |to: Value| {
+        call(
+            &router,
+            Method::POST,
+            "/api/v1/messages",
+            Some(SALES),
+            Some(json!({ "to": to, "subject": "Offer", "body": "Hello" })),
+        )
+    };
+
+    let (status, _) = post(json!([PARTNER, LOGISTICS])).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 1);
+    // Colleagues never leave the system: only the collaborator is an SMTP recipient.
+    assert_eq!(sent[0].to, [PARTNER]);
+    assert_eq!(sent[0].sender, SALES);
+
+    let (_, sent_folder) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages?folder=sent",
+        Some(SALES),
+        None,
+    )
+    .await;
+    assert_eq!(sent_folder.as_array().unwrap().len(), 1);
+
+    for rejected in [FORMER_PARTNER, "stranger@example.com"] {
+        let (status, error) = post(json!([rejected])).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{rejected}");
+        assert_eq!(error["code"], "RECIPIENT_NOT_COLLABORATOR");
+    }
+    assert_eq!(transport.sent().len(), 1);
+
+    // Without SMTP settings the API refuses instead of pretending to send.
+    let (status, error) = call(
+        &base.fresh(state),
+        Method::POST,
+        "/api/v1/messages",
+        Some(SALES),
+        Some(json!({ "to": [PARTNER], "subject": "Offer", "body": "Hello" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(error["code"], "EXTERNAL_MAIL_UNAVAILABLE");
+
+    // A failed delivery leaves nothing in the sent folder.
+    let failing = MailFixture {
+        router: app(AppState::new(state.jwt.clone(), state.database.clone())
+            .with_mail_transport(Arc::new(RecordingTransport::failing()))),
+        tokens: base.tokens.clone(),
+    };
+    let (status, error) = call(
+        &failing,
+        Method::POST,
+        "/api/v1/messages",
+        Some(SALES),
+        Some(json!({ "to": [PARTNER], "subject": "Offer", "body": "Hello" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(error["code"], "EXTERNAL_MAIL_FAILED");
+    let (_, sent_folder) = call(
+        &failing,
+        Method::GET,
+        "/api/v1/messages?folder=sent",
+        Some(SALES),
+        None,
+    )
+    .await;
+    assert!(sent_folder.as_array().unwrap().is_empty());
+}
+
+async fn call(
+    router: &MailFixture,
+    method: Method,
+    uri: &str,
+    user: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder().method(method).uri(uri);
+    if let Some(user) = user {
+        let token = router
+            .tokens
+            .get(user)
+            .map_or("invalid-token", String::as_str);
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    let request = match body {
+        Some(body) => request
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string())),
+        None => request.body(Body::empty()),
+    }
+    .unwrap();
+
+    let response = router.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let json = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    (status, json)
+}
+
+async fn send(router: &MailFixture, from: &str, to: &[&str], subject: &str) -> Value {
+    let (status, message) = call(
+        router,
+        Method::POST,
+        "/api/v1/messages",
+        Some(from),
+        Some(json!({ "to": to, "subject": subject, "body": "Hello" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{message}");
+    message
+}
+
+async fn sends_a_message_to_several_colleagues(router: MailFixture) {
+    let message = send(&router, SALES, &[LOGISTICS, ACCOUNTING], "Stock check").await;
+
+    assert_eq!(message["from"], SALES);
+    assert_eq!(message["to"], json!([LOGISTICS, ACCOUNTING]));
+    assert_eq!(message["subject"], "Stock check");
+    assert_eq!(message["body"], "Hello");
+    // The sender is not a recipient, so there is no read flag.
+    assert!(message.get("read").is_none());
+    let sent_at = message["sent_at"].as_str().unwrap();
+    assert!(
+        sent_at.ends_with("+01:00") || sent_at.ends_with("+02:00"),
+        "{sent_at}"
+    );
+
+    for recipient in [LOGISTICS, ACCOUNTING] {
+        let (status, inbox) = call(
+            &router,
+            Method::GET,
+            "/api/v1/messages",
+            Some(recipient),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(inbox.as_array().unwrap().len(), 1);
+        assert_eq!(inbox[0]["read"], false);
+        // Lists leave the body out.
+        assert!(inbox[0].get("body").is_none());
+    }
+}
+
+async fn inbox_and_sent_folders_hold_the_right_messages(router: MailFixture) {
+    let first = send(&router, SALES, &[LOGISTICS], "First").await;
+    let reply = send(&router, LOGISTICS, &[SALES], "Reply").await;
+
+    let (_, inbox) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages?folder=inbox",
+        Some(SALES),
+        None,
+    )
+    .await;
+    let (_, sent) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages?folder=sent",
+        Some(SALES),
+        None,
+    )
+    .await;
+
+    assert_eq!(inbox.as_array().unwrap().len(), 1);
+    assert_eq!(inbox[0]["id"], reply["id"]);
+    assert_eq!(sent.as_array().unwrap().len(), 1);
+    assert_eq!(sent[0]["id"], first["id"]);
+}
+
+async fn folders_list_the_newest_message_first(router: MailFixture) {
+    send(&router, SALES, &[LOGISTICS], "Older").await;
+    send(&router, SALES, &[LOGISTICS], "Newer").await;
+
+    let (_, inbox) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages",
+        Some(LOGISTICS),
+        None,
+    )
+    .await;
+
+    assert_eq!(inbox[0]["subject"], "Newer");
+    assert_eq!(inbox[1]["subject"], "Older");
+}
+
+async fn a_recipient_marks_a_message_as_read_and_unread(router: MailFixture) {
+    let message = send(&router, SALES, &[LOGISTICS, ACCOUNTING], "Read me").await;
+    let uri = format!("/api/v1/messages/{}", message["id"]);
+
+    let (status, updated) = call(
+        &router,
+        Method::PATCH,
+        &uri,
+        Some(LOGISTICS),
+        Some(json!({ "read": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["read"], true);
+
+    // Read state belongs to each recipient.
+    let (_, other) = call(&router, Method::GET, &uri, Some(ACCOUNTING), None).await;
+    assert_eq!(other["read"], false);
+
+    let (_, unread) = call(
+        &router,
+        Method::PATCH,
+        &uri,
+        Some(LOGISTICS),
+        Some(json!({ "read": false })),
+    )
+    .await;
+    assert_eq!(unread["read"], false);
+}
+
+async fn opening_a_message_does_not_mark_it_read(router: MailFixture) {
+    let message = send(&router, SALES, &[LOGISTICS], "Open me").await;
+    let uri = format!("/api/v1/messages/{}", message["id"]);
+
+    let (status, opened) = call(&router, Method::GET, &uri, Some(LOGISTICS), None).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(opened["body"], "Hello");
+    assert_eq!(opened["read"], false);
+}
+
+async fn an_employee_never_sees_other_peoples_messages(router: MailFixture) {
+    let message = send(&router, SALES, &[LOGISTICS], "Private").await;
+    let uri = format!("/api/v1/messages/{}", message["id"]);
+
+    let (_, inbox) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages",
+        Some(ACCOUNTING),
+        None,
+    )
+    .await;
+    let (_, sent) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages?folder=sent",
+        Some(ACCOUNTING),
+        None,
+    )
+    .await;
+    let (get_status, get_body) = call(&router, Method::GET, &uri, Some(ACCOUNTING), None).await;
+    let (patch_status, _) = call(
+        &router,
+        Method::PATCH,
+        &uri,
+        Some(ACCOUNTING),
+        Some(json!({ "read": true })),
+    )
+    .await;
+    let (missing_status, missing_body) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages/999",
+        Some(ACCOUNTING),
+        None,
+    )
+    .await;
+
+    assert_eq!(inbox, json!([]));
+    assert_eq!(sent, json!([]));
+    assert_eq!(get_status, StatusCode::NOT_FOUND);
+    assert_eq!(patch_status, StatusCode::NOT_FOUND);
+    // Same answer as a message that does not exist, so ids cannot be probed.
+    assert_eq!(missing_status, StatusCode::NOT_FOUND);
+    assert_eq!(get_body, missing_body);
+}
+
+async fn only_a_recipient_can_mark_a_message_read(router: MailFixture) {
+    let message = send(&router, SALES, &[LOGISTICS], "Mine to read").await;
+    let uri = format!("/api/v1/messages/{}", message["id"]);
+
+    let (status, error) = call(
+        &router,
+        Method::PATCH,
+        &uri,
+        Some(SALES),
+        Some(json!({ "read": true })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "NOT_A_RECIPIENT");
+}
+
+async fn rejects_callers_who_are_not_known_employees(router: MailFixture) {
+    let (missing, error) = call(&router, Method::GET, "/api/v1/messages", None, None).await;
+    let (unknown, _) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages",
+        Some("someone@example.com"),
+        None,
+    )
+    .await;
+
+    assert_eq!(missing, StatusCode::UNAUTHORIZED);
+    assert_eq!(unknown, StatusCode::UNAUTHORIZED);
+    assert_eq!(error["code"], "UNAUTHENTICATED");
+}
+
+async fn rejects_invalid_messages_with_the_common_error_format(router: MailFixture) {
+    let post = |body: Value| {
+        call(
+            &router,
+            Method::POST,
+            "/api/v1/messages",
+            Some(SALES),
+            Some(body),
+        )
+    };
+
+    let (status, error) =
+        post(json!({ "to": ["nobody@amason.com"], "subject": "Hi", "body": "Hi" })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "UNKNOWN_RECIPIENT");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("nobody@amason.com")
+    );
+
+    let (status, error) = post(json!({ "to": [], "subject": "Hi", "body": "Hi" })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "INVALID_MESSAGE");
+
+    let (status, error) = post(json!({ "to": [LOGISTICS], "subject": "Hi" })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["code"], "INVALID_REQUEST");
+
+    let (status, error) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages/abc",
+        Some(SALES),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["code"], "INVALID_REQUEST");
+
+    let (status, _) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages?folder=spam",
+        Some(SALES),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+async fn checks_token_purpose_and_keeps_mail_with_its_account(
+    state: &AppState,
+    mut fixture: MailFixture,
+) {
+    let old_mail = send(&fixture, SALES, &[LOGISTICS], "Stays with account").await;
+    let uri = format!("/api/v1/messages/{}", old_mail["id"]);
+    let original = fixture.tokens[LOGISTICS].clone();
+
+    for purpose in [Purpose::Refresh, Purpose::Simulator] {
+        fixture
+            .tokens
+            .insert(LOGISTICS, state.jwt.issue(11, purpose).unwrap());
+        let (status, error) = call(&fixture, Method::GET, &uri, Some(LOGISTICS), None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(error["code"], "UNAUTHENTICATED");
+    }
+    let response = fixture
+        .router
+        .clone()
+        .oneshot(
+            Request::get(&uri)
+                .header("x-user-email", LOGISTICS)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    sqlx::query("UPDATE dev_app_user SET email = 'renamed@amason.com' WHERE id = 11")
+        .execute(&state.database)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE dev_app_user SET email = ? WHERE id = 12")
+        .bind(LOGISTICS)
+        .execute(&state.database)
+        .await
+        .unwrap();
+
+    fixture.tokens.insert(LOGISTICS, original);
+    assert_eq!(
+        call(&fixture, Method::GET, &uri, Some(LOGISTICS), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&fixture, Method::GET, &uri, Some(ACCOUNTING), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// COM-04: what the IMAP reader hands over is delivered with the real lookups.
+async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, base: &MailFixture) {
+    // Runs after the COM-03 check, which registered PARTNER as a collaborator.
+    let transport = Arc::new(RecordingTransport::default());
+    let shared = AppState::new(state.jwt.clone(), state.database.clone())
+        .with_mail_transport(transport.clone());
+    let sink = IncomingMail {
+        service: shared.mail.clone(),
+        internal_domain: "amason.com".to_owned(),
+    };
+    // Two more employees: one whose address is forged, one who really writes.
+    let mut tokens = base.tokens.clone();
+    for (id, email) in [(15, PURCHASING), (16, SUPPORT)] {
+        sqlx::query(
+            "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at)
+                     VALUES (?, ?, '', 'employee', 1, UTC_TIMESTAMP())",
+        )
+        .bind(id)
+        .bind(email)
+        .execute(&state.database)
+        .await
+        .unwrap();
+        tokens.insert(email, state.jwt.issue(id, Purpose::Access).unwrap());
+    }
+    let router = MailFixture {
+        router: app(shared),
+        tokens,
+    };
+    let incoming = |from: &str, authenticated: bool| InboundMail {
+        id: 1,
+        from: from.to_owned(),
+        recipients: vec!["amason.project+sales@gmail.com".to_owned()],
+        subject: "Re: Offer".to_owned(),
+        body: "Deal".to_owned(),
+        authenticated,
+        checks: "mx.google.com: dmarc=fail".to_owned(),
+    };
+
+    let cases = [
+        ("sales", PARTNER, true, Delivery::Delivered),
+        // Only an active employee or admin has a mailbox.
+        ("nobody", PARTNER, true, Delivery::UnknownMailbox),
+        ("partner", LOGISTICS, true, Delivery::UnknownMailbox),
+        // Anyone outside may write in, even when Gmail could not vouch for
+        // them, such as a Google Workspace school account (issue 197).
+        ("sales", "stranger@example.com", false, Delivery::Delivered),
+        // A forged From naming a registered user is delivered, but not as them.
+        ("sales", PURCHASING, false, Delivery::Delivered),
+        // An authenticated registered user is delivered as that user.
+        ("sales", SUPPORT, true, Delivery::Delivered),
+    ];
+    for (mailbox, from, authenticated, expected) in cases {
+        let delivery = sink
+            .deliver(mailbox, &incoming(from, authenticated))
+            .await
+            .unwrap();
+        assert_eq!(delivery, expected, "{mailbox} from {from}");
+    }
+
+    let (_, inbox) = call(&router, Method::GET, "/api/v1/messages", Some(SALES), None).await;
+    let inbox = inbox.as_array().unwrap();
+    assert_eq!(inbox.len(), 4, "{inbox:?}");
+    let senders: Vec<&str> = inbox.iter().map(|m| m["from"].as_str().unwrap()).collect();
+    for sender in [PARTNER, "stranger@example.com", PURCHASING, SUPPORT] {
+        assert!(senders.contains(&sender), "{sender}: {senders:?}");
+    }
+    assert!(
+        inbox
+            .iter()
+            .all(|m| m["subject"] == "Re: Offer" && m["read"] == false)
+    );
+
+    // Mail from someone without an account, or that Gmail did not
+    // authenticate, belongs to no one's sent folder. Only the authenticated
+    // registered sender gets it there.
+    for (user, expected) in [(SALES, 0), (PURCHASING, 0), (SUPPORT, 1)] {
+        let (_, sent) = call(
+            &router,
+            Method::GET,
+            "/api/v1/messages?folder=sent",
+            Some(user),
+            None,
+        )
+        .await;
+        assert_eq!(sent.as_array().unwrap().len(), expected, "{user}: {sent:?}");
+    }
+    // Only its recipient can open it, not the user the forged From names.
+    for from in ["stranger@example.com", PURCHASING] {
+        let id = inbox.iter().find(|m| m["from"] == from).unwrap()["id"].clone();
+        let message_uri = format!("/api/v1/messages/{id}");
+        for (user, expected) in [(SALES, StatusCode::OK), (PURCHASING, StatusCode::NOT_FOUND)] {
+            let (status, _) = call(&router, Method::GET, &message_uri, Some(user), None).await;
+            assert_eq!(status, expected, "{from} read by {user}");
+        }
+    }
+
+    // Receiving from anyone does not open sending: a reply to them is refused.
+    let (status, error) = call(
+        &router,
+        Method::POST,
+        "/api/v1/messages",
+        Some(SALES),
+        Some(json!({ "to": ["stranger@example.com"], "subject": "Re: Re: Offer", "body": "Hi" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "RECIPIENT_NOT_COLLABORATOR");
+    assert!(transport.sent().is_empty());
+}
