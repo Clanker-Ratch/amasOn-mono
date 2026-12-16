@@ -191,7 +191,8 @@ async fn logout() -> Result<Response, AppError> {
 }
 
 /// The caller and the permission codes their roles grant, with the same
-/// department rules that `EmployeeAccess::allows` applies.
+/// department rules that `EmployeeAccess::allows` applies. An administrator
+/// gets every code, because they pass every check.
 async fn me(State(state): State<AppState>, caller: EmployeeAccess) -> Result<Response, AppError> {
     let lookup_failed = |_| AppError::Internal("Current user lookup failed".into());
     let (id, email, name, department, is_department_head, kind) =
@@ -215,9 +216,13 @@ async fn me(State(state): State<AppState>, caller: EmployeeAccess) -> Result<Res
          WHERE employee.id = ?
              AND (r.department_id IS NULL OR r.department_id = employee.department_id)
              AND (p.department_id IS NULL OR p.department_id = employee.department_id)
-         ORDER BY p.code",
+         UNION
+         SELECT p.code FROM {prefix}permission AS p
+         WHERE ? = 'admin'
+         ORDER BY code",
     ))
     .bind(id)
+    .bind(&kind)
     .fetch_all(&state.database)
     .await
     .map_err(lookup_failed)?;

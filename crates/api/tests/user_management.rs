@@ -202,6 +202,16 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         && record.get("data_after").is_none()));
     let other_department = call(&state, 1, Method::GET, "/api/v1/audit-log?user=3", None).await;
     assert_eq!(body(other_department).await, json!([]));
+    // The administrator reads the activity of every department.
+    sqlx::query(
+        "INSERT INTO dev_app_user (id, email, password_hash, name, type, created_at, updated_at)
+         VALUES (99,'admin@amason.test','unused','Admin','admin',UTC_TIMESTAMP(),UTC_TIMESTAMP())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let everyone = call(&state, 99, Method::GET, "/api/v1/audit-log?user=3", None).await;
+    assert_eq!(body(everyone).await.as_array().unwrap().len(), 1);
     assert_eq!(
         call(&state, 2, Method::GET, "/api/v1/audit-log", None)
             .await
