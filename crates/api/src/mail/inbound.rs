@@ -24,8 +24,12 @@ pub struct InboundMail {
     pub body: String,
     /// Whether the receiving server vouched for `from` (DMARC, or SPF or DKIM
     /// aligned with its domain). `From` alone is trivially forged, so mail
-    /// that is not authenticated is never delivered under a user's name.
+    /// that is not authenticated is still delivered, but never under a
+    /// registered user's name.
     pub authenticated: bool,
+    /// The receiving server's checks and their results, for the log
+    /// (`mx.google.com: spf=pass dmarc=fail`). Never holds an address.
+    pub checks: String,
 }
 
 #[derive(Debug)]
@@ -38,8 +42,8 @@ pub type InboxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, InboxError>>
 pub trait Inbox: Send + Sync + 'static {
     fn fetch_unread(&self) -> InboxFuture<'_, Vec<InboundMail>>;
     fn mark_read(&self, ids: Vec<u32>) -> InboxFuture<'_, ()>;
-    /// Messages left unread on purpose (senders Gmail did not authenticate). Later fetches skip
-    /// them, so they cannot fill every batch and stop new mail from arriving.
+    /// Messages left unread on purpose (already delivered but not flagged
+    /// read). Later fetches skip them, so they are not delivered twice.
     fn set_aside(&self, ids: Vec<u32>);
     /// A delivery of this message failed. After a few failures in a row the
     /// inbox sets it aside, so a message that always fails cannot stall it.
@@ -101,8 +105,6 @@ pub struct PollReport {
     pub delivered: usize,
     /// Marked read without being delivered (no `+` part or unknown mailbox).
     pub discarded: usize,
-    /// Left unread for a later version.
-    pub pending: usize,
 }
 
 /// Reads the unread messages once and delivers them. A message is marked
@@ -115,20 +117,9 @@ pub async fn poll_once(
 ) -> Result<PollReport, InboxError> {
     let mut report = PollReport::default();
     let mut done = Vec::new();
-    let mut aside = Vec::new();
+    // Mail Gmail did not authenticate is delivered too (issue 197): the sink
+    // decides whose name it carries.
     for mail in inbox.fetch_unread().await? {
-        if !mail.authenticated {
-            // Nobody vouches for this sender: kept unread, out of later batches.
-            // The domain is enough to spot a pattern; the full address stays out of logs.
-            let domain = mail.from.rsplit_once('@').map_or("unknown", |(_, d)| d);
-            eprintln!(
-                "incoming mail {} from an unauthenticated sender at {domain} left unread",
-                mail.id
-            );
-            report.pending += 1;
-            aside.push(mail.id);
-            continue;
-        }
         let Some(mailbox) = mailbox_for(account, &mail.recipients) else {
             // Mail for the account itself, such as Google notices.
             report.discarded += 1;
@@ -150,9 +141,6 @@ pub async fn poll_once(
                 inbox.note_failure(mail.id);
             }
         }
-    }
-    if !aside.is_empty() {
-        inbox.set_aside(aside);
     }
     if !done.is_empty() {
         // The messages are already delivered: if Gmail cannot flag them now,
@@ -242,6 +230,7 @@ mod tests {
             subject: "Re: Offer".to_owned(),
             body: "Thanks".to_owned(),
             authenticated: true,
+            checks: "mx.google.com: dmarc=pass".to_owned(),
         }
     }
 
@@ -399,13 +388,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn undeliverable_mail_is_marked_read_but_unverified_senders_wait() {
-        let mut stranger = mail(3, &["amason.project+sales@gmail.com"]);
-        stranger.authenticated = false;
+    async fn undeliverable_mail_is_marked_read() {
         let inbox = FakeInbox::with(vec![
             mail(1, &[ACCOUNT]),
             mail(2, &["amason.project+nobody@gmail.com"]),
-            stranger,
         ]);
         let report = poll_once(&inbox, &FakeSink::default(), ACCOUNT)
             .await
@@ -415,49 +401,24 @@ mod tests {
             PollReport {
                 delivered: 0,
                 discarded: 2,
-                pending: 1
             }
         );
-        let left: Vec<u32> = inbox.unread.lock().unwrap().iter().map(|m| m.id).collect();
-        assert_eq!(left, [3]);
+        assert!(inbox.unread.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
-    async fn unverified_senders_do_not_block_new_mail() {
-        let stranger = |id| {
-            let mut mail = mail(id, &["amason.project+sales@gmail.com"]);
-            mail.authenticated = false;
-            mail
-        };
-        let inbox = FakeInbox::with(vec![
-            stranger(1),
-            stranger(2),
-            stranger(3),
-            mail(4, &["amason.project+sales@gmail.com"]),
-        ]);
-        let sink = FakeSink::default();
-        // The first batch is full of unverified senders; the next one still
-        // reaches the message behind them.
-        poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
-        let second = poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
-        assert_eq!(second.delivered, 1);
-        assert_eq!(*sink.delivered.lock().unwrap(), [("sales".to_owned(), 4)]);
-    }
-
-    #[tokio::test]
-    async fn unauthenticated_mail_is_never_delivered() {
-        let mut forged = mail(1, &["amason.project+sales@gmail.com"]);
-        forged.authenticated = false;
-        let inbox = FakeInbox::with(vec![forged]);
+    async fn unauthenticated_mail_is_delivered_too() {
+        // A Google Workspace sender whose domain Gmail could not vouch for.
+        let mut stranger = mail(1, &["amason.project+sales@gmail.com"]);
+        stranger.authenticated = false;
+        let inbox = FakeInbox::with(vec![stranger]);
         let sink = FakeSink::default();
 
         let report = poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
 
-        assert_eq!(report.pending, 1);
-        assert!(sink.delivered.lock().unwrap().is_empty());
-        // Left unread, and out of later batches.
-        assert_eq!(inbox.unread.lock().unwrap().len(), 1);
-        assert_eq!(*inbox.aside.lock().unwrap(), [1]);
+        assert_eq!(report.delivered, 1);
+        assert_eq!(*sink.delivered.lock().unwrap(), [("sales".to_owned(), 1)]);
+        assert!(inbox.unread.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

@@ -136,9 +136,10 @@ Incoming external mail needs a real Gmail account: set the `MAIL_IMAP_*`
 variables of `.env.example` to read it. Without `MAIL_IMAP_HOST` the reader is
 off. The reader marks the messages it delivers as read in Gmail, and also the
 ones that cannot reach any mailbox, such as Google notices. Mail from anyone
-is delivered, with or without an account, but only when Gmail authenticated
-its sender (DMARC, or SPF or DKIM for the domain in `From`); the rest stays
-unread.
+is delivered, with or without an account. It is filed under a registered
+user only when Gmail authenticated its sender (DMARC, or SPF or DKIM for the
+domain in `From`); otherwise it arrives as an external sender, and the API log
+names the checks Gmail reported.
 
 Messages are still kept in memory, like the rest of the mail, until the mail
 module uses the `message` tables. Restarting the API loses them, and incoming

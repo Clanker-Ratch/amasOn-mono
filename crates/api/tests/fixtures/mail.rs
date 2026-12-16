@@ -16,6 +16,8 @@ use tower::ServiceExt;
 const SALES: &str = "sales@amason.com";
 const LOGISTICS: &str = "logistics@amason.com";
 const ACCOUNTING: &str = "accounting@amason.com";
+const PURCHASING: &str = "purchasing@amason.com";
+const SUPPORT: &str = "support@amason.com";
 
 struct MailFixture {
     router: Router,
@@ -537,51 +539,72 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
         service: shared.mail.clone(),
         internal_domain: "amason.com".to_owned(),
     };
+    // Two more employees: one whose address is forged, one who really writes.
+    let mut tokens = base.tokens.clone();
+    for (id, email) in [(15, PURCHASING), (16, SUPPORT)] {
+        sqlx::query(
+            "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at)
+                     VALUES (?, ?, '', 'employee', 1, UTC_TIMESTAMP())",
+        )
+        .bind(id)
+        .bind(email)
+        .execute(&state.database)
+        .await
+        .unwrap();
+        tokens.insert(email, state.jwt.issue(id, Purpose::Access).unwrap());
+    }
     let router = MailFixture {
         router: app(shared),
-        tokens: base.tokens.clone(),
+        tokens,
     };
-    let incoming = |from: &str| InboundMail {
+    let incoming = |from: &str, authenticated: bool| InboundMail {
         id: 1,
         from: from.to_owned(),
         recipients: vec!["amason.project+sales@gmail.com".to_owned()],
         subject: "Re: Offer".to_owned(),
         body: "Deal".to_owned(),
-        authenticated: true,
+        authenticated,
+        checks: "mx.google.com: dmarc=fail".to_owned(),
     };
 
     let cases = [
-        ("sales", PARTNER, Delivery::Delivered),
+        ("sales", PARTNER, true, Delivery::Delivered),
         // Only an active employee or admin has a mailbox.
-        ("nobody", PARTNER, Delivery::UnknownMailbox),
-        ("partner", LOGISTICS, Delivery::UnknownMailbox),
-        // Anyone outside may write in (the reader already checked who sent it).
-        ("sales", "stranger@example.com", Delivery::Delivered),
+        ("nobody", PARTNER, true, Delivery::UnknownMailbox),
+        ("partner", LOGISTICS, true, Delivery::UnknownMailbox),
+        // Anyone outside may write in, even when Gmail could not vouch for
+        // them, such as a Google Workspace school account (issue 197).
+        ("sales", "stranger@example.com", false, Delivery::Delivered),
+        // A forged From naming a registered user is delivered, but not as them.
+        ("sales", PURCHASING, false, Delivery::Delivered),
+        // An authenticated registered user is delivered as that user.
+        ("sales", SUPPORT, true, Delivery::Delivered),
     ];
-    for (mailbox, from, expected) in cases {
-        let delivery = sink.deliver(mailbox, &incoming(from)).await.unwrap();
+    for (mailbox, from, authenticated, expected) in cases {
+        let delivery = sink
+            .deliver(mailbox, &incoming(from, authenticated))
+            .await
+            .unwrap();
         assert_eq!(delivery, expected, "{mailbox} from {from}");
     }
 
     let (_, inbox) = call(&router, Method::GET, "/api/v1/messages", Some(SALES), None).await;
     let inbox = inbox.as_array().unwrap();
-    assert_eq!(inbox.len(), 2, "{inbox:?}");
+    assert_eq!(inbox.len(), 4, "{inbox:?}");
     let senders: Vec<&str> = inbox.iter().map(|m| m["from"].as_str().unwrap()).collect();
-    assert!(senders.contains(&PARTNER) && senders.contains(&"stranger@example.com"));
+    for sender in [PARTNER, "stranger@example.com", PURCHASING, SUPPORT] {
+        assert!(senders.contains(&sender), "{sender}: {senders:?}");
+    }
     assert!(
         inbox
             .iter()
             .all(|m| m["subject"] == "Re: Offer" && m["read"] == false)
     );
 
-    // Mail from someone without an account belongs to no one's sent folder,
-    // and only its recipient can open it.
-    let stranger_id = inbox
-        .iter()
-        .find(|m| m["from"] == "stranger@example.com")
-        .unwrap()["id"]
-        .clone();
-    for user in [SALES, LOGISTICS, ACCOUNTING] {
+    // Mail from someone without an account, or that Gmail did not
+    // authenticate, belongs to no one's sent folder. Only the authenticated
+    // registered sender gets it there.
+    for (user, expected) in [(SALES, 0), (PURCHASING, 0), (SUPPORT, 1)] {
         let (_, sent) = call(
             &router,
             Method::GET,
@@ -590,12 +613,16 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
             None,
         )
         .await;
-        assert!(sent.as_array().unwrap().is_empty(), "{user}: {sent:?}");
+        assert_eq!(sent.as_array().unwrap().len(), expected, "{user}: {sent:?}");
     }
-    let message_uri = format!("/api/v1/messages/{stranger_id}");
-    for (user, expected) in [(SALES, StatusCode::OK), (LOGISTICS, StatusCode::NOT_FOUND)] {
-        let (status, _) = call(&router, Method::GET, &message_uri, Some(user), None).await;
-        assert_eq!(status, expected, "{user}");
+    // Only its recipient can open it, not the user the forged From names.
+    for from in ["stranger@example.com", PURCHASING] {
+        let id = inbox.iter().find(|m| m["from"] == from).unwrap()["id"].clone();
+        let message_uri = format!("/api/v1/messages/{id}");
+        for (user, expected) in [(SALES, StatusCode::OK), (PURCHASING, StatusCode::NOT_FOUND)] {
+            let (status, _) = call(&router, Method::GET, &message_uri, Some(user), None).await;
+            assert_eq!(status, expected, "{from} read by {user}");
+        }
     }
 
     // Receiving from anyone does not open sending: a reply to them is refused.
