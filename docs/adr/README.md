@@ -21,3 +21,4 @@ An accepted ADR is not edited to change the decision: a new ADR **supersedes** i
 | [0005](0005-domain-event-bus.md) | In-process domain event bus | Accepted |
 | [0006](0006-deploy-on-oracle-cloud-always-free.md) | Deploy on Oracle Cloud Always Free with Docker Compose | Accepted |
 | [0007](0007-environments-mail-and-documents.md) | Environments, table prefix, mail and documents | Accepted |
+| [0008](0008-document-storage-over-ftps.md) | Document storage over FTPS | Accepted |
