@@ -1,6 +1,6 @@
 //! The real inbox: the project's Gmail account over IMAP with TLS.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use async_imap::Session;
@@ -10,7 +10,7 @@ use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsConnector, client::TlsStream};
 
-use super::inbound::{ImapConfig, InboundMail, Inbox, InboxError, InboxFuture};
+use super::inbound::{ImapConfig, InboundMail, Inbox, InboxError, InboxFuture, MAX_FAILURES};
 use domain::mail::{MAX_BODY_CHARS, MAX_SUBJECT_CHARS};
 
 /// Messages read per pass, so a flooded account cannot stall the API.
@@ -21,6 +21,8 @@ pub struct ImapInbox {
     /// UIDs left unread on purpose, or that could not be parsed. Kept in
     /// memory: after a restart they are looked at once more and set aside again.
     aside: Mutex<HashSet<u32>>,
+    /// Failed deliveries per UID, until it reaches [`MAX_FAILURES`].
+    failures: Mutex<HashMap<u32, u8>>,
 }
 
 impl ImapInbox {
@@ -28,6 +30,7 @@ impl ImapInbox {
         Self {
             config,
             aside: Mutex::default(),
+            failures: Mutex::default(),
         }
     }
 
@@ -122,6 +125,20 @@ impl Inbox for ImapInbox {
         self.aside().extend(ids);
     }
 
+    fn note_failure(&self, id: u32) {
+        let mut failures = self
+            .failures
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let count = failures.entry(id).or_default();
+        *count += 1;
+        if *count >= MAX_FAILURES {
+            failures.remove(&id);
+            drop(failures);
+            self.aside().insert(id);
+        }
+    }
+
     fn mark_read(&self, ids: Vec<u32>) -> InboxFuture<'_, ()> {
         Box::pin(async move {
             let fail = |error: async_imap::error::Error| InboxError(format!("IMAP: {error}"));
@@ -162,6 +179,13 @@ fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
         subject
     };
     let body = message.body_text(0).unwrap_or_default();
+    // Gmail adds its verdict on top of the headers; any lower one may be the
+    // sender's own and is not trusted.
+    let verdict = message
+        .header_values("Authentication-Results")
+        .next()
+        .and_then(|value| value.as_text());
+    let authenticated = verdict.is_some_and(|verdict| vouches_for(verdict, &from));
     Some(InboundMail {
         id: uid,
         from,
@@ -172,6 +196,66 @@ fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
         } else {
             body.chars().take(MAX_BODY_CHARS).collect()
         },
+        authenticated,
+    })
+}
+
+/// The server that adds the verdict for the project's Gmail account.
+const GMAIL_VERIFIER: &str = "mx.google.com";
+
+/// Whether an `Authentication-Results` header written by Gmail (RFC 8601)
+/// proves that `from` really sent the message: DMARC passed for its domain,
+/// or DKIM or SPF passed for that same domain.
+fn vouches_for(verdict: &str, from: &str) -> bool {
+    let Some((_, domain)) = from.rsplit_once('@') else {
+        return false;
+    };
+    let domain = domain.to_lowercase();
+    // Comments such as `(p=NONE sp=NONE)` carry nothing we check.
+    let mut text = String::with_capacity(verdict.len());
+    let mut depth = 0usize;
+    for c in verdict.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => text.push(c),
+            _ => {}
+        }
+    }
+    let mut parts = text.split(';');
+    let verifier = parts.next().unwrap_or("").trim().to_lowercase();
+    if verifier.split_whitespace().next() != Some(GMAIL_VERIFIER) {
+        return false;
+    }
+    let domain_of = |value: &str| {
+        value
+            .rsplit_once('@')
+            .map_or(value, |(_, domain)| domain)
+            .to_lowercase()
+    };
+    parts.any(|result| {
+        let mut tokens = result.split_whitespace();
+        let Some((method, outcome)) = tokens.next().and_then(|first| first.split_once('=')) else {
+            return false;
+        };
+        if !outcome.eq_ignore_ascii_case("pass") {
+            return false;
+        }
+        let properties: HashMap<String, String> = tokens
+            .filter_map(|token| token.split_once('='))
+            .map(|(key, value)| (key.to_lowercase(), value.to_owned()))
+            .collect();
+        let names = |keys: &[&str]| {
+            keys.iter()
+                .filter_map(|key| properties.get(*key))
+                .any(|value| domain_of(value) == domain)
+        };
+        match method.to_lowercase().as_str() {
+            "dmarc" => names(&["header.from"]),
+            "dkim" => names(&["header.d", "header.i"]),
+            "spf" => names(&["smtp.mailfrom"]),
+            _ => false,
+        }
     })
 }
 
@@ -203,6 +287,42 @@ mod tests {
         );
         assert_eq!(mail.subject, "Re: Offer");
         assert_eq!(mail.body.trim(), "Thanks!");
+    }
+
+    const VERIFIED: &str = "Authentication-Results: mx.google.com;\r\n       dkim=pass header.i=@example.com header.s=s1;\r\n       spf=pass (google.com: domain of partner@example.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=partner@example.com;\r\n       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=example.com\r\n";
+
+    fn with_headers(headers: &str) -> Vec<u8> {
+        format!("{headers}From: partner@example.com\r\nTo: amason.project+sales@gmail.com\r\nSubject: Hi\r\n\r\nBody\r\n").into_bytes()
+    }
+
+    #[test]
+    fn trusts_the_sender_when_gmail_verified_it() {
+        assert!(parse(1, &with_headers(VERIFIED)).unwrap().authenticated);
+    }
+
+    #[test]
+    fn does_not_trust_a_forged_or_unverified_sender() {
+        // No verdict at all, as in a message from a server that does not add one.
+        assert!(!parse(1, &with_headers("")).unwrap().authenticated);
+        // Gmail's verdict says the checks failed.
+        let failed = "Authentication-Results: mx.google.com; spf=softfail smtp.mailfrom=partner@example.com; dmarc=fail header.from=example.com\r\n";
+        assert!(!parse(1, &with_headers(failed)).unwrap().authenticated);
+        // The checks passed, but for another domain than the one in From.
+        let other = "Authentication-Results: mx.google.com; dkim=pass header.i=@attacker.test; spf=pass smtp.mailfrom=x@attacker.test\r\n";
+        assert!(!parse(1, &with_headers(other)).unwrap().authenticated);
+        // A verdict written by someone else than Gmail, even on top.
+        let fake = "Authentication-Results: evil.test; dmarc=pass header.from=example.com\r\n";
+        assert!(!parse(1, &with_headers(fake)).unwrap().authenticated);
+    }
+
+    #[test]
+    fn only_gmails_own_verdict_counts() {
+        // A sender's own header below Gmail's does not override a failure.
+        let headers = format!(
+            "Authentication-Results: mx.google.com; dmarc=fail header.from=example.com\r\n{}",
+            VERIFIED
+        );
+        assert!(!parse(1, &with_headers(&headers)).unwrap().authenticated);
     }
 
     #[test]

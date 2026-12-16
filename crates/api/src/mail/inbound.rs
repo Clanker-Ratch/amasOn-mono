@@ -22,6 +22,10 @@ pub struct InboundMail {
     pub recipients: Vec<String>,
     pub subject: String,
     pub body: String,
+    /// Whether the receiving server vouched for `from` (DMARC, or SPF or DKIM
+    /// aligned with its domain). `From` alone is trivially forged, so mail
+    /// that is not authenticated is never delivered under a user's name.
+    pub authenticated: bool,
 }
 
 #[derive(Debug)]
@@ -37,7 +41,13 @@ pub trait Inbox: Send + Sync + 'static {
     /// Messages left unread on purpose (unknown senders). Later fetches skip
     /// them, so they cannot fill every batch and stop new mail from arriving.
     fn set_aside(&self, ids: Vec<u32>);
+    /// A delivery of this message failed. After a few failures in a row the
+    /// inbox sets it aside, so a message that always fails cannot stall it.
+    fn note_failure(&self, id: u32);
 }
+
+/// Failed deliveries of one message before the inbox sets it aside.
+pub const MAX_FAILURES: u8 = 3;
 
 /// What happened to a message handed to the sink.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +120,13 @@ pub async fn poll_once(
     let mut done = Vec::new();
     let mut aside = Vec::new();
     for mail in inbox.fetch_unread().await? {
+        if !mail.authenticated {
+            // Treated like an unknown sender: kept unread, out of later batches.
+            eprintln!("incoming mail from an unauthenticated sender left unread");
+            report.pending += 1;
+            aside.push(mail.id);
+            continue;
+        }
         let Some(mailbox) = mailbox_for(account, &mail.recipients) else {
             // Mail for the account itself, such as Google notices.
             report.discarded += 1;
@@ -130,14 +147,22 @@ pub async fn poll_once(
                 report.pending += 1;
                 aside.push(mail.id);
             }
-            Err(error) => eprintln!("incoming mail not delivered: {error}"),
+            Err(error) => {
+                eprintln!("incoming mail not delivered: {error}");
+                inbox.note_failure(mail.id);
+            }
         }
     }
     if !aside.is_empty() {
         inbox.set_aside(aside);
     }
     if !done.is_empty() {
-        inbox.mark_read(done).await?;
+        // The messages are already delivered: if Gmail cannot flag them now,
+        // skipping them in later passes keeps them from arriving twice.
+        if let Err(error) = inbox.mark_read(done.clone()).await {
+            eprintln!("incoming mail not marked read: {}", error.0);
+            inbox.set_aside(done);
+        }
     }
     Ok(report)
 }
@@ -218,6 +243,7 @@ mod tests {
             recipients: to.iter().map(|to| (*to).to_owned()).collect(),
             subject: "Re: Offer".to_owned(),
             body: "Thanks".to_owned(),
+            authenticated: true,
         }
     }
 
@@ -267,6 +293,9 @@ mod tests {
     struct FakeInbox {
         unread: Mutex<Vec<InboundMail>>,
         aside: Mutex<Vec<u32>>,
+        failures: Mutex<Vec<u32>>,
+        /// Gmail refuses to flag messages as read.
+        flags_fail: bool,
     }
 
     impl FakeInbox {
@@ -299,8 +328,20 @@ mod tests {
             self.aside.lock().unwrap().extend(ids);
         }
 
+        fn note_failure(&self, id: u32) {
+            let mut failures = self.failures.lock().unwrap();
+            failures.push(id);
+            if failures.iter().filter(|failed| **failed == id).count() >= usize::from(MAX_FAILURES)
+            {
+                self.aside.lock().unwrap().push(id);
+            }
+        }
+
         fn mark_read(&self, ids: Vec<u32>) -> InboxFuture<'_, ()> {
             Box::pin(async move {
+                if self.flags_fail {
+                    return Err(InboxError("flags refused".to_owned()));
+                }
                 self.unread
                     .lock()
                     .unwrap()
@@ -321,6 +362,9 @@ mod tests {
             Box::pin(async move {
                 if mail.from == "stranger@example.com" {
                     return Ok(Delivery::UnknownSender);
+                }
+                if mail.from == "broken@example.com" {
+                    return Err("database down".to_owned());
                 }
                 if !["sales", "logistics"].contains(&mailbox) {
                     return Ok(Delivery::UnknownMailbox);
@@ -402,6 +446,61 @@ mod tests {
         poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
         let second = poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
         assert_eq!(second.delivered, 1);
+        assert_eq!(*sink.delivered.lock().unwrap(), [("sales".to_owned(), 4)]);
+    }
+
+    #[tokio::test]
+    async fn unauthenticated_mail_is_never_delivered() {
+        let mut forged = mail(1, &["amason.project+sales@gmail.com"]);
+        forged.authenticated = false;
+        let inbox = FakeInbox::with(vec![forged]);
+        let sink = FakeSink::default();
+
+        let report = poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
+
+        assert_eq!(report.pending, 1);
+        assert!(sink.delivered.lock().unwrap().is_empty());
+        // Left unread, and out of later batches.
+        assert_eq!(inbox.unread.lock().unwrap().len(), 1);
+        assert_eq!(*inbox.aside.lock().unwrap(), [1]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_read_flag_does_not_deliver_twice() {
+        let inbox = FakeInbox {
+            flags_fail: true,
+            ..FakeInbox::with(vec![mail(1, &["amason.project+sales@gmail.com"])])
+        };
+        let sink = FakeSink::default();
+
+        poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
+        poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
+
+        assert_eq!(sink.delivered.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_message_that_keeps_failing_is_set_aside() {
+        let broken = |id| {
+            let mut mail = mail(id, &["amason.project+sales@gmail.com"]);
+            mail.from = "broken@example.com".to_owned();
+            mail
+        };
+        let inbox = FakeInbox::with(vec![
+            broken(1),
+            broken(2),
+            broken(3),
+            mail(4, &["amason.project+sales@gmail.com"]),
+        ]);
+        let sink = FakeSink::default();
+
+        for _ in 0..MAX_FAILURES {
+            poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
+        }
+        assert!(sink.delivered.lock().unwrap().is_empty());
+        let next = poll_once(&inbox, &sink, ACCOUNT).await.unwrap();
+
+        assert_eq!(next.delivered, 1);
         assert_eq!(*sink.delivered.lock().unwrap(), [("sales".to_owned(), 4)]);
     }
 }
