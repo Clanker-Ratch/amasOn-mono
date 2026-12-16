@@ -1,15 +1,31 @@
 import { TestBed } from '@angular/core/testing';
+import { ApiError } from '../../api/api-error';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
-import { AUDIT_PAGE_SIZE, AuditEntry, AuditFilters, AuditLogService } from './audit-log.service';
+import {
+  AUDIT_PAGE_SIZE,
+  AuditCriteria,
+  AuditEntry,
+  AuditExportFormat,
+  AuditFilters,
+  AuditLogService,
+} from './audit-log.service';
 
 /** Answers from a fixed list and records every request. */
 class StubAuditLog extends AuditLogService {
   readonly requests: AuditFilters[] = [];
+  readonly exports: [AuditExportFormat, AuditCriteria][] = [];
+  exportError: Error | null = null;
   all: AuditEntry[] = [];
+
+  async export(format: AuditExportFormat, filters: AuditCriteria): Promise<Blob> {
+    this.exports.push([format, filters]);
+    if (this.exportError) throw this.exportError;
+    return new Blob(['id']);
+  }
 
   async entries(filters: AuditFilters): Promise<AuditEntry[]> {
     this.requests.push(filters);
@@ -145,5 +161,34 @@ describe('Audit log page', () => {
 
     expect(page.querySelector('[role=alert]')?.textContent).toContain('start date');
     expect(stub.requests.length).toBe(calls);
+  });
+
+  it('exports what the filters show as a file', async () => {
+    const createObjectURL = vi.fn(() => 'blob:test');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    stub.all = [entry(1, 1), entry(2, 2)];
+    const page = await open();
+    rows(page)[1].querySelector<HTMLButtonElement>('button.link')!.click();
+    await settle();
+
+    page.querySelector<HTMLButtonElement>('button[data-format=pdf]')!.click();
+
+    await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
+    expect(stub.exports).toEqual([['pdf', expect.objectContaining({ user: 2 })]]);
+    expect(stub.exports[0][1]).not.toHaveProperty('limit');
+    await vi.waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:test'));
+    vi.unstubAllGlobals();
+  });
+
+  it('says why an export failed', async () => {
+    stub.exportError = new ApiError(422, 'EXPORT_TOO_LARGE', 'Narrow the filters to export them.');
+    const page = await open();
+
+    page.querySelector<HTMLButtonElement>('button[data-format=csv]')!.click();
+
+    await vi.waitFor(() =>
+      expect(page.querySelector('[role=alert]')?.textContent).toContain('Narrow the filters'),
+    );
   });
 });

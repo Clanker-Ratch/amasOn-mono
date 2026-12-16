@@ -50,6 +50,46 @@ describe('ApiAuditLogService', () => {
   });
 });
 
+describe('ApiAuditLogService export', () => {
+  let audit: ApiAuditLogService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [ApiAuditLogService, provideHttpClient(), provideHttpClientTesting()],
+    });
+    audit = TestBed.inject(ApiAuditLogService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it('downloads the file with the filters and the format', async () => {
+    const file = audit.export('csv', { entity: 'document' });
+
+    const request = http.expectOne((req) => req.url === '/api/v1/audit-log/export');
+    expect(request.request.responseType).toBe('blob');
+    expect(request.request.params.keys().sort()).toEqual(['entity', 'format']);
+    expect(request.request.params.get('format')).toBe('csv');
+    request.flush(new Blob(['id']));
+
+    expect((await file).size).toBe(2);
+  });
+
+  it('reads the API error out of the blob body', async () => {
+    const file = audit.export('pdf', {});
+
+    http
+      .expectOne((req) => req.url === '/api/v1/audit-log/export')
+      .flush(
+        new Blob([JSON.stringify({ code: 'EXPORT_TOO_LARGE', message: 'Narrow the filters.' })]),
+        { status: 422, statusText: 'Unprocessable Entity' },
+      );
+
+    await expect(file).rejects.toMatchObject({ code: 'EXPORT_TOO_LARGE', status: 422 });
+  });
+});
+
 describe('startOfDay', () => {
   it('is local midnight of the picked date, moved by whole days', () => {
     expect(new Date(startOfDay('2026-12-15')).getDate()).toBe(15);

@@ -24,6 +24,19 @@
   </label>
   <button type="submit">Search</button>
   <button type="button" class="secondary" (click)="clearFilters()">Clear</button>
+  <span class="export">
+    @for (format of exportFormats; track format) {
+      <button
+        type="button"
+        class="secondary"
+        [attr.data-format]="format"
+        [disabled]="exporting() !== null"
+        (click)="export(format)"
+      >
+        {{ exporting() === format ? 'Exporting…' : 'Export ' + format.toUpperCase() }}
+      </button>
+    }
+  </span>
 </form>
 
 @if (user(); as user) {

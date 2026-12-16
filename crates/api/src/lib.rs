@@ -10,6 +10,7 @@ pub mod jwt;
 mod login;
 pub mod mail;
 mod master_data;
+mod pdf;
 mod shipments;
 pub mod state;
 pub mod tables;

@@ -6,6 +6,13 @@
   margin-bottom: 1rem;
 }
 
+/* The export goes with the filters but to the far end of the row. */
+.export {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
 .active-filter {
   display: flex;
   align-items: center;

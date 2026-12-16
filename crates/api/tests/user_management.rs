@@ -231,6 +231,64 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         StatusCode::BAD_REQUEST
     );
 
+    // The export answers the same rule and filters, and is audited itself.
+    let csv = call(
+        &state,
+        1,
+        Method::GET,
+        "/api/v1/audit-log/export?format=csv&entity=user",
+        None,
+    )
+    .await;
+    assert_eq!(csv.status(), StatusCode::OK);
+    assert_eq!(
+        csv.headers()[header::CONTENT_TYPE],
+        "text/csv; charset=utf-8"
+    );
+    let text =
+        String::from_utf8(to_bytes(csv.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
+    assert!(
+        text.starts_with("\u{FEFF}id,occurred_at,user_id,user_email,action,entity,entity_id\r\n")
+    );
+    assert!(text.contains("\"manager@amason.test\""));
+    assert!(!text.contains("other@amason.test"));
+    let pdf = call(
+        &state,
+        99,
+        Method::GET,
+        "/api/v1/audit-log/export?format=pdf",
+        None,
+    )
+    .await;
+    assert_eq!(pdf.status(), StatusCode::OK);
+    assert_eq!(pdf.headers()[header::CONTENT_TYPE], "application/pdf");
+    assert!(
+        to_bytes(pdf.into_body(), 1 << 20)
+            .await
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
+    let exports: Vec<(i32, Option<i64>)> = sqlx::query_as(
+        "SELECT user_id, entity_id FROM dev_audit_log WHERE action = 'download' AND entity = 'audit_log' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(exports, vec![(1, None), (99, None)]);
+    for (caller, query, status) in [
+        (2, "format=csv", StatusCode::FORBIDDEN),
+        (1, "format=xlsx", StatusCode::BAD_REQUEST),
+        (1, "format=csv&limit=5", StatusCode::BAD_REQUEST),
+    ] {
+        let path = format!("/api/v1/audit-log/export?{query}");
+        assert_eq!(
+            call(&state, caller, Method::GET, &path, None)
+                .await
+                .status(),
+            status
+        );
+    }
+
     sqlx::query("ALTER TABLE dev_audit_log ADD CONSTRAINT reject_audit_updates CHECK (action <> 'rollback')")
         .execute(&pool).await.unwrap();
     sqlx::query(
