@@ -4,7 +4,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
-import { DocumentsService } from './documents.service';
+import { DocumentNotFoundError, DocumentsService, NoPermissionError } from './documents.service';
 import { FakeDocumentsService } from './fake-documents.service';
 
 describe('Documents page', () => {
@@ -103,5 +103,77 @@ describe('Documents page', () => {
 
     await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
     vi.unstubAllGlobals();
+  });
+
+  describe('delete', () => {
+    async function askToDelete(page: HTMLElement): Promise<void> {
+      page.querySelector<HTMLButtonElement>('button.delete')!.click();
+      await harness.fixture.whenStable();
+    }
+
+    const button = (page: HTMLElement, text: string) =>
+      Array.from(page.querySelectorAll<HTMLButtonElement>('.confirm-delete button')).find(
+        (candidate) => candidate.textContent!.trim() === text,
+      )!;
+
+    it('is not offered in a view-only folder', async () => {
+      const page = await openAs('sales@amason.com', '/app/documents?folder=1');
+
+      expect(page.querySelector('button.delete')).toBeNull();
+    });
+
+    it('asks first, naming the document, and cancelling sends nothing', async () => {
+      const service = TestBed.inject(DocumentsService);
+      const remove = vi.spyOn(service, 'delete');
+      const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+
+      await askToDelete(page);
+      expect(page.querySelector('.confirm-delete')!.textContent).toContain(
+        'Delete Framework agreement.txt?',
+      );
+      expect(window.document.activeElement).toBe(button(page, 'Delete'));
+
+      button(page, 'Cancel').click();
+      await harness.fixture.whenStable();
+
+      expect(remove).not.toHaveBeenCalled();
+      expect(page.querySelector('.confirm-delete')).toBeNull();
+      expect(names(page, '.document-list tbody td:first-child')).toEqual([
+        'Framework agreement.txt',
+      ]);
+    });
+
+    it('deletes after confirming and refreshes the list', async () => {
+      const service = TestBed.inject(DocumentsService);
+      const remove = vi.spyOn(service, 'delete');
+      const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+
+      await askToDelete(page);
+      button(page, 'Delete').click();
+
+      await vi.waitFor(() => expect(page.textContent).toContain('This folder is empty'));
+      expect(remove).toHaveBeenCalledExactlyOnceWith(2);
+      expect(page.querySelector('[role=status]')!.textContent).toContain(
+        'Framework agreement.txt deleted.',
+      );
+    });
+
+    it.each([
+      [new NoPermissionError(), 'You cannot delete documents in this folder.'],
+      [new DocumentNotFoundError(), 'Framework agreement.txt no longer exists.'],
+      [new Error('offline'), 'Could not delete Framework agreement.txt. Try again.'],
+    ])('explains a failure (%s)', async (failure, message) => {
+      const service = TestBed.inject(DocumentsService);
+      vi.spyOn(service, 'delete').mockRejectedValue(failure);
+      const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+
+      await askToDelete(page);
+      button(page, 'Delete').click();
+
+      await vi.waitFor(() =>
+        expect(page.querySelector('[role=alert]')?.textContent).toContain(message),
+      );
+      expect(page.querySelector('.confirm-delete')).toBeNull();
+    });
   });
 });
