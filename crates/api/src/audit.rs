@@ -53,6 +53,8 @@ struct Filters {
 struct Entry {
     id: i64,
     user_id: i32,
+    /// Who acted, so the log can be read without looking up ids.
+    user_email: String,
     action: String,
     entity: String,
     entity_id: Option<i64>,
@@ -94,8 +96,8 @@ async fn list(
     .ok_or(AppError::Forbidden)?;
 
     // Expose activity metadata without disclosing the stored record snapshots.
-    let rows = sqlx::query_as::<_, (i64, i32, String, String, Option<i64>, String)>(&sql(
-        "SELECT a.id, a.user_id, CAST(a.action AS CHAR), a.entity, a.entity_id,
+    let rows = sqlx::query_as::<_, (i64, i32, String, String, String, Option<i64>, String)>(&sql(
+        "SELECT a.id, a.user_id, actor.email, CAST(a.action AS CHAR), a.entity, a.entity_id,
                 DATE_FORMAT(a.occurred_at, '%Y-%m-%d %H:%i:%s.%f')
          FROM {prefix}audit_log AS a
          JOIN {prefix}app_user AS actor ON actor.id = a.user_id
@@ -120,19 +122,24 @@ async fn list(
     .map_err(db_error)?;
 
     rows.into_iter()
-        .map(|(id, user_id, action, entity, entity_id, instant)| {
-            let occurred_at = NaiveDateTime::parse_from_str(&instant, "%Y-%m-%d %H:%M:%S%.f")
-                .map_err(|_| AppError::Internal("Invalid audit timestamp in the database".into()))?
-                .and_utc();
-            Ok(Entry {
-                id,
-                user_id,
-                action,
-                entity,
-                entity_id,
-                occurred_at,
-            })
-        })
+        .map(
+            |(id, user_id, user_email, action, entity, entity_id, instant)| {
+                let occurred_at = NaiveDateTime::parse_from_str(&instant, "%Y-%m-%d %H:%M:%S%.f")
+                    .map_err(|_| {
+                        AppError::Internal("Invalid audit timestamp in the database".into())
+                    })?
+                    .and_utc();
+                Ok(Entry {
+                    id,
+                    user_id,
+                    user_email,
+                    action,
+                    entity,
+                    entity_id,
+                    occurred_at,
+                })
+            },
+        )
         .collect::<Result<Vec<_>, _>>()
         .map(Json)
 }

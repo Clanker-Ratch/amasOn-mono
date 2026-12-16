@@ -63,6 +63,6 @@ export const SECTIONS: readonly Section[] = [
     path: 'audit-log',
     label: 'Audit log',
     access: { departmentHead: true },
-    loadComponent: placeholder,
+    loadComponent: () => import('./audit-log/audit-log').then((m) => m.AuditLog),
   },
 ];

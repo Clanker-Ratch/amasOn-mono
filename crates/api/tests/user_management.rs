@@ -197,11 +197,9 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     assert_eq!(records.len(), 2);
     assert_eq!(records[0]["action"], "delete");
     assert_eq!(records[1]["action"], "update");
-    assert!(
-        records
-            .iter()
-            .all(|record| record["user_id"] == 1 && record.get("data_after").is_none())
-    );
+    assert!(records.iter().all(|record| record["user_id"] == 1
+        && record["user_email"] == "manager@amason.test"
+        && record.get("data_after").is_none()));
     let other_department = call(&state, 1, Method::GET, "/api/v1/audit-log?user=3", None).await;
     assert_eq!(body(other_department).await, json!([]));
     assert_eq!(
