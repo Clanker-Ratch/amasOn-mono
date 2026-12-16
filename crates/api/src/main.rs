@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::{env, io, time::Duration};
 
 use api::events::{InMemoryEventLog, spawn_recorder};
+use api::mail::{ImapConfig, ImapInbox, IncomingMail, SmtpConfig, SmtpTransport, spawn_poller};
 use api::{
     AppState, app,
     credentials::active_simulator,
@@ -105,6 +106,42 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let state = match SmtpConfig::from_env().and_then(|config| match config {
+        Some(config) => {
+            let transport = SmtpTransport::new(&config)?;
+            Ok(state.with_mail_transport(Arc::new(transport)))
+        }
+        None => {
+            println!("MAIL_SMTP_HOST is not set: external mail is off");
+            Ok(state)
+        }
+    }) {
+        Ok(state) => state,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match ImapConfig::from_env() {
+        Ok(Some(config)) => {
+            let sink = IncomingMail {
+                service: state.mail.clone(),
+                internal_domain: config.internal_domain.clone(),
+            };
+            let account = config.username.to_lowercase();
+            spawn_poller(
+                Arc::new(ImapInbox::new(config)),
+                Arc::new(sink),
+                account,
+                Duration::from_secs(60),
+            );
+        }
+        Ok(None) => println!("MAIL_IMAP_HOST is not set: incoming external mail is off"),
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    }
     // Kept in memory until the event table exists (EVT-02).
     spawn_recorder(&state.events, Arc::new(InMemoryEventLog::default()));
 

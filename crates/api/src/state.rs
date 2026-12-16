@@ -10,7 +10,7 @@ use tokio::sync::broadcast;
 use crate::documents::storage::Storage;
 use crate::events::EventBus;
 use crate::jwt::Jwt;
-use crate::mail::{InMemoryMessages, MailService};
+use crate::mail::{InMemoryMessages, MailService, MailTransport};
 
 /// Events kept for a panel that falls behind. At one position per van every
 /// 5 seconds this is several ticks of a large fleet; older ones are dropped.
@@ -23,7 +23,7 @@ pub struct AppState {
     /// Fan-out from the positions socket to every connected panel.
     pub tracking: broadcast::Sender<TrackingEvent>,
     pub jwt: Jwt,
-    /// Internal messages are kept in memory.
+    /// Messages are kept in memory; those to collaborators also go by SMTP.
     pub mail: Arc<MailService<InMemoryMessages>>,
     /// Domain events between modules (ADR 0005).
     pub events: EventBus,
@@ -45,6 +45,15 @@ impl AppState {
             events: EventBus::new(),
             document_storage: Storage::local_default(),
         }
+    }
+
+    /// Turns external mail on with the given transport (SMTP or a fake).
+    pub fn with_mail_transport(mut self, transport: Arc<dyn MailTransport>) -> Self {
+        self.mail = Arc::new(
+            MailService::new(InMemoryMessages::default(), self.database.clone())
+                .with_transport(transport),
+        );
+        self
     }
 
     pub fn with_document_root(mut self, root: PathBuf) -> Self {
