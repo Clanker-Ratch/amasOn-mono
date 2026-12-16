@@ -24,7 +24,7 @@ variable "duckdns_subdomains" {
   description = "DuckDNS name of each environment, without .duckdns.org. A missing or empty one uses <ip>.sslip.io."
   default = {
     dev  = "amason-dev"
-    prod = "amason-prod"
+    prod = "amas0n"
   }
 }
 

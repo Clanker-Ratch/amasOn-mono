@@ -12,7 +12,7 @@ The project is delivered on Dec 18 running on a real server, and it must cost no
 
 The environments run on **Oracle Cloud Infrastructure Always Free**, one `VM.Standard.A1.Flex` VM each (1 ARM OCPU and 6 GB, together exactly the Always Free A1 allowance of 2 OCPUs and 12 GB), described with **Terraform** in `infra/terraform` and applied from GitHub Actions. Each VM runs **Docker Compose** with Caddy (HTTPS and WebSockets), the API, the web and NATS JetStream, using images built in Actions for ARM64 and AMD64 and stored in GHCR. Terraform also creates a private Object Storage bucket per environment, which nothing uses: documents go to an FTP server ([ADR 0007](0007-environments-mail-and-documents.md)).
 
-- **No paid domain:** each environment has a free DuckDNS name (`amason-dev.duckdns.org`, `amason-prod.duckdns.org`) that the VM points at its own IP, and Caddy gets a Let's Encrypt certificate for it. Without a DuckDNS token, it falls back to `<ip-with-dashes>.sslip.io`.
+- **No paid domain:** each environment has a free DuckDNS name (`amason-dev.duckdns.org`, `amas0n.duckdns.org` for prod) that the VM points at its own IP, and Caddy gets a Let's Encrypt certificate for it. Without a DuckDNS token, it falls back to `<ip-with-dashes>.sslip.io`.
 - **Network:** one VCN with a public subnet; only 80 and 443 are open. SSH is closed unless an admin CIDR is added for a while. Each VM has a reserved public IP, so its address survives recreating the VM.
 - **Free tier guard:** the shape is fixed in the code, and Terraform validation rejects sizes that add up to more than the Always Free limits.
 - **State:** in a private, versioned bucket, with Terraform's native `oci` backend (locking included).

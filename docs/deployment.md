@@ -8,7 +8,7 @@ your computer is in [development.md](development.md).
 | Environment | Branch | Image tag | Where | Address |
 |---|---|---|---|---|
 | dev | `dev` | `dev` | Google Cloud, VM `amason-dev` (`e2-medium`, `europe-southwest1`), Terraform in `infra/gcp` | `https://amason-dev.duckdns.org` |
-| prod | `main` | `prod` | Google Cloud, VM `amason-prod` (`e2-medium`, `europe-southwest1`), Terraform in `infra/gcp` | `https://amason-prod.duckdns.org` |
+| prod | `main` | `prod` | Google Cloud, VM `amason-prod` (`e2-medium`, `europe-southwest1`), Terraform in `infra/gcp` | `https://amas0n.duckdns.org` |
 
 The `infra/` folder holds:
 
@@ -172,6 +172,8 @@ needed; its IP is released with it.
 ### Deploy to prod
 
 1. Once: run `setup.sh` (see above) and fill the `amason-prod-*` secrets.
+   `duckdns-token` must be the token of the DuckDNS account that owns
+   `amas0n`.
    `database-url` must point to the shared database with an account that can
    use the tables without prefix. Then *Actions > Infrastructure* with
    `cloud: gcp`, `plan` and `apply`: the run summary shows the IP of prod.
@@ -179,7 +181,7 @@ needed; its IP is released with it.
 2. Merge `dev` into `main`. **Deploy** builds the images and waits for the
    approval of the `prod` environment; once approved it moves the `prod` tag.
    Within 2 minutes the VM pulls it and starts the app at
-   `https://amason-prod.duckdns.org`.
+   `https://amas0n.duckdns.org`.
 3. Open the site and log in. If prod is wrong, re-run **Deploy** for the
    previous good commit on `main`: it moves the tag back.
 
