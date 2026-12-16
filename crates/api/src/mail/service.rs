@@ -87,7 +87,13 @@ impl<R: MessageRepo> MailService<R> {
         }
         let stored = self
             .repo
-            .insert(user, recipients, message, Utc::now())
+            .insert(
+                Some(user.id),
+                user.email.clone(),
+                recipients,
+                message,
+                Utc::now(),
+            )
             .await?;
         Ok(view(&stored, user))
     }
@@ -120,8 +126,9 @@ impl<R: MessageRepo> MailService<R> {
     }
 
     /// Delivers a message that arrived from outside to an internal mailbox
-    /// (COM-04). The sender must be a registered user: other senders wait
-    /// for the PO to decide how they are handled.
+    /// (COM-04). Anyone may write in (PO, December 16): the IMAP reader only
+    /// hands over mail whose sender Gmail authenticated, and a sender without
+    /// an account is stored with no sender id, so it is in nobody's sent folder.
     pub async fn receive(
         &self,
         internal_domain: &str,
@@ -142,14 +149,7 @@ impl<R: MessageRepo> MailService<R> {
             return Ok(Delivery::UnknownMailbox);
         };
         let from = mail.from.trim().to_lowercase();
-        let Some(sender_id) = lookup(from.clone(), "'collaborator', 'employee', 'admin'").await?
-        else {
-            return Ok(Delivery::UnknownSender);
-        };
-        let sender = CurrentUser {
-            id: sender_id,
-            email: from,
-        };
+        let sender_id = lookup(from.clone(), "'collaborator', 'employee', 'admin'").await?;
         let message = NewMessage {
             to: vec![address.clone()],
             subject: mail.subject.clone(),
@@ -161,7 +161,7 @@ impl<R: MessageRepo> MailService<R> {
             read_at: None,
         }];
         self.repo
-            .insert(&sender, recipients, message, Utc::now())
+            .insert(sender_id, from, recipients, message, Utc::now())
             .await?;
         Ok(Delivery::Delivered)
     }
@@ -209,7 +209,7 @@ impl<R: MessageRepo> MailService<R> {
 }
 
 fn is_participant(message: &StoredMessage, user: &CurrentUser) -> bool {
-    message.sender_id == user.id || message.to.iter().any(|to| to.user_id == user.id)
+    message.sender_id == Some(user.id) || message.to.iter().any(|to| to.user_id == user.id)
 }
 
 /// The message as `user` sees it: `read` is their own read state.

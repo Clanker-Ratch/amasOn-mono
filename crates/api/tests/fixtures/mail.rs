@@ -529,9 +529,10 @@ async fn checks_token_purpose_and_keeps_mail_with_its_account(
 
 /// COM-04: what the IMAP reader hands over is delivered with the real lookups.
 async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, base: &MailFixture) {
-    // Runs after the COM-03 check, which registered PARTNER (active) and
-    // FORMER_PARTNER (inactive) as collaborators.
-    let shared = AppState::new(state.jwt.clone(), state.database.clone());
+    // Runs after the COM-03 check, which registered PARTNER as a collaborator.
+    let transport = Arc::new(RecordingTransport::default());
+    let shared = AppState::new(state.jwt.clone(), state.database.clone())
+        .with_mail_transport(transport.clone());
     let sink = IncomingMail {
         service: shared.mail.clone(),
         internal_domain: "amason.com".to_owned(),
@@ -554,9 +555,8 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
         // Only an active employee or admin has a mailbox.
         ("nobody", PARTNER, Delivery::UnknownMailbox),
         ("partner", LOGISTICS, Delivery::UnknownMailbox),
-        // The sender must be an active registered user.
-        ("sales", "stranger@example.com", Delivery::UnknownSender),
-        ("sales", FORMER_PARTNER, Delivery::UnknownSender),
+        // Anyone outside may write in (the reader already checked who sent it).
+        ("sales", "stranger@example.com", Delivery::Delivered),
     ];
     for (mailbox, from, expected) in cases {
         let delivery = sink.deliver(mailbox, &incoming(from)).await.unwrap();
@@ -565,8 +565,49 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
 
     let (_, inbox) = call(&router, Method::GET, "/api/v1/messages", Some(SALES), None).await;
     let inbox = inbox.as_array().unwrap();
-    assert_eq!(inbox.len(), 1, "{inbox:?}");
-    assert_eq!(inbox[0]["from"], PARTNER);
-    assert_eq!(inbox[0]["subject"], "Re: Offer");
-    assert_eq!(inbox[0]["read"], false);
+    assert_eq!(inbox.len(), 2, "{inbox:?}");
+    let senders: Vec<&str> = inbox.iter().map(|m| m["from"].as_str().unwrap()).collect();
+    assert!(senders.contains(&PARTNER) && senders.contains(&"stranger@example.com"));
+    assert!(
+        inbox
+            .iter()
+            .all(|m| m["subject"] == "Re: Offer" && m["read"] == false)
+    );
+
+    // Mail from someone without an account belongs to no one's sent folder,
+    // and only its recipient can open it.
+    let stranger_id = inbox
+        .iter()
+        .find(|m| m["from"] == "stranger@example.com")
+        .unwrap()["id"]
+        .clone();
+    for user in [SALES, LOGISTICS, ACCOUNTING] {
+        let (_, sent) = call(
+            &router,
+            Method::GET,
+            "/api/v1/messages?folder=sent",
+            Some(user),
+            None,
+        )
+        .await;
+        assert!(sent.as_array().unwrap().is_empty(), "{user}: {sent:?}");
+    }
+    let message_uri = format!("/api/v1/messages/{stranger_id}");
+    for (user, expected) in [(SALES, StatusCode::OK), (LOGISTICS, StatusCode::NOT_FOUND)] {
+        let (status, _) = call(&router, Method::GET, &message_uri, Some(user), None).await;
+        assert_eq!(status, expected, "{user}");
+    }
+
+    // Receiving from anyone does not open sending: a reply to them is refused.
+    let (status, error) = call(
+        &router,
+        Method::POST,
+        "/api/v1/messages",
+        Some(SALES),
+        Some(json!({ "to": ["stranger@example.com"], "subject": "Re: Re: Offer", "body": "Hi" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "RECIPIENT_NOT_COLLABORATOR");
+    assert!(transport.sent().is_empty());
 }
