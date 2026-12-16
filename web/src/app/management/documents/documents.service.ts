@@ -23,6 +23,13 @@ export abstract class DocumentsService {
    * which checks the folder permission and logs the access.
    */
   abstract download(documentId: number): Promise<Blob>;
+
+  /**
+   * `DELETE /documents/{id}`: the API deactivates it and records it in the
+   * audit log. Rejects with `NoPermissionError` without edit permission and
+   * with `DocumentNotFoundError` when it is already gone.
+   */
+  abstract delete(documentId: number): Promise<void>;
 }
 
 export interface Folder {
@@ -30,7 +37,7 @@ export interface Folder {
   /** Null for a top-level folder. */
   readonly parent_id: number | null;
   readonly name: string;
-  /** `folder_permission.can_edit` for one of the user's roles: upload is allowed. */
+  /** `folder_permission.can_edit` for one of the user's roles: upload and delete are allowed. */
   readonly can_edit: boolean;
 }
 
@@ -51,6 +58,14 @@ export class NoPermissionError extends Error {
   constructor() {
     super('You cannot change this folder.');
     this.name = 'NoPermissionError';
+  }
+}
+
+/** The document was deleted by someone else, or the user can no longer see its folder. */
+export class DocumentNotFoundError extends Error {
+  constructor() {
+    super('This document no longer exists.');
+    this.name = 'DocumentNotFoundError';
   }
 }
 

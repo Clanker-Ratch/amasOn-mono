@@ -1,7 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
-import { folderTree, formatSize, NoPermissionError } from './documents.service';
+import {
+  DocumentNotFoundError,
+  folderTree,
+  formatSize,
+  NoPermissionError,
+} from './documents.service';
 import { FakeDocumentsService } from './fake-documents.service';
 
 describe('FakeDocumentsService', () => {
@@ -55,6 +60,28 @@ describe('FakeDocumentsService', () => {
     await expect(documents.upload(1, new File(['x'], 'x.txt'))).rejects.toBeInstanceOf(
       NoPermissionError,
     );
+  });
+
+  it('deletes a document from a folder it can edit', async () => {
+    await auth.login('sales@amason.com', 'secret');
+
+    await documents.delete(2);
+
+    expect(await documents.documents(3)).toEqual([]);
+    await expect(documents.delete(2)).rejects.toBeInstanceOf(DocumentNotFoundError);
+  });
+
+  it('refuses a delete in a view-only folder', async () => {
+    await auth.login('sales@amason.com', 'secret');
+
+    await expect(documents.delete(1)).rejects.toBeInstanceOf(NoPermissionError);
+    expect(await documents.documents(1)).toHaveLength(1);
+  });
+
+  it('answers a document in a folder it cannot view as missing', async () => {
+    await auth.login('sales@amason.com', 'secret');
+
+    await expect(documents.delete(3)).rejects.toBeInstanceOf(DocumentNotFoundError);
   });
 });
 

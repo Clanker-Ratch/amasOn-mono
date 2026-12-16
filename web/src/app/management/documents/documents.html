@@ -75,9 +75,44 @@
                     }}</time>
                   </td>
                   <td>
-                    <button type="button" class="secondary" (click)="download(document)">
-                      Download
-                    </button>
+                    @if (confirming() === document.id) {
+                      <div class="row-actions confirm-delete">
+                        <span>Delete {{ document.name }}?</span>
+                        <button
+                          #confirmDelete
+                          type="button"
+                          class="danger"
+                          [disabled]="deleting()"
+                          (click)="delete(document)"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          class="secondary"
+                          [disabled]="deleting()"
+                          (click)="confirming.set(null)"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    } @else {
+                      <div class="row-actions">
+                        <button type="button" class="secondary" (click)="download(document)">
+                          Download
+                        </button>
+                        @if (folder.can_edit) {
+                          <button
+                            type="button"
+                            class="secondary delete"
+                            [attr.aria-label]="'Delete ' + document.name"
+                            (click)="confirming.set(document.id)"
+                          >
+                            Delete
+                          </button>
+                        }
+                      </div>
+                    }
                   </td>
                 </tr>
               }

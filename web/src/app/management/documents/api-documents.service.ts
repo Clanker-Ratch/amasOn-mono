@@ -1,7 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { apiCall, hasStatus } from '../../api/api-error';
-import { DocumentSummary, DocumentsService, Folder, NoPermissionError } from './documents.service';
+import {
+  DocumentNotFoundError,
+  DocumentSummary,
+  DocumentsService,
+  Folder,
+  NoPermissionError,
+} from './documents.service';
 
 const API_URL = '/api/v1';
 
@@ -37,5 +43,15 @@ export class ApiDocumentsService extends DocumentsService {
     return apiCall(
       this.http.get(`${API_URL}/documents/${documentId}/download`, { responseType: 'blob' }),
     );
+  }
+
+  async delete(documentId: number): Promise<void> {
+    try {
+      await apiCall(this.http.delete(`${API_URL}/documents/${documentId}`));
+    } catch (error) {
+      if (hasStatus(error, 403)) throw new NoPermissionError();
+      if (hasStatus(error, 404)) throw new DocumentNotFoundError();
+      throw error;
+    }
   }
 }

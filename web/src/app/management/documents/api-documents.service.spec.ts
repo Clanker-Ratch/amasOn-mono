@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ApiDocumentsService } from './api-documents.service';
-import { NoPermissionError } from './documents.service';
+import { DocumentNotFoundError, NoPermissionError } from './documents.service';
 
 describe('ApiDocumentsService', () => {
   let documents: ApiDocumentsService;
@@ -76,5 +76,38 @@ describe('ApiDocumentsService', () => {
     request.flush(new Blob(['%PDF']));
 
     expect((await download).size).toBe(4);
+  });
+
+  it('deletes a document', async () => {
+    const deleted = documents.delete(5);
+
+    http
+      .expectOne({ method: 'DELETE', url: '/api/v1/documents/5' })
+      .flush(null, { status: 204, statusText: '' });
+
+    await deleted;
+  });
+
+  it.each([
+    [403, 'PERMISSION_DENIED', NoPermissionError],
+    [404, 'NOT_FOUND', DocumentNotFoundError],
+  ])('turns a %i on delete into its own error', async (status, code, type) => {
+    const deleted = documents.delete(5);
+
+    http
+      .expectOne('/api/v1/documents/5')
+      .flush({ code, message: 'Refused' }, { status, statusText: '' });
+
+    await expect(deleted).rejects.toBeInstanceOf(type);
+  });
+
+  it('keeps the message of any other delete failure', async () => {
+    const deleted = documents.delete(5);
+
+    http
+      .expectOne('/api/v1/documents/5')
+      .flush({ code: 'INTERNAL', message: 'Storage is down' }, { status: 500, statusText: '' });
+
+    await expect(deleted).rejects.toThrow('Storage is down');
   });
 });
