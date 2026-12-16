@@ -196,8 +196,8 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET/POST /messages · GET /messages/{id}                                                                                   | Inbox and sending of internal and external mail                            | employee                    |
 | GET/POST /folders · POST /documents (multipart) · GET /documents/{id}/download · DELETE /documents/{id}                | Document management                                                        | per folder permission       |
 | CRUD /customers, /suppliers, /items, /vehicles, /pickup-points                                                    | Master data                                                                | per department              |
-| POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API draws its PDF and saves it in Documents | head of department or admin |
-| CRUD /orders · POST /invoices/{id}/payment-link                                                                          | Orders and payment link of an invoice                                      | sales, accounting           |
+| POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API draws its PDF and saves it in Documents | `billing.issue` (administration) |
+| CRUD /orders · POST /invoices/{id}/payment-link                                                                          | Orders and payment link of an invoice                                      | sales, administration       |
 | POST /shipments · GET /shipments/{id} · POST /shipments/{id}/cancel · POST /shipments/{id}/return                               | Shipment lifecycle                                                         | logistics or customer       |
 | POST /warehouse/scan (QR code)                                                                                           | Returns the shipment and the proposed vehicle                              | logistics                   |
 | POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder)                                                      | Routes proposed and confirmed by the manager                               | logistics manager           |
@@ -263,7 +263,7 @@ Permissions are always checked in the backend, never only in the interface. Ever
 
 - **Authentication.** Passwords with Argon2id. A 15-minute JWT access token and an 8-hour refresh token (one working day). The details are in [Sessions and tokens](#sessions-and-tokens).
 - **Permissions.** User → roles → permissions model, with the codes in the [permission catalogue](#permission-catalogue). No permission is granted automatically: the administrator creates the roles and each head of department assigns the roles of their department. The backend prevents a head from granting permissions over another department's data.
-- **Department rule.** Sales cannot access accounting's billing documents. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
+- **Department rule.** Billing belongs to administration (also called management), which does the accounting: only it issues and reads delivery notes and invoices (`billing.issue`), and sales cannot access them. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
 - **Collaborators.** A collaborator only acts in the areas it was admitted to (see [Marketplace and collaborators](#marketplace-and-collaborators)). A pickup point can only receive shipments, register returns, charge for them and print labels. A seller can only manage its own products and sales.
 - **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). Heads of department can query their department's activity, and the administrator all of it.
 - **Database.** Only the backend has the database credentials, which live in environment variables and never in the code or the repository. In the deployed environments, every secret (database URL, JWT secret, simulator token, DuckDNS token, mail credentials) is kept in the cloud's secret store and written to the server's environment file when the app starts.
@@ -302,6 +302,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 
 | Code | Allows | Where it is checked |
 |---|---|---|
+| `billing.issue` | Create delivery notes and invoices by hand (administration) | `POST /delivery-notes`, `POST /invoices` |
 | `customers.manage` | Create, edit and deactivate customers | `/customers` |
 | `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
@@ -313,7 +314,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 
 A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service.
 
-Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the audit log and delivery notes and invoices are for heads of department, and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
+Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the audit log is for heads of department, and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
 
 ## Integrations
 
@@ -410,7 +411,7 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 | Master data | Lists of customers, suppliers, items and employees with search, combinable filters (for items, price and stock), sorting and pagination. | must | Pending PO approval |
 | Master data | The customer record also has first name, last name and photo. | must | Pending PO approval |
 | Orders and billing | An order has several items and can leave in several packages; phone orders are registered the same way. Order states: in preparation, prepared, shipped, out for delivery, received, problem. | should | Pending PO approval |
-| Orders and billing | Delivery notes and invoices are filled in by hand (number, dates, customer, lines, VAT and notes). The API draws a one-page PDF and keeps it in the shared "Delivery notes" or "Invoices" folder of Documents, which heads of department can read, and writes it to the audit log. Heads of department and the administrator issue them. | should | Approved by the PO (2026-12-16) |
+| Orders and billing | Delivery notes and invoices are filled in by hand (number, dates, customer, lines, VAT and notes). The API draws a one-page PDF and keeps it in the shared "Delivery notes" or "Invoices" folder of Documents, which holders of `billing.issue` can read, and writes it to the audit log. The administration department issues them with `billing.issue`, and the administrator too. | should | Approved by the PO (2026-12-16) |
 | Orders and billing | Claims, refunds and cancellations linked to a shipment or an order. A refund is the price minus the shipping cost. | should | Pending PO approval |
 | Warehouse | Stock is calculated from entry and exit movements. Scanning a QR code at the warehouse entry records the entry. | should | Pending PO approval |
 | Warehouse | Alert to purchasing when an item goes below its minimum stock, configurable per item. | should | Pending PO approval |

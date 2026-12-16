@@ -48,12 +48,6 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./documents/documents').then((m) => m.Documents),
   },
   {
-    path: 'master-data',
-    label: 'Customers and suppliers',
-    access: { permission: 'customers.manage' },
-    loadComponent: placeholder,
-  },
-  {
     path: 'fleet',
     label: 'Fleet',
     access: { permission: 'fleet.manage' },
@@ -62,8 +56,8 @@ export const SECTIONS: readonly Section[] = [
   {
     path: 'billing',
     label: 'Delivery notes and invoices',
-    // Heads of department issue them (PO decision); the administrator too.
-    access: { departmentHead: true },
+    // The administration department issues them (PO decision); the administrator too.
+    access: { permission: 'billing.issue' },
     loadComponent: () => import('./billing/billing').then((m) => m.Billing),
   },
   {
