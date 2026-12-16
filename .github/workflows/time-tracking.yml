@@ -1,0 +1,113 @@
+name: Time tracking
+
+# Reminds the assignee when an issue has no estimate, or when a closed issue or
+# a card in Done has no actual time. It only labels and comments: it is not a
+# required check and never blocks a merge (decided on 2026-12-15).
+#
+# Two independent jobs:
+#   issue: reads the issue body. Needs no secret.
+#   board: reads the "Estimate (min)" and "Actual (min)" fields of the Projects
+#          board. GITHUB_TOKEN cannot read an organization Project, so it needs
+#          the PROJECT_READ_TOKEN secret and stays off without it.
+on:
+  issues:
+    types: [opened, edited, closed, reopened]
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: time-tracking-${{ github.event.issue.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  issue:
+    name: Check the issue body
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the helpers
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          sparse-checkout: .github/scripts
+      - name: Check estimate and actual time
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          EVENT_ACTION: ${{ github.event.action }}
+          STATE: ${{ github.event.issue.state }}
+          STATE_REASON: ${{ github.event.issue.state_reason }}
+          BODY: ${{ github.event.issue.body }}
+          ASSIGNEES: ${{ join(github.event.issue.assignees.*.login, ' ') }}
+          # With the board check on, only it removes the label.
+          BOARD_CHECK: ${{ vars.TIME_TRACKING_BOARD_CHECK }}
+        run: |
+          source .github/scripts/time-tracking.sh
+          missing=''
+          is_positive "$(minutes_in_body Estimate "$BODY")" || missing+=' estimate'
+          # Issues closed as not planned or duplicate have no real time.
+          if [ "$STATE" = closed ] && [ "$STATE_REASON" = completed ]; then
+            is_positive "$(minutes_in_body Actual "$BODY")" || missing+=' actual'
+          fi
+          # Do not nag about the estimate of an issue that is not assigned yet
+          # and not closed: it is still being written.
+          if [ "$STATE" = open ] && [ -z "$ASSIGNEES" ] && [ "$EVENT_ACTION" != opened ]; then
+            exit 0
+          fi
+          if [ -n "$missing" ]; then
+            report_missing "$REPO" "$NUMBER" "$missing" "$ASSIGNEES"
+          elif [ "$BOARD_CHECK" != true ]; then
+            report_ok "$REPO" "$NUMBER"
+          fi
+        shell: bash
+
+  board:
+    name: Check the Projects board
+    if: github.event_name != 'issues' && vars.TIME_TRACKING_BOARD_CHECK == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the helpers
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          sparse-checkout: .github/scripts
+      - name: Check the cards in Done
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROJECT_READ_TOKEN: ${{ secrets.PROJECT_READ_TOKEN }}
+          REPO: ${{ github.repository }}
+          ORG: ${{ github.repository_owner }}
+          PROJECT_NUMBER: ${{ vars.TIME_TRACKING_PROJECT_NUMBER || '1' }}
+          # Cards closed before this date are ignored, so enabling the check
+          # does not comment on the whole history.
+          SINCE: ${{ vars.TIME_TRACKING_SINCE || '2026-12-17' }}
+        run: |
+          if [ -z "$PROJECT_READ_TOKEN" ]; then
+            echo "PROJECT_READ_TOKEN is not set: the board check is skipped."
+            exit 0
+          fi
+          source .github/scripts/time-tracking.sh
+          query='query($org:String!,$n:Int!,$endCursor:String){organization(login:$org){projectV2(number:$n){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor}nodes{
+            status:fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}
+            est:fieldValueByName(name:"Estimate (min)"){...on ProjectV2ItemFieldNumberValue{number}}
+            act:fieldValueByName(name:"Actual (min)"){...on ProjectV2ItemFieldNumberValue{number}}
+            content{...on Issue{number state closedAt repository{nameWithOwner} assignees(first:5){nodes{login}}}}}}}}}'
+          GH_TOKEN="$PROJECT_READ_TOKEN" gh api graphql --paginate -f query="$query" -f org="$ORG" -F n="$PROJECT_NUMBER" \
+            --jq '.data.organization.projectV2.items.nodes[]
+                  | select(.status.name == "Done" and .content.repository.nameWithOwner == env.REPO and .content.state == "CLOSED" and .content.closedAt >= env.SINCE)
+                  | [.content.number, (.est.number // 0), (.act.number // 0), ([.content.assignees.nodes[].login] | join(" "))] | @tsv' \
+          | while IFS=$'\t' read -r number est act who; do
+              missing=''
+              [ "$est" -gt 0 ] || missing+=' estimate'
+              [ "$act" -gt 0 ] || missing+=' actual'
+              if [ -n "$missing" ]; then
+                report_missing "$REPO" "$number" "$missing" "$who"
+              else
+                report_ok "$REPO" "$number"
+              fi
+            done
+        shell: bash
