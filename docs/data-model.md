@@ -1,8 +1,8 @@
 # Data model
 
-The database of amasOn: 47 tables, 10 views and 6 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amasOn: 60 tables, 17 views and 26 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
-**The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. It was checked whole against the database on December 15, 2026.
+**The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. The columns of 46 tables were checked against the database on December 15, 2026. On December 16, 2026 an analysis of the database (structure and data, read only) found that 14 tables were missing here, that `trusted_contact` no longer exists and that 8 tables have outdated fields. That analysis does not list the exact columns, so none have been written from it: see [Pending confirmation](#pending-confirmation).
 
 **Prefix.** In the database the tables and views of `dev` carry the `dev_` prefix and those of `prod` have none ([ADR 0007](adr/0007-environments-mail-and-documents.md)). Keys, checks and triggers carry it too. This document leaves it out. The API writes `{prefix}` in its queries and takes the value from `DB_TABLE_PREFIX`. [`amason_dev_rename_prefix.sql`](database/amason_dev_rename_prefix.sql) renames the `dev` tables that still have the old uppercase `DEV_` prefix.
 
@@ -49,20 +49,19 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`customer`](#customer) | 19 | `app_user` |
 | [`v_customer`](#v_customer) (view) | 20 | `customer` |
 | [`supplier`](#supplier) | 10 | — |
-| [`product`](#product) | 15 | `supplier` |
-| [`trusted_contact`](#trusted_contact) | 9 | `app_user`, `customer`, `supplier` |
-| [`message`](#message) | 9 | `app_user`, `message`, `trusted_contact` |
+| [`product`](#product) † | 15 | `supplier` |
+| [`message`](#message) † | 9 | `app_user`, `message` |
 | [`v_message`](#v_message) (view) | 10 | `message` |
-| [`message_recipient`](#message_recipient) | 7 | `app_user`, `message`, `trusted_contact` |
+| [`message_recipient`](#message_recipient) † | 7 | `app_user`, `message` |
 | [`message_attachment`](#message_attachment) | 6 | `message` |
-| [`customer_order`](#customer_order) | 11 | `app_user`, `customer` |
+| [`customer_order`](#customer_order) † | 11 | `app_user`, `customer` |
 | [`v_customer_order`](#v_customer_order) (view) | 14 | `customer_order` |
-| [`order_line`](#order_line) | 6 | `customer_order`, `product` |
+| [`order_line`](#order_line) † | 6 | `customer_order`, `product` |
 | [`invoice`](#invoice) | 12 | `app_user`, `customer` |
 | [`v_invoice`](#v_invoice) (view) | 13 | `invoice` |
 | [`delivery_note`](#delivery_note) | 6 | `customer_order`, `invoice` |
 | [`rate`](#rate) | 11 | — |
-| [`pickup_point`](#pickup_point) | 17 | `app_user` |
+| [`pickup_point`](#pickup_point) † | 17 | `app_user` |
 | [`pickup_point_hours`](#pickup_point_hours) | 4 | `pickup_point` |
 | [`warehouse`](#warehouse) | 8 | — |
 | [`warehouse_sector`](#warehouse_sector) | 6 | `warehouse` |
@@ -81,7 +80,7 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`route`](#route) | 11 | `app_user`, `vehicle_assignment` |
 | [`v_route`](#v_route) (view) | 14 | `route` |
 | [`route_stop`](#route_stop) | 12 | `pickup_point`, `route`, `shipment` |
-| [`delivery`](#delivery) | 12 | `driver`, `pickup_point`, `shipment` |
+| [`delivery`](#delivery) † | 12 | `driver`, `pickup_point`, `shipment` |
 | [`vehicle_incident`](#vehicle_incident) | 14 | `driver`, `route`, `vehicle` |
 | [`v_vehicle_incident`](#v_vehicle_incident) (view) | 15 | `vehicle_incident` |
 | [`vehicle_position`](#vehicle_position) | 8 | `route`, `vehicle` |
@@ -92,7 +91,25 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`folder_permission`](#folder_permission) | 3 | `folder`, `role` |
 | [`document`](#document) | 12 | `app_user`, `customer_order`, `folder`, `shipment` |
 | [`complaint`](#complaint) | 12 | `app_user`, `customer`, `customer_order`, `document`, `shipment` |
-| [`alert`](#alert) | 9 | `app_user`, `department` |
+| [`alert`](#alert) † | 9 | `app_user`, `department` |
+| [`collaborator`](#collaborator) ‡ | ? | ? |
+| [`logistics_application`](#logistics_application) ‡ | ? | ? |
+| [`sales_agreement`](#sales_agreement) ‡ | ? | ? |
+| [`sales_negotiation_step`](#sales_negotiation_step) ‡ | ? | ? |
+| [`seller_payout`](#seller_payout) ‡ | ? | ? |
+| [`language`](#tables-of-the-android-app) ‡ § | ? | ? |
+| [`screen`](#tables-of-the-android-app) ‡ § | ? | ? |
+| [`text`](#tables-of-the-android-app) ‡ § | ? | ? |
+| [`text_translation`](#tables-of-the-android-app) ‡ § | ? | ? |
+| [`image`](#tables-of-the-android-app) ‡ § | ? | ? |
+| [`image_file`](#tables-of-the-android-app) ‡ § | ? | ? |
+| [`image_translation`](#tables-of-the-android-app) ‡ § | ? | ? |
+| [`manual_section`](#tables-of-the-android-app) ‡ § | ? | ? |
+| [`manual_block`](#tables-of-the-android-app) ‡ § | ? | ? |
+
+† Columns pending confirmation: the table exists but its fields are outdated here.
+‡ Table missing from the previous version of this document: columns pending confirmation.
+§ Owned by the Android app, not by the API.
 
 ### `department`
 
@@ -307,6 +324,8 @@ A view with every column of [`customer`](#customer) plus the province of its pos
 
 ### `product`
 
+> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
@@ -333,32 +352,9 @@ A view with every column of [`customer`](#customer) plus the province of its pos
 - Check `product_chk3`: `stock is null or stock >= 0`.
 - Check `product_chk4`: `min_stock is null or min_stock >= 0`.
 
-### `trusted_contact`
-
-| Key | Column | Type | Required | Default | References |
-|---|---|---|---|---|---|
-| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
-| UQ | `email` | `VARCHAR(150)` | Yes |  |  |
-|  | `name` | `VARCHAR(150)` | Yes |  |  |
-| FK | `customer_id` | `INT` | No |  | [`customer`](#customer)`.id` |
-| FK | `supplier_id` | `INT` | No |  | [`supplier`](#supplier)`.id` |
-|  | `status` | `ENUM('requested', 'approved', 'rejected')` | Yes | `'requested'` |  |
-| FK | `reviewed_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
-|  | `reviewed_at` | `DATETIME` | No |  |  |
-|  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
-
-- Unique key `uq_trusted_contact_email` (`email`).
-- Foreign key `fk_trusted_contact_customer_id`: (`customer_id`) → `customer` (`id`).
-- Foreign key `fk_trusted_contact_reviewed_by`: (`reviewed_by`) → `app_user` (`id`), on delete: set null.
-- Foreign key `fk_trusted_contact_supplier_id`: (`supplier_id`) → `supplier` (`id`).
-- Index `fk_trusted_contact_customer_id` (`customer_id`).
-- Index `fk_trusted_contact_reviewed_by` (`reviewed_by`).
-- Index `fk_trusted_contact_supplier_id` (`supplier_id`).
-- Check `trusted_contact_chk1`: `customer_id is null <> (supplier_id is null)`.
-
-- Not used by the application: external mail goes only to registered collaborators (COM-02, decided on December 15, 2026). The database team decides whether to drop this table.
-
 ### `message`
+
+> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
 
 Whether a message is internal or external is not stored: [`v_message`](#v_message) exposes it.
 
@@ -366,7 +362,7 @@ Whether a message is internal or external is not stored: [`v_message`](#v_messag
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `sender_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
-| FK | `sender_contact_id` | `INT` | No |  | [`trusted_contact`](#trusted_contact)`.id` |
+|  | `sender_contact_id` | `INT` | No |  |  |
 | FK | `reply_to_id` | `BIGINT` | No |  | [`message`](#message)`.id` |
 |  | `subject` | `VARCHAR(200)` | Yes |  |  |
 |  | `body` | `MEDIUMTEXT` | Yes |  |  |
@@ -375,14 +371,12 @@ Whether a message is internal or external is not stored: [`v_message`](#v_messag
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
 
 - Foreign key `fk_message_reply_to_id`: (`reply_to_id`) → `message` (`id`), on delete: set null.
-- Foreign key `fk_message_sender_contact_id`: (`sender_contact_id`) → `trusted_contact` (`id`).
 - Foreign key `fk_message_sender_id`: (`sender_id`) → `app_user` (`id`).
 - Index `fk_message_reply_to_id` (`reply_to_id`).
-- Index `fk_message_sender_contact_id` (`sender_contact_id`).
 - Index `fk_message_sender_id` (`sender_id`).
 - Check `message_chk1`: `sender_id is null <> (sender_contact_id is null)`.
 - `sender_contact_id` is not used: external mail comes from and goes to collaborators, who are users, so `sender_id` covers them (COM-02).
-- **Gap, not yet in the table:** since the PO decision of December 16, mail may come in from anyone, and a sender without an account has no `app_user` row (and no `trusted_contact`). `message` has nowhere to keep that sender's address, and `message_chk1` refuses a row with neither sender column. The API keeps mail in memory for now and stores such a message with no sender id. Proposal for the database team: a nullable `sender_email VARCHAR(254)`, required when `sender_id` is null, and `message_chk1` changed to `sender_id is not null or sender_email is not null`.
+- **Gap, not yet in the table:** since the PO decision of December 16, mail may come in from anyone, and a sender without an account has no `app_user` row . `message` has nowhere to keep that sender's address, and `message_chk1` refuses a row with neither sender column. The API keeps mail in memory for now and stores such a message with no sender id. Proposal for the database team: a nullable `sender_email VARCHAR(254)`, required when `sender_id` is null, and `message_chk1` changed to `sender_id is not null or sender_email is not null`.
 
 ### `v_message`
 
@@ -396,20 +390,20 @@ A view with every column of [`message`](#message) plus its type: `external` if t
 
 ### `message_recipient`
 
+> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `message_id` | `BIGINT` | Yes |  | [`message`](#message)`.id` |
 | FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
-| FK | `contact_id` | `INT` | No |  | [`trusted_contact`](#trusted_contact)`.id` |
+|  | `contact_id` | `INT` | No |  |  |
 |  | `type` | `ENUM('to', 'cc')` | Yes | `'to'` |  |
 |  | `read_at` | `DATETIME` | No |  |  |
 |  | `archived` | `TINYINT(1)` | Yes | `0` |  |
 
-- Foreign key `fk_message_recipient_contact_id`: (`contact_id`) → `trusted_contact` (`id`).
 - Foreign key `fk_message_recipient_message_id`: (`message_id`) → `message` (`id`), on delete: cascade.
 - Foreign key `fk_message_recipient_user_id`: (`user_id`) → `app_user` (`id`).
-- Index `fk_message_recipient_contact_id` (`contact_id`).
 - Index `fk_message_recipient_message_id` (`message_id`).
 - Index `fk_message_recipient_user_id` (`user_id`).
 - Check `message_recipient_chk1`: `user_id is null <> (contact_id is null)`.
@@ -430,6 +424,8 @@ A view with every column of [`message`](#message) plus its type: `external` if t
 - Index `fk_message_attachment_message_id` (`message_id`).
 
 ### `customer_order`
+
+> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
 
 The amounts are not stored: [`v_customer_order`](#v_customer_order) adds up the lines.
 
@@ -465,6 +461,8 @@ A view with every column of [`customer_order`](#customer_order) plus its amounts
 | `total_cents` | `BIGINT` | Yes |
 
 ### `order_line`
+
+> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -555,6 +553,8 @@ A view with every column of [`invoice`](#invoice) plus its status: `voided`, `pa
 - Check `rate_chk2`: `price_cents >= 0`.
 
 ### `pickup_point`
+
+> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
 
 The opening hours are in [`pickup_point_hours`](#pickup_point_hours).
 
@@ -948,6 +948,8 @@ A view with every column of [`route`](#route) plus the date, vehicle and driver 
 
 ### `delivery`
 
+> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
@@ -1165,6 +1167,8 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 
 ### `alert`
 
+> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
@@ -1182,9 +1186,58 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 - Index `idx_alert_department_unread` (`department_id`, `is_read`).
 - Index `idx_alert_user_unread` (`user_id`, `is_read`).
 
+### `collaborator`
+
+> **Columns pending confirmation from the database team.** The table exists (2 rows on December 16, 2026) and the columns are not in the analysis. Known: there is one user account per collaborating company, not several ([`specification.md`](specification.md)).
+
+### `logistics_application`
+
+> **Columns pending confirmation from the database team.** The table exists (2 rows on December 16, 2026) and the columns are not in the analysis.
+
+### `sales_agreement`
+
+> **Columns pending confirmation from the database team.** The table exists (empty on December 16, 2026) and the columns are not in the analysis.
+
+### `sales_negotiation_step`
+
+> **Columns pending confirmation from the database team.** The table exists (empty on December 16, 2026) and the columns are not in the analysis.
+
+### `seller_payout`
+
+> **Columns pending confirmation from the database team.** The table exists (empty on December 16, 2026) and the columns are not in the analysis. Known gap: an occasional seller is paid when the customer confirms receipt of the order, and no table stores that confirmation.
+
+## Tables of the Android app
+
+> **Owned by the Android app, not by the API.** These nine tables hold the languages, texts, images and user manual of that app. The specification does not ask for them and the API does not use them. The database team and the app team decide their columns; this document only records that they exist. Columns pending confirmation.
+
+| Table | Rows on December 16, 2026 |
+|---|---|
+| `language` | 2 |
+| `screen` | 2 |
+| `text` | 0 |
+| `text_translation` | 0 |
+| `image` | 0 |
+| `image_file` | 0 |
+| `image_translation` | 0 |
+| `manual_section` | 0 |
+| `manual_block` | 0 |
+
+## Pending confirmation
+
+The database analysis of December 16, 2026 was done reading the real database, and it gives structure and counts, not column definitions. To finish this document the database team must export the definitions, with `SHOW CREATE TABLE` for each table or `mysqldump --no-data` for the schema. What is missing:
+
+| Item | What is missing |
+|---|---|
+| 14 new tables | Every column, key, index and check (see the marks ‡ above) |
+| `message`, `message_recipient`, `delivery`, `product`, `pickup_point`, `order_line`, `customer_order`, `alert` | The current columns: the analysis says some are outdated, without saying which |
+| Views | 17 exist and 10 are documented here |
+| Triggers | 26 exist and 6 are documented here |
+
+Whoever receives the export updates this document in a PR that closes the pending items.
+
 ## Triggers
 
-They reject the change with an error that the application must handle.
+They reject the change with an error that the application must handle. Only 6 of the 26 triggers of the database are documented here (see [Pending confirmation](#pending-confirmation)).
 
 | Trigger | When | Rejects |
 |---|---|---|
