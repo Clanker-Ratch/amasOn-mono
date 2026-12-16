@@ -5,9 +5,7 @@ import { routes } from '../../app.routes';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeMailService } from './fake-mail.service';
-import { FakeTrustedContactsService } from './fake-trusted-contacts.service';
 import { MailService } from './mail.service';
-import { TrustedContactsService } from './trusted-contacts.service';
 
 describe('External mail pages', () => {
   let harness: RouterTestingHarness;
@@ -19,7 +17,6 @@ describe('External mail pages', () => {
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
         { provide: MailService, useClass: FakeMailService },
-        { provide: TrustedContactsService, useClass: FakeTrustedContactsService },
       ],
     });
     harness = await RouterTestingHarness.create();
@@ -46,68 +43,53 @@ describe('External mail pages', () => {
     return harness.fixture.whenStable();
   }
 
-  it('offers only approved contacts', async () => {
-    const page = await openAs('sales@amason.com', '/app/mail/new-external');
-    const offered = Array.from(page.querySelectorAll('.colleagues label')).map(
-      (label) => label.textContent,
-    );
-
-    expect(offered.join()).toContain('orders@ferreteria-lopez.es');
-    expect(offered.join()).toContain('sales@cartonajes-sur.es');
-    expect(offered.join()).not.toContain('admin@bodegas-jerez.es');
-    expect(offered.join()).not.toContain('unknown-shop');
-  });
-
-  it.each([
-    ['admin@bodegas-jerez.es', 'waiting for a manager'],
-    ['offers@unknown-shop.example', 'rejected it'],
-    ['someone@example.com', 'Ask a manager'],
-  ])('warns that %s is not approved', async (address, reason) => {
-    const page = await openAs('sales@amason.com', '/app/mail/new-external');
-
+  async function add(page: HTMLElement, address: string): Promise<void> {
     await search(page, address);
+    page.querySelector<HTMLButtonElement>('fieldset button.secondary')!.click();
+    await harness.fixture.whenStable();
+  }
 
-    const warning = page.querySelector('.warning')!.textContent!;
-    expect(warning).toContain(`${address} is not an approved contact`);
-    expect(warning).toContain(reason);
-  });
-
-  it('sends to a picked contact and goes back to the inbox', async () => {
-    const page = await openAs('sales@amason.com', '/app/mail/new-external');
-    await search(page, 'Ferretería');
-    page.querySelector<HTMLInputElement>('.colleagues input')!.click();
-    type(page, 'input[formControlName=subject]', 'Your order');
-    type(page, 'textarea', 'It leaves today.');
+  async function sendTo(page: HTMLElement, address: string): Promise<void> {
+    await add(page, address);
+    type(page, 'input[formControlName=subject]', 'Your route');
+    type(page, 'textarea', 'It starts at 8.');
     page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+  }
+
+  it('sends to a registered collaborator and goes back to the inbox', async () => {
+    const page = await openAs('sales@amason.com', '/app/mail/new-external');
+
+    await sendTo(page, 'Driver@Transportes-Ruiz.es');
 
     await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/mail?sent=1'));
   });
 
-  it('lets the manager approve a request, which then appears to employees', async () => {
-    let page = await openAs('administration@amason.com', '/app/mail');
-    expect(page.querySelector('a[href="/app/mail/contacts"]')).not.toBeNull();
+  it('says why an address that is not a collaborator was refused', async () => {
+    const page = await openAs('sales@amason.com', '/app/mail/new-external');
 
-    page = await openAs('administration@amason.com', '/app/mail/contacts');
-    const request = Array.from(page.querySelectorAll('[aria-label="Pending requests"] li')).find(
-      (item) => item.textContent!.includes('admin@bodegas-jerez.es'),
-    )!;
-    request.querySelector<HTMLButtonElement>('button')!.click();
+    await sendTo(page, 'someone@example.com');
+
     await vi.waitFor(() =>
-      expect(page.querySelector('[aria-label="Pending requests"]')!.textContent).not.toContain(
-        'bodegas-jerez',
+      expect(page.querySelector('.warning')?.textContent).toContain(
+        'Only registered collaborators can receive external email',
       ),
     );
-
-    page = await openAs('sales@amason.com', '/app/mail/new-external');
-    expect(page.querySelector('.colleagues')!.textContent).toContain('admin@bodegas-jerez.es');
+    expect(page.querySelector('.warning')!.textContent).toContain('someone@example.com');
+    expect(TestBed.inject(Router).url).toBe('/app/mail/new-external');
   });
 
-  it('keeps the contact requests away from other employees', async () => {
-    const page = await openAs('sales@amason.com', '/app/mail');
-    expect(page.querySelector('a[href="/app/mail/contacts"]')).toBeNull();
+  it('sends colleagues to the internal compose page', async () => {
+    const page = await openAs('sales@amason.com', '/app/mail/new-external');
 
-    await harness.navigateByUrl('/app/mail/contacts');
-    expect(TestBed.inject(Router).url).toBe('/app');
+    await search(page, 'logistics@amason.com');
+
+    expect(page.querySelector('fieldset button.secondary')).toBeNull();
+    expect(page.querySelector('a[href="/app/mail/new"]')).not.toBeNull();
+  });
+
+  it('has no contact requests page', async () => {
+    const page = await openAs('administration@amason.com', '/app/mail');
+    expect(page.textContent).not.toContain('Contact requests');
   });
 });
 

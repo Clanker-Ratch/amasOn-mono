@@ -14,8 +14,6 @@ import { ApiAuthService } from './auth/api-auth.service';
 import { AuthService } from './auth/auth.service';
 import { ApiMailService } from './management/mail/api-mail.service';
 import { MailService } from './management/mail/mail.service';
-import { FakeTrustedContactsService } from './management/mail/fake-trusted-contacts.service';
-import { TrustedContactsService } from './management/mail/trusted-contacts.service';
 import { FakeShipmentsService } from './management/shipments/fake-shipments.service';
 import { ShipmentsService } from './management/shipments/shipments.service';
 import { ApiDocumentsService } from './management/documents/api-documents.service';
@@ -32,8 +30,6 @@ export const appConfig: ApplicationConfig = {
     // Before the first page opens, so a reload keeps the employee logged in.
     provideAppInitializer(() => inject(ApiAuthService).restore()),
     { provide: MailService, useClass: ApiMailService },
-    // TODO(#26): switch to the API implementation when the trusted contacts API exists.
-    { provide: TrustedContactsService, useClass: FakeTrustedContactsService },
     // TODO(#32, #33): switch to the API implementation when the shipments API exists.
     { provide: ShipmentsService, useClass: FakeShipmentsService },
     { provide: DocumentsService, useClass: ApiDocumentsService },

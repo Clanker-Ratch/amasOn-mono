@@ -356,6 +356,8 @@ A view with every column of [`customer`](#customer) plus the province of its pos
 - Index `fk_trusted_contact_supplier_id` (`supplier_id`).
 - Check `trusted_contact_chk1`: `customer_id is null <> (supplier_id is null)`.
 
+- Not used by the application: external mail goes only to registered collaborators (COM-02, decided on December 15, 2026). The database team decides whether to drop this table.
+
 ### `message`
 
 Whether a message is internal or external is not stored: [`v_message`](#v_message) exposes it.
@@ -379,6 +381,7 @@ Whether a message is internal or external is not stored: [`v_message`](#v_messag
 - Index `fk_message_sender_contact_id` (`sender_contact_id`).
 - Index `fk_message_sender_id` (`sender_id`).
 - Check `message_chk1`: `sender_id is null <> (sender_contact_id is null)`.
+- `sender_contact_id` is not used: external mail comes from and goes to collaborators, who are users, so `sender_id` covers them (COM-02).
 
 ### `v_message`
 
@@ -387,6 +390,8 @@ A view with every column of [`message`](#message) plus its type: `external` if t
 | Extra column | Type | Required |
 |---|---|---|
 | `type` | `VARCHAR(8)` | Yes |
+
+- Since COM-02, external mail goes to collaborators, who are users, so `contact_id` and `sender_contact_id` stay empty and this view reports every message as `internal`. The API tells external mail apart by the recipient being a collaborator; the database team decides whether to change the view.
 
 ### `message_recipient`
 
@@ -407,6 +412,7 @@ A view with every column of [`message`](#message) plus its type: `external` if t
 - Index `fk_message_recipient_message_id` (`message_id`).
 - Index `fk_message_recipient_user_id` (`user_id`).
 - Check `message_recipient_chk1`: `user_id is null <> (contact_id is null)`.
+- `contact_id` is not used: an external recipient is a collaborator, who is a user, so `user_id` covers it (COM-02).
 
 ### `message_attachment`
 

@@ -7,9 +7,8 @@ import {
   MessageNotFoundError,
   MessageSummary,
   NewMessage,
-  RecipientNotApprovedError,
+  RecipientNotCollaboratorError,
 } from './mail.service';
-import { TrustedContactsService } from './trusted-contacts.service';
 
 // TODO(#27): sendExternal calls the external mail API of COM-03 once it exists.
 // TODO(#17): replace with an implementation that calls /api/v1/messages once
@@ -21,6 +20,12 @@ interface StoredMessage extends Omit<Message, 'read'> {
 }
 
 const STORAGE_KEY = 'amason.fake-mail';
+
+/** Sample accounts registered as collaborators: the only external recipients. */
+export const SAMPLE_COLLABORATORS: readonly string[] = [
+  'driver@transportes-ruiz.es',
+  'orders@ferreteria-lopez.es',
+];
 
 const SAMPLE_MESSAGES: readonly StoredMessage[] = [
   {
@@ -52,7 +57,6 @@ const SAMPLE_MESSAGES: readonly StoredMessage[] = [
 @Injectable()
 export class FakeMailService extends MailService {
   private readonly auth = inject(AuthService);
-  private readonly contacts = inject(TrustedContactsService);
 
   async inbox(): Promise<MessageSummary[]> {
     const me = this.me();
@@ -80,11 +84,10 @@ export class FakeMailService extends MailService {
   }
 
   async sendExternal(message: NewMessage): Promise<void> {
-    const approved = (await this.contacts.list())
-      .filter((contact) => contact.status === 'approved')
-      .map((contact) => contact.email);
-    const refused = message.to.filter((address) => !approved.includes(address));
-    if (refused.length > 0) throw new RecipientNotApprovedError(refused);
+    const refused = message.to.filter(
+      (address) => !SAMPLE_COLLABORATORS.includes(address.trim().toLowerCase()),
+    );
+    if (refused.length > 0) throw new RecipientNotCollaboratorError(refused);
     // Nothing leaves the browser: the API sends it over SMTP (Mailpit in development).
     this.store(message);
   }
