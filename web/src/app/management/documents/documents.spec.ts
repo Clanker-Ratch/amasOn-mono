@@ -122,6 +122,15 @@ describe('Documents page', () => {
       expect(page.querySelector('button.delete')).toBeNull();
     });
 
+    it('looks destructive, unlike Download, and keeps the full name reachable', async () => {
+      const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+
+      expect(page.querySelector('button.delete')!.classList).toContain('danger');
+      expect(page.querySelector('.document-name')!.getAttribute('title')).toBe(
+        'Framework agreement.txt',
+      );
+    });
+
     it('asks first, naming the document, and cancelling sends nothing', async () => {
       const service = TestBed.inject(DocumentsService);
       const remove = vi.spyOn(service, 'delete');
