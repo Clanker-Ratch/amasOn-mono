@@ -1,0 +1,50 @@
+import { signal } from '@angular/core';
+import { AuthService } from './auth.service';
+import { SessionUser } from './session-user';
+
+class StubAuth extends AuthService {
+  readonly user = signal<SessionUser | null>(null);
+  login(): Promise<SessionUser> {
+    throw new Error('not used');
+  }
+  async logout(): Promise<void> {}
+}
+
+function auth(user: Partial<SessionUser>): AuthService {
+  const stub = new StubAuth();
+  stub.user.set({
+    email: 'someone@amason.com',
+    department: null,
+    is_department_head: false,
+    type: 'employee',
+    permissions: [],
+    ...user,
+  });
+  return stub;
+}
+
+describe('AuthService', () => {
+  it('lets an administrator open every section and use every permission', () => {
+    const admin = auth({ type: 'admin' });
+
+    expect(admin.allows({ permission: 'fleet.manage' })).toBe(true);
+    expect(admin.allows({ departmentHead: true })).toBe(true);
+    expect(admin.hasPermission('shipments.manage')).toBe(true);
+  });
+
+  it('gives an employee only what their roles grant', () => {
+    const employee = auth({ permissions: ['tracking.view'] });
+
+    expect(employee.allows({ permission: 'tracking.view' })).toBe(true);
+    expect(employee.allows({ permission: 'fleet.manage' })).toBe(false);
+    expect(employee.allows({ departmentHead: true })).toBe(false);
+    expect(employee.hasPermission('shipments.manage')).toBe(false);
+  });
+
+  it('allows nothing without a session', () => {
+    const anonymous = new StubAuth();
+
+    expect(anonymous.allows({})).toBe(false);
+    expect(anonymous.hasPermission('tracking.view')).toBe(false);
+  });
+});

@@ -85,9 +85,12 @@ async fn list(
         return Err(AppError::InvalidRequest("Invalid audit date range".into()));
     }
 
-    let department: i32 = sqlx::query_scalar(&sql(
-        "SELECT department_id FROM {prefix}app_user WHERE id = ? AND active = 1
-         AND is_department_head = 1 AND department_id IS NOT NULL",
+    // A head of department sees their department; an administrator sees all
+    // of them (department `None`).
+    let department: Option<i32> = sqlx::query_scalar(&sql(
+        "SELECT CASE WHEN type = 'admin' THEN NULL ELSE department_id END
+         FROM {prefix}app_user WHERE id = ? AND active = 1
+         AND (type = 'admin' OR (is_department_head = 1 AND department_id IS NOT NULL))",
     ))
     .bind(caller.user_id)
     .fetch_optional(&state.database)
@@ -101,11 +104,12 @@ async fn list(
                 DATE_FORMAT(a.occurred_at, '%Y-%m-%d %H:%i:%s.%f')
          FROM {prefix}audit_log AS a
          JOIN {prefix}app_user AS actor ON actor.id = a.user_id
-         WHERE actor.department_id = ? AND (? IS NULL OR a.user_id = ?)
+         WHERE (? IS NULL OR actor.department_id = ?) AND (? IS NULL OR a.user_id = ?)
            AND (? IS NULL OR a.entity = ?) AND (? IS NULL OR a.occurred_at >= ?)
            AND (? IS NULL OR a.occurred_at < ?)
          ORDER BY a.occurred_at DESC, a.id DESC LIMIT ? OFFSET ?",
     ))
+    .bind(department)
     .bind(department)
     .bind(filters.user)
     .bind(filters.user)

@@ -23,9 +23,9 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         .unwrap();
     assert_eq!(name, "amason_documents_test");
     sqlx::raw_sql(
-        "CREATE TABLE dev_app_user (id INT PRIMARY KEY, email VARCHAR(150), active TINYINT(1), type VARCHAR(20), department_id INT);
-         INSERT INTO dev_app_user VALUES (1,'admin@amason.test',1,'admin',NULL),(2,'accounting@amason.test',1,'employee',20),
-           (3,'sales@amason.test',1,'employee',10),(4,'viewer@amason.test',1,'employee',20);
+        "CREATE TABLE dev_app_user (id INT PRIMARY KEY, email VARCHAR(150), active TINYINT(1), type VARCHAR(20), department_id INT, is_department_head TINYINT(1) NOT NULL DEFAULT 0);
+         INSERT INTO dev_app_user VALUES (1,'admin@amason.test',1,'admin',NULL,0),(2,'accounting@amason.test',1,'employee',20,1),
+           (3,'sales@amason.test',1,'employee',10,0),(4,'viewer@amason.test',1,'employee',20,0);
          CREATE TABLE dev_role (id INT PRIMARY KEY, department_id INT);
          INSERT INTO dev_role VALUES (10,20),(11,NULL);
          CREATE TABLE dev_user_role (user_id INT,role_id INT,PRIMARY KEY (user_id,role_id));
@@ -190,7 +190,111 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     assert!(Uuid::parse_str(&key).is_ok());
     if !ftp {
         tokio::fs::remove_file(root.join(key)).await.unwrap();
-        tokio::fs::remove_dir(root).await.unwrap();
+    }
+
+    // Delivery notes and invoices: heads of department and the administrator.
+    let invoice = json!({
+        "number": "F-1", "date": "2026-12-16", "tax_rate": 21,
+        "customer": {"name": "Ferretería Núñez", "tax_id": "B12345678", "address": "Calle Mayor 1"},
+        "lines": [{"description": "Screws", "quantity": 3, "unit_price_cents": 1250}]
+    })
+    .to_string();
+    let post = |id, path: &'static str, body: String| {
+        let (client, state) = (client.clone(), state.clone());
+        async move { call(&client, &state, id, "POST", path, "application/json", body).await }
+    };
+    assert_eq!(
+        post(3, "/api/v1/invoices", invoice.clone()).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let issued = post(2, "/api/v1/invoices", invoice.clone()).await;
+    assert_eq!(issued.status(), StatusCode::CREATED);
+    let issued = json_body(issued).await;
+    assert_eq!(issued["name"], "Invoice F-1.pdf");
+    assert_eq!(issued["mime_type"], "application/pdf");
+    assert_eq!(
+        post(2, "/api/v1/invoices", invoice).await.status(),
+        StatusCode::CONFLICT
+    );
+    let pdf_id = issued["id"].as_i64().unwrap();
+    let pdf_url = format!("/api/v1/documents/{pdf_id}/download");
+    let pdf = call(&client, &state, 2, "GET", &pdf_url, "", String::new()).await;
+    assert_eq!(pdf.status(), StatusCode::OK);
+    assert!(
+        to_bytes(pdf.into_body(), 1 << 20)
+            .await
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
+    // The shared folder is read-only for heads and hidden from the rest.
+    let folders = |id| {
+        let (client, state) = (client.clone(), state.clone());
+        async move {
+            json_body(
+                call(
+                    &client,
+                    &state,
+                    id,
+                    "GET",
+                    "/api/v1/folders",
+                    "",
+                    String::new(),
+                )
+                .await,
+            )
+            .await
+        }
+    };
+    let shared = issued["folder_id"].clone();
+    let head_folders = folders(2).await;
+    let billing = head_folders
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|folder| folder["id"] == shared)
+        .unwrap();
+    assert_eq!(billing["name"], "Invoices");
+    assert_eq!(billing["can_edit"], false);
+    assert!(
+        folders(4)
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|folder| folder["id"] != shared)
+    );
+    // The administrator edits every folder of every department.
+    let admin_folders = folders(1).await;
+    let admin_folders = admin_folders.as_array().unwrap();
+    assert_eq!(admin_folders.len(), 3);
+    assert!(
+        admin_folders
+            .iter()
+            .all(|folder| folder["can_edit"] == true)
+    );
+
+    let note = json!({
+        "number": "A-1", "date": "2026-12-16",
+        "customer": {"name": "Bodegas Jerez", "tax_id": "B87654321", "address": "Calle Larga 2"},
+        "lines": [{"description": "Wine boxes", "quantity": 10}]
+    })
+    .to_string();
+    let note = post(1, "/api/v1/delivery-notes", note).await;
+    assert_eq!(note.status(), StatusCode::CREATED);
+    assert_eq!(json_body(note).await["name"], "Delivery note A-1.pdf");
+
+    let issued_entries: Vec<(i32, String)> = sqlx::query_as(
+        "SELECT user_id, entity FROM dev_audit_log WHERE entity IN ('invoice','delivery_note') ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        issued_entries,
+        [(2, "invoice".into()), (1, "delivery_note".into())]
+    );
+    if !ftp {
+        tokio::fs::remove_dir_all(root).await.unwrap();
     }
 }
 
