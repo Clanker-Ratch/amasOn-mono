@@ -58,7 +58,7 @@ async fn rejected_tokens_do_not_consult_the_database() {
 
 #[tokio::test]
 #[ignore = "requires an empty disposable MariaDB database named amason_permissions_test"]
-async fn sales_cannot_open_accounting_invoices() {
+async fn sales_cannot_open_accounting_invoices_but_the_administrator_can() {
     let url = std::env::var("PERMISSIONS_TEST_DATABASE_URL").unwrap();
     let pool = MySqlPoolOptions::new().connect(&url).await.unwrap();
     let database: String = sqlx::query_scalar("SELECT DATABASE()")
@@ -75,7 +75,7 @@ async fn sales_cannot_open_accounting_invoices() {
          CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
          CREATE TABLE dev_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
          INSERT INTO dev_app_user VALUES (1, 1, 'employee', 10), (2, 1, 'employee', 20),
-           (3, 0, 'employee', 20), (4, 1, 'employee', 20);
+           (3, 0, 'employee', 20), (4, 1, 'employee', 20), (5, 1, 'admin', NULL), (6, 0, 'admin', NULL);
          INSERT INTO dev_role VALUES (1, 20), (2, NULL);
          INSERT INTO dev_permission VALUES (1, 'invoices.read', 20);
          INSERT INTO dev_role_permission VALUES (1, 1), (2, 1);
@@ -92,6 +92,9 @@ async fn sales_cannot_open_accounting_invoices() {
         (2, StatusCode::NO_CONTENT),
         (3, StatusCode::UNAUTHORIZED),
         (4, StatusCode::FORBIDDEN),
+        // An active administrator passes every check without any role.
+        (5, StatusCode::NO_CONTENT),
+        (6, StatusCode::UNAUTHORIZED),
     ] {
         let token = state.jwt.issue(id, Purpose::Access).unwrap();
         let response = request(&app, Some(&token)).await;

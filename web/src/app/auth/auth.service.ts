@@ -15,13 +15,17 @@ export abstract class AuthService {
   abstract logout(): Promise<void>;
 
   hasPermission(permission: string): boolean {
-    return this.user()?.permissions.includes(permission) ?? false;
+    const user = this.user();
+    return !!user && (user.type === 'admin' || user.permissions.includes(permission));
   }
 
   /** Whether the logged-in employee meets the rule. The API checks it again. */
   allows(access: Access): boolean {
     const user = this.user();
-    if (!user || (access.departmentHead && !user.is_department_head)) return false;
+    if (!user) return false;
+    // The administrator sees and does everything.
+    if (user.type === 'admin') return true;
+    if (access.departmentHead && !user.is_department_head) return false;
     return !access.permission || user.permissions.includes(access.permission);
   }
 }

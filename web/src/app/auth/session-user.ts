@@ -7,6 +7,8 @@ export interface SessionUser {
   /** Department name; null for an administrator without one. */
   readonly department: string | null;
   readonly is_department_head: boolean;
+  /** `admin` passes every permission check, in the API and here. */
+  readonly type: 'employee' | 'admin';
   /** Codes from the permission catalogue, such as `tracking.view`. */
   readonly permissions: readonly string[];
 }

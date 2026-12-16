@@ -73,6 +73,7 @@ function sampleUser(department: string): SessionUser {
     email: `${department}@amason.com`,
     department,
     is_department_head: department === SAMPLE_HEAD,
+    type: 'employee',
     permissions: SAMPLE_PERMISSIONS[department],
   };
 }

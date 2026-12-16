@@ -60,6 +60,13 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: placeholder,
   },
   {
+    path: 'billing',
+    label: 'Delivery notes and invoices',
+    // Heads of department issue them (PO decision); the administrator too.
+    access: { departmentHead: true },
+    loadComponent: () => import('./billing/billing').then((m) => m.Billing),
+  },
+  {
     path: 'audit-log',
     label: 'Audit log',
     access: { departmentHead: true },

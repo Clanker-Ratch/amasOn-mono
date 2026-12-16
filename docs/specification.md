@@ -196,8 +196,8 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET/POST /messages · GET /messages/{id}                                                                                   | Inbox and sending of internal and external mail                            | employee                    |
 | GET/POST /folders · POST /documents (multipart) · GET /documents/{id}/download                                         | Document management                                                        | per folder permission       |
 | CRUD /customers, /suppliers, /items, /vehicles, /pickup-points                                                    | Master data                                                                | per department              |
-| CRUD /orders · POST /orders/{id}/delivery-note                                                                                | Orders and delivery notes                                                  | sales                       |
-| POST /invoices (list of delivery notes) · POST /invoices/{id}/payment-link                                                 | Manual invoicing and payment link                                          | accounting                  |
+| POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API draws its PDF and saves it in Documents | head of department or admin |
+| CRUD /orders · POST /invoices/{id}/payment-link                                                                          | Orders and payment link of an invoice                                      | sales, accounting           |
 | POST /shipments · GET /shipments/{id} · POST /shipments/{id}/cancel · POST /shipments/{id}/return                               | Shipment lifecycle                                                         | logistics or customer       |
 | POST /warehouse/scan (QR code)                                                                                           | Returns the shipment and the proposed vehicle                              | logistics                   |
 | POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder)                                                      | Routes proposed and confirmed by the manager                               | logistics manager           |
@@ -257,13 +257,13 @@ A new event is added to this table and to `domain::events` in the same PR.
 
 ## Security, permissions and audit
 
-Permissions are always checked in the backend, never only in the interface. Every route declares the permission it needs. The `EmployeeAccess` extractor rejects with 401 a request without a valid access token or from an inactive user, and `RequirePermission<P>` (or `EmployeeAccess::allows`) rejects it with 403 if the user's roles do not grant the permission. `CurrentUser` adds the user's email for the services that show it. Login and permissions belong to the API.
+Permissions are always checked in the backend, never only in the interface. Every route declares the permission it needs. The `EmployeeAccess` extractor rejects with 401 a request without a valid access token or from an inactive user, and `RequirePermission<P>` (or `EmployeeAccess::allows`) rejects it with 403 if the user's roles do not grant the permission. An active user of type `admin` passes every check (PO decision, 2026-12-16): the administrator sees every section and can do everything, with no role needed. `CurrentUser` adds the user's email for the services that show it. Login and permissions belong to the API.
 
 - **Authentication.** Passwords with Argon2id. A 15-minute JWT access token and an 8-hour refresh token (one working day). The details are in [Sessions and tokens](#sessions-and-tokens).
 - **Permissions.** User → roles → permissions model, with the codes in the [permission catalogue](#permission-catalogue). No permission is granted automatically: the administrator creates the roles and each head of department assigns the roles of their department. The backend prevents a head from granting permissions over another department's data.
 - **Department rule.** Sales cannot access accounting's billing documents. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
 - **Collaborators.** A collaborator only acts in the areas it was admitted to (see [Marketplace and collaborators](#marketplace-and-collaborators)). A pickup point can only receive shipments, register returns, charge for them and print labels. A seller can only manage its own products and sales.
-- **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). Heads of department can query it.
+- **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). Heads of department can query their department's activity, and the administrator all of it.
 - **Database.** Only the backend has the database credentials, which live in environment variables and never in the code or the repository. In the deployed environments, every secret (database URL, JWT secret, simulator token, DuckDNS token, mail credentials) is kept in the cloud's secret store and written to the server's environment file when the app starts.
 - **Documents.** Files have UUID names. Local development uses a private directory. Deployed environments can use the document FTP server with explicit FTPS. Downloads go through the API, which checks the folder permission and logs the access.
 - **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. ID numbers and signatures only visible to logistics and administration. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
@@ -311,7 +311,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 
 A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service.
 
-Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the audit log is for heads of department, and user and role management is for the administrator and the heads of department.
+Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the audit log and delivery notes and invoices are for heads of department, and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
 
 ## Integrations
 
@@ -408,7 +408,7 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 | Master data | Lists of customers, suppliers, items and employees with search, combinable filters (for items, price and stock), sorting and pagination. | must | Pending PO approval |
 | Master data | The customer record also has first name, last name and photo. | must | Pending PO approval |
 | Orders and billing | An order has several items and can leave in several packages; phone orders are registered the same way. Order states: in preparation, prepared, shipped, out for delivery, received, problem. | should | Pending PO approval |
-| Orders and billing | One delivery note per order, and an invoice that groups the delivery notes of one customer, with paid and pending invoices listed with filters. | should | Pending PO approval |
+| Orders and billing | Delivery notes and invoices are filled in by hand (number, dates, customer, lines, VAT and notes). The API draws a one-page PDF and keeps it in the shared "Delivery notes" or "Invoices" folder of Documents, which heads of department can read, and writes it to the audit log. Heads of department and the administrator issue them. | should | Approved by the PO (2026-12-16) |
 | Orders and billing | Claims, refunds and cancellations linked to a shipment or an order. A refund is the price minus the shipping cost. | should | Pending PO approval |
 | Warehouse | Stock is calculated from entry and exit movements. Scanning a QR code at the warehouse entry records the entry. | should | Pending PO approval |
 | Warehouse | Alert to purchasing when an item goes below its minimum stock, configurable per item. | should | Pending PO approval |
@@ -436,7 +436,7 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Staff management | Does anything of schedules, holidays, contracts or payroll go in? If it does, a calendar per employee and contracts stored as documents would be the minimum. |
 | Purchasing | Purchase orders to suppliers and own stock: do they go in? |
 | Accounting | Income, expenses, budgets and taxes: do they go in? If they do, issued and received invoices and a VAT summary would be the minimum. |
-| Invoices | Manual or automatic? This document says manual. |
+| Invoices | Manual (decided 2026-12-16). Linking them to orders and payments stays open. |
 | Payments | Cash, card, instalments and an accumulated monthly charge, and Redsys for every payment? |
 | Customer history | A full history per customer in the first version? |
 | Document versions | Is a version history of each document needed? |
@@ -450,7 +450,6 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Driver and customer chat | Is it needed? |
 | Order management panel | What does an "automated order management panel" mean for the client? |
 | Backups | Daily backups of the database: who runs them? |
-| Administrator permissions | Does the `admin` user pass every permission check, as the API does today for master data and documents, or does it get permissions only through roles, as [Security, permissions and audit](#security-permissions-and-audit) says? |
 | Customer login | Do customers log in (customer account area, PUB-03), or do they only follow their shipment with the tracking code? Until the PO decides, only employees and administrators log in. The marketplace needs customers to apply as collaborators and collaborators to log in, so it depends on this answer. |
 | Collaborator screens | What does each collaborator see: a seller panel for products, sales and payouts, the pickup point screen, the driver PWA for outside drivers? |
 | Seller payout threshold | What monthly sales volume moves a seller from a payout per sale to a monthly payout, and is it measured in sales or in euros? |

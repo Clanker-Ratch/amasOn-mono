@@ -33,7 +33,8 @@ pub trait RoutePermission {
     const CODE: &'static str;
 }
 
-/// Requires an explicit role grant valid for the caller's department.
+/// Requires an explicit role grant valid for the caller's department, or an
+/// administrator.
 pub struct RequirePermission<P: RoutePermission> {
     pub employee: EmployeeAccess,
     permission: PhantomData<P>,
@@ -61,7 +62,12 @@ impl EmployeeAccess {
         database: &sqlx::MySqlPool,
         code: &str,
     ) -> Result<bool, AppError> {
+        // An active administrator passes every permission check (PO decision,
+        // 2026-12-16); everyone else needs a role grant.
         sqlx::query_scalar(&sql("SELECT EXISTS(
+                SELECT 1 FROM {prefix}app_user
+                WHERE id = ? AND active = 1 AND type = 'admin'
+            ) OR EXISTS(
                 SELECT 1 FROM {prefix}app_user AS employee
                 JOIN {prefix}user_role AS ur ON ur.user_id = employee.id
                 JOIN {prefix}role AS r ON r.id = ur.role_id
@@ -73,6 +79,7 @@ impl EmployeeAccess {
                     AND (r.department_id IS NULL OR r.department_id = employee.department_id)
                     AND (p.department_id IS NULL OR p.department_id = employee.department_id)
             )"))
+        .bind(self.user_id)
         .bind(self.user_id)
         .bind(code)
         .fetch_one(database)
