@@ -43,6 +43,26 @@ minutes_in_body() {
     }'
 }
 
+# Prints the sprint named in an issue body ("Sprint: Sprint 3" or the layout of
+# an issue form: a "### Sprint" heading and the value below), or nothing.
+sprint_in_body() {
+  printf '%s' "$1" | tr -d '\r' | awk '
+    function trim(v) { gsub(/^[[:space:]*_`]+|[[:space:]*_`]+$/, "", v); return v }
+    {
+      line = $0; low = tolower(line); sub(/^[[:space:]]*[-*][[:space:]]+/, "", low)
+      if (want) {
+        if (line ~ /^[[:space:]]*$/) next
+        v = trim(line); if (tolower(v) != "no response") print v
+        exit
+      }
+      if (low ~ /^#+[[:space:]]*sprint[[:space:]]*$/) { want = 1; next }
+      if (low ~ /^[[:space:]*_`]*sprint[[:space:]*_`]*:/) {
+        i = index(line, ":"); v = trim(substr(line, i + 1)); if (v != "") print v
+        exit
+      }
+    }'
+}
+
 # Prints the number on the same line as "Time spent:" in a PR body, or nothing.
 # Same line only: the PR template has a heading and a comment with that text.
 time_spent_in_pr() {
@@ -134,6 +154,13 @@ board_init() {
 # Id of a field of the board, by name.
 board_field() { printf '%s' "$BOARD_JSON" | jq -r --arg n "$1" '.fields.nodes[] | select(.name == $n) | .id' | head -1; }
 
+# Id of the iteration whose title is, or starts with, the given text (case
+# ignored), or nothing.
+iteration_by_title() {
+  printf '%s' "$BOARD_JSON" | jq -r --arg t "$1" \
+    '[.fields.nodes[] | select(.name == "Sprint") | .configuration.iterations[]? | select((.title | ascii_downcase) | startswith($t | ascii_downcase))] | sort_by(.startDate) | first | .id // empty'
+}
+
 # Id of the iteration (sprint) that contains today, or the latest one that
 # started if there are gaps between sprints.
 current_iteration() {
@@ -151,15 +178,15 @@ board_number() {
     >/dev/null || echo "::warning::Could not set $2"
 }
 
-# board_sync REPO NUMBER ESTIMATE STORY_POINTS ACTUAL
+# board_sync REPO NUMBER ESTIMATE STORY_POINTS ACTUAL [SPRINT_TITLE]
 # Puts the issue on the board if the automation has not yet (adding twice is
-# harmless), sets the numbers that are given, and sets Sprint to the current
-# iteration when it is empty. It never writes Status: the board automations
+# harmless), sets the numbers that are given, and sets Sprint: the one named in
+# the issue if any, else the iteration that contains today when it is empty. It never writes Status: the board automations
 # move the cards. A failure only warns, because the issue keeps the numbers
 # and the daily audit retries.
 board_sync() {
   board_enabled || return 0
-  local repo="$1" number="$2" est="${3:-}" sp="${4:-}" act="${5:-}" node item sprint current
+  local repo="$1" number="$2" est="${3:-}" sp="${4:-}" act="${5:-}" title="${6:-}" node item sprint current
   board_init || { echo "::warning::Could not read the board"; return 0; }
   BOARD_PROJECT_ID=$(printf '%s' "$BOARD_JSON" | jq -r .id)
   node=$(gh api "repos/$repo/issues/$number" --jq .node_id) || return 0
@@ -170,17 +197,24 @@ board_sync() {
   is_positive "$sp" && board_number "$item" "$SP_LABEL" "$sp"
   is_positive "$act" && board_number "$item" "$ACT_LABEL" "$act"
 
-  # Sprint: only when empty, so a sprint chosen by hand is kept.
-  sprint=$(board_field Sprint); current=$(current_iteration)
-  if [ -n "$sprint" ] && [ -n "$current" ]; then
-    if [ -z "$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f item="$item" -f query='
+  # Sprint. A sprint named in the issue wins, so issues created in bulk for the
+  # next sprint land in it. Without one, only an empty Sprint is filled in, so
+  # a sprint chosen by hand is kept.
+  sprint=$(board_field Sprint)
+  [ -n "$sprint" ] || return 0
+  if [ -n "$title" ]; then
+    current=$(iteration_by_title "$title")
+    [ -n "$current" ] || { echo "::warning::No sprint called \"$title\" on the board"; return 0; }
+  else
+    current=$(current_iteration)
+    [ -n "$current" ] || return 0
+    [ -n "$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f item="$item" -f query='
         query($item:ID!){node(id:$item){...on ProjectV2Item{fieldValueByName(name:"Sprint"){...on ProjectV2ItemFieldIterationValue{iterationId}}}}}' \
-        --jq '.data.node.fieldValueByName.iterationId // empty')" ]; then
-      GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$BOARD_PROJECT_ID" -f item="$item" -f field="$sprint" -f it="$current" -f query='
-        mutation($project:ID!,$item:ID!,$field:ID!,$it:String!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{iterationId:$it}}){projectV2Item{id}}}' \
-        >/dev/null || echo "::warning::Could not set Sprint"
-    fi
+        --jq '.data.node.fieldValueByName.iterationId // empty')" ] && return 0
   fi
+  GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$BOARD_PROJECT_ID" -f item="$item" -f field="$sprint" -f it="$current" -f query='
+    mutation($project:ID!,$item:ID!,$field:ID!,$it:String!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{iterationId:$it}}){projectV2Item{id}}}' \
+    >/dev/null || echo "::warning::Could not set Sprint"
 }
 
 # ----------------------------------------------------------------- handlers
@@ -231,7 +265,7 @@ handle_issue() {
     fi
     is_positive "$act" || missing+=' actual'
   fi
-  board_sync "$REPO" "$NUMBER" "$est" "$sp" "$act"
+  board_sync "$REPO" "$NUMBER" "$est" "$sp" "$act" "$(sprint_in_body "$BODY")"
 
   # An open issue nobody has taken yet is still being written: no nagging.
   if [ "$STATE" = open ] && [ -z "$ASSIGNEES" ] && [ "$EVENT_ACTION" != opened ]; then return 0; fi
@@ -258,7 +292,7 @@ audit_board() {
     missing=''
     if [ "$est" -le 0 ]; then
       e=$(minutes_in_body "$EST_LABEL" "$body")
-      if is_positive "$e"; then board_sync "$REPO" "$number" "$e" "$(minutes_in_body "$SP_LABEL" "$body")"; else missing+=' estimate'; fi
+      if is_positive "$e"; then board_sync "$REPO" "$number" "$e" "$(minutes_in_body "$SP_LABEL" "$body")" "" "$(sprint_in_body "$body")"; else missing+=' estimate'; fi
     fi
     if [ "$act" -le 0 ]; then
       a=$(minutes_in_body "$ACT_LABEL" "$body")

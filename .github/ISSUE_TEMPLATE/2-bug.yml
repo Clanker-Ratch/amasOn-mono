@@ -63,3 +63,9 @@ body:
       placeholder: "3"
     validations:
       required: true
+  - type: input
+    id: sprint
+    attributes:
+      label: Sprint
+      description: Optional. The sprint this issue is planned for, as on the board (for example Sprint 3). Leave it empty for the current sprint. Use it when you create issues for a later one.
+      placeholder: Sprint 3
