@@ -4,14 +4,14 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use domain::mail::{Folder, NewMessage};
 
-use crate::auth::CurrentUser;
 use crate::error::AppError;
 
 /// A message as stored, with every recipient's read state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredMessage {
     pub id: u64,
-    pub sender_id: i32,
+    /// `None` when the sender has no account: mail that came in from outside.
+    pub sender_id: Option<i32>,
     pub from: String,
     pub to: Vec<Recipient>,
     pub subject: String,
@@ -33,9 +33,11 @@ pub struct Recipient {
 /// without changing the service or the handlers.
 pub trait MessageRepo: Send + Sync + 'static {
     /// Stores a validated message and returns it with its new id.
+    /// `sender_id` is `None` for a sender without an account.
     fn insert(
         &self,
-        from: &CurrentUser,
+        sender_id: Option<i32>,
+        from: String,
         recipients: Vec<Recipient>,
         message: NewMessage,
         sent_at: DateTime<Utc>,
@@ -79,7 +81,8 @@ impl InMemoryMessages {
 impl MessageRepo for InMemoryMessages {
     async fn insert(
         &self,
-        from: &CurrentUser,
+        sender_id: Option<i32>,
+        from: String,
         recipients: Vec<Recipient>,
         message: NewMessage,
         sent_at: DateTime<Utc>,
@@ -87,8 +90,8 @@ impl MessageRepo for InMemoryMessages {
         let mut messages = self.lock();
         let stored = StoredMessage {
             id: messages.len() as u64 + 1,
-            sender_id: from.id,
-            from: from.email.clone(),
+            sender_id,
+            from,
             to: recipients,
             subject: message.subject,
             body: message.body,
@@ -105,7 +108,7 @@ impl MessageRepo for InMemoryMessages {
             .rev()
             .filter(|message| match folder {
                 Folder::Inbox => message.to.iter().any(|recipient| recipient.user_id == user),
-                Folder::Sent => message.sender_id == user,
+                Folder::Sent => message.sender_id == Some(user),
             })
             .cloned()
             .collect())

@@ -382,6 +382,7 @@ Whether a message is internal or external is not stored: [`v_message`](#v_messag
 - Index `fk_message_sender_id` (`sender_id`).
 - Check `message_chk1`: `sender_id is null <> (sender_contact_id is null)`.
 - `sender_contact_id` is not used: external mail comes from and goes to collaborators, who are users, so `sender_id` covers them (COM-02).
+- **Gap, not yet in the table:** since the PO decision of December 16, mail may come in from anyone, and a sender without an account has no `app_user` row (and no `trusted_contact`). `message` has nowhere to keep that sender's address, and `message_chk1` refuses a row with neither sender column. The API keeps mail in memory for now and stores such a message with no sender id. Proposal for the database team: a nullable `sender_email VARCHAR(254)`, required when `sender_id` is null, and `message_chk1` changed to `sender_id is not null or sender_email is not null`.
 
 ### `v_message`
 

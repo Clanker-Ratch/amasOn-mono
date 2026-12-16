@@ -119,7 +119,12 @@ pub async fn poll_once(
     for mail in inbox.fetch_unread().await? {
         if !mail.authenticated {
             // Nobody vouches for this sender: kept unread, out of later batches.
-            eprintln!("incoming mail from an unauthenticated sender left unread");
+            // The domain is enough to spot a pattern; the full address stays out of logs.
+            let domain = mail.from.rsplit_once('@').map_or("unknown", |(_, d)| d);
+            eprintln!(
+                "incoming mail {} from an unauthenticated sender at {domain} left unread",
+                mail.id
+            );
             report.pending += 1;
             aside.push(mail.id);
             continue;

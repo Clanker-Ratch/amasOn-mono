@@ -530,7 +530,9 @@ async fn checks_token_purpose_and_keeps_mail_with_its_account(
 /// COM-04: what the IMAP reader hands over is delivered with the real lookups.
 async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, base: &MailFixture) {
     // Runs after the COM-03 check, which registered PARTNER as a collaborator.
-    let shared = AppState::new(state.jwt.clone(), state.database.clone());
+    let transport = Arc::new(RecordingTransport::default());
+    let shared = AppState::new(state.jwt.clone(), state.database.clone())
+        .with_mail_transport(transport.clone());
     let sink = IncomingMail {
         service: shared.mail.clone(),
         internal_domain: "amason.com".to_owned(),
@@ -571,4 +573,41 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
             .iter()
             .all(|m| m["subject"] == "Re: Offer" && m["read"] == false)
     );
+
+    // Mail from someone without an account belongs to no one's sent folder,
+    // and only its recipient can open it.
+    let stranger_id = inbox
+        .iter()
+        .find(|m| m["from"] == "stranger@example.com")
+        .unwrap()["id"]
+        .clone();
+    for user in [SALES, LOGISTICS, ACCOUNTING] {
+        let (_, sent) = call(
+            &router,
+            Method::GET,
+            "/api/v1/messages?folder=sent",
+            Some(user),
+            None,
+        )
+        .await;
+        assert!(sent.as_array().unwrap().is_empty(), "{user}: {sent:?}");
+    }
+    let message_uri = format!("/api/v1/messages/{stranger_id}");
+    for (user, expected) in [(SALES, StatusCode::OK), (LOGISTICS, StatusCode::NOT_FOUND)] {
+        let (status, _) = call(&router, Method::GET, &message_uri, Some(user), None).await;
+        assert_eq!(status, expected, "{user}");
+    }
+
+    // Receiving from anyone does not open sending: a reply to them is refused.
+    let (status, error) = call(
+        &router,
+        Method::POST,
+        "/api/v1/messages",
+        Some(SALES),
+        Some(json!({ "to": ["stranger@example.com"], "subject": "Re: Re: Offer", "body": "Hi" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "RECIPIENT_NOT_COLLABORATOR");
+    assert!(transport.sent().is_empty());
 }
