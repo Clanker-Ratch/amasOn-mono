@@ -3,8 +3,8 @@
 #
 # What it keeps true, so that nobody has to remember it:
 #   - an issue has "Estimate (min): N" in its body when it is opened;
-#   - when a merged PR closes an issue, the "Time spent: X min" line of the PR
-#     becomes "Actual (min): X" in the issue;
+#   - when an issue is closed by a merged PR, the "Time spent: X min" line of
+#     that PR becomes "Actual (min): X" in the issue;
 #   - both numbers are copied to the "Estimate (min)" and "Actual (min)" fields
 #     of the Projects board, when PROJECT_TOKEN is set.
 # When a number is missing it only labels the issue and mentions the assignee.
@@ -46,11 +46,6 @@ minutes_in_body() {
 # Same line only: the PR template has a heading and a comment with that text.
 time_spent_in_pr() {
   printf '%s' "$1" | tr -d '\r' | grep -i -o -E 'time spent:[[:space:]]*\**[0-9]+' | head -1 | grep -o -E '[0-9]+$'
-}
-
-# The numbers of the issues a PR closes ("Closes #12", "fixes #3", ...).
-closed_issues_in_pr() {
-  printf '%s' "$1" | tr -d '\r' | grep -i -o -E '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' | grep -o -E '[0-9]+$' | sort -un
 }
 
 # Succeeds when the value is a positive whole number.
@@ -160,15 +155,24 @@ write_actual_in_body() {
 Actual (min): $minutes" >/dev/null
 }
 
-# True when the issue was closed by a commit or PR (the PR job handles those).
-closed_by_pr() {
-  local n
-  n=$(gh api "repos/$1/issues/$2/events" --paginate --jq '[.[] | select(.event=="closed")] | last | .commit_id // empty' 2>/dev/null || true)
-  [ -n "$n" ]
+# The commit that closed the issue (a merged PR leaves one), or nothing.
+closing_commit() {
+  gh api "repos/$1/issues/$2/events" --paginate --jq '[.[] | select(.event=="closed")] | last | .commit_id // empty' 2>/dev/null || true
 }
 
-# handle_issue: an issue was opened, edited, closed or reopened.
-# Needs REPO NUMBER STATE STATE_REASON BODY ASSIGNEES EVENT_ACTION.
+# "Time spent" of the PR that closed the issue, or nothing. The PR is found
+# from the closing commit, so no event of the PR itself is needed (the
+# pull_request_target trigger is restricted on public repositories).
+time_spent_of_closing_pr() {
+  local repo="$1" commit body
+  commit=$(closing_commit "$repo" "$2")
+  [ -n "$commit" ] || return 0
+  body=$(gh api "repos/$repo/commits/$commit/pulls" --jq '[.[] | select(.merged_at != null)] | first | .body // ""' 2>/dev/null || true)
+  time_spent_in_pr "$body"
+}
+
+# handle_issue: an issue was opened, edited, closed or reopened, or got a
+# comment. Needs REPO NUMBER STATE STATE_REASON BODY ASSIGNEES EVENT_ACTION.
 handle_issue() {
   local est act missing=''
   est=$(minutes_in_body "$EST_LABEL" "$BODY")
@@ -177,42 +181,21 @@ handle_issue() {
   is_positive "$est" && board_set "$REPO" "$NUMBER" "$EST_LABEL" "$est"
 
   if [ "$STATE" = closed ] && [ "$STATE_REASON" = completed ]; then
-    # Closed by hand: the number may be in the body or in a closing comment.
-    # Closed by a merged PR: handle_pr_merged writes it, so wait for it.
-    if ! is_positive "$act" && ! closed_by_pr "$REPO" "$NUMBER"; then
-      act=$(actual_in_comments "$REPO" "$NUMBER")
+    if ! is_positive "$act"; then
+      # Closed by a merged PR: its "Time spent". Closed by hand: a comment.
+      act=$(time_spent_of_closing_pr "$REPO" "$NUMBER")
+      if is_positive "$act"; then
+        write_actual_in_body "$REPO" "$NUMBER" "$BODY" "$act"
+      else
+        act=$(actual_in_comments "$REPO" "$NUMBER")
+      fi
     fi
-    if is_positive "$act"; then
-      board_set "$REPO" "$NUMBER" "$ACT_LABEL" "$act"
-    elif ! closed_by_pr "$REPO" "$NUMBER"; then
-      missing+=' actual'
-    fi
+    if is_positive "$act"; then board_set "$REPO" "$NUMBER" "$ACT_LABEL" "$act"; else missing+=' actual'; fi
   fi
 
   # An open issue nobody has taken yet is still being written: no nagging.
   if [ "$STATE" = open ] && [ -z "$ASSIGNEES" ] && [ "$EVENT_ACTION" != opened ]; then return 0; fi
   if [ -n "$missing" ]; then report_missing "$REPO" "$NUMBER" "$missing" "$ASSIGNEES"; else report_ok "$REPO" "$NUMBER"; fi
-}
-
-# handle_pr_merged: a PR was merged. Needs REPO PR_BODY PR_AUTHOR.
-handle_pr_merged() {
-  local minutes issue body assignees est missing
-  minutes=$(time_spent_in_pr "$PR_BODY")
-  for issue in $(closed_issues_in_pr "$PR_BODY"); do
-    body=$(gh api "repos/$REPO/issues/$issue" --jq '.body // ""') || continue
-    assignees=$(gh api "repos/$REPO/issues/$issue" --jq '[.assignees[].login] | join(" ")')
-    [ -n "$assignees" ] || assignees="$PR_AUTHOR"
-    missing=''
-    est=$(minutes_in_body "$EST_LABEL" "$body")
-    is_positive "$est" || missing+=' estimate'
-    if is_positive "$minutes"; then
-      write_actual_in_body "$REPO" "$issue" "$body" "$minutes"
-      board_set "$REPO" "$issue" "$ACT_LABEL" "$minutes"
-    else
-      missing+=' actual'
-    fi
-    if [ -n "$missing" ]; then report_missing "$REPO" "$issue" "$missing" "$assignees"; else report_ok "$REPO" "$issue"; fi
-  done
 }
 
 # audit_board: daily. For each closed card in Done, completes the board fields
@@ -239,6 +222,11 @@ audit_board() {
     fi
     if [ "$act" -le 0 ]; then
       a=$(minutes_in_body "$ACT_LABEL" "$body")
+      if ! is_positive "$a"; then
+        # The closing PR may not have been readable yet when the issue closed.
+        a=$(time_spent_of_closing_pr "$REPO" "$number")
+        is_positive "$a" && write_actual_in_body "$REPO" "$number" "$body" "$a"
+      fi
       is_positive "$a" || a=$(actual_in_comments "$REPO" "$number")
       if is_positive "$a"; then board_set "$REPO" "$number" "$ACT_LABEL" "$a"; else missing+=' actual'; fi
     fi
