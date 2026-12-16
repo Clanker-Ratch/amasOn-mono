@@ -24,6 +24,7 @@ Time spent: min
 - [ ] I searched the repo for something similar before creating it.
 - [ ] It follows `AGENTS.md` and the ADRs in `docs/adr/`. If a rule changes, I update it in this PR.
 - [ ] It has tests, or I explain why they are not needed.
+- [ ] If it changes the database schema, it includes the SQL script in `docs/database/` and updates `docs/data-model.md`.
 - [ ] No secrets, keys or personal data in the code or the logs.
 - [ ] The PR is small (under about 400 lines). If not, I explain why it could not be split.
 

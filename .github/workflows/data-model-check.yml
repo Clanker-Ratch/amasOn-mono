@@ -1,0 +1,37 @@
+name: Data model check
+
+# Reminder only: it never blocks a merge and is not a required check.
+on:
+  pull_request:
+    paths:
+      - 'docs/database/**'
+      - 'docs/data-model.md'
+
+permissions:
+  pull-requests: write
+
+jobs:
+  data-model:
+    name: Data model updated
+    runs-on: ubuntu-latest
+    # A PR from a fork gets a read-only token and the comment would fail.
+    continue-on-error: true
+    steps:
+      - name: Comment when the schema scripts change without the data model
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')
+          if ! echo "$files" | grep -q '^docs/database/' || echo "$files" | grep -qx 'docs/data-model.md'; then
+            echo "Nothing to remind."
+            exit 0
+          fi
+          marker='<!-- data-model-check -->'
+          if gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[].body' | grep -qF "$marker"; then
+            echo "Already commented."
+            exit 0
+          fi
+          gh api "repos/$REPO/issues/$PR/comments" -f body="$marker
+          This PR changes a script in \`docs/database/\` but not \`docs/data-model.md\`. Any change to the database schema updates the data model in the same PR (see *Database changes* in \`CONTRIBUTING.md\`). If it needs no update, say why in the PR."

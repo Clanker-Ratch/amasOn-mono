@@ -72,6 +72,15 @@ We record how long each task really takes, to compare it with the estimate and c
 
 Important decisions are documented as ADRs in `docs/adr/`. To propose one, open a PR with the ADR in *Proposed* status and discuss it in the PR itself. If something is agreed on Discord, someone turns it into an ADR or an issue: if it is not in the repo, it has not been decided.
 
+## Database changes
+
+The shared database is described in [`docs/data-model.md`](docs/data-model.md), and the database wins when they disagree. To keep them equal:
+
+- **Every schema change is a SQL script in [`docs/database/`](docs/database/)**, named `amason_dev_<what>.sql` like the existing ones, and goes through a PR. Nobody alters tables in the shared database by hand without a script in the repository.
+- **The same PR updates `docs/data-model.md`** (tables, columns, keys, indexes, checks, views and triggers). The PR template has a checkbox for it.
+- A non-blocking CI job comments on a PR that changes `docs/database/*.sql` and does not touch `docs/data-model.md`. It never stops a merge: the reviewer decides.
+- If you find that the database differs from the document, open an issue or fix the document with the real definitions (`SHOW CREATE TABLE`). Do not guess columns.
+
 ## Communication
 
 - **Discord**: day-to-day coordination. GitHub activity (PRs, reviews, issues) is posted there automatically.
