@@ -186,7 +186,7 @@ API on `localhost:3000` (`proxy.conf.json`), so [run the API](#run-the-api)
 first and log in with an employee of the development database. The menu shows
 the sections the user's permissions allow (see the permission catalogue in the
 [specification](specification.md#permission-catalogue)). Login, internal mail
-and documents use the API; trusted contacts and shipments still use sample
+and documents use the API; shipments still use sample
 data kept in the browser tab until their screens are connected. The access
 token is kept only in memory: after a reload the web gets a new one with the
 refresh cookie. The preview pages are `/preview/send`, `/preview/track` and
