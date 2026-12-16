@@ -297,7 +297,7 @@ fn text(value: &str, field: &str, min: usize, max: usize) -> Result<String, AppE
             "The {field} has between {min} and {max} characters"
         )));
     }
-    if !value.chars().all(pdf::printable) {
+    if !value.chars().all(crate::pdf::printable) {
         return Err(invalid(&format!(
             "The {field} can only use Latin letters, digits and punctuation"
         )));

@@ -9,7 +9,16 @@ export abstract class AuditLogService {
    * department, and only with the activity of their own department.
    */
   abstract entries(filters: AuditFilters): Promise<AuditEntry[]>;
+
+  /**
+   * Every entry that matches, as one CSV or PDF file
+   * (`GET /api/v1/audit-log/export`). The API refuses more than 5,000 entries
+   * with `EXPORT_TOO_LARGE`, so the user narrows the filters.
+   */
+  abstract export(format: AuditExportFormat, filters: AuditCriteria): Promise<Blob>;
 }
+
+export type AuditExportFormat = 'csv' | 'pdf';
 
 export interface AuditEntry {
   readonly id: number;
@@ -25,13 +34,17 @@ export interface AuditEntry {
   readonly occurred_at: string;
 }
 
-export interface AuditFilters {
+/** What to look for, without paging. */
+export interface AuditCriteria {
   readonly user?: number;
   readonly entity?: string;
   /** ISO 8601 instant, inclusive. */
   readonly from?: string;
   /** ISO 8601 instant, exclusive. */
   readonly before?: string;
+}
+
+export interface AuditFilters extends AuditCriteria {
   readonly limit: number;
   readonly offset: number;
 }

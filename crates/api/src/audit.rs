@@ -10,8 +10,12 @@ use sqlx::{MySql, Transaction};
 
 use crate::{AppState, auth::EmployeeAccess, error::AppError, tables::sql};
 
+mod export;
+
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().route("/api/v1/audit-log", get(list))
+    Router::new()
+        .route("/api/v1/audit-log", get(list))
+        .route("/api/v1/audit-log/export", get(export::export))
 }
 
 /// Keep the audit insert in the same transaction as the domain operation.
@@ -50,7 +54,7 @@ struct Filters {
 }
 
 #[derive(Serialize)]
-struct Entry {
+pub(crate) struct Entry {
     id: i64,
     user_id: i32,
     /// Who acted, so the log can be read without looking up ids.
@@ -62,33 +66,55 @@ struct Entry {
     occurred_at: DateTime<Utc>,
 }
 
-async fn list(
-    State(state): State<AppState>,
-    caller: EmployeeAccess,
-    filters: Result<Query<Filters>, QueryRejection>,
-) -> Result<Json<Vec<Entry>>, AppError> {
-    let Query(filters) = filters?;
-    let limit = filters.limit.unwrap_or(50);
-    if limit == 0
-        || limit > 100
-        || filters.user.is_some_and(|id| id <= 0)
-        || filters
-            .entity
-            .as_ref()
-            .is_some_and(|value| value.is_empty() || value.chars().count() > 50)
-    {
-        return Err(AppError::InvalidRequest("Invalid audit filters".into()));
-    }
-    let from = date_filter(filters.from.as_deref())?;
-    let before = date_filter(filters.before.as_deref())?;
-    if matches!((&from, &before), (Some(from), Some(before)) if from >= before) {
-        return Err(AppError::InvalidRequest("Invalid audit date range".into()));
-    }
+/// The filters of a search, checked.
+pub(crate) struct Criteria {
+    user: Option<i32>,
+    entity: Option<String>,
+    from: Option<DateTime<Utc>>,
+    before: Option<DateTime<Utc>>,
+}
 
-    // A head of department sees their department; an administrator sees all
-    // of them (department `None`).
-    let department: Option<i32> = sqlx::query_scalar(&sql(
-        "SELECT CASE WHEN type = 'admin' THEN NULL ELSE department_id END
+impl Criteria {
+    fn new(
+        user: Option<i32>,
+        entity: Option<String>,
+        from: Option<&str>,
+        before: Option<&str>,
+    ) -> Result<Self, AppError> {
+        if user.is_some_and(|id| id <= 0)
+            || entity
+                .as_ref()
+                .is_some_and(|value| value.is_empty() || value.chars().count() > 50)
+        {
+            return Err(AppError::InvalidRequest("Invalid audit filters".into()));
+        }
+        let from = date_filter(from)?;
+        let before = date_filter(before)?;
+        if matches!((&from, &before), (Some(from), Some(before)) if from >= before) {
+            return Err(AppError::InvalidRequest("Invalid audit date range".into()));
+        }
+        Ok(Self {
+            user,
+            entity,
+            from,
+            before,
+        })
+    }
+}
+
+/// Who may read the log, and how much of it.
+pub(crate) struct Reader {
+    pub(crate) email: String,
+    /// The department whose activity they see; `None` for the administrator,
+    /// who sees all of it.
+    department: Option<i32>,
+}
+
+/// A head of department reads their department; an administrator all of them.
+/// Anyone else is refused.
+async fn reader(state: &AppState, caller: &EmployeeAccess) -> Result<Reader, AppError> {
+    let (email, department) = sqlx::query_as::<_, (String, Option<i32>)>(&sql(
+        "SELECT email, CASE WHEN type = 'admin' THEN NULL ELSE department_id END
          FROM {prefix}app_user WHERE id = ? AND active = 1
          AND (type = 'admin' OR (is_department_head = 1 AND department_id IS NOT NULL))",
     ))
@@ -97,7 +123,47 @@ async fn list(
     .await
     .map_err(db_error)?
     .ok_or(AppError::Forbidden)?;
+    Ok(Reader { email, department })
+}
 
+async fn list(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    filters: Result<Query<Filters>, QueryRejection>,
+) -> Result<Json<Vec<Entry>>, AppError> {
+    let Query(filters) = filters?;
+    let limit = filters.limit.unwrap_or(50);
+    if limit == 0 || limit > 100 {
+        return Err(AppError::InvalidRequest("Invalid audit filters".into()));
+    }
+    let criteria = Criteria::new(
+        filters.user,
+        filters.entity,
+        filters.from.as_deref(),
+        filters.before.as_deref(),
+    )?;
+    let reader = reader(&state, &caller).await?;
+    search(
+        &state,
+        &reader,
+        &criteria,
+        u32::from(limit),
+        filters.offset.unwrap_or_default(),
+    )
+    .await
+    .map(Json)
+}
+
+/// The entries the reader may see that match, newest first.
+async fn search(
+    state: &AppState,
+    reader: &Reader,
+    criteria: &Criteria,
+    limit: u32,
+    offset: u32,
+) -> Result<Vec<Entry>, AppError> {
+    let from = criteria.from.map(sql_instant);
+    let before = criteria.before.map(sql_instant);
     // Expose activity metadata without disclosing the stored record snapshots.
     let rows = sqlx::query_as::<_, (i64, i32, String, String, String, Option<i64>, String)>(&sql(
         "SELECT a.id, a.user_id, actor.email, CAST(a.action AS CHAR), a.entity, a.entity_id,
@@ -109,18 +175,18 @@ async fn list(
            AND (? IS NULL OR a.occurred_at < ?)
          ORDER BY a.occurred_at DESC, a.id DESC LIMIT ? OFFSET ?",
     ))
-    .bind(department)
-    .bind(department)
-    .bind(filters.user)
-    .bind(filters.user)
-    .bind(&filters.entity)
-    .bind(&filters.entity)
+    .bind(reader.department)
+    .bind(reader.department)
+    .bind(criteria.user)
+    .bind(criteria.user)
+    .bind(&criteria.entity)
+    .bind(&criteria.entity)
     .bind(&from)
     .bind(&from)
     .bind(&before)
     .bind(&before)
-    .bind(u32::from(limit))
-    .bind(filters.offset.unwrap_or_default())
+    .bind(limit)
+    .bind(offset)
     .fetch_all(&state.database)
     .await
     .map_err(db_error)?;
@@ -144,24 +210,24 @@ async fn list(
                 })
             },
         )
-        .collect::<Result<Vec<_>, _>>()
-        .map(Json)
+        .collect()
 }
 
-fn date_filter(value: Option<&str>) -> Result<Option<String>, AppError> {
+fn date_filter(value: Option<&str>) -> Result<Option<DateTime<Utc>>, AppError> {
     value
         .map(|value| {
             DateTime::parse_from_rfc3339(value)
-                .map(|date| {
-                    date.with_timezone(&Utc)
-                        .format("%Y-%m-%d %H:%M:%S%.6f")
-                        .to_string()
-                })
+                .map(|date| date.with_timezone(&Utc))
                 .map_err(|_| {
                     AppError::InvalidRequest("Audit dates must be ISO 8601 with an offset".into())
                 })
         })
         .transpose()
+}
+
+/// `occurred_at` is a UTC `DATETIME(3)`.
+fn sql_instant(value: DateTime<Utc>) -> String {
+    value.format("%Y-%m-%d %H:%M:%S%.6f").to_string()
 }
 
 fn db_error(_: sqlx::Error) -> AppError {
