@@ -1,0 +1,106 @@
+name: Time tracking
+
+# Keeps the estimate and the real time of every issue without anyone having to
+# remember it:
+#   - an issue carries "Estimate (min): N" in its body;
+#   - a merged PR that closes it ("Closes #N") gives its "Time spent: X min",
+#     which becomes "Actual (min): X" in the issue;
+#   - both numbers are copied to the board fields when PROJECT_TOKEN exists.
+# When a number is missing it only labels the issue and comments. It is not a
+# required check and never blocks a merge (decided on 2026-12-15).
+# The logic lives in .github/scripts/time-tracking.sh.
+on:
+  issues:
+    types: [opened, edited, closed, reopened]
+  # pull_request_target gives the job the secrets even for a PR from a branch of
+  # the repository. It never checks out or runs the PR's code: the PR body only
+  # goes through an environment variable and is read with fixed patterns.
+  pull_request_target:
+    types: [closed]
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: time-tracking-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  issue:
+    name: Check an issue
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the helpers
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/scripts
+      - name: Check the estimate and the actual time
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          ORG: ${{ github.repository_owner }}
+          PROJECT_NUMBER: ${{ vars.TIME_TRACKING_PROJECT_NUMBER || '1' }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          EVENT_ACTION: ${{ github.event.action }}
+          STATE: ${{ github.event.issue.state }}
+          STATE_REASON: ${{ github.event.issue.state_reason }}
+          BODY: ${{ github.event.issue.body }}
+          ASSIGNEES: ${{ join(github.event.issue.assignees.*.login, ' ') }}
+        run: |
+          source .github/scripts/time-tracking.sh
+          handle_issue
+
+  pull-request:
+    name: Copy the time spent of a merged PR
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the helpers
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/scripts
+      - name: Write the actual time in the issues it closes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          ORG: ${{ github.repository_owner }}
+          PROJECT_NUMBER: ${{ vars.TIME_TRACKING_PROJECT_NUMBER || '1' }}
+          REPO: ${{ github.repository }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          source .github/scripts/time-tracking.sh
+          handle_pr_merged
+
+  board:
+    name: Audit the board
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the helpers
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/scripts
+      - name: Complete the cards in Done
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          ORG: ${{ github.repository_owner }}
+          PROJECT_NUMBER: ${{ vars.TIME_TRACKING_PROJECT_NUMBER || '1' }}
+          REPO: ${{ github.repository }}
+          # Cards closed before this date are ignored, so the first run does not
+          # comment on the whole history.
+          SINCE: ${{ vars.TIME_TRACKING_SINCE || '2026-12-17' }}
+        run: |
+          source .github/scripts/time-tracking.sh
+          audit_board

@@ -31,3 +31,12 @@ body:
     attributes:
       label: Out of scope
       description: What this task does NOT include. Keeps the AI (and the person) from doing too much.
+  - type: input
+    id: estimate
+    attributes:
+      label: Estimate (min)
+      description: >-
+        Minutes you expect it to take. A workflow copies it to the Estimate (min) field of the board card, so do not edit that field by hand.
+      placeholder: "60"
+    validations:
+      required: true
