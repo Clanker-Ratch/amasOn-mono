@@ -156,7 +156,7 @@ board_init() {
     query($org:String!,$n:Int!){organization(login:$org){projectV2(number:$n){id
       fields(first:50){nodes{
         ...on ProjectV2Field{id name}
-        ...on ProjectV2IterationField{id name configuration{iterations{id title startDate duration}}}}}}}}' \
+        ...on ProjectV2IterationField{id name configuration{iterations{id title startDate duration} completedIterations{id title startDate duration}}}}}}}}' \
     --jq .data.organization.projectV2 2>"$err")
   if [ -z "$BOARD_JSON" ] || [ "$BOARD_JSON" = null ]; then
     echo "::error::Could not read project $PROJECT_NUMBER of $ORG with PROJECT_TOKEN (needs the project scope, SSO authorization for the organization, and access to the project): $(head -c 500 "$err")"
@@ -172,14 +172,15 @@ board_field() { printf '%s' "$BOARD_JSON" | jq -r --arg n "$1" '.fields.nodes[] 
 # ignored), or nothing.
 iteration_by_title() {
   printf '%s' "$BOARD_JSON" | jq -r --arg t "$1" \
-    '[.fields.nodes[] | select(.name == "Sprint") | .configuration.iterations[]? | select((.title | ascii_downcase) | startswith($t | ascii_downcase))] | sort_by(.startDate) | first | .id // empty'
+    '[.fields.nodes[] | select(.name == "Sprint") | .configuration | ((.iterations // []) + (.completedIterations // []))[] | select((.title | ascii_downcase) | startswith($t | ascii_downcase))] | sort_by(.startDate) | first | .id // empty'
 }
 
-# Id of the iteration (sprint) that contains today, or the latest one that
-# started if there are gaps between sprints.
-current_iteration() {
-  printf '%s' "$BOARD_JSON" | jq -r --arg d "$(date -u +%F)" \
-    '[.fields.nodes[] | select(.name == "Sprint") | .configuration.iterations[]? | select(.startDate <= $d)] | sort_by(.startDate) | last | .id // empty'
+# Id of the iteration whose title the milestone name starts with (case
+# ignored), or nothing: the milestone "Sprint 2 (Dec 15-16)" is the iteration
+# "Sprint 2". The title of a longer iteration wins over a shorter one.
+iteration_for_milestone() {
+  printf '%s' "$BOARD_JSON" | jq -r --arg m "$1" \
+    '[.fields.nodes[] | select(.name == "Sprint") | .configuration | ((.iterations // []) + (.completedIterations // []))[] | select(.title as $t | ($m | ascii_downcase) | startswith($t | ascii_downcase))] | sort_by(.title | length) | last | .id // empty'
 }
 
 # board_number ITEM FIELD_NAME VALUE: sets a number field.
@@ -195,12 +196,12 @@ board_number() {
 # board_sync REPO NUMBER ESTIMATE STORY_POINTS ACTUAL [SPRINT_TITLE]
 # Puts the issue on the board if the automation has not yet (adding twice is
 # harmless), sets the numbers that are given, and sets Sprint: the one named in
-# the issue if any, else the iteration that contains today when it is empty. It never writes Status: the board automations
+# the issue if any, else the milestone's sprint when the Sprint is empty. It never writes Status: the board automations
 # move the cards. A failure only warns, because the issue keeps the numbers
 # and the daily audit retries.
 board_sync() {
   board_enabled || return 0
-  local repo="$1" number="$2" est="${3:-}" sp="${4:-}" act="${5:-}" title="${6:-}" node item sprint current
+  local repo="$1" number="$2" est="${3:-}" sp="${4:-}" act="${5:-}" title="${6:-}" node item sprint current milestone
   board_init || return 0
   BOARD_PROJECT_ID=$(printf '%s' "$BOARD_JSON" | jq -r .id)
   node=$(gh api "repos/$repo/issues/$number" --jq .node_id) || return 0
@@ -211,20 +212,23 @@ board_sync() {
   is_positive "$sp" && board_number "$item" "$SP_LABEL" "$sp"
   is_positive "$act" && board_number "$item" "$ACT_LABEL" "$act"
 
-  # Sprint. A sprint named in the issue wins, so issues created in bulk for the
-  # next sprint land in it. Without one, only an empty Sprint is filled in, so
-  # a sprint chosen by hand is kept.
+  # Sprint. Only on an explicit signal, never by default: a "Sprint:" line in
+  # the issue wins, else the issue milestone when it is a sprint (its name starts
+  # with the title of an iteration; "Product backlog" matches none). A milestone
+  # only fills an empty Sprint, so a sprint chosen by hand is kept.
   sprint=$(board_field Sprint)
   [ -n "$sprint" ] || return 0
   if [ -n "$title" ]; then
     current=$(iteration_by_title "$title")
     [ -n "$current" ] || { echo "::warning::No sprint called \"$title\" on the board"; return 0; }
   else
-    current=$(current_iteration)
+    milestone=$(gh api "repos/$repo/issues/$number" --jq '.milestone.title // empty' 2>/dev/null || true)
+    [ -n "$milestone" ] || return 0
+    current=$(iteration_for_milestone "$milestone")
     [ -n "$current" ] || return 0
-    [ -n "$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f item="$item" -f query='
+    [ -z "$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f item="$item" -f query='
         query($item:ID!){node(id:$item){...on ProjectV2Item{fieldValueByName(name:"Sprint"){...on ProjectV2ItemFieldIterationValue{iterationId}}}}}' \
-        --jq '.data.node.fieldValueByName.iterationId // empty')" ] && return 0
+        --jq '.data.node.fieldValueByName.iterationId // empty')" ] || return 0
   fi
   GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$BOARD_PROJECT_ID" -f item="$item" -f field="$sprint" -f it="$current" -f query='
     mutation($project:ID!,$item:ID!,$field:ID!,$it:String!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{iterationId:$it}}){projectV2Item{id}}}' \
