@@ -8,6 +8,8 @@ name: Time tracking
 #   - both numbers are copied to the board fields when PROJECT_TOKEN exists.
 # When a number is missing it only labels the issue and comments. It is not a
 # required check and never blocks a merge (decided on 2026-12-15).
+# It also copies Story points and the current Sprint to the card, and labels the
+# PRs that close no issue.
 # The logic lives in .github/scripts/time-tracking.sh.
 on:
   issues:
@@ -16,6 +18,11 @@ on:
   # sends comments on PRs here as well; the job skips them.
   issue_comment:
     types: [created, edited]
+  # Runs for PRs of this repository. A PR from a fork gets a read-only token,
+  # so the step does not fail the PR; pull_request_target is not used because
+  # GitHub restricts it on public repositories.
+  pull_request:
+    types: [opened, edited, reopened]
   schedule:
     - cron: "0 7 * * *"
   workflow_dispatch:
@@ -23,10 +30,10 @@ on:
 permissions:
   contents: read
   issues: write
-  pull-requests: read
+  pull-requests: write
 
 concurrency:
-  group: time-tracking-${{ github.event.issue.number || github.run_id }}
+  group: time-tracking-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -56,6 +63,30 @@ jobs:
         run: |
           source .github/scripts/time-tracking.sh
           handle_issue
+
+  pull-request:
+    name: Check that the PR closes an issue
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the helpers
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/scripts
+      - name: Look for Closes #N
+        shell: bash
+        # Never fails the PR (fork PRs have a read-only token).
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          source .github/scripts/time-tracking.sh
+          check_pr_link
 
   board:
     name: Audit the board

@@ -55,3 +55,11 @@ body:
       placeholder: "60"
     validations:
       required: true
+  - type: input
+    id: story-points
+    attributes:
+      label: Story points
+      description: The size from the table in CONTRIBUTING.md (1, 2, 3 or 5; split anything bigger). Estimate (min) is points x 20 x the factor of its type. A workflow copies both to the board card.
+      placeholder: "3"
+    validations:
+      required: true

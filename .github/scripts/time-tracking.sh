@@ -14,6 +14,7 @@ MARKER='<!-- time-tracking-check -->'
 LABEL='time-tracking-missing'
 EST_LABEL='Estimate (min)'
 ACT_LABEL='Actual (min)'
+SP_LABEL='Story points'
 
 # ---------------------------------------------------------------- parsing
 
@@ -46,6 +47,11 @@ minutes_in_body() {
 # Same line only: the PR template has a heading and a comment with that text.
 time_spent_in_pr() {
   printf '%s' "$1" | tr -d '\r' | grep -i -o -E 'time spent:[[:space:]]*\**[0-9]+' | head -1 | grep -o -E '[0-9]+$'
+}
+
+# The numbers of the issues a PR closes ("Closes #12", "fixes #3", ...).
+closed_issues_in_pr() {
+  printf '%s' "$1" | tr -d '\r' | grep -i -o -E '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' | grep -o -E '[0-9]+$' | sort -un
 }
 
 # Succeeds when the value is a positive whole number.
@@ -114,34 +120,67 @@ Time tracking is complete. Thank you." >/dev/null
 
 board_enabled() { [ -n "${PROJECT_TOKEN:-}" ]; }
 
-# Loads the ids of the project and of its two number fields, once.
+# Loads the project and its fields once.
 board_init() {
-  [ -n "${BOARD_PROJECT_ID:-}" ] && return 0
-  local out
-  out=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f org="$ORG" -F n="${PROJECT_NUMBER:-1}" -f query='
+  [ -n "${BOARD_JSON:-}" ] && return 0
+  BOARD_JSON=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f org="$ORG" -F n="${PROJECT_NUMBER:-1}" -f query='
     query($org:String!,$n:Int!){organization(login:$org){projectV2(number:$n){id
-      fields(first:50){nodes{...on ProjectV2Field{id name}}}}}}' \
-    --jq '.data.organization.projectV2 | [.id, (.fields.nodes[] | select(.name=="Estimate (min)") | .id), (.fields.nodes[] | select(.name=="Actual (min)") | .id)] | @tsv') || return 1
-  IFS=$'\t' read -r BOARD_PROJECT_ID BOARD_EST_FIELD BOARD_ACT_FIELD <<<"$out"
-  [ -n "$BOARD_PROJECT_ID" ] && [ -n "$BOARD_EST_FIELD" ] && [ -n "$BOARD_ACT_FIELD" ]
+      fields(first:50){nodes{
+        ...on ProjectV2Field{id name}
+        ...on ProjectV2IterationField{id name configuration{iterations{id title startDate duration}}}}}}}}' \
+    --jq .data.organization.projectV2) && [ -n "$BOARD_JSON" ]
 }
 
-# board_set REPO NUMBER "Estimate (min)"|"Actual (min)" VALUE
-# Adds the issue to the board if the automation has not yet (adding twice is
-# harmless) and sets the number field. A failure only warns: the issue body
-# keeps the number and the daily audit retries.
-board_set() {
+# Id of a field of the board, by name.
+board_field() { printf '%s' "$BOARD_JSON" | jq -r --arg n "$1" '.fields.nodes[] | select(.name == $n) | .id' | head -1; }
+
+# Id of the iteration (sprint) that contains today, or the latest one that
+# started if there are gaps between sprints.
+current_iteration() {
+  printf '%s' "$BOARD_JSON" | jq -r --arg d "$(date -u +%F)" \
+    '[.fields.nodes[] | select(.name == "Sprint") | .configuration.iterations[]? | select(.startDate <= $d)] | sort_by(.startDate) | last | .id // empty'
+}
+
+# board_number ITEM FIELD_NAME VALUE: sets a number field.
+board_number() {
+  local field
+  field=$(board_field "$2")
+  [ -n "$field" ] || { echo "::warning::The board has no field named $2"; return 0; }
+  GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$BOARD_PROJECT_ID" -f item="$1" -f field="$field" -F value="$3" -f query='
+    mutation($project:ID!,$item:ID!,$field:ID!,$value:Float!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{number:$value}}){projectV2Item{id}}}' \
+    >/dev/null || echo "::warning::Could not set $2"
+}
+
+# board_sync REPO NUMBER ESTIMATE STORY_POINTS ACTUAL
+# Puts the issue on the board if the automation has not yet (adding twice is
+# harmless), sets the numbers that are given, and sets Sprint to the current
+# iteration when it is empty. It never writes Status: the board automations
+# move the cards. A failure only warns, because the issue keeps the numbers
+# and the daily audit retries.
+board_sync() {
   board_enabled || return 0
-  local repo="$1" number="$2" label="$3" value="$4" field node item
-  board_init || { echo "::warning::Could not read the board fields"; return 0; }
-  [ "$label" = "$EST_LABEL" ] && field="$BOARD_EST_FIELD" || field="$BOARD_ACT_FIELD"
+  local repo="$1" number="$2" est="${3:-}" sp="${4:-}" act="${5:-}" node item sprint current
+  board_init || { echo "::warning::Could not read the board"; return 0; }
+  BOARD_PROJECT_ID=$(printf '%s' "$BOARD_JSON" | jq -r .id)
   node=$(gh api "repos/$repo/issues/$number" --jq .node_id) || return 0
   item=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$BOARD_PROJECT_ID" -f content="$node" -f query='
     mutation($project:ID!,$content:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$content}){item{id}}}' \
     --jq .data.addProjectV2ItemById.item.id) || { echo "::warning::Could not add #$number to the board"; return 0; }
-  GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$BOARD_PROJECT_ID" -f item="$item" -f field="$field" -F value="$value" -f query='
-    mutation($project:ID!,$item:ID!,$field:ID!,$value:Float!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{number:$value}}){projectV2Item{id}}}' \
-    >/dev/null || echo "::warning::Could not set $label on #$number"
+  is_positive "$est" && board_number "$item" "$EST_LABEL" "$est"
+  is_positive "$sp" && board_number "$item" "$SP_LABEL" "$sp"
+  is_positive "$act" && board_number "$item" "$ACT_LABEL" "$act"
+
+  # Sprint: only when empty, so a sprint chosen by hand is kept.
+  sprint=$(board_field Sprint); current=$(current_iteration)
+  if [ -n "$sprint" ] && [ -n "$current" ]; then
+    if [ -z "$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f item="$item" -f query='
+        query($item:ID!){node(id:$item){...on ProjectV2Item{fieldValueByName(name:"Sprint"){...on ProjectV2ItemFieldIterationValue{iterationId}}}}}' \
+        --jq '.data.node.fieldValueByName.iterationId // empty')" ]; then
+      GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$BOARD_PROJECT_ID" -f item="$item" -f field="$sprint" -f it="$current" -f query='
+        mutation($project:ID!,$item:ID!,$field:ID!,$it:String!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{iterationId:$it}}){projectV2Item{id}}}' \
+        >/dev/null || echo "::warning::Could not set Sprint"
+    fi
+  fi
 }
 
 # ----------------------------------------------------------------- handlers
@@ -174,13 +213,13 @@ time_spent_of_closing_pr() {
 # handle_issue: an issue was opened, edited, closed or reopened, or got a
 # comment. Needs REPO NUMBER STATE STATE_REASON BODY ASSIGNEES EVENT_ACTION.
 handle_issue() {
-  local est act missing=''
+  local est sp act='' missing=''
   est=$(minutes_in_body "$EST_LABEL" "$BODY")
-  act=$(minutes_in_body "$ACT_LABEL" "$BODY")
+  sp=$(minutes_in_body "$SP_LABEL" "$BODY")
   is_positive "$est" || missing+=' estimate'
-  is_positive "$est" && board_set "$REPO" "$NUMBER" "$EST_LABEL" "$est"
 
   if [ "$STATE" = closed ] && [ "$STATE_REASON" = completed ]; then
+    act=$(minutes_in_body "$ACT_LABEL" "$BODY")
     if ! is_positive "$act"; then
       # Closed by a merged PR: its "Time spent". Closed by hand: a comment.
       act=$(time_spent_of_closing_pr "$REPO" "$NUMBER")
@@ -190,8 +229,9 @@ handle_issue() {
         act=$(actual_in_comments "$REPO" "$NUMBER")
       fi
     fi
-    if is_positive "$act"; then board_set "$REPO" "$NUMBER" "$ACT_LABEL" "$act"; else missing+=' actual'; fi
+    is_positive "$act" || missing+=' actual'
   fi
+  board_sync "$REPO" "$NUMBER" "$est" "$sp" "$act"
 
   # An open issue nobody has taken yet is still being written: no nagging.
   if [ "$STATE" = open ] && [ -z "$ASSIGNEES" ] && [ "$EVENT_ACTION" != opened ]; then return 0; fi
@@ -218,7 +258,7 @@ audit_board() {
     missing=''
     if [ "$est" -le 0 ]; then
       e=$(minutes_in_body "$EST_LABEL" "$body")
-      if is_positive "$e"; then board_set "$REPO" "$number" "$EST_LABEL" "$e"; else missing+=' estimate'; fi
+      if is_positive "$e"; then board_sync "$REPO" "$number" "$e" "$(minutes_in_body "$SP_LABEL" "$body")"; else missing+=' estimate'; fi
     fi
     if [ "$act" -le 0 ]; then
       a=$(minutes_in_body "$ACT_LABEL" "$body")
@@ -228,8 +268,32 @@ audit_board() {
         is_positive "$a" && write_actual_in_body "$REPO" "$number" "$body" "$a"
       fi
       is_positive "$a" || a=$(actual_in_comments "$REPO" "$number")
-      if is_positive "$a"; then board_set "$REPO" "$number" "$ACT_LABEL" "$a"; else missing+=' actual'; fi
+      if is_positive "$a"; then board_sync "$REPO" "$number" "" "" "$a"; else missing+=' actual'; fi
     fi
     if [ -n "$missing" ]; then report_missing "$REPO" "$number" "$missing" "$who"; else report_ok "$REPO" "$number"; fi
   done <<<"$rows"
+}
+
+# check_pr_link: every PR must close an issue. Labels and comments the PR when
+# it has no "Closes #N"; never fails. Needs REPO NUMBER PR_BODY PR_AUTHOR BASE.
+check_pr_link() {
+  local marker='<!-- pr-link-check -->' label='no-linked-issue' id
+  # Release PRs (dev to main) and bots have no issue of their own.
+  [ "$BASE" = dev ] || return 0
+  case "$PR_AUTHOR" in *"[bot]") return 0;; esac
+  id=$(gh api "repos/$REPO/issues/$NUMBER/comments" --paginate --jq "[.[] | select(.body | contains(\"$marker\"))] | first | .id // empty")
+  if [ -n "$(closed_issues_in_pr "$PR_BODY")" ]; then
+    gh api -X DELETE "repos/$REPO/issues/$NUMBER/labels/$label" >/dev/null 2>&1 || true
+    [ -n "$id" ] && gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$marker
+This PR closes an issue. Thank you." >/dev/null
+    return 0
+  fi
+  gh api -X POST "repos/$REPO/issues/$NUMBER/labels" -f "labels[]=$label" >/dev/null
+  local text="$marker
+@$PR_AUTHOR, every PR must close an issue. Add \`Closes #N\` to the description, where N is the issue it solves (open one first if there is none, after searching that it does not exist). The merge is not blocked; the issue gets its actual time from the \`Time spent\` line of this PR."
+  if [ -n "$id" ]; then
+    gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$text" >/dev/null
+  else
+    gh api -X POST "repos/$REPO/issues/$NUMBER/comments" -f body="$text" >/dev/null
+  fi
 }
