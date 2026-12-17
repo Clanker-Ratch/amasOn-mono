@@ -1,15 +1,21 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { MailService, MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH } from '../mail.service';
+import {
+  attachmentsProblem,
+  MailService,
+  MAX_BODY_LENGTH,
+  MAX_SUBJECT_LENGTH,
+} from '../mail.service';
 import { errorMessage } from '../../../api/api-error';
+import { AttachmentPicker } from '../attachments/attachment-picker';
 
 /** Internal addresses only: external mail has its own page. */
 const INTERNAL_ADDRESS = /^[^\s@]+@amason\.com$/;
 
 @Component({
   selector: 'app-compose',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, AttachmentPicker],
   templateUrl: './compose.html',
   styleUrl: '../mail.css',
 })
@@ -43,6 +49,7 @@ export class Compose {
     const known = [...(this.colleagues() ?? []), ...this.selected()];
     return INTERNAL_ADDRESS.test(text) && !known.includes(text) ? text : null;
   });
+  protected readonly files = signal<File[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -78,10 +85,17 @@ export class Compose {
       this.error.set(`Write a subject (up to ${MAX_SUBJECT_LENGTH} characters) and a message.`);
       return;
     }
+    // The picker already shows why; sending would only get the API's refusal.
+    if (attachmentsProblem(this.files())) return;
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.mail.send({ to: this.selected(), subject: subject.trim(), body });
+      await this.mail.send({
+        to: this.selected(),
+        subject: subject.trim(),
+        body,
+        attachments: this.files(),
+      });
       await this.router.navigate(['/app/mail'], { queryParams: { sent: 1 } });
     } catch (error) {
       this.error.set(errorMessage(error, 'Could not send the message. Try again.'));

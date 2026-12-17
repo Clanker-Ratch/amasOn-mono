@@ -69,6 +69,13 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./billing/billing').then((m) => m.Billing),
   },
   {
+    // Agreements with marketplace sellers (MKT-05), for administration.
+    path: 'sellers',
+    label: 'Sellers',
+    access: { permission: 'marketplace.agreements.manage' },
+    loadChildren: () => import('./sellers/sellers.routes').then((m) => m.sellerRoutes),
+  },
+  {
     // Marketplace supervision (MKT-06): administration manages sellers.
     path: 'marketplace',
     label: 'Marketplace',

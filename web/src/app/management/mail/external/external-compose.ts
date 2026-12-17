@@ -2,12 +2,14 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import {
+  attachmentsProblem,
   MailService,
   MAX_BODY_LENGTH,
   MAX_SUBJECT_LENGTH,
   RecipientNotCollaboratorError,
 } from '../mail.service';
 import { errorMessage } from '../../../api/api-error';
+import { AttachmentPicker } from '../attachments/attachment-picker';
 
 /** An outside address: internal ones go through the internal compose page. */
 const EXTERNAL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -21,7 +23,7 @@ const INTERNAL_DOMAIN = '@amason.com';
  */
 @Component({
   selector: 'app-external-compose',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, AttachmentPicker],
   templateUrl: './external-compose.html',
   styleUrl: '../mail.css',
 })
@@ -50,6 +52,7 @@ export class ExternalCompose {
     this.search().trim().toLowerCase().endsWith(INTERNAL_DOMAIN),
   );
   protected readonly refused = signal<readonly string[]>([]);
+  protected readonly files = signal<File[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -74,10 +77,17 @@ export class ExternalCompose {
       this.error.set(`Write a subject (up to ${MAX_SUBJECT_LENGTH} characters) and a message.`);
       return;
     }
+    // The picker already shows why; sending would only get the API's refusal.
+    if (attachmentsProblem(this.files())) return;
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.mail.sendExternal({ to: this.selected(), subject: subject.trim(), body });
+      await this.mail.sendExternal({
+        to: this.selected(),
+        subject: subject.trim(),
+        body,
+        attachments: this.files(),
+      });
       await this.router.navigate(['/app/mail'], { queryParams: { sent: 1 } });
     } catch (error) {
       if (error instanceof RecipientNotCollaboratorError) {

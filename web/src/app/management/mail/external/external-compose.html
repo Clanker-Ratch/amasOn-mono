@@ -37,6 +37,8 @@
     <textarea formControlName="body" rows="8"></textarea>
   </label>
 
+  <app-attachment-picker [(files)]="files" />
+
   @if (refused().length) {
     <p class="warning" role="alert">
       <strong>Not sent.</strong> Only registered collaborators can receive external email. Check
