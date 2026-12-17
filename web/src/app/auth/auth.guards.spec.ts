@@ -54,8 +54,9 @@ function account(type: SessionUser['type'], services: SessionUser['services']): 
 }
 
 describe('homeRedirect', () => {
-  it('sends a visitor without a session to the login page, with no return URL', async () => {
-    expect(await land('/', null)).toBe('/login');
+  it('sends a visitor without a session to the public store', async () => {
+    expect(await land('/', null)).toBe('/store');
+    expect(await land('/nowhere', null)).toBe('/store');
   });
 
   it('opens the view of the account at the root, where the installed PWA starts', async () => {
