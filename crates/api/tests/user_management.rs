@@ -66,6 +66,18 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
             .status(),
         StatusCode::FORBIDDEN
     );
+    let roles = call(&state, 1, Method::GET, "/api/v1/roles", None).await;
+    assert_eq!(roles.status(), StatusCode::OK);
+    assert_eq!(
+        body(roles).await,
+        json!([{"id":10,"name":"Sales","department_id":10}])
+    );
+    assert_eq!(
+        call(&state, 2, Method::GET, "/api/v1/roles", None)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
     let created = call(
         &state,
         1,
@@ -143,6 +155,10 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     assert_eq!(
         call(&state, 1, Method::DELETE, &role, None).await.status(),
         StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        body(call(&state, 1, Method::GET, &path, None).await).await["role_ids"],
+        json!([])
     );
     assert_eq!(
         call(&state, 1, Method::DELETE, &path, None).await.status(),
