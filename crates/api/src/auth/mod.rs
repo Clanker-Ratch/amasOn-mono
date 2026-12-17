@@ -36,7 +36,7 @@ impl FromRequestParts<AppState> for CurrentUser {
     }
 }
 
-fn access_user_id(headers: &HeaderMap, state: &AppState) -> Result<i32, AppError> {
+pub(crate) fn access_user_id(headers: &HeaderMap, state: &AppState) -> Result<i32, AppError> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())

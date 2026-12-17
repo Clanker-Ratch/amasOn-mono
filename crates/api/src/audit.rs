@@ -1,7 +1,7 @@
 use axum::{
     Json, Router,
     extract::{Query, State, rejection::QueryRejection},
-    routing::get,
+    routing::{get, post},
 };
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -11,11 +11,13 @@ use sqlx::{MySql, Transaction};
 use crate::{AppState, auth::EmployeeAccess, error::AppError, tables::sql};
 
 mod export;
+pub(crate) mod process;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/audit-log", get(list))
         .route("/api/v1/audit-log/export", get(export::export))
+        .route("/api/v1/audit-log/processes", post(process::report))
 }
 
 /// Keep the audit insert in the same transaction as the domain operation.
@@ -47,6 +49,7 @@ pub(crate) async fn record(
 struct Filters {
     user: Option<i32>,
     entity: Option<String>,
+    action: Option<String>,
     from: Option<String>,
     before: Option<String>,
     limit: Option<u16>,
@@ -62,6 +65,9 @@ pub(crate) struct Entry {
     action: String,
     entity: String,
     entity_id: Option<i64>,
+    /// Name of the process, for the entries about started, abandoned or
+    /// failed processes.
+    process: Option<String>,
     #[serde(with = "domain::time::madrid")]
     occurred_at: DateTime<Utc>,
 }
@@ -70,6 +76,7 @@ pub(crate) struct Entry {
 pub(crate) struct Criteria {
     user: Option<i32>,
     entity: Option<String>,
+    action: Option<String>,
     from: Option<DateTime<Utc>>,
     before: Option<DateTime<Utc>>,
 }
@@ -78,6 +85,7 @@ impl Criteria {
     fn new(
         user: Option<i32>,
         entity: Option<String>,
+        action: Option<String>,
         from: Option<&str>,
         before: Option<&str>,
     ) -> Result<Self, AppError> {
@@ -85,6 +93,9 @@ impl Criteria {
             || entity
                 .as_ref()
                 .is_some_and(|value| value.is_empty() || value.chars().count() > 50)
+            || action
+                .as_ref()
+                .is_some_and(|value| value.is_empty() || value.chars().count() > 20)
         {
             return Err(AppError::InvalidRequest("Invalid audit filters".into()));
         }
@@ -96,34 +107,30 @@ impl Criteria {
         Ok(Self {
             user,
             entity,
+            action,
             from,
             before,
         })
     }
 }
 
-/// Who may read the log, and how much of it.
+/// Who reads the log.
 pub(crate) struct Reader {
     pub(crate) email: String,
-    /// The department whose activity they see; `None` for the administrator,
-    /// who sees all of it.
-    department: Option<i32>,
 }
 
-/// A head of department reads their department; an administrator all of them.
-/// Anyone else is refused.
+/// Only an active administrator reads the log (the specification, "Security,
+/// permissions and audit"). Heads of department no longer do.
 async fn reader(state: &AppState, caller: &EmployeeAccess) -> Result<Reader, AppError> {
-    let (email, department) = sqlx::query_as::<_, (String, Option<i32>)>(&sql(
-        "SELECT email, CASE WHEN type = 'admin' THEN NULL ELSE department_id END
-         FROM {prefix}app_user WHERE id = ? AND active = 1
-         AND (type = 'admin' OR (is_department_head = 1 AND department_id IS NOT NULL))",
+    let email = sqlx::query_scalar::<_, String>(&sql(
+        "SELECT email FROM {prefix}app_user WHERE id = ? AND active = 1 AND type = 'admin'",
     ))
     .bind(caller.user_id)
     .fetch_optional(&state.database)
     .await
     .map_err(db_error)?
     .ok_or(AppError::Forbidden)?;
-    Ok(Reader { email, department })
+    Ok(Reader { email })
 }
 
 async fn list(
@@ -139,13 +146,13 @@ async fn list(
     let criteria = Criteria::new(
         filters.user,
         filters.entity,
+        filters.action,
         filters.from.as_deref(),
         filters.before.as_deref(),
     )?;
-    let reader = reader(&state, &caller).await?;
+    reader(&state, &caller).await?;
     search(
         &state,
-        &reader,
         &criteria,
         u32::from(limit),
         filters.offset.unwrap_or_default(),
@@ -154,10 +161,9 @@ async fn list(
     .map(Json)
 }
 
-/// The entries the reader may see that match, newest first.
+/// The entries that match, newest first.
 async fn search(
     state: &AppState,
-    reader: &Reader,
     criteria: &Criteria,
     limit: u32,
     offset: u32,
@@ -165,22 +171,35 @@ async fn search(
     let from = criteria.from.map(sql_instant);
     let before = criteria.before.map(sql_instant);
     // Expose activity metadata without disclosing the stored record snapshots.
-    let rows = sqlx::query_as::<_, (i64, i32, String, String, String, Option<i64>, String)>(&sql(
+    let rows = sqlx::query_as::<
+        _,
+        (
+            i64,
+            i32,
+            String,
+            String,
+            String,
+            Option<i64>,
+            Option<String>,
+            String,
+        ),
+    >(&sql(
         "SELECT a.id, a.user_id, actor.email, CAST(a.action AS CHAR), a.entity, a.entity_id,
+                JSON_UNQUOTE(JSON_EXTRACT(a.data_after, '$.process')),
                 DATE_FORMAT(a.occurred_at, '%Y-%m-%d %H:%i:%s.%f')
          FROM {prefix}audit_log AS a
          JOIN {prefix}app_user AS actor ON actor.id = a.user_id
-         WHERE (? IS NULL OR actor.department_id = ?) AND (? IS NULL OR a.user_id = ?)
-           AND (? IS NULL OR a.entity = ?) AND (? IS NULL OR a.occurred_at >= ?)
+         WHERE (? IS NULL OR a.user_id = ?) AND (? IS NULL OR a.entity = ?)
+           AND (? IS NULL OR a.action = ?) AND (? IS NULL OR a.occurred_at >= ?)
            AND (? IS NULL OR a.occurred_at < ?)
          ORDER BY a.occurred_at DESC, a.id DESC LIMIT ? OFFSET ?",
     ))
-    .bind(reader.department)
-    .bind(reader.department)
     .bind(criteria.user)
     .bind(criteria.user)
     .bind(&criteria.entity)
     .bind(&criteria.entity)
+    .bind(&criteria.action)
+    .bind(&criteria.action)
     .bind(&from)
     .bind(&from)
     .bind(&before)
@@ -193,7 +212,7 @@ async fn search(
 
     rows.into_iter()
         .map(
-            |(id, user_id, user_email, action, entity, entity_id, instant)| {
+            |(id, user_id, user_email, action, entity, entity_id, process, instant)| {
                 let occurred_at = NaiveDateTime::parse_from_str(&instant, "%Y-%m-%d %H:%M:%S%.f")
                     .map_err(|_| {
                         AppError::Internal("Invalid audit timestamp in the database".into())
@@ -206,6 +225,7 @@ async fn search(
                     action,
                     entity,
                     entity_id,
+                    process,
                     occurred_at,
                 })
             },

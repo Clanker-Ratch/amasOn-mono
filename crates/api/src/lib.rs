@@ -37,5 +37,10 @@ pub fn app(state: AppState) -> Router {
         .merge(audit::routes())
         .merge(documents::routes())
         .merge(payments::routes())
-        .with_state(state)
+        .with_state(state.clone())
+        // Outermost, so it sees the final status of every request.
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            audit::process::capture_failures,
+        ))
 }
