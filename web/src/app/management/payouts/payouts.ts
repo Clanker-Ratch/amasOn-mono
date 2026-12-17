@@ -1,5 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
-import { errorMessage, hasStatus } from '../../api/api-error';
+import { ApiError, errorMessage, hasStatus } from '../../api/api-error';
 import { startOfDay } from '../audit-log/audit-log.service';
 import { formatSentAt } from '../mail/mail.service';
 import { formatPrice } from '../shipments/shipments.service';
@@ -114,10 +114,12 @@ export class Payouts {
       // The history is loaded again the next time it is opened.
       this.history.set(null);
     } catch (error) {
-      if (hasStatus(error, 422)) {
+      if (hasStatus(error, 400) || isCode(error, 'PAYOUT_REFERENCE_TAKEN')) {
+        // The reference is not valid or another payout already uses it: the
+        // user fixes it without leaving the dialog.
         this.referenceError.set(errorMessage(error, 'The transfer reference is not valid.'));
       } else if (hasStatus(error, 409)) {
-        // The amount changed, it was already paid or the reference is taken:
+        // The amount changed or it was already paid:
         // the list is reloaded so nobody pays an amount they did not see.
         this.paying.set(null);
         await this.loadPending();
@@ -183,4 +185,8 @@ export class Payouts {
       if (!offset) this.history.set([]);
     }
   }
+}
+
+function isCode(error: unknown, code: string): boolean {
+  return error instanceof ApiError && error.code === code;
 }
