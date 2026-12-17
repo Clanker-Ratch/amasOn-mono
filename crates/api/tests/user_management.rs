@@ -24,8 +24,8 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         .unwrap();
     assert_eq!(database, "amason_users_test");
     sqlx::raw_sql(
-        "CREATE TABLE dev_department (id INT PRIMARY KEY);
-         INSERT INTO dev_department VALUES (10), (20);
+        "CREATE TABLE dev_department (id INT PRIMARY KEY, name VARCHAR(50) NOT NULL UNIQUE);
+         INSERT INTO dev_department VALUES (10, 'Ventas'), (20, 'Contabilidad');
          CREATE TABLE dev_app_user (
            id INT PRIMARY KEY AUTO_INCREMENT, email VARCHAR(150) UNIQUE NOT NULL, password_hash VARCHAR(255) NOT NULL,
            name VARCHAR(80) NOT NULL, last_name VARCHAR(120), phone VARCHAR(20), type ENUM('admin','employee','collaborator','customer','service') NOT NULL,
@@ -74,6 +74,16 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     );
     assert_eq!(
         call(&state, 2, Method::GET, "/api/v1/roles", None)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    // A head of department only sees their own department to pick from.
+    let departments = call(&state, 1, Method::GET, "/api/v1/departments", None).await;
+    assert_eq!(departments.status(), StatusCode::OK);
+    assert_eq!(body(departments).await, json!([{"id":10,"name":"Ventas"}]));
+    assert_eq!(
+        call(&state, 2, Method::GET, "/api/v1/departments", None)
             .await
             .status(),
         StatusCode::FORBIDDEN
@@ -255,6 +265,11 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     .execute(&pool)
     .await
     .unwrap();
+    let departments = call(&state, 99, Method::GET, "/api/v1/departments", None).await;
+    assert_eq!(
+        body(departments).await,
+        json!([{"id":20,"name":"Contabilidad"},{"id":10,"name":"Ventas"}])
+    );
     let response = call(
         &state,
         99,

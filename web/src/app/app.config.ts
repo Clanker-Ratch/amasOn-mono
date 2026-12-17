@@ -24,6 +24,8 @@ import { ApiMarketplaceService } from './management/marketplace/api-marketplace.
 import { MarketplaceService } from './management/marketplace/marketplace.service';
 import { ApiPayoutsService } from './management/payouts/api-payouts.service';
 import { PayoutsService } from './management/payouts/payouts.service';
+import { ApiUsersService } from './management/users/api-users.service';
+import { UsersService } from './management/users/users.service';
 import { ApiShipmentsService } from './management/shipments/api-shipments.service';
 import { ShipmentsService } from './management/shipments/shipments.service';
 import { ApiDeliveryRoutesService } from './management/delivery-routes/api-delivery-routes.service';
@@ -59,6 +61,7 @@ export const appConfig: ApplicationConfig = {
     { provide: SellersService, useClass: ApiSellersService },
     { provide: MarketplaceService, useClass: ApiMarketplaceService },
     { provide: PayoutsService, useClass: ApiPayoutsService },
+    { provide: UsersService, useClass: ApiUsersService },
     // TODO: switch to the API implementation once GET /api/v1/public/pickup-points exists.
     { provide: PickupPointsService, useClass: ApiPickupPointsService },
     { provide: PrepaidShipmentsService, useClass: ApiPrepaidShipmentsService },
