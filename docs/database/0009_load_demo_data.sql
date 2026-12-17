@@ -7,46 +7,44 @@
 --
 -- It loads, with the `dev_` prefix:
 --
---   - Departments, permissions and three demo roles (only what is missing).
---   - One account for each way of using the application, all with the same
---     demo password (see "Demo accounts" below).
 --   - 3 sellers with an agreement in force, and 9 of their products (so the
 --     public store has a catalogue), in Spanish and, if 0005 was run, in
 --     English. Also 3 products of amasOn itself.
---   - 4 vehicles (motorbike, 2 vans, truck) and 3 drivers.
+--   - 4 vehicles (motorbike, 2 vans, truck) and, as drivers, the accounts
+--     that you choose below.
 --   - 3 pickup points (1 own, 2 outside ones) with their opening hours.
---   - The route of TODAY: one driver, one van, three deliveries and one stop
---     at a pickup point, with the parcels in the status `assigned`.
+--   - 2 customers.
+--   - The route of TODAY: the first driver, one van, three deliveries and
+--     one stop at a pickup point, with the parcels in the status `assigned`.
 --
--- Demo accounts. The password of all of them is `Demo-Amason-2026` (an
--- Argon2id hash, like the one the API writes):
+-- It creates NO accounts, roles or permissions. The sellers, the customers
+-- and the pickup points have no account. What needs an account is taken from
+-- the ones that already exist:
 --
---   demo.admin@amason.test      administrator: every section
---   demo.gestion@amason.test    administration: billing, sellers, marketplace,
---                               payouts, orders, customers
---   demo.logistica@amason.test  logistics manager: shipments, routes, live map,
---                               fleet, collaborators, pickup points
---   demo.conductor1@amason.test driver of the route of today (also
---   demo.conductor2@amason.test  conductor2 and conductor3, without route)
---   demo.conductor3@amason.test
---   demo.vendedor@amason.test   seller (collaborator with an agreement in force)
---   demo.punto@amason.test      pickup point (collaborator approved as one)
---   demo.cliente@amason.test    customer
+--   - @creator_email: an active administrator. It is the author of the
+--     folder, the contracts, the agreements and the confirmed route.
+--   - @driver1_email: an active user (employee or administrator) that will
+--     drive the route of today. It should have the permission `routes.drive`
+--     for the department it belongs to.
+--   - @driver2_email, @driver3_email: the same, for two more drivers. They
+--     can be NULL.
 --
--- Why it is safe to run again: every row is found by its natural key (e-mail,
--- tax ID, plate, reference, tracking code), so a second run updates what the
+-- Fill these three in before you run it. If one is missing, the script stops
+-- before it changes anything and the name of the constraint says which.
+--
+-- Why it is safe to run again: every row is found by its natural key (tax
+-- ID, plate, reference, tracking code), so a second run updates what the
 -- first one loaded and adds nothing twice. It also puts the demo back in its
--- starting point: it unlocks and reactivates the accounts, gives their demo
--- password back, restores a suspended agreement, and deletes and creates again
--- the route of the demo vehicles and the history of the demo parcels, dated
--- today (day of Europe/Madrid). Run it the evening before the demo, or the
--- morning of it, to have a route dated that day.
+-- starting point: it restores a suspended agreement and deletes and creates
+-- again the route of the demo vehicles and the history of the demo parcels,
+-- dated today (day of Europe/Madrid). Run it the evening before the demo, or
+-- the morning of it, to have a route dated that day.
 --
 -- It does not change the schema and it never touches a row that does not
--- belong to the demo. If the departments, permissions, rates and vehicle types
--- already exist (the database team may have changed them), it leaves them as
--- they are: only what is missing is created. The `dev_` and not the `prod`
--- tables: the demo is not loaded in production.
+-- belong to the demo. If the vehicle types and the rates already exist (the
+-- database team may have changed them), it leaves them as they are: only what
+-- is missing is created. It uses the `dev_` tables: the demo is not loaded in
+-- production.
 --
 -- Run it with "stop on error" on, with the connection in utf8mb4 (the names
 -- have accents) and after 0001 to 0007. It is one transaction: if it stops
@@ -58,18 +56,20 @@
 --
 -- Rollback: there is no script that removes the demo, on purpose: deleting
 -- sellers and agreements must be a conscious decision. Make a backup first.
--- The demo rows are the ones with an `@amason.test` e-mail, a tax ID that
--- starts with `DEMO`, a reference or plate that starts with `DEMO-` and a
--- tracking code that starts with `AMDEMO`.
+-- The demo rows are the ones with a tax ID that starts with `DEMO`, a
+-- reference or plate that starts with `DEMO-` and a tracking code that starts
+-- with `AMDEMO`.
 -- =====================================================================
 
 -- USE your_database;
 
-SET NAMES utf8mb4;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- Argon2id of the demo password, with the parameters of the API (19 MiB, 2
--- passes, 1 lane). The salt is the same for every account: it is a demo.
-SET @demo_hash = '$argon2id$v=19$m=19456,t=2,p=1$idplSbT3chle2DSuhWxWew$81irYXrdVorwKeRQtOU1h1Rbcmu5YHX9YkC+K1QI7PI';
+-- Fill in these three before you run it: they are existing accounts.
+SET @creator_email = 'CHANGE-ME-administrator@example.test';
+SET @driver1_email = 'CHANGE-ME-driver1@example.test';
+SET @driver2_email = NULL;
+SET @driver3_email = NULL;
 
 -- Today in Madrid, as the API computes it. If the server has no time zone
 -- tables, CONVERT_TZ gives NULL and we add one hour (winter time), which is
@@ -80,109 +80,27 @@ SET @today = DATE(IFNULL(
 
 START TRANSACTION;
 
--- ---------------------------------------------------------------------
--- Departments and permissions (only what is missing)
--- ---------------------------------------------------------------------
+-- The accounts must exist: nothing is created for them. A missing one fails
+-- a CHECK whose name says which, before anything is loaded.
+DROP TEMPORARY TABLE IF EXISTS demo_precheck;
+CREATE TEMPORARY TABLE demo_precheck (
+  administrators INT NOT NULL,
+  first_drivers INT NOT NULL,
+  other_drivers INT NOT NULL,
+  CONSTRAINT demo_precheck_creator_is_not_an_active_administrator CHECK (administrators = 1),
+  CONSTRAINT demo_precheck_driver1_is_not_an_active_user CHECK (first_drivers = 1),
+  CONSTRAINT demo_precheck_driver2_or_driver3_is_not_an_active_user CHECK (other_drivers = 0)
+);
+INSERT INTO demo_precheck SELECT
+  (SELECT COUNT(*) FROM dev_app_user WHERE email = @creator_email AND type = 'admin' AND active = 1),
+  (SELECT COUNT(*) FROM dev_app_user WHERE email = @driver1_email AND type IN ('employee', 'admin') AND active = 1),
+  (SELECT COUNT(*) FROM (SELECT @driver2_email AS email UNION ALL SELECT @driver3_email) w
+   WHERE w.email IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM dev_app_user u
+                     WHERE u.email = w.email AND u.type IN ('employee', 'admin') AND u.active = 1));
+DROP TEMPORARY TABLE demo_precheck;
 
-INSERT INTO dev_department (name, description)
-SELECT v.name, v.description
-FROM (SELECT 'Logística' AS name, 'Envíos, rutas y flota' AS description
-      UNION ALL SELECT 'Administración', 'Vendedores, pagos y facturación'
-      UNION ALL SELECT 'Comercial', 'Clientes y pedidos') v
-WHERE NOT EXISTS (SELECT 1 FROM dev_department d WHERE d.name = v.name);
-
-SET @logistics = (SELECT id FROM dev_department WHERE name = 'Logística');
-SET @administration = (SELECT id FROM dev_department WHERE name = 'Administración');
-
--- The department of a new permission follows docs/specification.md,
--- "Permission catalogue". An existing code keeps the one it has.
-INSERT INTO dev_permission (code, description, department_id)
-SELECT v.code, v.description, v.department_id
-FROM (
-  SELECT 'billing.issue' AS code, 'Crear albaranes y facturas a mano' AS description, @administration AS department_id
-  UNION ALL SELECT 'marketplace.agreements.manage', 'Validar vendedores y gestionar sus acuerdos', @administration
-  UNION ALL SELECT 'payouts.manage', 'Ver y marcar como pagados los pagos a vendedores', @administration
-  UNION ALL SELECT 'customers.manage', 'Crear, editar y desactivar clientes', NULL
-  UNION ALL SELECT 'orders.manage', 'Registrar, editar y cancelar pedidos', NULL
-  UNION ALL SELECT 'folders.manage', 'Create and delete folders', NULL
-  UNION ALL SELECT 'tracking.view', 'Ver el mapa en vivo', NULL
-  UNION ALL SELECT 'shipments.manage', 'Gestionar envíos, tarifas, almacén y rutas', @logistics
-  UNION ALL SELECT 'fleet.manage', 'Crear, editar y desactivar vehículos', @logistics
-  UNION ALL SELECT 'routes.drive', 'Ver y recorrer la ruta propia del día', @logistics
-  UNION ALL SELECT 'settings.manage', 'Crear y editar puntos de recogida', @logistics
-  UNION ALL SELECT 'logistics.collaborators.approve', 'Aprobar, rechazar y revocar repartidores y puntos de recogida externos', @logistics
-) v
-WHERE NOT EXISTS (SELECT 1 FROM dev_permission p WHERE p.code = v.code);
-
--- ---------------------------------------------------------------------
--- Accounts
--- ---------------------------------------------------------------------
-
--- The administrator goes first: it is the creator of roles and the one that
--- records the agreements.
-INSERT INTO dev_app_user (email, password_hash, name, last_name, type, department_id, is_department_head)
-VALUES ('demo.admin@amason.test', @demo_hash, 'Alba', 'Demo Administradora', 'admin', NULL, 0)
-ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), type = VALUES(type),
-  active = 1, failed_attempts = 0, locked_until = NULL;
-SET @admin = (SELECT id FROM dev_app_user WHERE email = 'demo.admin@amason.test');
-
-INSERT INTO dev_app_user (email, password_hash, name, last_name, phone, type, department_id, is_department_head)
-VALUES
-  ('demo.gestion@amason.test',    @demo_hash, 'Gema',   'Demo Gestión',   '600000001', 'employee', @administration, 1),
-  ('demo.logistica@amason.test',  @demo_hash, 'Luis',   'Demo Logística', '600000002', 'employee', @logistics,      1),
-  ('demo.conductor1@amason.test', @demo_hash, 'Carlos', 'Demo Conductor', '600000003', 'employee', @logistics,      0),
-  ('demo.conductor2@amason.test', @demo_hash, 'Carmen', 'Demo Conductora','600000004', 'employee', @logistics,      0),
-  ('demo.conductor3@amason.test', @demo_hash, 'Cesar',  'Demo Conductor', '600000005', 'employee', @logistics,      0),
-  ('demo.vendedor@amason.test',   @demo_hash, 'Vera',   'Demo Vendedora', '600000006', 'collaborator', NULL,        0),
-  ('demo.punto@amason.test',      @demo_hash, 'Paco',   'Demo Punto',     '600000007', 'collaborator', NULL,        0),
-  ('demo.cliente@amason.test',    @demo_hash, 'Clara',  'Demo Cliente',   '600000008', 'customer',     NULL,        0)
-ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), type = VALUES(type),
-  department_id = VALUES(department_id), is_department_head = VALUES(is_department_head),
-  active = 1, failed_attempts = 0, locked_until = NULL;
-
--- Three roles for the demo. They have no department, so they work for the
--- employees of the department of each permission. The administrator needs
--- none: it passes every check.
-INSERT INTO dev_role (name, department_id, description, created_by)
-SELECT v.name, NULL, v.description, @admin
-FROM (SELECT 'Demo gestión' AS name, 'Demo: administración y ventas' AS description
-      UNION ALL SELECT 'Demo logística', 'Demo: responsable de logística'
-      UNION ALL SELECT 'Demo conductor', 'Demo: conductor de ruta') v
-WHERE NOT EXISTS (SELECT 1 FROM dev_role r WHERE r.name = v.name AND r.department_id IS NULL);
-
-INSERT INTO dev_role_permission (role_id, permission_id)
-SELECT r.id, p.id
-FROM (
-  SELECT 'Demo gestión' AS role_name, 'billing.issue' AS code
-  UNION ALL SELECT 'Demo gestión', 'marketplace.agreements.manage'
-  UNION ALL SELECT 'Demo gestión', 'payouts.manage'
-  UNION ALL SELECT 'Demo gestión', 'customers.manage'
-  UNION ALL SELECT 'Demo gestión', 'orders.manage'
-  UNION ALL SELECT 'Demo gestión', 'folders.manage'
-  UNION ALL SELECT 'Demo logística', 'shipments.manage'
-  UNION ALL SELECT 'Demo logística', 'tracking.view'
-  UNION ALL SELECT 'Demo logística', 'fleet.manage'
-  UNION ALL SELECT 'Demo logística', 'settings.manage'
-  UNION ALL SELECT 'Demo logística', 'logistics.collaborators.approve'
-  UNION ALL SELECT 'Demo logística', 'folders.manage'
-  UNION ALL SELECT 'Demo conductor', 'routes.drive'
-) g
-JOIN dev_role r ON r.name = g.role_name AND r.department_id IS NULL
-JOIN dev_permission p ON p.code = g.code
-ON DUPLICATE KEY UPDATE role_id = dev_role_permission.role_id;
-
-INSERT INTO dev_user_role (user_id, role_id, assigned_by)
-SELECT u.id, r.id, @admin
-FROM (
-  SELECT 'demo.gestion@amason.test' AS email, 'Demo gestión' AS role_name
-  UNION ALL SELECT 'demo.logistica@amason.test', 'Demo logística'
-  UNION ALL SELECT 'demo.conductor1@amason.test', 'Demo conductor'
-  UNION ALL SELECT 'demo.conductor2@amason.test', 'Demo conductor'
-  UNION ALL SELECT 'demo.conductor3@amason.test', 'Demo conductor'
-) g
-JOIN dev_app_user u ON u.email = g.email
-JOIN dev_role r ON r.name = g.role_name AND r.department_id IS NULL
-ON DUPLICATE KEY UPDATE assigned_by = dev_user_role.assigned_by;
+SET @admin = (SELECT id FROM dev_app_user WHERE email = @creator_email);
 
 -- ---------------------------------------------------------------------
 -- Customers
@@ -190,12 +108,11 @@ ON DUPLICATE KEY UPDATE assigned_by = dev_user_role.assigned_by;
 
 INSERT INTO dev_customer (type, tax_id, name, email, phone, address, postal_code, city, latitude, longitude, user_id)
 VALUES
-  ('individual', 'DEMO-C0001', 'Clara Demo Cliente', 'demo.cliente@amason.test', '600000008',
-   'Calle de Alcalá 100', '28009', 'Madrid', 40.423400, -3.678000,
-   (SELECT id FROM dev_app_user WHERE email = 'demo.cliente@amason.test')),
+  ('individual', 'DEMO-C0001', 'Clara Demo Cliente', 'clara@cliente.amason.test', '600000008',
+   'Calle de Alcalá 100', '28009', 'Madrid', 40.423400, -3.678000, NULL),
   ('company', 'DEMO-C0002', 'Distribuciones Demo S.L.', 'compras@distribuciones-demo.amason.test', '910000002',
    'Calle de Serrano 50', '28001', 'Madrid', 40.430500, -3.687900, NULL)
-ON DUPLICATE KEY UPDATE name = VALUES(name), user_id = VALUES(user_id), active = 1;
+ON DUPLICATE KEY UPDATE name = VALUES(name), active = 1;
 
 -- ---------------------------------------------------------------------
 -- Collaborators: 3 sellers, 2 pickup points
@@ -204,18 +121,16 @@ ON DUPLICATE KEY UPDATE name = VALUES(name), user_id = VALUES(user_id), active =
 INSERT INTO dev_collaborator (type, tax_id, legal_name, trade_name, email, phone, address, postal_code, city, iban, user_id)
 VALUES
   ('company', 'DEMO-B0001', 'Tienda Demo Norte S.L.', 'Tienda Demo Norte', 'ventas@tienda-norte.amason.test', '910000011',
-   'Calle de Bravo Murillo 20', '28015', 'Madrid', 'ES0000000000000000000001',
-   (SELECT id FROM dev_app_user WHERE email = 'demo.vendedor@amason.test')),
+   'Calle de Bravo Murillo 20', '28015', 'Madrid', 'ES0000000000000000000001', NULL),
   ('individual', 'DEMO-B0002', 'Sofía Demo Artesana', 'Artesanía Demo Sur', 'hola@artesania-sur.amason.test', '910000012',
    'Calle de Embajadores 40', '28012', 'Madrid', 'ES0000000000000000000002', NULL),
   ('company', 'DEMO-B0003', 'Moda Demo Este S.L.', 'Ropa Demo Este', 'info@ropa-este.amason.test', '910000013',
    'Calle de O''Donnell 30', '28009', 'Madrid', 'ES0000000000000000000003', NULL),
   ('company', 'DEMO-B0004', 'Papelería Demo Centro S.L.', 'Papelería Demo Centro', 'info@papeleria-centro.amason.test', '910000014',
-   'Calle de Fuencarral 70', '28004', 'Madrid', NULL,
-   (SELECT id FROM dev_app_user WHERE email = 'demo.punto@amason.test')),
+   'Calle de Fuencarral 70', '28004', 'Madrid', NULL, NULL),
   ('individual', 'DEMO-B0005', 'Pablo Demo Quiosco', 'Kiosco Demo Plaza', 'pablo@kiosco-plaza.amason.test', '910000015',
    'Plaza de Santa Ana 3', '28012', 'Madrid', NULL, NULL)
-ON DUPLICATE KEY UPDATE legal_name = VALUES(legal_name), user_id = VALUES(user_id), active = 1;
+ON DUPLICATE KEY UPDATE legal_name = VALUES(legal_name), active = 1;
 
 -- A seller needs an agreement in force: the contract (a document record in a
 -- folder), a negotiation step that is accepted, and the agreement itself.
@@ -366,19 +281,23 @@ VALUES
 ON DUPLICATE KEY UPDATE type = VALUES(type), model_id = VALUES(model_id), max_load_kg = VALUES(max_load_kg),
   max_volume_m3 = VALUES(max_volume_m3), status = 'active';
 
+-- The drivers are existing accounts, chosen at the top. A driver that
+-- already has a row keeps it as it is.
 INSERT INTO dev_driver (user_id, available, unavailable_reason)
 SELECT u.id, 1, NULL FROM dev_app_user u
-WHERE u.email IN ('demo.conductor1@amason.test', 'demo.conductor2@amason.test', 'demo.conductor3@amason.test')
-ON DUPLICATE KEY UPDATE available = 1, unavailable_reason = NULL;
+WHERE u.email IN (@driver1_email, @driver2_email, @driver3_email)
+ON DUPLICATE KEY UPDATE user_id = dev_driver.user_id;
 
+-- The licenses that the demo vehicles ask for: B (vans), A (motorbike) and C
+-- (truck). A license that exists is not repeated.
 INSERT INTO dev_driver_license (driver_id, license)
 SELECT d.id, g.license
 FROM (
-  SELECT 'demo.conductor1@amason.test' AS email, 'B' AS license
-  UNION ALL SELECT 'demo.conductor2@amason.test', 'B'
-  UNION ALL SELECT 'demo.conductor2@amason.test', 'A'
-  UNION ALL SELECT 'demo.conductor3@amason.test', 'B'
-  UNION ALL SELECT 'demo.conductor3@amason.test', 'C'
+  SELECT @driver1_email AS email, 'B' AS license
+  UNION ALL SELECT @driver2_email, 'B'
+  UNION ALL SELECT @driver2_email, 'A'
+  UNION ALL SELECT @driver3_email, 'B'
+  UNION ALL SELECT @driver3_email, 'C'
 ) g
 JOIN dev_app_user u ON u.email = g.email
 JOIN dev_driver d ON d.user_id = u.id
@@ -425,8 +344,7 @@ SET @rate = (SELECT id FROM dev_rate WHERE type = 'parcel' AND active = 1 ORDER 
 
 SET @vehicle = (SELECT id FROM dev_vehicle WHERE plate_number = 'DEMO-V01');
 SET @driver = (SELECT d.id FROM dev_driver d JOIN dev_app_user u ON u.id = d.user_id
-               WHERE u.email = 'demo.conductor1@amason.test');
-SET @logistics_manager = (SELECT id FROM dev_app_user WHERE email = 'demo.logistica@amason.test');
+               WHERE u.email = @driver1_email);
 SET @sender = (SELECT id FROM dev_customer WHERE tax_id = 'DEMO-C0002');
 SET @point = (SELECT id FROM dev_pickup_point WHERE name = 'Papelería Demo Centro');
 
@@ -454,7 +372,7 @@ INSERT INTO dev_shipment
 SELECT v.tracking_code, CONCAT('QR-', v.tracking_code), @sender, @rate, 'Distribuciones Demo S.L.',
   'Calle de Serrano 50, 28001 Madrid', v.recipient_name, v.recipient_email, v.recipient_phone,
   v.recipient_address, v.recipient_postal_code, 'Madrid', v.latitude, v.longitude, @vehicle, v.weight_g,
-  650, @logistics_manager
+  650, @admin
 FROM (
   SELECT 'AMDEMO0001' AS tracking_code, 'Marta Demo Receptora' AS recipient_name,
     'marta@receptor.amason.test' AS recipient_email, '600100001' AS recipient_phone,
@@ -475,7 +393,7 @@ UPDATE dev_shipment SET pickup_point_id = @point WHERE tracking_code = 'AMDEMO00
 -- Four statuses for each parcel, ending in `assigned`, as after the scan and
 -- the assignment in the warehouse.
 INSERT INTO dev_shipment_status_history (shipment_id, sequence, status, user_id, comment, changed_at)
-SELECT s.id, h.sequence, h.status, @logistics_manager, 'Demo data',
+SELECT s.id, h.sequence, h.status, @admin, 'Demo data',
   UTC_TIMESTAMP() - INTERVAL (5 - h.sequence) HOUR
 FROM dev_shipment s
 JOIN (SELECT 1 AS sequence, 'registered' AS status UNION ALL SELECT 2, 'paid'
@@ -483,11 +401,11 @@ JOIN (SELECT 1 AS sequence, 'registered' AS status UNION ALL SELECT 2, 'paid'
 WHERE s.tracking_code LIKE 'AMDEMO%';
 
 INSERT INTO dev_vehicle_assignment (vehicle_id, driver_id, assignment_date, source, status, confirmed_by)
-VALUES (@vehicle, @driver, @today, 'manual', 'confirmed', @logistics_manager);
+VALUES (@vehicle, @driver, @today, 'manual', 'confirmed', @admin);
 SET @assignment = LAST_INSERT_ID();
 
 INSERT INTO dev_route (assignment_id, status, confirmed_by, confirmed_at)
-VALUES (@assignment, 'confirmed', @logistics_manager, UTC_TIMESTAMP());
+VALUES (@assignment, 'confirmed', @admin, UTC_TIMESTAMP());
 SET @route = LAST_INSERT_ID();
 
 INSERT INTO dev_route_stop (route_id, stop_order, type, shipment_id, pickup_point_id, estimated_time)
@@ -505,29 +423,15 @@ FROM (
 COMMIT;
 
 -- ---------------------------------------------------------------------
--- Result: what each demo account can open, as the API computes it (the
--- permissions of its roles that work for its department, or all of them for
--- an administrator), and the services of the collaborators.
+-- Result: the sellers and what the store shows, and the route of today.
 -- ---------------------------------------------------------------------
 
-SELECT u.email, u.type, COALESCE(d.name, '-') AS department, u.is_department_head AS head,
-  CASE WHEN u.type = 'admin' THEN '(all)' ELSE COALESCE((
-    SELECT GROUP_CONCAT(DISTINCT p.code ORDER BY p.code SEPARATOR ', ')
-    FROM dev_user_role ur
-    JOIN dev_role r ON r.id = ur.role_id
-    JOIN dev_role_permission rp ON rp.role_id = r.id
-    JOIN dev_permission p ON p.id = rp.permission_id
-    WHERE ur.user_id = u.id
-      AND (r.department_id IS NULL OR r.department_id = u.department_id)
-      AND (p.department_id IS NULL OR p.department_id = u.department_id)), '-') END AS permissions,
-  CONCAT_WS(', ',
-    IF(c.is_seller, 'seller', NULL), IF(c.is_driver, 'driver', NULL),
-    IF(c.is_pickup_point, 'pickup_point', NULL)) AS services
-FROM dev_app_user u
-LEFT JOIN dev_department d ON d.id = u.department_id
-LEFT JOIN dev_v_collaborator c ON c.user_id = u.id
-WHERE u.email LIKE '%@amason.test'
-ORDER BY u.id;
+SELECT c.legal_name AS seller, v.is_seller, COUNT(p.id) AS products
+FROM dev_collaborator c
+JOIN dev_v_collaborator v ON v.id = c.id
+LEFT JOIN dev_product p ON p.collaborator_id = c.id AND p.reference LIKE 'DEMO-%'
+WHERE c.tax_id LIKE 'DEMO-B000%' AND c.tax_id <= 'DEMO-B0003'
+GROUP BY c.id, c.legal_name, v.is_seller;
 
 -- The route of today.
 SELECT a.assignment_date, v.plate_number, u.email AS driver, r.status AS route_status,
