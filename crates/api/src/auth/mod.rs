@@ -43,6 +43,12 @@ impl FromRequestParts<AppState> for CurrentUser {
     }
 }
 
+/// The user behind a valid access token, whatever its account kind, for
+/// middleware that only needs to know who made the request.
+pub(crate) fn access_user_id(headers: &HeaderMap, state: &AppState) -> Result<i32, AppError> {
+    access_session(headers, state).map(|session| session.user_id)
+}
+
 fn access_session(headers: &HeaderMap, state: &AppState) -> Result<Session, AppError> {
     headers
         .get(header::AUTHORIZATION)
