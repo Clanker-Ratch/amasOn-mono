@@ -11,6 +11,7 @@ pub mod jwt;
 mod login;
 pub mod mail;
 mod marketplace;
+mod marketplace_supervision;
 mod master_data;
 mod orders;
 pub mod payments;
@@ -37,6 +38,7 @@ pub fn app(state: AppState) -> Router {
         .merge(registration::routes())
         .merge(mail::routes())
         .merge(marketplace::routes())
+        .merge(marketplace_supervision::routes())
         .merge(master_data::routes())
         .merge(orders::routes())
         .merge(shipments::routes())
