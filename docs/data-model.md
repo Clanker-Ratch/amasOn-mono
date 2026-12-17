@@ -1,6 +1,6 @@
 # Data model
 
-The database of amasOn: 60 tables, 17 views and 26 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amasOn: 61 tables, 17 views and 26 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 **The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. The columns of 46 tables were checked against the database on December 15, 2026. On December 16, 2026 an analysis of the database (structure and data, read only) found that 14 tables were missing here, that `trusted_contact` no longer exists and that 8 tables have outdated fields. That analysis does not list the exact columns, so none have been written from it: see [Pending confirmation](#pending-confirmation).
 
@@ -43,6 +43,7 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`role_permission`](#role_permission) | 2 | `permission`, `role` |
 | [`user_role`](#user_role) | 4 | `app_user`, `role` |
 | [`audit_log`](#audit_log) | 9 | `app_user` |
+| [`activity_log`](#activity_log) | 7 | `app_user` |
 | [`event`](#event) | 5 | — |
 | [`setting`](#setting) | 5 | `app_user` |
 | [`province`](#province) | 2 | — |
@@ -224,6 +225,25 @@ Rows are only inserted. The account of the API must not have `UPDATE` or `DELETE
 - Index `idx_audit_log_user_time` (`user_id`, `occurred_at`).
 - `data_after` must be valid JSON.
 - `data_before` must be valid JSON.
+
+### `activity_log`
+
+The superadmin's log of processes started and abandoned and of failed procedures, for employees and administrators. Customers are never stored. Rows are only inserted: the account of the API must not have `UPDATE` or `DELETE` here. Created by [`0001_create_activity_log.sql`](database/0001_create_activity_log.sql).
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
+| FK | `user_id` | `INT` | Yes |  | [`app_user`](#app_user)`.id` |
+|  | `kind` | `ENUM('started', 'abandoned', 'failed')` | Yes |  |  |
+|  | `block` | `VARCHAR(50)` | Yes |  |  |
+|  | `process` | `VARCHAR(100)` | Yes |  |  |
+|  | `detail` | `VARCHAR(255)` | No |  |  |
+|  | `occurred_at` | `DATETIME(3)` | Yes | `CURRENT_TIMESTAMP(3)` |  |
+
+- Foreign key `fk_activity_log_user_id`: (`user_id`) → `app_user` (`id`).
+- Index `idx_activity_log_user_time` (`user_id`, `occurred_at`).
+- Index `idx_activity_log_block_time` (`block`, `occurred_at`).
+- Index `idx_activity_log_time` (`occurred_at`).
 
 ### `event`
 

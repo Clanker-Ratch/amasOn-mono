@@ -64,10 +64,25 @@ impl EmployeeAccess {
     ) -> Result<bool, AppError> {
         // An active administrator passes every permission check (PO decision,
         // 2026-12-16); everyone else needs a role grant.
+        let administrator: bool =
+            sqlx::query_scalar(&sql("SELECT EXISTS(SELECT 1 FROM {prefix}app_user
+                WHERE id = ? AND active = 1 AND type = 'admin')"))
+            .bind(self.user_id)
+            .fetch_one(database)
+            .await
+            .map_err(|_| AppError::Internal("Role permission lookup failed".into()))?;
+        Ok(administrator || self.granted(database, code).await?)
+    }
+
+    /// Whether a role grants the permission. Unlike [`Self::allows`], the
+    /// administrator gets no pass: it is for what sits above them, such as
+    /// the superadmin log.
+    pub(crate) async fn granted(
+        &self,
+        database: &sqlx::MySqlPool,
+        code: &str,
+    ) -> Result<bool, AppError> {
         sqlx::query_scalar(&sql("SELECT EXISTS(
-                SELECT 1 FROM {prefix}app_user
-                WHERE id = ? AND active = 1 AND type = 'admin'
-            ) OR EXISTS(
                 SELECT 1 FROM {prefix}app_user AS employee
                 JOIN {prefix}user_role AS ur ON ur.user_id = employee.id
                 JOIN {prefix}role AS r ON r.id = ur.role_id
@@ -79,7 +94,6 @@ impl EmployeeAccess {
                     AND (r.department_id IS NULL OR r.department_id = employee.department_id)
                     AND (p.department_id IS NULL OR p.department_id = employee.department_id)
             )"))
-        .bind(self.user_id)
         .bind(self.user_id)
         .bind(code)
         .fetch_one(database)

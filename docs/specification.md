@@ -131,7 +131,7 @@ The shared Axum state (`AppState`) holds the connection pool, the configuration,
 
 ## Data model
 
-The database is described in [`data-model.md`](data-model.md): 60 tables and 17 views, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Most primary keys are auto-increment integers. Dates with a time are `DATETIME`, and the tables that need them have `created_at` and `updated_at`. Data that other data gives is not stored: a view (`v_shipment`, `v_invoice`…) exposes it. Soft delete (`active = 0`) is used instead of deleting rows in the tables that have the column, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
+The database is described in [`data-model.md`](data-model.md): 61 tables and 17 views, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Most primary keys are auto-increment integers. Dates with a time are `DATETIME`, and the tables that need them have `created_at` and `updated_at`. Data that other data gives is not stored: a view (`v_shipment`, `v_invoice`…) exposes it. Soft delete (`active = 0`) is used instead of deleting rows in the tables that have the column, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
 
 **Table prefix.** Both environments share one database, so the tables of each environment need a different name: the tables of `dev` carry the lowercase `dev_` prefix (`dev_shipment`) and the tables of `prod` have no prefix (`shipment`) ([ADR 0007](adr/0007-environments-mail-and-documents.md)). The API takes the prefix from `DB_TABLE_PREFIX` (`dev_` in `dev`, empty in `prod`) and does not start if it is missing.
 
@@ -144,6 +144,7 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 | | `role` | name, department, created by | created by the administrator |
 | | `permission` | code (`shipments.create`, `invoices.read`…), department | role N–N permission (`role_permission`); user N–N role (`user_role`, with who assigned it) |
 | | `audit_log` | user, action, target table and record, IP, date, old and new data (JSON) | inserts only, never modified |
+| | `activity_log` | user, kind (`started`, `abandoned`, `failed`), block, process, detail, date | superadmin log; inserts only, never customers |
 | | `event` | type, data (JSON), actor, date | log of domain events; the API does not write it yet |
 | | `setting` | key, value | thresholds, default terms, opening hours |
 | Mail | `message` | sender, subject, body, status (`draft`, `sent`, `error`); internal or external in `v_message` | N recipients (`message_recipient`, `to` or `cc`) and N attachments (`message_attachment`) |
@@ -193,6 +194,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET /auth/me · POST /auth/password                                                                                        | The logged-in user with their permissions; change their own password       | employee                    |
 | GET/POST/PATCH /users, /roles, /permissions                                                                               | Manual management of users and permissions                                 | admin or head of department |
 | GET /audit-log?user=&entity=&from=&before= · GET /audit-log/export?format=csv\|pdf                                   | Activity log; the same filters exported as one CSV or PDF file (up to 5,000 entries) | head of department          |
+| GET /superadmin/activity-log?user=&block=&kind=&from=&before= · GET /superadmin/activity-log/export · POST /activity-log/events | Superadmin log of processes started and abandoned and of failures, with PDF export (up to 5,000 entries); employees report what they start and abandon | `superadmin.log` (the administrator does not pass it); the report, any employee |
 | GET/POST /messages · GET /messages/{id}                                                                                   | Inbox and sending of internal and external mail                            | employee                    |
 | GET/POST /folders · POST /documents (multipart) · GET /documents/{id}/download · DELETE /documents/{id}                | Document management                                                        | per folder permission       |
 | CRUD /customers, /suppliers, /items, /vehicles, /pickup-points                                                    | Master data                                                                | per department              |
@@ -266,6 +268,7 @@ Permissions are always checked in the backend, never only in the interface. Ever
 - **Department rule.** Billing belongs to administration (also called management), which does the accounting: only it issues and reads delivery notes and invoices (`billing.issue`), and sales cannot access them. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
 - **Collaborators.** A collaborator only acts in the areas it was admitted to (see [Marketplace and collaborators](#marketplace-and-collaborators)). A pickup point can only receive shipments, register returns, charge for them and print labels. A seller can only manage its own products and sales.
 - **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). Heads of department can query their department's activity, and the administrator all of it. They can export what they query as CSV or PDF, and the export itself is recorded in the log.
+- **Superadmin log.** Above the administrator there is the superadmin, a role that holds `superadmin.log`; being an administrator is not enough. The activity log (`activity_log`) records, for every employee and administrator but never for customers, the processes they start and abandon (reported by the web and the app through `POST /activity-log/events`) and the failed procedures (every request that ends in a server error is recorded with the person and the block of the API it belongs to). Only the superadmin reads it, filtered by person, block, event and date, and exports it as PDF; the export is recorded in `audit_log`. Like `audit_log`, the table only accepts inserts.
 - **Database.** Only the backend has the database credentials, which live in environment variables and never in the code or the repository. In the deployed environments, every secret (database URL, JWT secret, simulator token, DuckDNS token, mail credentials) is kept in the cloud's secret store and written to the server's environment file when the app starts.
 - **Documents.** Files have UUID names. Local development uses a private directory. Deployed environments can use the document FTP server with explicit FTPS. Downloads go through the API, which checks the folder permission and logs the access.
 - **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. ID numbers and signatures only visible to logistics and administration. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
@@ -306,6 +309,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `customers.manage` | Create, edit and deactivate customers | `/customers` |
 | `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
+| `superadmin.log` | Read and export the superadmin activity log; the administrator does not pass it, a role must grant it | `/superadmin/activity-log` |
 | `shipments.manage` | Register, cancel and return shipments | `/shipments` |
 | `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
 | `routes.drive` | See the driver's own route of today, start it, close its stops and see its return pickups | `/driver/todays-route`, `GET /driver/returns` |
@@ -314,7 +318,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 
 A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service.
 
-Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the audit log is for heads of department, and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
+Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the audit log is for heads of department, and user and role management is for the administrator and the heads of department. The administrator passes every check except `superadmin.log`, so `GET /auth/me` lists every code for them but that one.
 
 ## Integrations
 

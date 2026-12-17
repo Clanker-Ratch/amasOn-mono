@@ -6,7 +6,7 @@
 -- privilege granted on the whole database, so the API needs its own account,
 -- with privileges table by table:
 --
---   - dev_audit_log: SELECT and INSERT only.
+--   - dev_audit_log and dev_activity_log: SELECT and INSERT only.
 --   - The other dev_ tables: SELECT, INSERT, UPDATE and DELETE.
 --   - The dev_ views: SELECT.
 --
@@ -63,7 +63,7 @@ BEGIN NOT ATOMIC
     SELECT TABLE_NAME AS name,
       CASE
         WHEN TABLE_TYPE = 'VIEW' THEN 'SELECT'
-        WHEN TABLE_NAME = 'dev_audit_log' THEN 'SELECT, INSERT'
+        WHEN TABLE_NAME IN ('dev_audit_log', 'dev_activity_log') THEN 'SELECT, INSERT'
         ELSE 'SELECT, INSERT, UPDATE, DELETE'
       END AS allowed
     FROM information_schema.TABLES
