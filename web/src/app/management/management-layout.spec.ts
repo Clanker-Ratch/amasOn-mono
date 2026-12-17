@@ -39,7 +39,6 @@ describe('ManagementLayout', () => {
       'Routes',
       'Collaborators',
       'Documents',
-      'Fleet',
     ]);
   });
 

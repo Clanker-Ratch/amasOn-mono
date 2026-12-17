@@ -1,0 +1,145 @@
+<div class="page-header">
+  <h1>{{ kind().title }}</h1>
+  @if (canControl() && !editing()) {
+    <button type="button" (click)="openNew()">New {{ kind().singular }}</button>
+  }
+</div>
+
+@if (editing(); as editing) {
+  <form class="card master-form" (submit)="$event.preventDefault(); save()">
+    <h2>{{ editing.id === null ? 'New ' + kind().singular : 'Edit ' + kind().singular }}</h2>
+    <fieldset>
+      @for (field of shownFields(); track field.key) {
+        <label>
+          {{ field.label }}
+          @if (field.input === 'select') {
+            <select
+              [name]="field.key"
+              [required]="!!field.required"
+              (change)="setValue(field, $any($event.target).value)"
+            >
+              @for (option of field.options; track option.value) {
+                <option [value]="option.value" [selected]="values()[field.key] === option.value">
+                  {{ option.label }}
+                </option>
+              }
+            </select>
+          } @else {
+            <input
+              [name]="field.key"
+              [type]="field.input"
+              [required]="!!field.required"
+              [attr.maxlength]="field.maxlength ?? null"
+              [attr.min]="field.min ?? null"
+              [attr.max]="field.max ?? null"
+              [attr.step]="field.step ?? null"
+              [placeholder]="field.placeholder ?? ''"
+              [value]="values()[field.key] ?? ''"
+              (input)="setValue(field, $any($event.target).value)"
+            />
+          }
+        </label>
+      }
+    </fieldset>
+    @if (formError(); as formError) {
+      <p class="error" role="alert">{{ formError }}</p>
+    }
+    <div class="actions">
+      <button type="submit" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save' }}</button>
+      <button type="button" class="secondary" (click)="close()">Cancel</button>
+    </div>
+  </form>
+}
+
+@if (notice(); as notice) {
+  <p class="hint" role="status">{{ notice }}</p>
+}
+
+<form class="search" (submit)="$event.preventDefault(); search()">
+  <label>
+    {{ kind().searchLabel }}
+    <input
+      name="q"
+      type="search"
+      maxlength="150"
+      [value]="query()"
+      (input)="query.set($any($event.target).value)"
+    />
+  </label>
+  <button type="submit">Search</button>
+  <label class="inline">
+    <input
+      name="include_inactive"
+      type="checkbox"
+      [checked]="includeInactive()"
+      (change)="setIncludeInactive($any($event.target).checked)"
+    />
+    Show {{ kind().inactiveLabel.toLowerCase() }}
+  </label>
+</form>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+}
+
+@if (records(); as records) {
+  @if (records.length === 0) {
+    <p class="hint">Nothing found.</p>
+  } @else {
+    <table class="data-table">
+      <thead>
+        <tr>
+          @for (column of kind().columns; track column.label) {
+            <th scope="col">{{ column.label }}</th>
+          }
+          <th scope="col" aria-label="Actions"></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (record of records; track record.id) {
+          <tr [class.inactive]="!record.active">
+            @for (column of kind().columns; track column.label) {
+              <td>{{ column.value(record) }}</td>
+            }
+            <td class="row-actions">
+              @if (!record.active) {
+                <span class="badge incident">{{ kind().inactiveLabel }}</span>
+                @if (canControl()) {
+                  <button type="button" class="secondary" (click)="reactivate(record)">
+                    Reactivate
+                  </button>
+                }
+              } @else {
+                @if (canEdit()) {
+                  <button type="button" class="secondary" (click)="openEdit(record)">Edit</button>
+                }
+                @if (canControl()) {
+                  <button type="button" class="secondary" (click)="deactivate(record)">
+                    {{ confirming() === record.id ? 'Confirm' : kind().deactivateLabel }}
+                  </button>
+                }
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+  @if (offset() > 0 || records.length === pageSize) {
+    <div class="actions pager">
+      <button type="button" class="secondary" [disabled]="offset() === 0" (click)="page(-1)">
+        Previous
+      </button>
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="records.length < pageSize"
+        (click)="page(1)"
+      >
+        Next
+      </button>
+    </div>
+  }
+} @else {
+  <p class="hint">Loading…</p>
+}

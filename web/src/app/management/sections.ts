@@ -14,13 +14,9 @@ export interface Section {
   readonly loadChildren?: () => Promise<Routes>;
 }
 
-const placeholder = () =>
-  import('./section-placeholder/section-placeholder').then((m) => m.SectionPlaceholder);
-
 /**
  * Every section of the management web. The menu and the routes are built
  * from this list, so a feature is added or removed by its entry alone.
- * Each issue replaces the placeholder with its own page.
  */
 export const SECTIONS: readonly Section[] = [
   {
@@ -63,10 +59,17 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./documents/documents').then((m) => m.Documents),
   },
   {
-    path: 'fleet',
-    label: 'Fleet',
-    access: { permission: 'fleet.manage' },
-    loadComponent: placeholder,
+    // Master data (WEB-05): customers, vehicles and pickup points.
+    path: 'customers',
+    label: 'Customers',
+    access: { permission: 'customers.manage' },
+    loadComponent: () => import('./master-data/pages').then((m) => m.CustomersPage),
+  },
+  {
+    path: 'pickup-points',
+    label: 'Pickup points',
+    access: { permission: 'settings.manage' },
+    loadComponent: () => import('./master-data/pages').then((m) => m.PickupPointsPage),
   },
   {
     // Users and permissions (USR-07): the administrator and heads of department.
