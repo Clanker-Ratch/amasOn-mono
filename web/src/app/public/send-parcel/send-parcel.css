@@ -1,0 +1,73 @@
+/* Shared by the send a parcel pages (PUB-08). */
+.page {
+  display: grid;
+  gap: 1rem;
+  max-width: 50rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}
+
+.details {
+  display: grid;
+  gap: 1rem;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0 1rem;
+}
+
+.price {
+  font-size: 1.2rem;
+}
+
+.points {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.point {
+  display: flex;
+  align-items: start;
+  gap: 0.6rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.point input {
+  width: auto;
+  margin-top: 0.2rem;
+}
+
+.point span {
+  display: grid;
+}
+
+.receipt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3rem 1rem;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+@media print {
+  .no-print {
+    display: none;
+  }
+}

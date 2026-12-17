@@ -1,0 +1,137 @@
+<main class="page">
+  <h1>Send a parcel</h1>
+  @if (!isCustomer()) {
+    <p class="card" role="alert">
+      Sending a parcel needs a customer account. Log in with your customer account to go on.
+    </p>
+  } @else {
+    <p class="hint">
+      Tell us about the parcel, pay for it and take it to the pickup point you choose.
+    </p>
+
+    <form class="card" [formGroup]="parcel" (ngSubmit)="calculate()">
+      <fieldset>
+        <legend>1. Parcel</legend>
+        <div class="fields">
+          <label>
+            Type
+            <select formControlName="type">
+              <option value="parcel">Parcel</option>
+              <option value="letter">Letter</option>
+            </select>
+          </label>
+          <label>
+            Weight (kg)
+            <input type="number" formControlName="weight_kg" min="0" step="0.1" />
+          </label>
+          <label>
+            Length (cm)
+            <input type="number" formControlName="length_cm" min="1" step="1" />
+          </label>
+          <label>
+            Width (cm)
+            <input type="number" formControlName="width_cm" min="1" step="1" />
+          </label>
+          <label>
+            Height (cm)
+            <input type="number" formControlName="height_cm" min="1" step="1" />
+          </label>
+        </div>
+      </fieldset>
+      @if (quote(); as quote) {
+        <p class="price" role="status">
+          {{ quote.rate.name }}: <strong>{{ formatPrice(quote.price_cents) }}</strong>
+        </p>
+      } @else {
+        <div class="actions">
+          <button type="submit" [disabled]="busy()">
+            {{ busy() ? 'Calculating…' : 'Calculate price' }}
+          </button>
+        </div>
+      }
+    </form>
+
+    @if (quote(); as quote) {
+      <form class="details" [formGroup]="details" (ngSubmit)="pay()">
+        <fieldset class="card">
+          <legend>2. Sender</legend>
+          <label>
+            Name
+            <input type="text" formControlName="sender_name" autocomplete="name" />
+          </label>
+          <label>
+            Address
+            <input type="text" formControlName="sender_address" autocomplete="street-address" />
+          </label>
+        </fieldset>
+
+        <fieldset class="card">
+          <legend>3. Recipient</legend>
+          <div class="fields">
+            <label>
+              Name
+              <input type="text" formControlName="recipient_name" />
+            </label>
+            <label>
+              Phone (optional)
+              <input type="tel" formControlName="recipient_phone" />
+            </label>
+            <label>
+              Email (optional)
+              <input type="email" formControlName="recipient_email" />
+            </label>
+          </div>
+          <label>
+            Address
+            <input type="text" formControlName="recipient_address" />
+          </label>
+          <div class="fields">
+            <label>
+              Postal code
+              <input type="text" formControlName="recipient_postal_code" inputmode="numeric" />
+            </label>
+            <label>
+              City
+              <input type="text" formControlName="recipient_city" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="card">
+          <legend>4. Pickup point where you drop the parcel</legend>
+          @if (points(); as points) {
+            @if (points.length === 0) {
+              <p class="hint">There are no pickup points open yet.</p>
+            }
+            <div class="points">
+              @for (point of points; track point.id) {
+                <label class="point">
+                  <input type="radio" formControlName="pickup_point_id" [value]="point.id" />
+                  <span>
+                    <strong>{{ point.name }}</strong>
+                    {{ point.address }}, {{ point.postal_code }} {{ point.city }}
+                    <span class="hint">{{
+                      point.opening_hours ?? 'Opening hours not available'
+                    }}</span>
+                  </span>
+                </label>
+              }
+            </div>
+          } @else if (!error()) {
+            <p class="hint">Loading the pickup points…</p>
+          }
+        </fieldset>
+
+        <div class="actions">
+          <button type="submit" [disabled]="busy()">
+            {{ busy() ? 'Preparing the payment…' : 'Pay ' + formatPrice(quote.price_cents) }}
+          </button>
+        </div>
+      </form>
+    }
+
+    @if (error(); as error) {
+      <p class="error" role="alert">{{ error }}</p>
+    }
+  }
+</main>

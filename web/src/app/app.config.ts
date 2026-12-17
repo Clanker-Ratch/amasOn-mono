@@ -20,10 +20,14 @@ import { ApiBillingService } from './management/billing/api-billing.service';
 import { BillingService } from './management/billing/billing.service';
 import { ApiShipmentsService } from './management/shipments/api-shipments.service';
 import { ShipmentsService } from './management/shipments/shipments.service';
+import { ApiDeliveryRoutesService } from './management/delivery-routes/api-delivery-routes.service';
+import { DeliveryRoutesService } from './management/delivery-routes/delivery-routes.service';
 import { ApiDocumentsService } from './management/documents/api-documents.service';
 import { DocumentsService } from './management/documents/documents.service';
 import { ApiPickupPointsService } from './public/pickup-points/api-pickup-points.service';
 import { PickupPointsService } from './public/pickup-points/pickup-points.service';
+import { ApiPrepaidShipmentsService } from './public/send-parcel/api-prepaid-shipments.service';
+import { PrepaidShipmentsService } from './public/send-parcel/prepaid-shipments.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -35,11 +39,13 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => inject(ApiAuthService).restore()),
     { provide: MailService, useClass: ApiMailService },
     { provide: ShipmentsService, useClass: ApiShipmentsService },
+    { provide: DeliveryRoutesService, useClass: ApiDeliveryRoutesService },
     { provide: DocumentsService, useClass: ApiDocumentsService },
     { provide: AuditLogService, useClass: ApiAuditLogService },
     { provide: BillingService, useClass: ApiBillingService },
     // TODO: switch to the API implementation once GET /api/v1/public/pickup-points exists.
     { provide: PickupPointsService, useClass: ApiPickupPointsService },
+    { provide: PrepaidShipmentsService, useClass: ApiPrepaidShipmentsService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,
     // so the dev server always serves fresh files instead of a cached copy.
     provideServiceWorker('ngsw-worker.js', {
