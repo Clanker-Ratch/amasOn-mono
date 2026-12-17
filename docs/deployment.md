@@ -169,7 +169,8 @@ available.
 prod is a second VM next to dev, with its own static IP, service account and
 `amason-prod-*` secrets (it cannot read dev's). Same code and same updater;
 what differs is the `prod` tag it pulls and `infra/deploy/prod.env`, which
-leaves `DB_TABLE_PREFIX` empty so the API uses the tables without prefix.
+must leave `DB_TABLE_PREFIX` empty so the API uses the tables without prefix. It is temporarily
+`dev_` for the demo (#212), so prod reads the `dev_` tables: set it back when the `prod` tables exist.
 
 Cost: a second `e2-medium` spends the free-trial credit about twice as fast.
 Remove `prod` from `vm_environments` and apply to delete it when it is not
@@ -309,7 +310,7 @@ rehearsal.
 
 ## Verify the demo host
 
-1. Confirm the hostname from the Infrastructure workflow summary (`dev` is in [dev on Google Cloud](#dev-on-google-cloud)).
+1. Confirm the hostname from the Infrastructure workflow summary (`dev` is in [dev and prod on Google Cloud](#dev-and-prod-on-google-cloud)).
 2. Record the approved commit and check its run in the **Deploy** workflow. Confirm that the VM is serving the expected version before recording test results.
 3. Check HTTPS and direct navigation to `/driver`. Verify that the [edge Caddyfile](../infra/deploy/Caddyfile) proxies `/api/` and `/ws/` and that the [web image](../web/Caddyfile) serves `/driver`, the PWA manifest and the service worker. The [Compose configuration](../infra/deploy/docker-compose.prod.yml) keeps document storage persistent and takes API credentials from the host configuration.
 4. Verify employee login and refresh over HTTPS. Confirm the simulator account is active and only has `tracking.positions.send`.

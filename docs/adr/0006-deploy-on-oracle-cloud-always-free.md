@@ -1,6 +1,6 @@
 # 0006. Deploy on Oracle Cloud Always Free with Docker Compose
 
-- **Status:** Accepted. Since [ADR 0007](0007-environments-mail-and-documents.md), `dev` runs on Google Cloud and Oracle is only planned for `prod`.
+- **Status:** Accepted. Since [ADR 0007](0007-environments-mail-and-documents.md), `dev` runs on Google Cloud, and `prod` runs there too (`infra/gcp`). The Oracle Terraform in `infra/terraform` is kept but not used.
 - **Date:** 2026-12-14
 - **Issue:** #121, #123, #127, #133
 
