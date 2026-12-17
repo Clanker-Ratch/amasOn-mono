@@ -17,6 +17,6 @@ pub use mail_service::{
     OutgoingMail, PollReport, RecordingTransport, SmtpConfig, SmtpTransport, TransportError,
     mailbox_for, poll_once, spawn_poller,
 };
-pub use repo::{InMemoryMessages, MessageRepo, Recipient, StoredMessage};
+pub use repo::{InMemoryMessages, MariaDbMessages, MessageRepo, Recipient, StoredMessage};
 pub use routes::routes;
 pub use service::{IncomingMail, MailService};
