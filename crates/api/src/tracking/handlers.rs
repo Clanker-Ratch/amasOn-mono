@@ -15,9 +15,9 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 use super::{deviation, driver_alerts};
 use crate::{
     AppState,
-    auth::EmployeeAccess,
-    credentials::{active_employee, active_simulator},
-    jwt::{Purpose, Session},
+    auth::{DRIVE_ROUTES, EmployeeAccess},
+    credentials::{active_employee, active_simulator, approved_driver},
+    jwt::{AccountKind, Purpose, Session},
 };
 
 /// Time a client has to authenticate before the socket is closed, so idle
@@ -28,8 +28,6 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 const SEND_POSITIONS: &str = "tracking.positions.send";
 /// Permission an employee needs to receive the live map.
 const VIEW_TRACKING: &str = "tracking.view";
-/// Permission of the driver app, the same one as today's route.
-const DRIVE_ROUTES: &str = "routes.drive";
 
 /// Positions are small JSON objects; anything bigger is not a position.
 const MAX_MESSAGE_SIZE: usize = 4 * 1024;
@@ -179,7 +177,8 @@ async fn send_driver_alerts(mut socket: WebSocket, state: AppState) {
     }
 }
 
-/// An access JWT needs an active employee with `permission`. A simulator
+/// An access JWT needs an active employee with `permission`, or an outside
+/// driver for the driver app's sockets. A simulator
 /// JWT can send positions but cannot subscribe to the panel.
 async fn authenticate(
     socket: &mut WebSocket,
@@ -196,7 +195,18 @@ async fn authenticate(
     if let Some(session) = candidate {
         match session.purpose {
             Purpose::Access => {
-                if employee_allowed(state, session.user_id, permission).await {
+                let allowed = if session.account == AccountKind::Collaborator {
+                    // An outside driver has no roles: its approved driver
+                    // application stands for the driver app's permissions.
+                    matches!(permission, SEND_POSITIONS | DRIVE_ROUTES)
+                        && matches!(
+                            approved_driver(&state.database, session.user_id).await,
+                            Ok(true)
+                        )
+                } else {
+                    employee_allowed(state, session.user_id, permission).await
+                };
+                if allowed {
                     return Some(session);
                 }
             }

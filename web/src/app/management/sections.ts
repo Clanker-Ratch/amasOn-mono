@@ -59,7 +59,7 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./documents/documents').then((m) => m.Documents),
   },
   {
-    // Master data (WEB-05): customers, vehicles and pickup points.
+    // Master data (WEB-05); vehicles are in Routes › Vehicles.
     path: 'customers',
     label: 'Customers',
     access: { permission: 'customers.manage' },

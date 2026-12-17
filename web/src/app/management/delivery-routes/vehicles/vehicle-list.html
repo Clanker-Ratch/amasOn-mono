@@ -1,8 +1,12 @@
 <h1>Vehicles</h1>
 
+@if (notice(); as notice) {
+  <p class="success-text" role="status">{{ notice }}</p>
+}
 @if (error(); as error) {
   <p class="error" role="alert">{{ error }}</p>
-} @else if (vehicles(); as vehicles) {
+}
+@if (vehicles(); as vehicles) {
   @if (vehicles.length === 0) {
     <p class="hint">There are no vehicles.</p>
   } @else {
@@ -13,6 +17,7 @@
           <th scope="col">Type</th>
           <th scope="col">Maximum load</th>
           <th scope="col">Status</th>
+          <th scope="col">Action</th>
         </tr>
       </thead>
       <tbody>
@@ -29,11 +34,22 @@
                 >{{ labels[vehicle.status] }}</span
               >
             </td>
+            <td>
+              @if (vehicle.status === 'active') {
+                <button type="button" [disabled]="busy()" (click)="setAvailable(vehicle, false)">
+                  Mark not available
+                </button>
+              } @else {
+                <button type="button" [disabled]="busy()" (click)="setAvailable(vehicle, true)">
+                  Mark available
+                </button>
+              }
+            </td>
           </tr>
         }
       </tbody>
     </table>
   }
-} @else {
+} @else if (!error()) {
   <p class="hint">Loading vehicles…</p>
 }

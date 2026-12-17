@@ -1,0 +1,42 @@
+<button
+  type="button"
+  class="bell"
+  [attr.aria-expanded]="open()"
+  aria-controls="alerts-panel"
+  [attr.aria-label]="unread() ? 'Alerts, ' + unread() + ' unread' : 'Alerts'"
+  (click)="toggle()"
+>
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3a1.5 1.5 0 0 0-3 0v1.16A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"
+    />
+  </svg>
+  @if (unread()) {
+    <span class="count" aria-hidden="true">{{ unread() > 99 ? '99+' : unread() }}</span>
+  }
+</button>
+
+@if (open()) {
+  <section id="alerts-panel" class="panel" aria-label="Alerts">
+    <h2>Alerts</h2>
+    @if (error(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+    @for (alert of alerts(); track alert.id) {
+      <article class="alert" [class.unread]="!alert.is_read">
+        <p class="message">{{ alert.message }}</p>
+        <div class="meta">
+          <time [attr.datetime]="alert.created_at">{{ formatCreatedAt(alert.created_at) }}</time>
+          @if (!alert.is_read) {
+            <button type="button" class="link" (click)="markRead(alert)">Mark as read</button>
+          }
+        </div>
+      </article>
+    } @empty {
+      @if (!error()) {
+        <p class="empty">No alerts.</p>
+      }
+    }
+  </section>
+}

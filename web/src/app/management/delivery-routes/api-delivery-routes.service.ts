@@ -12,6 +12,13 @@ import {
 
 const API_URL = '/api/v1';
 
+/**
+ * The product only knows available or not (spec, Vehicles). Of the statuses
+ * the API keeps, `in_workshop` is the one that takes a vehicle out of routes
+ * without saying it broke down on the road.
+ */
+const UNAVAILABLE = 'in_workshop';
+
 /** The warehouse, routes and vehicles through the API (RUT-01, RUT-02, MAE-01). */
 @Injectable()
 export class ApiDeliveryRoutesService extends DeliveryRoutesService {
@@ -59,5 +66,13 @@ export class ApiDeliveryRoutesService extends DeliveryRoutesService {
   /** One page of 100 is the whole fleet of a company this size. */
   vehicles(): Promise<Vehicle[]> {
     return apiCall(this.http.get<Vehicle[]>(`${API_URL}/vehicles`, { params: { limit: 100 } }));
+  }
+
+  setAvailable(vehicleId: number, available: boolean): Promise<Vehicle> {
+    return apiCall(
+      this.http.patch<Vehicle>(`${API_URL}/vehicles/${vehicleId}`, {
+        status: available ? 'active' : UNAVAILABLE,
+      }),
+    );
   }
 }

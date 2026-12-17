@@ -13,6 +13,8 @@ import {
   AuditFilters,
   AuditLogService,
 } from './audit-log.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 /** Answers from a fixed list and records every request. */
 class StubAuditLog extends AuditLogService {
@@ -60,6 +62,7 @@ describe('Audit log page', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: auth },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: AuditLogService, useValue: stub },
       ],
     });
