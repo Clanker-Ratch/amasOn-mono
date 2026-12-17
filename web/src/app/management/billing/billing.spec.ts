@@ -4,10 +4,10 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
-import { DocumentSummary, DocumentsService } from '../documents/documents.service';
+import { DocumentsService } from '../documents/documents.service';
 import { FakeDocumentsService } from '../documents/fake-documents.service';
 import { toCents } from './billing';
-import { BillingForm, BillingKind, BillingService } from './billing.service';
+import { BillingForm, BillingKind, BillingService, IssuedDocuments } from './billing.service';
 import { DashboardService } from '../home/dashboard.service';
 import { FakeDashboardService } from '../home/fake-dashboard.service';
 import { AlertsService } from '../alerts/alerts.service';
@@ -17,9 +17,9 @@ import { FakeAlertsService } from '../alerts/fake-alerts.service';
 class StubBilling extends BillingService {
   readonly requests: { kind: BillingKind; form: BillingForm }[] = [];
 
-  async issue(kind: BillingKind, form: BillingForm): Promise<DocumentSummary> {
+  async issue(kind: BillingKind, form: BillingForm): Promise<IssuedDocuments> {
     this.requests.push({ kind, form });
-    return {
+    const pdf = {
       id: 99,
       folder_id: 1,
       name: `Invoice ${form.number}.pdf`,
@@ -27,6 +27,10 @@ class StubBilling extends BillingService {
       size: 1000,
       owner: 'administration@amason.com',
       created_at: '2026-12-16T10:00:00+01:00',
+    };
+    return {
+      ...pdf,
+      csv: { ...pdf, id: 100, name: `Invoice ${form.number}.csv`, mime_type: 'text/csv' },
     };
   }
 }
@@ -72,9 +76,12 @@ describe('Delivery notes and invoices page', () => {
   });
 
   it('sends a hand-filled invoice with prices in cents', async () => {
-    vi.spyOn(TestBed.inject(DocumentsService), 'download').mockResolvedValue(new Blob());
+    const download = vi
+      .spyOn(TestBed.inject(DocumentsService), 'download')
+      .mockResolvedValue(new Blob());
     URL.createObjectURL = vi.fn(() => 'blob:x');
     URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
     const page = await openAs('administration@amason.com');
 
     type(page, 'input[name=number]', 'F-1');
@@ -88,7 +95,18 @@ describe('Delivery notes and invoices page', () => {
     expect(page.querySelector('.totals')!.textContent).toContain('€45.38');
 
     page.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
-    await vi.waitFor(() => expect(page.textContent).toContain('saved in Documents'));
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(page.textContent).toContain('saved in Documents');
+    expect(download).toHaveBeenCalledWith(99);
+
+    const actions = page.querySelectorAll<HTMLButtonElement>('.notice button');
+    expect(Array.from(actions, (button) => button.textContent?.trim())).toEqual([
+      'Download PDF',
+      'Download CSV',
+    ]);
+    actions[1].click();
+    await vi.waitFor(() => expect(download).toHaveBeenCalledWith(100));
 
     expect(stub.requests).toHaveLength(1);
     expect(stub.requests[0].kind).toBe('invoice');

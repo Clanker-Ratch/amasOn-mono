@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { errorMessage } from '../../api/api-error';
 import { DocumentSummary, DocumentsService } from '../documents/documents.service';
-import { BillingForm, BillingKind, BillingService } from './billing.service';
+import { BillingForm, BillingKind, BillingService, IssuedDocuments } from './billing.service';
 
 /** One row of the lines table as typed, before it is checked. */
 interface LineInput {
@@ -29,8 +29,8 @@ export function toCents(value: string): number | null {
 }
 
 /**
- * Delivery notes and invoices filled in by hand. The API draws the PDF and
- * keeps it in Documents; the page then downloads it. It needs
+ * Delivery notes and invoices filled in by hand. The API prepares both files and
+ * keeps them in Documents; the page then downloads the PDF. It needs
  * `billing.issue` (the administration department) or the administrator;
  * the API checks it again.
  */
@@ -58,7 +58,7 @@ export class Billing {
 
   protected readonly sending = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly issued = signal<DocumentSummary | null>(null);
+  protected readonly issued = signal<IssuedDocuments | null>(null);
   protected readonly maxLines = MAX_LINES;
 
   protected readonly isInvoice = computed(() => this.kind() === 'invoice');

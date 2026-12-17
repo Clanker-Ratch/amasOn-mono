@@ -28,12 +28,12 @@ export interface BillingForm {
   readonly notes?: string;
 }
 
-/**
- * Issues delivery notes and invoices. The API draws the PDF and keeps it in
- * the "Delivery notes" or "Invoices" folder of Documents, so it answers with
- * that document. Components depend on this class only; `app.config.ts`
- * decides which implementation runs.
- */
+export interface IssuedDocuments extends DocumentSummary {
+  /** Absent when the web is connected to an older API. */
+  readonly csv?: DocumentSummary;
+}
+
+/** Issues a PDF and CSV in the same billing folder. */
 export abstract class BillingService {
-  abstract issue(kind: BillingKind, form: BillingForm): Promise<DocumentSummary>;
+  abstract issue(kind: BillingKind, form: BillingForm): Promise<IssuedDocuments>;
 }
