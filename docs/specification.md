@@ -271,7 +271,7 @@ Shipment states, as in the database: `registered → paid → in_warehouse → a
 
 ## REST API and WebSockets
 
-The API is REST with JSON under `/api/v1`, documented with OpenAPI at `/api/docs`. Every route requires a token except login, public tracking, active pickup points and the Redsys notification. Errors follow one format: `{"code": "PERMISSION_DENIED", "message": "…"}` ([ADR 0004](adr/0004-api-error-format.md)) with the matching HTTP status code (400, 401, 403, 404, 409, 422, 500). A request without a valid access token gets 401, and a valid token without the permission the route needs gets 403. How tokens are issued and renewed is in [Sessions and tokens](#sessions-and-tokens).
+The API is REST with JSON under `/api/v1`, documented with OpenAPI at `/api/docs`. Every route requires a token except login, public tracking, active pickup points, the store catalogue and the Redsys notification. Errors follow one format: `{"code": "PERMISSION_DENIED", "message": "…"}` ([ADR 0004](adr/0004-api-error-format.md)) with the matching HTTP status code (400, 401, 403, 404, 409, 422, 500). A request without a valid access token gets 401, and a valid token without the permission the route needs gets 403. How tokens are issued and renewed is in [Sessions and tokens](#sessions-and-tokens).
 
 ### Date format
 
@@ -297,6 +297,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET /driver/todays-route · POST /driver/todays-route/start (scanned QR codes)                                                | Today's route, and its start after the load check                          | driver                      |
 | POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop: scanning the QR code is the proof of delivery     | driver                      |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
+| GET /store/products?q= · GET /store/products/{id}                                                                          | Store catalogue: search by name or description (up to 100, by name) and one product. Only active products with a price whose seller is active and has an agreement in force; never the stock number or the commission | public                      |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
 | GET /alerts · GET /dashboard/today                                                                                             | Alerts and daily dashboard                                                 | per role                    |
 
