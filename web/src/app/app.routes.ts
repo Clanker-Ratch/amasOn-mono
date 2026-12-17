@@ -34,6 +34,14 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () => import('./driver/driver-home').then((m) => m.DriverHome),
   },
+  {
+    // Pickup point view (PTO-03). Any logged-in user can open it, but the API
+    // only answers the user of an active pickup point.
+    path: 'pickup-point',
+    title: 'Pickup point · amaSón',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pickup-point/pickup-point-home').then((m) => m.PickupPointHome),
+  },
   // Customer area of ADR 0009: the account page (PUB-03) already is it.
   { path: 'customer', redirectTo: 'account' },
   {
