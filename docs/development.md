@@ -57,6 +57,25 @@ $env:AUTH_TEST_DATABASE_URL = "mysql://amason:amason@127.0.0.1:3306/amason_auth_
 cargo test -p api --test credentials -- --ignored
 ```
 
+### Table ownership
+
+Each service may only use the tables its database account can use ([ADR
+0009](adr/0009-event-driven-service-split.md)). The grants are listed in the
+`service_grant` rows of
+[`0008_add_service_database_users.sql`](database/0008_add_service_database_users.sql),
+and the CI job "Table ownership" fails if a service crate names (`{prefix}name`)
+a table it has no grant for, or writes a table it may only read. The `api`
+crate is skipped until it becomes `management-api`. To run it locally, with
+Bash (Git Bash on Windows):
+
+```text
+.github/scripts/table-ownership.test.sh
+.github/scripts/table-ownership.sh
+```
+
+If a service needs a table it does not own, get the data from an event. If the
+table really moves, change its row in a new numbered script and point the job to it.
+
 ## Redsys sandbox
 
 Set `REDSYS_MERCHANT_CODE`, `REDSYS_TERMINAL`, `REDSYS_SIGNING_KEY` and

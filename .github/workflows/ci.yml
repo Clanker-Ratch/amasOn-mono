@@ -311,12 +311,30 @@ jobs:
       - name: Run tests
         run: npm test -- --watch=false
 
+  table-ownership:
+    # ADR 0009: a service uses only the tables its database account can use.
+    # Runs on every PR: it takes seconds and a new table use can come from
+    # any crate or from the grants script.
+    name: Table ownership
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Test the check
+        run: .github/scripts/table-ownership.test.sh
+
+      - name: Check the tables each service uses
+        run: .github/scripts/table-ownership.sh
+
   ci-result:
     # The only check the ruleset needs to require. A skipped job counts as
     # passed, so without this one a failure in "changes" would skip the
     # checks and still let the PR merge.
     name: CI result
-    needs: [changes, rust, web]
+    needs: [changes, rust, web, table-ownership]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
