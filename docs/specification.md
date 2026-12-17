@@ -11,7 +11,7 @@ This version aligns the specification with the feature schema the PO approved on
 - **No own items:** amaSón sells nothing of its own. Everything in the store comes from sellers, so supplier and item management, stock and the minimum-stock alert leave the scope.
 - **Send a parcel:** a customer can quote, prepay and drop a parcel at a pickup point from the public web (see [Send a parcel](#send-a-parcel)).
 - **Lighter logistics:** fleet maintenance and MOT, the daily vehicle assignment by driving licence, the "I'm stranded" button and the automatic rescue leave the scope. Vehicles are a simple list of available or not.
-- **Simpler driver flow:** load check, start of the route, delivery by scanning the QR code and urgent cancellation.
+- **Simpler driver flow:** load check, start of the route, delivery by scanning the QR code and urgent cancellation. Scanning the QR code is the whole proof of delivery: the signature, the ID check and the PIN for high-value shipments leave the scope (PO, December 17).
 - **Log:** the log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers, and only the administrator reads it (the "super administrator" of the schema is the administrator, not a new role: PO, December 17).
 - **Accounts:** the store and the shipments section work without logging in, and a guest can buy and send a parcel without an account. Customers and collaborators have an account for their own area, and one login sends each account to its view.
 
@@ -174,7 +174,7 @@ The backend uses stable Rust (2024 edition) with Tokio as the async runtime and 
 | API documentation     | utoipa + utoipa-swagger-ui            | OpenAPI generated from the code, used by the web and the app                        |
 | Configuration         | dotenvy                               | Environment variables per environment                                               |
 
-On the web client: Angular with its router and HTTP client, Leaflet with OpenStreetMap for maps, and a TypeScript client generated from the OpenAPI. For the driver PWA: Angular's service worker and web app manifest to install it, the browser's Geolocation API for GPS, the camera through `getUserMedia` with a QR decoding library, and an HTML canvas for the signature.
+On the web client: Angular with its router and HTTP client, Leaflet with OpenStreetMap for maps, and a TypeScript client generated from the OpenAPI. For the driver PWA: Angular's service worker and web app manifest to install it, the browser's Geolocation API for GPS, and the camera through `getUserMedia` with a QR decoding library.
 
 Shared tools: Git and GitHub (backlog and PRs), Docker Compose for local services and for the deployed environments, `cargo fmt` and `cargo clippy` required before every PR, GitHub Actions to build and run tests.
 
@@ -292,8 +292,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /warehouse/scan (QR code)                                                                                           | Returns the shipment and the proposed vehicle                              | logistics                   |
 | POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder)                                                      | Routes proposed and confirmed by the manager                               | logistics manager           |
 | GET /driver/todays-route · POST /driver/todays-route/start (scanned QR codes)                                                | Today's route, and its start after the load check                          | driver                      |
-| POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop, without proof of delivery until APP-03            | driver                      |
-| POST /deliveries                                                                                                            | Delivery with signature, ID and PIN                                        | driver                      |
+| POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop: scanning the QR code is the proof of delivery     | driver                      |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
 | GET /alerts · GET /dashboard/today                                                                                             | Alerts and daily dashboard                                                 | per role                    |
@@ -339,7 +338,7 @@ Every event has this shape, with the date format above:
 | `shipment.cancelled`      | `shipment_id`, `during_delivery`                                                                     | shipments (ENV-02)              | event log, routes (remove the stop), driver PWA (`/ws/driver`, APP-04)      |
 | `route.confirmed`         | `route_id`, `vehicle`, `driver`                                                                      | routes (RUT-02)                 | event log, driver PWA                                                       |
 | `vehicle.deviated`        | `vehicle`, `route_id`, `distance_m`                                                                  | tracking (TRK-02)               | event log, logistics panel                                                  |
-| `delivery.completed`      | `shipment_id`                                                                                        | deliveries (APP-03)             | event log, shipments (status to `delivered`)                                |
+| `delivery.completed`      | `shipment_id`                                                                                        | driver stops (stop closed)      | event log, shipments (status to `delivered`)                                |
 
 A new event is added to this table and to `domain::events` in the same PR.
 
@@ -354,9 +353,7 @@ Permissions are always checked in the backend, never only in the interface. Ever
 - **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). The log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers. Only the administrator reads it (heads of department no longer do), filtered by person, block and date, and exports what it queries as PDF; the export itself is recorded in the log. Today the API also lets heads of department read their department's activity and exports CSV too: that changes in the code through an issue.
 - **Database.** Only the backend has the database credentials, which live in environment variables and never in the code or the repository. In the deployed environments, every secret (database URL, JWT secret, simulator token, DuckDNS token, mail credentials) is kept in the cloud's secret store and written to the server's environment file when the app starts.
 - **Documents.** Files have UUID names. Local development uses a private directory. Deployed environments can use the document FTP server with explicit FTPS. Downloads go through the API, which checks the folder permission and logs the access.
-- **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. ID numbers and signatures only visible to logistics and administration. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
-- **ID validation.** The letter of the Spanish ID (DNI, also NIE) is checked with the modulo 23 algorithm. If it does not match, an alert is created and the delivery is not closed.
-- **High-value shipments.** Above a configurable threshold, the shipment has a 6-digit PIN that is emailed to the recipient. The driver enters it in the app to close the delivery.
+- **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
 
 ### Sessions and tokens
 
@@ -501,12 +498,11 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 | Routes | Administration can add, remove or move stops on a confirmed route. If a new stop is far off the route, the system warns without blocking, recalculates the estimated times and alerts the driver. | should | Pending PO approval |
 | Routes | Return pickups go on the same route as deliveries. | should | Pending PO approval |
 | Driver PWA | Recipient absent: the driver records the attempt and the recipient is notified. After 2 attempts the parcel goes back to the warehouse. | should | Pending PO approval |
-| Driver PWA | Another person can receive the parcel if authorised, with their ID number typed or scanned. Without a signature the delivery is not closed. | should | Pending PO approval |
 | Driver PWA | Messages to the driver from the management web, not only cancellation alerts. | should | Pending PO approval |
 | Pickup points | A parcel left more than 3 days at a point goes back to the warehouse. (Each point's capacity and opening hours are in [Functional scope](#functional-scope).) | must | Pending PO approval |
 | Returns | The customer requests the return with a reason (does not work, wrong item, broken, found it cheaper). The return shipping is paid before pickup; until then, the driver PWA and the pickup point cannot accept it. | must | Pending PO approval |
 
-**Out of scope** (PO, December 16, 2026): supplier and item management, stock movements and the minimum-stock alert, because amaSón has no items of its own; purchasing; fleet maintenance and MOT, the daily vehicle assignment by licence, the "I'm stranded" button and the automatic rescue.
+**Out of scope** (PO, December 16, 2026): supplier and item management, stock movements and the minimum-stock alert, because amaSón has no items of its own; purchasing; the signature, ID check and PIN at delivery (PO, December 17), since scanning the QR code closes it; fleet maintenance and MOT, the daily vehicle assignment by licence, the "I'm stranded" button and the automatic rescue.
 
 ### To confirm with the PO
 
@@ -530,7 +526,6 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Order management panel | What does an "automated order management panel" mean for the client? |
 | Backups | Daily backups of the database: who runs them? |
 | Seller payout threshold | What monthly sales volume moves a seller from a payout per sale to a monthly payout, and is it measured in sales or in euros? |
-| Proof of delivery | The approved driver flow closes a delivery by scanning the QR code. Do the signature, the ID check and the PIN for high-value shipments (`POST /deliveries`, [Security](#security-permissions-and-audit)) stay? |
 | Urgent cancellation | The PO wants to review how a cancellation during delivery reaches the driver ([Routes](#routes-assignment-and-simulator)). |
 | Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `app_user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
 
