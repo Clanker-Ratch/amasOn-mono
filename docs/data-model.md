@@ -1,8 +1,8 @@
 # Data model
 
-The database of amasOn: 60 tables, 17 views and 26 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amasOn: 61 tables, 17 views and 26 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
-**The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. The columns of 46 tables were checked against the database on December 15, 2026. On December 16, 2026 an analysis of the database (structure and data, read only) found that 14 tables were missing here, that `trusted_contact` no longer exists and that 8 tables have outdated fields. That analysis does not list the exact columns, so none have been written from it: see [Pending confirmation](#pending-confirmation).
+**The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. Every table, view and trigger was checked on December 17, 2026 against an export of the database, kept in [`0000_baseline.sql`](database/0000_baseline.sql). The numbered scripts merged after it are described here too, also before the database team runs them.
 
 **Prefix.** In the database the tables and views of `dev` carry the `dev_` prefix and those of `prod` have none ([ADR 0007](adr/0007-environments-mail-and-documents.md)). Keys, checks and triggers carry it too. This document leaves it out. The API writes `{prefix}` in its queries and takes the value from `DB_TABLE_PREFIX`. [`amason_dev_rename_prefix.sql`](database/amason_dev_rename_prefix.sql) renames the `dev` tables that still have the old uppercase `DEV_` prefix.
 
@@ -38,30 +38,32 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 |---|---|---|
 | [`department`](#department) | 3 | — |
 | [`app_user`](#app_user) | 14 | `department` |
-| [`role`](#role) | 6 | `app_user`, `department` |
+| [`role`](#role) | 7 | `app_user`, `department` |
 | [`permission`](#permission) | 4 | `department` |
 | [`role_permission`](#role_permission) | 2 | `permission`, `role` |
 | [`user_role`](#user_role) | 4 | `app_user`, `role` |
 | [`audit_log`](#audit_log) | 9 | `app_user` |
-| [`event`](#event) | 5 | — |
+| [`event`](#event) | 7 | — |
 | [`setting`](#setting) | 5 | `app_user` |
 | [`province`](#province) | 2 | — |
 | [`customer`](#customer) | 19 | `app_user` |
 | [`v_customer`](#v_customer) (view) | 20 | `customer` |
 | [`supplier`](#supplier) | 10 | — |
-| [`product`](#product) † | 15 | `supplier` |
-| [`message`](#message) † | 9 | `app_user`, `message` |
+| [`product`](#product) | 16 | `collaborator`, `supplier` |
+| [`product_translation`](#product_translation) | 4 | `product` |
+| [`message`](#message) | 9 | `app_user`, `message` |
 | [`v_message`](#v_message) (view) | 10 | `message` |
-| [`message_recipient`](#message_recipient) † | 7 | `app_user`, `message` |
+| [`message_recipient`](#message_recipient) | 6 | `app_user`, `message` |
 | [`message_attachment`](#message_attachment) | 6 | `message` |
-| [`customer_order`](#customer_order) † | 11 | `app_user`, `customer` |
+| [`customer_order`](#customer_order) | 11 | `app_user`, `customer` |
 | [`v_customer_order`](#v_customer_order) (view) | 14 | `customer_order` |
-| [`order_line`](#order_line) † | 6 | `customer_order`, `product` |
+| [`order_line`](#order_line) | 8 | `customer_order`, `product`, `sales_agreement`, `seller_payout` |
+| [`v_order_line`](#v_order_line) (view) | 10 | `order_line` |
 | [`invoice`](#invoice) | 12 | `app_user`, `customer` |
 | [`v_invoice`](#v_invoice) (view) | 13 | `invoice` |
 | [`delivery_note`](#delivery_note) | 6 | `customer_order`, `invoice` |
 | [`rate`](#rate) | 11 | — |
-| [`pickup_point`](#pickup_point) † | 17 | `app_user` |
+| [`pickup_point`](#pickup_point) | 19 | `app_user`, `collaborator` |
 | [`pickup_point_hours`](#pickup_point_hours) | 4 | `pickup_point` |
 | [`warehouse`](#warehouse) | 8 | — |
 | [`warehouse_sector`](#warehouse_sector) | 6 | `warehouse` |
@@ -80,35 +82,39 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`route`](#route) | 11 | `app_user`, `vehicle_assignment` |
 | [`v_route`](#v_route) (view) | 14 | `route` |
 | [`route_stop`](#route_stop) | 12 | `pickup_point`, `route`, `shipment` |
-| [`delivery`](#delivery) † | 12 | `driver`, `pickup_point`, `shipment` |
+| [`delivery`](#delivery) | 9 | `driver`, `pickup_point`, `shipment` |
+| [`v_delivery`](#v_delivery) (view) | 13 | `delivery` |
 | [`vehicle_incident`](#vehicle_incident) | 14 | `driver`, `route`, `vehicle` |
 | [`v_vehicle_incident`](#v_vehicle_incident) (view) | 15 | `vehicle_incident` |
 | [`vehicle_position`](#vehicle_position) | 8 | `route`, `vehicle` |
 | [`v_vehicle_position`](#v_vehicle_position) (view) | 8 | `vehicle_position` |
 | [`vehicle_maintenance`](#vehicle_maintenance) | 16 | `app_user`, `document`, `vehicle`, `vehicle_incident` |
 | [`v_vehicle_maintenance`](#v_vehicle_maintenance) (view) | 16 | `vehicle_maintenance` |
-| [`folder`](#folder) | 7 | `app_user`, `customer`, `department`, `folder` |
+| [`folder`](#folder) | 8 | `app_user`, `customer`, `department`, `folder` |
 | [`folder_permission`](#folder_permission) | 3 | `folder`, `role` |
 | [`document`](#document) | 12 | `app_user`, `customer_order`, `folder`, `shipment` |
 | [`complaint`](#complaint) | 12 | `app_user`, `customer`, `customer_order`, `document`, `shipment` |
-| [`alert`](#alert) † | 9 | `app_user`, `department` |
-| [`collaborator`](#collaborator) ‡ | ? | ? |
-| [`logistics_application`](#logistics_application) ‡ | ? | ? |
-| [`sales_agreement`](#sales_agreement) ‡ | ? | ? |
-| [`sales_negotiation_step`](#sales_negotiation_step) ‡ | ? | ? |
-| [`seller_payout`](#seller_payout) ‡ | ? | ? |
-| [`language`](#tables-of-the-android-app) ‡ § | ? | ? |
-| [`screen`](#tables-of-the-android-app) ‡ § | ? | ? |
-| [`text`](#tables-of-the-android-app) ‡ § | ? | ? |
-| [`text_translation`](#tables-of-the-android-app) ‡ § | ? | ? |
-| [`image`](#tables-of-the-android-app) ‡ § | ? | ? |
-| [`image_file`](#tables-of-the-android-app) ‡ § | ? | ? |
-| [`image_translation`](#tables-of-the-android-app) ‡ § | ? | ? |
-| [`manual_section`](#tables-of-the-android-app) ‡ § | ? | ? |
-| [`manual_block`](#tables-of-the-android-app) ‡ § | ? | ? |
+| [`alert`](#alert) | 9 | `app_user`, `department` |
+| [`collaborator`](#collaborator) | 16 | `app_user` |
+| [`v_collaborator`](#v_collaborator) (view) | 19 | `collaborator` |
+| [`logistics_application`](#logistics_application) | 10 | `app_user`, `collaborator` |
+| [`sales_agreement`](#sales_agreement) | 12 | `app_user`, `collaborator`, `document`, `sales_negotiation_step` |
+| [`v_sales_agreement`](#v_sales_agreement) (view) | 17 | `sales_agreement` |
+| [`sales_negotiation_step`](#sales_negotiation_step) | 9 | `app_user`, `sales_agreement` |
+| [`seller_payout`](#seller_payout) | 6 | `app_user`, `collaborator` |
+| [`v_seller_payout`](#v_seller_payout) (view) | 9 | `seller_payout` |
+| [`language`](#language) § | 5 | — |
+| [`screen`](#screen) § | 4 | — |
+| [`text`](#text) § | 4 | `screen` |
+| [`text_translation`](#text_translation) § | 6 | `app_user`, `language`, `text` |
+| [`v_text`](#v_text) (view) § | 7 | `text` |
+| [`image`](#image) § | 4 | `screen` |
+| [`image_translation`](#image_translation) § | 7 | `app_user`, `image`, `image_file`, `language` |
+| [`image_file`](#image_file) § | 7 | `app_user` |
+| [`v_image`](#v_image) (view) § | 8 | `image` |
+| [`manual_section`](#manual_section) § | 9 | `department`, `manual_section`, `screen`, `text` |
+| [`manual_block`](#manual_block) § | 5 | `image`, `manual_section`, `text` |
 
-† Columns pending confirmation: the table exists but its fields are outdated here.
-‡ Table missing from the previous version of this document: columns pending confirmation.
 § Owned by the Android app, not by the API.
 
 ### `department`
@@ -146,6 +152,8 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 
 ### `role`
 
+`department_key` with its unique key also stops two roles without a department from having the same name.
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
@@ -154,8 +162,10 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 |  | `description` | `VARCHAR(255)` | No |  |  |
 | FK | `created_by` | `INT` | Yes |  | [`app_user`](#app_user)`.id` |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `department_key` | `INT` | No | `generated: ifnull(department_id,0)` |  |
 
 - Unique key `uq_role_department_name` (`department_id`, `name`).
+- Unique key `uq_role_name` (`department_key`, `name`).
 - Foreign key `fk_role_created_by`: (`created_by`) → `app_user` (`id`).
 - Foreign key `fk_role_department_id`: (`department_id`) → `department` (`id`), on delete: set null.
 - Index `fk_role_created_by` (`created_by`).
@@ -207,11 +217,13 @@ A permission with a department only works for the employees of that department. 
 
 Rows are only inserted. The account of the API must not have `UPDATE` or `DELETE` here (see [Database account](deployment.md#database-account)).
 
+`started`, `abandoned` and `failed` are for processes, not for changes to a record. In these entries `entity` is the block and `data_after` holds the process and its detail (JSON). [`0002_add_audit_log_process_actions.sql`](database/0002_add_audit_log_process_actions.sql) adds the three values.
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
-|  | `action` | `ENUM('create', 'update', 'delete', 'read', 'login', 'login_failed', 'download')` | Yes |  |  |
+|  | `action` | `ENUM('create', 'update', 'delete', 'read', 'login', 'login_failed', 'download', 'started', 'abandoned', 'failed')` | Yes |  |  |
 |  | `entity` | `VARCHAR(50)` | Yes |  |  |
 |  | `entity_id` | `BIGINT` | No |  |  |
 |  | `ip` | `VARCHAR(45)` | No |  |  |
@@ -227,7 +239,7 @@ Rows are only inserted. The account of the API must not have `UPDATE` or `DELETE
 
 ### `event`
 
-The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)). The API does not write it yet: it keeps the events in memory.
+The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)) and the outbox of NATS ([ADR 0009](adr/0009-event-driven-service-split.md)). `source` is the service that publishes the event, and `published_at` is empty until it does. The events from before these columns have the source `api` and count as published. The API does not write this table yet: it keeps the events in memory.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -236,7 +248,10 @@ The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)). The API doe
 |  | `data` | `LONGTEXT` | Yes |  |  |
 |  | `actor` | `VARCHAR(150)` | No |  |  |
 |  | `occurred_at` | `DATETIME(3)` | Yes |  |  |
+|  | `source` | `VARCHAR(40)` | Yes |  |  |
+|  | `published_at` | `DATETIME(3)` | No |  |  |
 
+- Index `idx_event_outbox` (`source`, `published_at`, `id`).
 - Index `idx_event_type_time` (`type`, `occurred_at`).
 - `data` must be valid JSON.
 
@@ -296,6 +311,9 @@ The province is not stored: [`v_customer`](#v_customer) works it out from the po
 - Index `idx_customer_name` (`name`).
 - Check `customer_chk1`: `billing_day is null or billing_day between 1 and 31`.
 - Check `customer_chk2`: `max_installments between 1 and 3`.
+- Check `customer_chk3`: `billing_mode = 'fixed_date' = (billing_day is not null)`.
+- Check `customer_chk4`: `latitude is null = (longitude is null) and (latitude is null or latitude between -90 and 90 and longitude between -180 and 180)`.
+- Check `customer_chk5`: `postal_code is null or postal_code regexp '^[0-9]{5}$'`.
 
 ### `v_customer`
 
@@ -324,12 +342,13 @@ A view with every column of [`customer`](#customer) plus the province of its pos
 
 ### `product`
 
-> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
+A product with `collaborator_id` belongs to a marketplace seller.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
 | FK | `supplier_id` | `INT` | No |  | [`supplier`](#supplier)`.id` |
+| FK | `collaborator_id` | `INT` | No |  | [`collaborator`](#collaborator)`.id` |
 | UQ | `reference` | `VARCHAR(40)` | Yes |  |  |
 |  | `name` | `VARCHAR(150)` | Yes |  |  |
 |  | `description` | `TEXT` | No |  |  |
@@ -345,24 +364,39 @@ A view with every column of [`customer`](#customer) plus the province of its pos
 |  | `row_version` | `INT` | Yes | `0` |  |
 
 - Unique key `uq_product_reference` (`reference`).
+- Foreign key `fk_product_collaborator_id`: (`collaborator_id`) → `collaborator` (`id`).
 - Foreign key `fk_product_supplier_id`: (`supplier_id`) → `supplier` (`id`), on delete: set null.
+- Index `fk_product_collaborator_id` (`collaborator_id`).
 - Index `fk_product_supplier_id` (`supplier_id`).
 - Check `product_chk1`: `price_cents is null or price_cents >= 0`.
 - Check `product_chk2`: `vat_rate >= 0`.
 - Check `product_chk3`: `stock is null or stock >= 0`.
 - Check `product_chk4`: `min_stock is null or min_stock >= 0`.
+- Check `product_chk5`: `collaborator_id is null or is_own = 0 and price_cents is not null`.
+
+### `product_translation`
+
+The name and description of a [`product`](#product) in each language of the public web ([ADR 0009](adr/0009-event-driven-service-split.md)). Without a row for a language, the API shows the Spanish text.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `product_id` | `INT` | Yes |  | [`product`](#product)`.id` |
+| PK | `language` | `ENUM('es', 'en')` | Yes |  |  |
+|  | `name` | `VARCHAR(150)` | Yes |  |  |
+|  | `description` | `TEXT` | No |  |  |
+
+- Primary key over (`product_id`, `language`).
+- Foreign key `fk_product_translation_product_id`: (`product_id`) → `product` (`id`), on delete: cascade.
 
 ### `message`
 
-> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
-
-Whether a message is internal or external is not stored: [`v_message`](#v_message) exposes it.
+A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Whether a message is internal or external is not stored: [`v_message`](#v_message) exposes it.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `sender_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
-|  | `sender_contact_id` | `INT` | No |  |  |
+|  | `sender_email` | `VARCHAR(254)` | No |  |  |
 | FK | `reply_to_id` | `BIGINT` | No |  | [`message`](#message)`.id` |
 |  | `subject` | `VARCHAR(200)` | Yes |  |  |
 |  | `body` | `MEDIUMTEXT` | Yes |  |  |
@@ -374,40 +408,32 @@ Whether a message is internal or external is not stored: [`v_message`](#v_messag
 - Foreign key `fk_message_sender_id`: (`sender_id`) → `app_user` (`id`).
 - Index `fk_message_reply_to_id` (`reply_to_id`).
 - Index `fk_message_sender_id` (`sender_id`).
-- Check `message_chk1`: `sender_id is null <> (sender_contact_id is null)`.
-- `sender_contact_id` is not used: external mail comes from and goes to collaborators, who are users, so `sender_id` covers them (COM-02).
-- **Gap, not yet in the table:** since the PO decision of December 16, mail may come in from anyone, and a sender without an account has no `app_user` row . `message` has nowhere to keep that sender's address, and `message_chk1` refuses a row with neither sender column. The API keeps mail in memory for now and stores such a message with no sender id. Proposal for the database team: a nullable `sender_email VARCHAR(254)`, required when `sender_id` is null, and `message_chk1` changed to `sender_id is not null or sender_email is not null`.
+- Check `message_chk2`: `status = 'sent' = (sent_at is not null)`.
+- Check `message_chk3`: `sender_id is null <> (sender_email is null)`.
 
 ### `v_message`
 
-A view with every column of [`message`](#message) plus its type: `external` if the sender or a recipient is an outside contact, `internal` if not.
+A view with every column of [`message`](#message) plus its type: `external` if it has no sender account, or if the sender or a recipient is a collaborator; `internal` if not.
 
 | Extra column | Type | Required |
 |---|---|---|
 | `type` | `VARCHAR(8)` | Yes |
 
-- Since COM-02, external mail goes to collaborators, who are users, so `contact_id` and `sender_contact_id` stay empty and this view reports every message as `internal`. The API tells external mail apart by the recipient being a collaborator; the database team decides whether to change the view.
-
 ### `message_recipient`
-
-> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `message_id` | `BIGINT` | Yes |  | [`message`](#message)`.id` |
-| FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
-|  | `contact_id` | `INT` | No |  |  |
+| FK | `user_id` | `INT` | Yes |  | [`app_user`](#app_user)`.id` |
 |  | `type` | `ENUM('to', 'cc')` | Yes | `'to'` |  |
 |  | `read_at` | `DATETIME` | No |  |  |
 |  | `archived` | `TINYINT(1)` | Yes | `0` |  |
 
+- Unique key `uq_message_recipient_user` (`message_id`, `user_id`).
 - Foreign key `fk_message_recipient_message_id`: (`message_id`) → `message` (`id`), on delete: cascade.
 - Foreign key `fk_message_recipient_user_id`: (`user_id`) → `app_user` (`id`).
-- Index `fk_message_recipient_message_id` (`message_id`).
 - Index `fk_message_recipient_user_id` (`user_id`).
-- Check `message_recipient_chk1`: `user_id is null <> (contact_id is null)`.
-- `contact_id` is not used: an external recipient is a collaborator, who is a user, so `user_id` covers it (COM-02).
 
 ### `message_attachment`
 
@@ -425,8 +451,6 @@ A view with every column of [`message`](#message) plus its type: `external` if t
 
 ### `customer_order`
 
-> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
-
 The amounts are not stored: [`v_customer_order`](#v_customer_order) adds up the lines.
 
 | Key | Column | Type | Required | Default | References |
@@ -437,7 +461,7 @@ The amounts are not stored: [`v_customer_order`](#v_customer_order) adds up the 
 |  | `order_date` | `DATE` | Yes |  |  |
 |  | `channel` | `ENUM('phone', 'email', 'web')` | Yes |  |  |
 |  | `status` | `ENUM('registered', 'in_logistics', 'delivered', 'cancelled', 'returned')` | Yes | `'registered'` |  |
-| FK | `handled_by` | `INT` | Yes |  | [`app_user`](#app_user)`.id` |
+| FK | `handled_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 |  | `notes` | `VARCHAR(500)` | No |  |  |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `updated_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
@@ -449,6 +473,7 @@ The amounts are not stored: [`v_customer_order`](#v_customer_order) adds up the 
 - Foreign key `fk_customer_order_handled_by`: (`handled_by`) → `app_user` (`id`).
 - Index `fk_customer_order_customer_id` (`customer_id`).
 - Index `fk_customer_order_handled_by` (`handled_by`).
+- Check `customer_order_chk1`: `channel = 'web' or handled_by is not null`.
 
 ### `v_customer_order`
 
@@ -462,7 +487,7 @@ A view with every column of [`customer_order`](#customer_order) plus its amounts
 
 ### `order_line`
 
-> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
+A sale of a marketplace product keeps its agreement in `agreement_id`, which a trigger fills in, and the payout it was paid in. [`v_order_line`](#v_order_line) gives the seller and the commission.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -472,13 +497,29 @@ A view with every column of [`customer_order`](#customer_order) plus its amounts
 |  | `quantity` | `INT` | Yes |  |  |
 |  | `unit_price_cents` | `INT` | Yes |  |  |
 |  | `vat_rate` | `DECIMAL(5,2)` | Yes |  |  |
+| FK | `agreement_id` | `INT` | No |  | [`sales_agreement`](#sales_agreement)`.id` |
+| FK | `payout_id` | `INT` | No |  | [`seller_payout`](#seller_payout)`.id` |
 
-- Foreign key `fk_order_line_order_id`: (`order_id`) → `customer_order` (`id`), on delete: cascade.
+- Foreign key `fk_order_line_agreement_id`: (`agreement_id`) → `sales_agreement` (`id`).
+- Foreign key `fk_order_line_order_id`: (`order_id`) → `customer_order` (`id`).
+- Foreign key `fk_order_line_payout_id`: (`payout_id`) → `seller_payout` (`id`).
 - Foreign key `fk_order_line_product_id`: (`product_id`) → `product` (`id`).
+- Index `fk_order_line_agreement_id` (`agreement_id`).
 - Index `fk_order_line_order_id` (`order_id`).
+- Index `fk_order_line_payout_id` (`payout_id`).
 - Index `fk_order_line_product_id` (`product_id`).
 - Check `order_line_chk1`: `quantity > 0`.
 - Check `order_line_chk2`: `unit_price_cents >= 0`.
+- Check `order_line_chk3`: `payout_id is null or agreement_id is not null`.
+
+### `v_order_line`
+
+A view with every column of [`order_line`](#order_line) plus the seller and the commission of its agreement.
+
+| Extra column | Type | Required |
+|---|---|---|
+| `collaborator_id` | `INT` | No |
+| `commission_pct` | `DECIMAL(5,2)` | No |
 
 ### `invoice`
 
@@ -554,9 +595,7 @@ A view with every column of [`invoice`](#invoice) plus its status: `voided`, `pa
 
 ### `pickup_point`
 
-> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
-
-The opening hours are in [`pickup_point_hours`](#pickup_point_hours).
+The opening hours are in [`pickup_point_hours`](#pickup_point_hours). The point of an outside collaborator has `collaborator_id` and no tax ID or user of its own: they are the ones of the [`collaborator`](#collaborator).
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -571,18 +610,26 @@ The opening hours are in [`pickup_point_hours`](#pickup_point_hours).
 |  | `city` | `VARCHAR(80)` | Yes |  |  |
 |  | `latitude` | `DECIMAL(9,6)` | Yes |  |  |
 |  | `longitude` | `DECIMAL(9,6)` | Yes |  |  |
+|  | `capacity` | `INT` | No |  |  |
 |  | `commission_pct` | `DECIMAL(5,2)` | Yes | `0.00` |  |
 | UQ, FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+| FK | `collaborator_id` | `INT` | No |  | [`collaborator`](#collaborator)`.id` |
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
-| FK | `created_by` | `INT` | Yes |  | [`app_user`](#app_user)`.id` |
+| FK | `created_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `row_version` | `INT` | Yes | `0` |  |
 
 - Unique key `uq_pickup_point_user_id` (`user_id`).
+- Foreign key `fk_pickup_point_collaborator_id`: (`collaborator_id`) → `collaborator` (`id`).
 - Foreign key `fk_pickup_point_created_by`: (`created_by`) → `app_user` (`id`).
 - Foreign key `fk_pickup_point_user_id`: (`user_id`) → `app_user` (`id`), on delete: set null.
+- Index `fk_pickup_point_collaborator_id` (`collaborator_id`).
 - Index `fk_pickup_point_created_by` (`created_by`).
 - Check `pickup_point_chk1`: `commission_pct between 0 and 100`.
+- Check `pickup_point_chk2`: `collaborator_id is null or type = 'external' and tax_id is null`.
+- Check `pickup_point_chk3`: `capacity is null or capacity > 0`.
+- Check `pickup_point_chk4`: `latitude between -90 and 90 and longitude between -180 and 180`.
+- Check `pickup_point_chk5`: `postal_code regexp '^[0-9]{5}$'`.
 
 ### `pickup_point_hours`
 
@@ -614,6 +661,8 @@ One row per day and time range. `weekday` goes from 1 (Monday) to 7 (Sunday).
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
 
 - Unique key `uq_warehouse_name` (`name`).
+- Check `warehouse_chk1`: `latitude is null = (longitude is null) and (latitude is null or latitude between -90 and 90 and longitude between -180 and 180)`.
+- Check `warehouse_chk2`: `postal_code regexp '^[0-9]{5}$'`.
 
 ### `warehouse_sector`
 
@@ -643,7 +692,7 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 | UQ | `qr_code` | `VARCHAR(64)` | Yes |  |  |
 | FK | `customer_id` | `INT` | Yes |  | [`customer`](#customer)`.id` |
 |  | `order_id` | `INT` | No |  |  |
-| FK | `original_shipment_id` | `INT` | No |  | [`shipment`](#shipment)`.id` |
+|  | `original_shipment_id` | `INT` | No |  |  |
 |  | `is_return` | `TINYINT(1)` | No | `generated: original_shipment_id is not null` |  |
 | FK | `rate_id` | `INT` | Yes |  | [`rate`](#rate)`.id` |
 |  | `sender_name` | `VARCHAR(150)` | Yes |  |  |
@@ -677,7 +726,7 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 - Foreign key `fk_shipment_created_by`: (`created_by`) → `app_user` (`id`), on delete: set null.
 - Foreign key `fk_shipment_customer_id`: (`customer_id`) → `customer` (`id`).
 - Foreign key `fk_shipment_order_customer`: (`order_id`, `customer_id`) → `customer_order` (`id`, `customer_id`).
-- Foreign key `fk_shipment_original_shipment_id`: (`original_shipment_id`) → `shipment` (`id`).
+- Foreign key `fk_shipment_original_customer`: (`original_shipment_id`, `customer_id`) → `shipment` (`id`, `customer_id`).
 - Foreign key `fk_shipment_pickup_point_id`: (`pickup_point_id`) → `pickup_point` (`id`), on delete: set null.
 - Foreign key `fk_shipment_rate_id`: (`rate_id`) → `rate` (`id`).
 - Foreign key `fk_shipment_sector_id`: (`sector_id`) → `warehouse_sector` (`id`), on delete: set null.
@@ -685,13 +734,15 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 - Index `fk_shipment_created_by` (`created_by`).
 - Index `fk_shipment_customer_id` (`customer_id`).
 - Index `fk_shipment_order_customer` (`order_id`, `customer_id`).
-- Index `fk_shipment_original_shipment_id` (`original_shipment_id`).
+- Index `fk_shipment_original_customer` (`original_shipment_id`, `customer_id`).
 - Index `fk_shipment_pickup_point_id` (`pickup_point_id`).
 - Index `fk_shipment_rate_id` (`rate_id`).
 - Index `fk_shipment_sector_id` (`sector_id`).
 - Index `fk_shipment_suggested_vehicle_id` (`suggested_vehicle_id`).
 - Check `shipment_chk1`: `weight_g > 0`.
 - Check `shipment_chk2`: `amount_cents >= 0`.
+- Check `shipment_chk3`: `destination_latitude is null = (destination_longitude is null) and (destination_latitude is null or destination_latitude between -90 and 90 and destination_longitude between -180 and 180)`.
+- Check `shipment_chk4`: `recipient_postal_code regexp '^[0-9]{5}$'`.
 
 ### `v_shipment`
 
@@ -721,11 +772,12 @@ One row per status change, numbered per shipment by `sequence`. The current stat
 |  | `changed_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
 
 - Unique key `uq_shipment_status_history_sequence` (`shipment_id`, `sequence`).
-- Foreign key `fk_shipment_status_history_shipment_id`: (`shipment_id`) → `shipment` (`id`), on delete: cascade.
+- Foreign key `fk_shipment_status_history_shipment_id`: (`shipment_id`) → `shipment` (`id`).
 - Foreign key `fk_shipment_status_history_user_id`: (`user_id`) → `app_user` (`id`), on delete: set null.
 - Index `fk_shipment_status_history_user_id` (`user_id`).
 - Index `idx_shipment_status_history_time` (`shipment_id`, `changed_at`).
 - Check `shipment_status_history_chk1`: `sequence > 0`.
+- Check `shipment_status_history_chk2`: `latitude is null = (longitude is null) and (latitude is null or latitude between -90 and 90 and longitude between -180 and 180)`.
 
 ### `payment`
 
@@ -756,6 +808,7 @@ One row per status change, numbered per shipment by `sequence`. The current stat
 - Check `payment_chk1`: `invoice_id is null <> (shipment_id is null)`.
 - Check `payment_chk2`: `amount_cents >= 0`.
 - Check `payment_chk3`: `installment_number between 1 and 3`.
+- Check `payment_chk4`: `status in ('collected','refunded') = (paid_at is not null)`.
 
 ### `commission`
 
@@ -842,6 +895,7 @@ A view with every column of [`vehicle`](#vehicle) plus its make, model and requi
 
 - Unique key `uq_driver_user_id` (`user_id`).
 - Foreign key `fk_driver_user_id`: (`user_id`) → `app_user` (`id`).
+- Check `driver_chk1`: `available = 0 or unavailable_reason is null`.
 
 ### `driver_license`
 
@@ -904,6 +958,7 @@ The date, the vehicle and the driver are the ones of the assignment: [`v_route`]
 - Index `fk_route_confirmed_by` (`confirmed_by`).
 - Check `route_chk1`: `deviation_threshold_m > 0`.
 - Check `route_chk2`: `finished_at is null or started_at is not null and finished_at >= started_at`.
+- Check `route_chk3`: `status in ('proposed','confirmed') and started_at is null and finished_at is null or status = 'in_progress' and started_at is not null and finished_at is null or status = 'closed' and started_at is null = (finished_at is null)`.
 - `route_geometry` must be valid JSON.
 
 ### `v_route`
@@ -945,10 +1000,11 @@ A view with every column of [`route`](#route) plus the date, vehicle and driver 
 - Index `fk_route_stop_reassigned_from_route_id` (`reassigned_from_route_id`).
 - Check `route_stop_chk1`: `type in ('delivery','pickup') and shipment_id is not null or type = 'pickup_point' and pickup_point_id is not null`.
 - Check `route_stop_chk2`: `failure_reason is null or status = 'failed'`.
+- Check `route_stop_chk3`: `status <> 'pending' or actual_time is null`.
 
 ### `delivery`
 
-> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
+The time, the place and who recorded it are not stored here: they are in the `delivered` row of [`shipment_status_history`](#shipment_status_history), and [`v_delivery`](#v_delivery) exposes them. `id_number_valid` is worked out from the letter of the DNI or NIE.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -958,12 +1014,9 @@ A view with every column of [`route`](#route) plus the date, vehicle and driver 
 | FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
 |  | `receiver_name` | `VARCHAR(150)` | Yes |  |  |
 |  | `receiver_id_number` | `VARCHAR(9)` | Yes |  |  |
-|  | `id_number_valid` | `TINYINT(1)` | Yes | `0` |  |
+|  | `id_number_valid` | `TINYINT(1)` | No | `generated: receiver_id_number regexp '^[0-9XYZ][0-9]{7}[A-Z]$' and substr('TRWAGMYFPDXBNJZSQVHLCKE',cast(concat(case left(receiver_id_number,1) when 'X' then '0' when 'Y' then '1' when 'Z' then '2' else left(receiver_id_number,1) end,substr(receiver_id_number,2,7)) as unsigned) MOD 23 + 1,1) = right(receiver_id_number,1)` |  |
 |  | `signature_path` | `VARCHAR(255)` | Yes |  |  |
 |  | `pin_verified` | `TINYINT(1)` | No |  |  |
-|  | `latitude` | `DECIMAL(9,6)` | No |  |  |
-|  | `longitude` | `DECIMAL(9,6)` | No |  |  |
-|  | `delivered_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
 
 - Unique key `uq_delivery_shipment_id` (`shipment_id`).
 - Foreign key `fk_delivery_driver_id`: (`driver_id`) → `driver` (`id`).
@@ -972,6 +1025,18 @@ A view with every column of [`route`](#route) plus the date, vehicle and driver 
 - Index `fk_delivery_driver_id` (`driver_id`).
 - Index `fk_delivery_pickup_point_id` (`pickup_point_id`).
 - Check `delivery_chk1`: `driver_id is null <> (pickup_point_id is null)`.
+- **Differs from the specification:** since December 17, scanning the QR code is the whole proof of delivery, without signature, ID or PIN. This table still requires `receiver_name`, `receiver_id_number` and `signature_path`, and a trigger still asks for the PIN of the shipments that have one.
+
+### `v_delivery`
+
+A view with every column of [`delivery`](#delivery) plus when and where it was delivered and who recorded it, taken from the last `delivered` row of [`shipment_status_history`](#shipment_status_history).
+
+| Extra column | Type | Required |
+|---|---|---|
+| `delivered_at` | `DATETIME` | No |
+| `latitude` | `DECIMAL(9,6)` | No |
+| `longitude` | `DECIMAL(9,6)` | No |
+| `recorded_by` | `INT` | No |
 
 ### `vehicle_incident`
 
@@ -1004,6 +1069,8 @@ It belongs to a route or to a vehicle, never both. [`v_vehicle_incident`](#v_veh
 - Index `fk_vehicle_incident_vehicle_id` (`vehicle_id`).
 - Check `vehicle_incident_chk1`: `vehicle_id is null <> (route_id is null)`.
 - Check `vehicle_incident_chk2`: `route_id is null or driver_id is null`.
+- Check `vehicle_incident_chk3`: `latitude is null = (longitude is null) and (latitude is null or latitude between -90 and 90 and longitude between -180 and 180)`.
+- Check `vehicle_incident_chk4`: `status = 'resolved' = (resolved_at is not null)`.
 
 ### `v_vehicle_incident`
 
@@ -1033,10 +1100,14 @@ It belongs to a route or to a vehicle, never both. [`v_vehicle_position`](#v_veh
 - Index `idx_vehicle_position_route_time` (`route_id`, `recorded_at`).
 - Index `idx_vehicle_position_time` (`vehicle_id`, `recorded_at`).
 - Check `vehicle_position_chk1`: `vehicle_id is null <> (route_id is null)`.
+- Check `vehicle_position_chk2`: `latitude between -90 and 90 and longitude between -180 and 180`.
 
 ### `v_vehicle_position`
 
 A view with every column of [`vehicle_position`](#vehicle_position) with the vehicle taken from the route when the position belongs to one.
+
+| Extra column | Type | Required |
+|---|---|---|
 
 ### `vehicle_maintenance`
 
@@ -1071,12 +1142,20 @@ It belongs to a vehicle or to the incident that caused it, never both. [`v_vehic
 - Index `fk_vehicle_maintenance_vehicle_id` (`vehicle_id`).
 - Check `vehicle_maintenance_chk1`: `cost_cents is null or cost_cents >= 0`.
 - Check `vehicle_maintenance_chk2`: `vehicle_id is null <> (incident_id is null)`.
+- Check `vehicle_maintenance_chk3`: `status = 'completed' = (end_date is not null)`.
+- Check `vehicle_maintenance_chk4`: `(end_date is null or end_date >= start_date) and (expected_end_date is null or expected_end_date >= start_date)`.
+- Check `vehicle_maintenance_chk5`: `mileage is null or mileage >= 0`.
 
 ### `v_vehicle_maintenance`
 
 A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with the vehicle taken from the incident, or from its route, when the maintenance comes from one.
 
+| Extra column | Type | Required |
+|---|---|---|
+
 ### `folder`
+
+`parent_key` with its unique key stops two folders with the same name in the same place. A subfolder has the department of its parent.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -1087,17 +1166,24 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 | FK | `customer_id` | `INT` | No |  | [`customer`](#customer)`.id` |
 | FK | `owner_id` | `INT` | Yes |  | [`app_user`](#app_user)`.id` |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `parent_key` | `INT` | No | `generated: ifnull(parent_folder_id,0)` |  |
 
+- Unique key `uq_folder_name` (`parent_key`, `name`).
 - Unique key `uq_folder_parent_name` (`parent_folder_id`, `name`).
 - Foreign key `fk_folder_customer_id`: (`customer_id`) → `customer` (`id`), on delete: set null.
 - Foreign key `fk_folder_department_id`: (`department_id`) → `department` (`id`), on delete: set null.
 - Foreign key `fk_folder_owner_id`: (`owner_id`) → `app_user` (`id`).
-- Foreign key `fk_folder_parent_folder_id`: (`parent_folder_id`) → `folder` (`id`), on delete: set null.
+- Foreign key `fk_folder_parent_folder_id`: (`parent_folder_id`) → `folder` (`id`).
 - Index `fk_folder_customer_id` (`customer_id`).
 - Index `fk_folder_department_id` (`department_id`).
 - Index `fk_folder_owner_id` (`owner_id`).
 
 ### `folder_permission`
+
+Folder creation and deletion also require the `folders.manage` code in the
+permission catalogue. The catalogue entry is installed by the database team's
+script `docs/database/0001_add_folder_management_permission.sql`. It grants
+the permission to no role by default.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -1164,15 +1250,16 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 - Index `fk_complaint_order_customer` (`order_id`, `customer_id`).
 - Index `fk_complaint_shipment_customer` (`shipment_id`, `customer_id`).
 - Check `complaint_chk1`: `shipment_id is null or order_id is null`.
+- Check `complaint_chk2`: `status in ('resolved','rejected') = (closed_at is not null)`.
 
 ### `alert`
 
-> **Columns pending confirmation from the database team.** The database analysis of December 16, 2026 reports outdated fields in this table. The columns below are those of the December 15 check and may be wrong. See [Pending confirmation](#pending-confirmation).
+The notifications of the web are the rows of this table: there is no separate one. `is_read` is shared, so an alert for a department is read for everyone once one person reads it. To keep it per person, the API adds one alert for each user.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
-|  | `type` | `ENUM('low_stock', 'non_payment', 'pending_invoice', 'route_deviation', 'invalid_id', 'delivery_cancellation', 'pending_return', 'data_modified', 'vehicle_breakdown', 'vehicle_stopped', 'vehicle_service_due')` | Yes |  |  |
+|  | `type` | `ENUM('low_stock', 'non_payment', 'pending_invoice', 'route_deviation', 'invalid_id', 'delivery_cancellation', 'pending_return', 'data_modified', 'vehicle_breakdown', 'vehicle_stopped', 'vehicle_service_due', 'logistics_application', 'sales_negotiation')` | Yes |  |  |
 |  | `entity` | `VARCHAR(50)` | Yes |  |  |
 |  | `entity_id` | `BIGINT` | Yes |  |  |
 |  | `message` | `VARCHAR(255)` | Yes |  |  |
@@ -1188,60 +1275,382 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 
 ### `collaborator`
 
-> **Columns pending confirmation from the database team.** The table exists (2 rows on December 16, 2026) and the columns are not in the analysis. Known: there is one user account per collaborating company, not several ([`specification.md`](specification.md)).
+An outside person or company that works with amaSón. `user_id` is unique, so a company has one user account, not several. [`v_collaborator`](#v_collaborator) says what it is approved for.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+|  | `type` | `ENUM('individual', 'company')` | Yes |  |  |
+| UQ | `tax_id` | `VARCHAR(15)` | Yes |  |  |
+|  | `legal_name` | `VARCHAR(150)` | Yes |  |  |
+|  | `trade_name` | `VARCHAR(150)` | No |  |  |
+|  | `email` | `VARCHAR(150)` | No |  |  |
+|  | `phone` | `VARCHAR(20)` | No |  |  |
+|  | `address` | `VARCHAR(200)` | No |  |  |
+|  | `postal_code` | `CHAR(5)` | No |  |  |
+|  | `city` | `VARCHAR(80)` | No |  |  |
+|  | `iban` | `VARCHAR(34)` | No |  |  |
+| UQ, FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `active` | `TINYINT(1)` | Yes | `1` |  |
+|  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+|  | `row_version` | `INT` | Yes | `0` |  |
+
+- Unique key `uq_collaborator_tax_id` (`tax_id`).
+- Unique key `uq_collaborator_user_id` (`user_id`).
+- Foreign key `fk_collaborator_user_id`: (`user_id`) → `app_user` (`id`), on delete: set null.
+- Index `idx_collaborator_legal_name` (`legal_name`).
+- Check `collaborator_chk1`: `iban is null or char_length(iban) between 15 and 34`.
+
+### `v_collaborator`
+
+A view with every column of [`collaborator`](#collaborator) plus what it can do now: driver or pickup point with an approved application, and seller with an agreement in force. All three are 0 if the collaborator is not active.
+
+| Extra column | Type | Required |
+|---|---|---|
+| `is_driver` | `INT` | Yes |
+| `is_pickup_point` | `INT` | Yes |
+| `is_seller` | `INT` | Yes |
 
 ### `logistics_application`
 
-> **Columns pending confirmation from the database team.** The table exists (2 rows on December 16, 2026) and the columns are not in the analysis.
+A request to work as a driver or as a pickup point. `open_key` with its unique key allows one pending or approved application for each service.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `collaborator_id` | `INT` | Yes |  | [`collaborator`](#collaborator)`.id` |
+|  | `service` | `ENUM('driver', 'pickup_point')` | Yes |  |  |
+|  | `status` | `ENUM('pending', 'approved', 'rejected', 'revoked')` | Yes | `'pending'` |  |
+|  | `requested_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+| FK | `reviewed_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `reviewed_at` | `DATETIME` | No |  |  |
+|  | `reason` | `VARCHAR(255)` | No |  |  |
+|  | `open_key` | `TINYINT` | No | `generated: if(status in ('pending','approved'),1,NULL)` |  |
+|  | `row_version` | `INT` | Yes | `0` |  |
+
+- Unique key `uq_logistics_application_open` (`collaborator_id`, `service`, `open_key`).
+- Foreign key `fk_logistics_application_collaborator_id`: (`collaborator_id`) → `collaborator` (`id`).
+- Foreign key `fk_logistics_application_reviewed_by`: (`reviewed_by`) → `app_user` (`id`).
+- Index `fk_logistics_application_reviewed_by` (`reviewed_by`).
+- Index `idx_logistics_application_status` (`status`, `requested_at`).
+- Check `logistics_application_chk1`: `status = 'pending' = (reviewed_by is null) and status = 'pending' = (reviewed_at is null)`.
+- Check `logistics_application_chk2`: `status not in ('rejected','revoked') or reason is not null`.
 
 ### `sales_agreement`
 
-> **Columns pending confirmation from the database team.** The table exists (empty on December 16, 2026) and the columns are not in the analysis.
+The commission, the payout day and the start date are not stored here: they are in the accepted proposal of [`sales_negotiation_step`](#sales_negotiation_step), and [`v_sales_agreement`](#v_sales_agreement) exposes them. `current_key` with its unique key allows one agreement in negotiation and one agreed or suspended for each seller.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `collaborator_id` | `INT` | Yes |  | [`collaborator`](#collaborator)`.id` |
+|  | `status` | `ENUM('negotiating', 'agreed', 'rejected', 'suspended', 'terminated')` | Yes | `'negotiating'` |  |
+|  | `accepted_sequence` | `INT` | No |  |  |
+|  | `end_date` | `DATE` | No |  |  |
+| FK | `contract_document_id` | `INT` | No |  | [`document`](#document)`.id` |
+| FK | `negotiated_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `status_reason` | `VARCHAR(255)` | No |  |  |
+|  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `updated_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+|  | `current_key` | `TINYINT` | No | `generated: case when status = 'negotiating' then 1 when status in ('agreed','suspended') then 2 end` |  |
+|  | `row_version` | `INT` | Yes | `0` |  |
+
+- Unique key `uq_sales_agreement_current` (`collaborator_id`, `current_key`).
+- Foreign key `fk_sales_agreement_accepted_step`: (`id`, `accepted_sequence`) → `sales_negotiation_step` (`agreement_id`, `sequence`).
+- Foreign key `fk_sales_agreement_collaborator_id`: (`collaborator_id`) → `collaborator` (`id`).
+- Foreign key `fk_sales_agreement_contract_document_id`: (`contract_document_id`) → `document` (`id`).
+- Foreign key `fk_sales_agreement_negotiated_by`: (`negotiated_by`) → `app_user` (`id`).
+- Index `fk_sales_agreement_accepted_step` (`id`, `accepted_sequence`).
+- Index `fk_sales_agreement_contract_document_id` (`contract_document_id`).
+- Index `fk_sales_agreement_negotiated_by` (`negotiated_by`).
+- Check `sales_agreement_chk1`: `status in ('negotiating','rejected') = (accepted_sequence is null)`.
+- Check `sales_agreement_chk2`: `status in ('negotiating','rejected') or contract_document_id is not null and negotiated_by is not null`.
+- Check `sales_agreement_chk3`: `status not in ('rejected','suspended','terminated') or status_reason is not null`.
+- Check `sales_agreement_chk4`: `status <> 'terminated' or end_date is not null`.
+
+### `v_sales_agreement`
+
+A view with every column of [`sales_agreement`](#sales_agreement) plus its terms, from the accepted proposal or the last one if none is accepted, and whether it is in force today (UTC).
+
+| Extra column | Type | Required |
+|---|---|---|
+| `terms_sequence` | `INT` | No |
+| `commission_pct` | `DECIMAL(5,2)` | No |
+| `payout_day` | `TINYINT` | No |
+| `start_date` | `DATE` | No |
+| `in_force` | `INT` | No |
 
 ### `sales_negotiation_step`
 
-> **Columns pending confirmation from the database team.** The table exists (empty on December 16, 2026) and the columns are not in the analysis.
+One row per proposal, numbered per agreement by `sequence`. Rows are only added: a trigger rejects any change.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `agreement_id` | `INT` | Yes |  | [`sales_agreement`](#sales_agreement)`.id` |
+| PK | `sequence` | `INT` | Yes |  |  |
+|  | `proposed_by` | `ENUM('amason', 'collaborator')` | Yes |  |  |
+|  | `commission_pct` | `DECIMAL(5,2)` | Yes |  |  |
+|  | `payout_day` | `TINYINT` | Yes |  |  |
+|  | `start_date` | `DATE` | Yes |  |  |
+|  | `comment` | `VARCHAR(500)` | No |  |  |
+| FK | `recorded_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+
+- Primary key over (`agreement_id`, `sequence`).
+- Foreign key `fk_sales_negotiation_step_agreement_id`: (`agreement_id`) → `sales_agreement` (`id`).
+- Foreign key `fk_sales_negotiation_step_recorded_by`: (`recorded_by`) → `app_user` (`id`), on delete: set null.
+- Index `fk_sales_negotiation_step_recorded_by` (`recorded_by`).
+- Check `sales_negotiation_step_chk1`: `sequence > 0`.
+- Check `sales_negotiation_step_chk2`: `commission_pct between 0 and 100`.
+- Check `sales_negotiation_step_chk3`: `payout_day between 1 and 31`.
 
 ### `seller_payout`
 
-> **Columns pending confirmation from the database team.** The table exists (empty on December 16, 2026) and the columns are not in the analysis. Known gap: an occasional seller is paid when the customer confirms receipt of the order, and no table stores that confirmation.
+A payment to a seller. It groups the [`order_line`](#order_line) rows that point to it, and [`v_seller_payout`](#v_seller_payout) adds up the amounts.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `collaborator_id` | `INT` | Yes |  | [`collaborator`](#collaborator)`.id` |
+|  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `paid_at` | `DATETIME` | No |  |  |
+| UQ | `transfer_reference` | `VARCHAR(40)` | No |  |  |
+| FK | `recorded_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+
+- Unique key `uq_seller_payout_transfer_reference` (`transfer_reference`).
+- Foreign key `fk_seller_payout_collaborator_id`: (`collaborator_id`) → `collaborator` (`id`).
+- Foreign key `fk_seller_payout_recorded_by`: (`recorded_by`) → `app_user` (`id`).
+- Index `fk_seller_payout_collaborator_id` (`collaborator_id`).
+- Index `fk_seller_payout_recorded_by` (`recorded_by`).
+- Check `seller_payout_chk1`: `paid_at is null = (transfer_reference is null) and paid_at is null = (recorded_by is null)`.
+- **Gap, not yet in the table:** an occasional seller is paid when the customer confirms receipt of the order, and no table stores that confirmation.
+
+### `v_seller_payout`
+
+A view with every column of [`seller_payout`](#seller_payout) plus the sales, the commission and the amount to pay, which is the first minus the second.
+
+| Extra column | Type | Required |
+|---|---|---|
+| `sales_cents` | `BIGINT` | Yes |
+| `commission_cents` | `BIGINT` | Yes |
+| `amount_cents` | `BIGINT` | Yes |
 
 ## Tables of the Android app
 
-> **Owned by the Android app, not by the API.** These nine tables hold the languages, texts, images and user manual of that app. The specification does not ask for them and the API does not use them. The database team and the app team decide their columns; this document only records that they exist. Columns pending confirmation.
+> **Owned by the Android app, not by the API.** These nine tables hold the languages, texts, images and user manual of that app. The specification does not ask for them and the API does not use them. The database team and the app team decide their columns.
 
-| Table | Rows on December 16, 2026 |
-|---|---|
-| `language` | 2 |
-| `screen` | 2 |
-| `text` | 0 |
-| `text_translation` | 0 |
-| `image` | 0 |
-| `image_file` | 0 |
-| `image_translation` | 0 |
-| `manual_section` | 0 |
-| `manual_block` | 0 |
+### `language`
 
-## Pending confirmation
+`default_key` with its unique key allows one default language.
 
-The database analysis of December 16, 2026 was done reading the real database, and it gives structure and counts, not column definitions. To finish this document the database team must export the definitions, with `SHOW CREATE TABLE` for each table or `mysqldump --no-data` for the schema. What is missing:
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `code` | `CHAR(2)` | Yes |  |  |
+| UQ | `name` | `VARCHAR(40)` | Yes |  |  |
+|  | `is_default` | `TINYINT(1)` | Yes | `0` |  |
+|  | `active` | `TINYINT(1)` | Yes | `1` |  |
+| UQ | `default_key` | `TINYINT` | No | `generated: if(is_default = 1,1,NULL)` |  |
 
-| Item | What is missing |
-|---|---|
-| 14 new tables | Every column, key, index and check (see the marks ‡ above) |
-| `message`, `message_recipient`, `delivery`, `product`, `pickup_point`, `order_line`, `customer_order`, `alert` | The current columns: the analysis says some are outdated, without saying which |
-| Views | 17 exist and 10 are documented here |
-| Triggers | 26 exist and 6 are documented here |
+- Unique key `uq_language_default` (`default_key`).
+- Unique key `uq_language_name` (`name`).
+- Check `language_chk1`: `is_default = 0 or active = 1`.
 
-Whoever receives the export updates this document in a PR that closes the pending items.
+### `screen`
+
+The screens that the texts and images belong to.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+|  | `app` | `ENUM('common', 'management', 'public', 'store', 'driver', 'manual')` | Yes |  |  |
+|  | `code` | `VARCHAR(60)` | Yes |  |  |
+|  | `description` | `VARCHAR(255)` | No |  |  |
+
+- Unique key `uq_screen_code` (`app`, `code`).
+
+### `text`
+
+A text of a screen. Its content in each language is in [`text_translation`](#text_translation).
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `screen_id` | `INT` | Yes |  | [`screen`](#screen)`.id` |
+|  | `text_key` | `VARCHAR(100)` | Yes |  |  |
+|  | `description` | `VARCHAR(255)` | No |  |  |
+
+- Unique key `uq_text_key` (`screen_id`, `text_key`).
+- Foreign key `fk_text_screen_id`: (`screen_id`) → `screen` (`id`).
+
+### `text_translation`
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `text_id` | `INT` | Yes |  | [`text`](#text)`.id` |
+| PK, FK | `language_code` | `CHAR(2)` | Yes |  | [`language`](#language)`.code` |
+|  | `content` | `TEXT` | Yes |  |  |
+| FK | `updated_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `updated_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+|  | `row_version` | `INT` | Yes | `0` |  |
+
+- Primary key over (`text_id`, `language_code`).
+- Foreign key `fk_text_translation_language_code`: (`language_code`) → `language` (`code`).
+- Foreign key `fk_text_translation_text_id`: (`text_id`) → `text` (`id`), on delete: cascade.
+- Foreign key `fk_text_translation_updated_by`: (`updated_by`) → `app_user` (`id`), on delete: set null.
+- Index `fk_text_translation_language_code` (`language_code`).
+- Index `fk_text_translation_updated_by` (`updated_by`).
+- Check `text_translation_chk1`: `content <> ''`.
+
+### `v_text`
+
+The content of every [`text`](#text) in every active language, or in the default one if it has no translation (`is_fallback`). It leaves out `screen_id` and `description`.
+
+| Extra column | Type | Required |
+|---|---|---|
+| `app` | `ENUM('common', 'management', 'public', 'store', 'driver', 'manual')` | Yes |
+| `screen` | `VARCHAR(60)` | Yes |
+| `language_code` | `CHAR(2)` | Yes |
+| `content` | `MEDIUMTEXT` | No |
+| `is_fallback` | `INT` | Yes |
+
+### `image`
+
+An image of a screen. Its file in each language is in [`image_translation`](#image_translation).
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `screen_id` | `INT` | Yes |  | [`screen`](#screen)`.id` |
+|  | `image_key` | `VARCHAR(100)` | Yes |  |  |
+|  | `description` | `VARCHAR(255)` | No |  |  |
+
+- Unique key `uq_image_key` (`screen_id`, `image_key`).
+- Foreign key `fk_image_screen_id`: (`screen_id`) → `screen` (`id`).
+
+### `image_translation`
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `image_id` | `INT` | Yes |  | [`image`](#image)`.id` |
+| PK, FK | `language_code` | `CHAR(2)` | Yes |  | [`language`](#language)`.code` |
+| FK | `file_id` | `INT` | Yes |  | [`image_file`](#image_file)`.id` |
+|  | `alt_text` | `VARCHAR(255)` | Yes |  |  |
+| FK | `updated_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `updated_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+|  | `row_version` | `INT` | Yes | `0` |  |
+
+- Primary key over (`image_id`, `language_code`).
+- Foreign key `fk_image_translation_file_id`: (`file_id`) → `image_file` (`id`).
+- Foreign key `fk_image_translation_image_id`: (`image_id`) → `image` (`id`), on delete: cascade.
+- Foreign key `fk_image_translation_language_code`: (`language_code`) → `language` (`code`).
+- Foreign key `fk_image_translation_updated_by`: (`updated_by`) → `app_user` (`id`), on delete: set null.
+- Index `fk_image_translation_file_id` (`file_id`).
+- Index `fk_image_translation_language_code` (`language_code`).
+- Index `fk_image_translation_updated_by` (`updated_by`).
+
+### `image_file`
+
+The files are stored in the database, up to 5 MB each.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+|  | `name` | `VARCHAR(255)` | Yes |  |  |
+|  | `mime_type` | `ENUM('image/png', 'image/jpeg', 'image/webp', 'image/svg+xml')` | Yes |  |  |
+|  | `content` | `MEDIUMBLOB` | Yes |  |  |
+|  | `size_bytes` | `INT` | No | `generated: octet_length(content)` |  |
+| FK | `uploaded_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+
+- Foreign key `fk_image_file_uploaded_by`: (`uploaded_by`) → `app_user` (`id`), on delete: set null.
+- Index `fk_image_file_uploaded_by` (`uploaded_by`).
+- Check `image_file_chk1`: `octet_length(content) between 1 and 5242880`.
+
+### `v_image`
+
+The file of every [`image`](#image) in every active language, or in the default one if it has no translation (`is_fallback`). It leaves out `screen_id` and `description`.
+
+| Extra column | Type | Required |
+|---|---|---|
+| `app` | `ENUM('common', 'management', 'public', 'store', 'driver', 'manual')` | Yes |
+| `screen` | `VARCHAR(60)` | Yes |
+| `language_code` | `CHAR(2)` | Yes |
+| `file_id` | `INT` | No |
+| `alt_text` | `VARCHAR(255)` | No |
+| `is_fallback` | `INT` | Yes |
+
+### `manual_section`
+
+The sections of the user manual, as a tree ordered by `position`.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `parent_id` | `INT` | No |  | [`manual_section`](#manual_section)`.id` |
+|  | `position` | `SMALLINT` | Yes |  |  |
+| FK | `title_text_id` | `INT` | Yes |  | [`text`](#text)`.id` |
+| FK | `screen_id` | `INT` | No |  | [`screen`](#screen)`.id` |
+| FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
+|  | `active` | `TINYINT(1)` | Yes | `1` |  |
+|  | `row_version` | `INT` | Yes | `0` |  |
+|  | `root_key` | `INT` | No | `generated: ifnull(parent_id,0)` |  |
+
+- Unique key `uq_manual_section_position` (`root_key`, `position`).
+- Foreign key `fk_manual_section_department_id`: (`department_id`) → `department` (`id`), on delete: set null.
+- Foreign key `fk_manual_section_parent_id`: (`parent_id`) → `manual_section` (`id`).
+- Foreign key `fk_manual_section_screen_id`: (`screen_id`) → `screen` (`id`).
+- Foreign key `fk_manual_section_title_text_id`: (`title_text_id`) → `text` (`id`).
+- Index `fk_manual_section_department_id` (`department_id`).
+- Index `fk_manual_section_parent_id` (`parent_id`).
+- Index `fk_manual_section_screen_id` (`screen_id`).
+- Index `fk_manual_section_title_text_id` (`title_text_id`).
+- Check `manual_section_chk1`: `position > 0`.
+
+### `manual_block`
+
+The content of a section in order: each block is a text or an image.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `section_id` | `INT` | Yes |  | [`manual_section`](#manual_section)`.id` |
+|  | `position` | `SMALLINT` | Yes |  |  |
+| FK | `text_id` | `INT` | No |  | [`text`](#text)`.id` |
+| FK | `image_id` | `INT` | No |  | [`image`](#image)`.id` |
+
+- Unique key `uq_manual_block_position` (`section_id`, `position`).
+- Foreign key `fk_manual_block_image_id`: (`image_id`) → `image` (`id`).
+- Foreign key `fk_manual_block_section_id`: (`section_id`) → `manual_section` (`id`), on delete: cascade.
+- Foreign key `fk_manual_block_text_id`: (`text_id`) → `text` (`id`).
+- Index `fk_manual_block_image_id` (`image_id`).
+- Index `fk_manual_block_text_id` (`text_id`).
+- Check `manual_block_chk1`: `text_id is null <> (image_id is null)`.
+- Check `manual_block_chk2`: `position > 0`.
 
 ## Triggers
 
-They reject the change with an error that the application must handle. Only 6 of the 26 triggers of the database are documented here (see [Pending confirmation](#pending-confirmation)).
+They reject the change with an error that the application must handle, except the last one, which changes a row.
 
 | Trigger | When | Rejects |
 |---|---|---|
-| `trg_shipment_sector_insert`, `trg_shipment_sector_update` | A shipment goes into a warehouse sector | The sector is full. Shipments that are out for delivery, at a pickup point, delivered or cancelled do not take space |
+| `trg_shipment_sector_insert`, `trg_shipment_sector_update` | A shipment goes into a warehouse sector | The sector is full |
 | `trg_delivery_note_customer_insert`, `trg_delivery_note_customer_update` | A delivery note is linked to an invoice | The invoice and the order belong to different customers |
-| `trg_invoice_customer_update` | The customer of an invoice changes | The invoice already has delivery notes |
 | `trg_customer_order_customer_update` | The customer of an order changes | The order already has a delivery note |
+| `trg_delivery_pin_insert` | A delivery is added | The shipment has a PIN and it was not verified |
+| `trg_invoice_issued_update` | An invoice changes | Its number, customer, issue date or amounts change, or it loses instalments that have a pending or collected payment |
+| `trg_invoice_issued_delete` | An invoice is deleted | Always: void it |
+| `trg_payment_invoice_insert`, `trg_payment_invoice_update` | A pending or collected payment of an invoice is added or changes | The invoice is voided, it does not have that instalment, or its payments would be more than its total |
+| `trg_payment_collected_delete` | A payment is deleted | It is collected or refunded |
+| `trg_folder_parent_insert`, `trg_folder_parent_update` | A folder is added, moved or changes department | Its department is not the one of its parent, it has subfolders and its department changes, or it would be inside itself |
+| `trg_pickup_point_collaborator_insert`, `trg_pickup_point_collaborator_update` | The pickup point of a collaborator is added or changes | It has a user of its own, or it is activated and the collaborator has no approved pickup point application |
+| `trg_product_collaborator_insert`, `trg_product_collaborator_update` | The product of a seller is added or changes | It has a supplier, or it is added, activated or changes seller and the seller has no agreement in force |
+| `trg_order_line_payout_insert` | An order line is added | It already has a payout, or the seller of the product has no agreement in force. It also fills in `agreement_id` |
+| `trg_order_line_payout_update` | An order line changes | Its agreement changes, the product of a marketplace sale changes, its payout is already paid, or the payout is of another seller |
+| `trg_order_line_payout_delete` | An order line is deleted | Its payout is already paid |
+| `trg_sales_agreement_terms_update` | An agreement changes | Its seller or its accepted proposal changes |
+| `trg_sales_negotiation_step_insert` | A proposal is added | The agreement is not being negotiated |
+| `trg_sales_negotiation_step_update` | A proposal changes | Always: add another one |
+| `trg_seller_payout_insert` | A payout is added | It is already marked as paid: its sales go first |
+| `trg_seller_payout_update` | A payout changes | It is already paid, its seller changes, or it is paid without sales |
+| `trg_shipment_status_history_sector_insert` | A shipment goes out for delivery or is at a pickup point, delivered or cancelled | Nothing: it takes the shipment out of its warehouse sector |

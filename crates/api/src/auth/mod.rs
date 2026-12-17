@@ -5,8 +5,10 @@ use axum::http::{HeaderMap, header, request::Parts};
 
 use crate::{AppState, error::AppError, jwt::Purpose, tables::sql};
 
+mod customer;
 mod permissions;
 
+pub use customer::CustomerAccess;
 pub use permissions::{EmployeeAccess, RequirePermission, RoutePermission};
 
 /// Identity plus the current email for HTTP services that display it.
@@ -36,7 +38,7 @@ impl FromRequestParts<AppState> for CurrentUser {
     }
 }
 
-fn access_user_id(headers: &HeaderMap, state: &AppState) -> Result<i32, AppError> {
+pub(crate) fn access_user_id(headers: &HeaderMap, state: &AppState) -> Result<i32, AppError> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())

@@ -1,5 +1,5 @@
 /**
- * Active pickup points for the public map (PUB-02), in the shape proposed for
+ * Active pickup points for the public map (PUB-02), in the shape of
  * `GET /api/v1/public/pickup-points`: the public fields of `pickup_point`,
  * never its tax ID, contact data or commission. Components depend on this
  * class only; `app.config.ts` decides which implementation runs.

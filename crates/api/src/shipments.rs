@@ -24,9 +24,11 @@ use crate::{
 };
 
 mod driver_route;
+pub(crate) mod prepaid;
 mod public_tracking;
 mod returns;
 mod status;
+mod warehouse;
 
 const MANAGE: &str = "shipments.manage";
 
@@ -70,7 +72,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(status::routes())
         .merge(public_tracking::routes())
         .merge(returns::routes())
+        .merge(prepaid::routes())
         .merge(driver_route::routes())
+        .merge(warehouse::routes())
         .route("/api/v1/shipments/{id}/label", get(label))
 }
 
@@ -219,11 +223,19 @@ impl From<RateRow> for Rate {
 
 impl Rate {
     fn accepts(&self, input: &NewShipment) -> bool {
-        let mut sides = [input.length_cm, input.width_cm, input.height_cm];
+        self.fits(
+            input.weight_grams,
+            [input.length_cm, input.width_cm, input.height_cm],
+        )
+    }
+
+    /// The parcel fits when it weighs no more than the limit and each of its
+    /// sorted sides fits the matching sorted limit, so it can be turned.
+    fn fits(&self, weight_grams: i32, mut sides: [i16; 3]) -> bool {
         let mut limits = [self.max_length_cm, self.max_width_cm, self.max_height_cm];
         sides.sort_unstable();
         limits.sort_unstable();
-        input.weight_grams <= self.max_weight_grams
+        weight_grams <= self.max_weight_grams
             && sides
                 .into_iter()
                 .zip(limits)
@@ -418,6 +430,25 @@ async fn insert(
     ))
 }
 
+/// Audit entry of an action with no logged-in user, such as a payment
+/// confirmed by the Redsys notification, so `user_id` stays empty.
+async fn audit_system(
+    tx: &mut sqlx::MySqlConnection,
+    action: &str,
+    id: i32,
+    after: Value,
+) -> Result<(), AppError> {
+    sqlx::query(&sql("INSERT INTO {prefix}audit_log (user_id, action, entity, entity_id, data_before, data_after, occurred_at)
+                 VALUES (NULL, ?, 'shipment', ?, NULL, ?, UTC_TIMESTAMP(3))"))
+        .bind(action)
+        .bind(i64::from(id))
+        .bind(after.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
+    Ok(())
+}
+
 async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
     let row: String = sqlx::query_scalar(&sql(&format!(
         "SELECT JSON_OBJECT({SUMMARY_FIELDS},{DETAIL_FIELDS}) FROM {{prefix}}v_shipment s
@@ -489,14 +520,14 @@ fn decode(row: &str) -> Result<Value, AppError> {
     Ok(value)
 }
 
-fn wire_time(value: &str) -> Result<String, AppError> {
+pub(crate) fn wire_time(value: &str) -> Result<String, AppError> {
     let instant: DateTime<Utc> = NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f")
         .map_err(|_| AppError::Internal("Invalid shipment timestamp".into()))?
         .and_utc();
     Ok(domain::time::to_madrid_string(&instant))
 }
 
-async fn current_user(tx: &mut Tx<'_>, id: i32) -> Result<CurrentUser, AppError> {
+pub(super) async fn current_user(tx: &mut Tx<'_>, id: i32) -> Result<CurrentUser, AppError> {
     let email = sqlx::query_scalar(&sql(
         "SELECT email FROM {prefix}app_user WHERE id=? AND active=1",
     ))

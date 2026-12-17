@@ -30,6 +30,86 @@ export abstract class DocumentsService {
    * with `DocumentNotFoundError` when it is already gone.
    */
   abstract delete(documentId: number): Promise<void>;
+
+  /**
+   * `POST /folders`, which needs `folders.manage`. A top-level folder
+   * (`parentId` null) is only for the administrator. `editorRoleId` gets the
+   * edit grant on the new folder; below a folder it must be a role of the
+   * user that can edit the parent.
+   */
+  abstract createFolder(
+    parentId: number | null,
+    name: string,
+    editorRoleId: number,
+  ): Promise<Folder>;
+
+  /**
+   * `DELETE /folders/{id}`, which needs `folders.manage` and edit access.
+   * Rejects with `FolderNotEmptyError` while it has subfolders or documents.
+   */
+  abstract deleteFolder(folderId: number): Promise<void>;
+
+  /** `PATCH /documents/{id}/move`: edit access to both folders. */
+  abstract moveDocument(documentId: number, folderId: number): Promise<void>;
+
+  /**
+   * `PATCH /folders/{id}/move`: edit access to both folders, within one
+   * department and never into itself or a subfolder.
+   */
+  abstract moveFolder(folderId: number, targetId: number): Promise<void>;
+
+  /**
+   * `GET /roles`: every role for the administrator, the roles of their
+   * department for a head of department. Other employees get a 403.
+   */
+  abstract roles(): Promise<Role[]>;
+
+  /**
+   * `PUT /folders/{id}/permissions/{role_id}`: the administrator, or a head
+   * of department for a folder of their department.
+   */
+  abstract setPermission(folderId: number, roleId: number, access: FolderAccess): Promise<void>;
+}
+
+export type FolderAccess = 'view' | 'edit';
+
+export interface Role {
+  readonly id: number;
+  readonly name: string;
+  /** Null for a role of no department. */
+  readonly department_id: number | null;
+}
+
+export class FolderNotEmptyError extends Error {
+  constructor() {
+    super('Only an empty folder can be deleted. Move or delete what is inside first.');
+    this.name = 'FolderNotEmptyError';
+  }
+}
+
+/**
+ * The folders a folder can move into: those the user can edit, except the
+ * folder itself, its subfolders and its current parent.
+ */
+export function moveTargets(folders: readonly Folder[], folder: Folder): Folder[] {
+  const inside = new Set([folder.id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const candidate of folders) {
+      if (
+        candidate.parent_id !== null &&
+        inside.has(candidate.parent_id) &&
+        !inside.has(candidate.id)
+      ) {
+        inside.add(candidate.id);
+        grew = true;
+      }
+    }
+  }
+  return folders
+    .filter((target) => target.can_edit && !inside.has(target.id) && target.id !== folder.parent_id)
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export interface Folder {

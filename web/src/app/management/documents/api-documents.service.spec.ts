@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ApiDocumentsService } from './api-documents.service';
-import { DocumentNotFoundError, NoPermissionError } from './documents.service';
+import { DocumentNotFoundError, FolderNotEmptyError, NoPermissionError } from './documents.service';
 
 describe('ApiDocumentsService', () => {
   let documents: ApiDocumentsService;
@@ -109,5 +109,69 @@ describe('ApiDocumentsService', () => {
       .flush({ code: 'INTERNAL', message: 'Storage is down' }, { status: 500, statusText: '' });
 
     await expect(deleted).rejects.toThrow('Storage is down');
+  });
+
+  it('creates a folder with the role that can edit it', async () => {
+    const created = documents.createFolder(2, 'Contracts', 7);
+
+    const request = http.expectOne({ method: 'POST', url: '/api/v1/folders' });
+    expect(request.request.body).toEqual({ parent_id: 2, name: 'Contracts', editor_role_id: 7 });
+    request.flush({ id: 9, parent_id: 2, name: 'Contracts', can_edit: true });
+
+    expect((await created).id).toBe(9);
+  });
+
+  it('turns a non-empty folder into its own error', async () => {
+    const deleted = documents.deleteFolder(2);
+
+    http
+      .expectOne({ method: 'DELETE', url: '/api/v1/folders/2' })
+      .flush(
+        { code: 'FOLDER_NOT_EMPTY', message: 'Only an empty folder can be deleted' },
+        { status: 409, statusText: '' },
+      );
+
+    await expect(deleted).rejects.toBeInstanceOf(FolderNotEmptyError);
+  });
+
+  it.each([
+    ['moveDocument', '/api/v1/documents/5/move'],
+    ['moveFolder', '/api/v1/folders/5/move'],
+  ] as const)('%s sends the destination folder', async (method, url) => {
+    const moved = documents[method](5, 3);
+
+    const request = http.expectOne({ method: 'PATCH', url });
+    expect(request.request.body).toEqual({ folder_id: 3 });
+    request.flush(null, { status: 204, statusText: '' });
+
+    await moved;
+  });
+
+  it('turns a 403 on a move into a permission error', async () => {
+    const moved = documents.moveFolder(5, 3);
+
+    http
+      .expectOne('/api/v1/folders/5/move')
+      .flush({ code: 'PERMISSION_DENIED', message: 'Forbidden' }, { status: 403, statusText: '' });
+
+    await expect(moved).rejects.toBeInstanceOf(NoPermissionError);
+  });
+
+  it('lists the roles', async () => {
+    const roles = documents.roles();
+
+    http.expectOne('/api/v1/roles').flush([{ id: 7, name: 'Sales', department_id: 2 }]);
+
+    expect(await roles).toEqual([{ id: 7, name: 'Sales', department_id: 2 }]);
+  });
+
+  it('grants a role access to a folder', async () => {
+    const saved = documents.setPermission(2, 7, 'view');
+
+    const request = http.expectOne({ method: 'PUT', url: '/api/v1/folders/2/permissions/7' });
+    expect(request.request.body).toEqual({ access_level: 'view' });
+    request.flush(null, { status: 204, statusText: '' });
+
+    await saved;
   });
 });

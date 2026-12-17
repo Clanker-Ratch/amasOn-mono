@@ -247,7 +247,10 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     );
 
     let points = "/api/v1/pickup-points";
-    let point = json!({"name":"Centro","type":"own","address":"Calle Uno","postal_code":"29001","city":"Málaga","latitude":36.72,"longitude":-4.42,"commission_pct":10});
+    assert_eq!(public_points(&api).await, json!([]));
+    let point = json!({"name":"Centro","type":"own","address":"Calle Uno","postal_code":"29001","city":"Málaga",
+        "latitude":36.72,"longitude":-4.42,"commission_pct":10,"phone":"123456789",
+        "tax_id":"B12345678","email":"private@example.test"});
     assert_eq!(
         call(&api, &state, 4, "POST", points, Some(point.clone()))
             .await
@@ -273,6 +276,13 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     }
     let (_, listed) = call(&api, &state, 4, "GET", points, None).await;
     assert_eq!(listed[0]["opening_hours"], hours);
+    assert_eq!(
+        public_points(&api).await,
+        json!([{
+            "id": created["id"], "name": "Centro", "address": "Calle Uno", "postal_code": "29001",
+            "city": "Málaga", "latitude": 36.72, "longitude": -4.42, "opening_hours": hours
+        }])
+    );
     let stored: (i64, String, String) = sqlx::query_as(
         "SELECT COUNT(*),CAST(MIN(opens_at) AS CHAR),CAST(MAX(closes_at) AS CHAR) FROM dev_pickup_point_hours",
     )
@@ -301,6 +311,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
         call(&api, &state, 1, "DELETE", &path, None).await.0,
         StatusCode::NO_CONTENT
     );
+    assert_eq!(public_points(&api).await, json!([]));
     assert_eq!(
         call(
             &api,
@@ -331,6 +342,9 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     )
     .await;
     assert!(cleared["opening_hours"].is_null(), "{cleared}");
+    let visible = public_points(&api).await;
+    assert_eq!(visible[1]["id"], created["id"]);
+    assert!(visible[1]["opening_hours"].is_null());
 
     let audited: Vec<(String, String)> =
         sqlx::query_as("SELECT entity,action FROM dev_audit_log ORDER BY id")
@@ -493,6 +507,21 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
             ("item", "delete")
         ]
     );
+}
+
+async fn public_points(api: &Router) -> Value {
+    let response = api
+        .clone()
+        .oneshot(
+            Request::get("/api/v1/public/pickup-points")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 65536).await.unwrap();
+    serde_json::from_slice(&body).unwrap()
 }
 
 async fn call(

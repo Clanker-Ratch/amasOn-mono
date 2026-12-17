@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { errorMessage } from '../../api/api-error';
 import { BrandLogo } from '../../brand/brand-logo';
 import { AuthService, InvalidCredentialsError } from '../auth.service';
+import { homeUrl } from '../home-url';
 
 @Component({
   selector: 'app-login',
@@ -34,8 +35,8 @@ export class Login {
     this.error.set(null);
     try {
       const { email, password } = this.form.getRawValue();
-      await this.auth.login(email, password);
-      await this.router.navigateByUrl(safeReturnUrl(this.returnUrl()));
+      const user = await this.auth.login(email, password);
+      await this.router.navigateByUrl(safeReturnUrl(this.returnUrl()) ?? homeUrl(user));
     } catch (error) {
       this.error.set(
         error instanceof InvalidCredentialsError
@@ -50,8 +51,8 @@ export class Login {
 
 /**
  * Only management pages or the driver app: the query parameter must not send
- * users elsewhere.
+ * users elsewhere. Anything else is ignored and the user's home area opens.
  */
-function safeReturnUrl(url: string | undefined): string {
-  return url && /^\/(app|driver)(\/|$|\?)/.test(url) ? url : '/app';
+function safeReturnUrl(url: string | undefined): string | undefined {
+  return url && /^\/(app|driver)(\/|$|\?)/.test(url) ? url : undefined;
 }

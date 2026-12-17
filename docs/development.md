@@ -45,6 +45,8 @@ with `-- --ignored`:
 | `master_data` | `MASTER_TEST_DATABASE_URL` | `amason_master_test` |
 | `shipments` | `SHIPMENTS_TEST_DATABASE_URL` | `amason_shipments_test` |
 | `documents` | `DOCUMENTS_TEST_DATABASE_URL` | `amason_documents_test` |
+| `payments` | `PAYMENTS_TEST_DATABASE_URL` | `amason_payments_test` |
+| `prepaid` | `PREPAID_TEST_DATABASE_URL` | `amason_prepaid_test` |
 
 For example, in PowerShell:
 
@@ -53,6 +55,24 @@ docker run -d --rm --name amason-test-db -p 127.0.0.1:3306:3306 -e MARIADB_DATAB
 $env:AUTH_TEST_DATABASE_URL = "mysql://amason:amason@127.0.0.1:3306/amason_auth_test"
 cargo test -p api --test credentials -- --ignored
 ```
+
+## Redsys sandbox
+
+Set `REDSYS_MERCHANT_CODE`, `REDSYS_TERMINAL`, `REDSYS_SIGNING_KEY` and
+`REDSYS_PUBLIC_ORIGIN` to enable the payment API. The origin is the HTTPS
+address Redsys can reach, without a path. A loopback origin is accepted for
+local tests that send the notification directly. Use the
+[Redsys test terminal and cards](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/tarjetas-y-entornos-de-prueba/)
+with a disposable database. Use private terminal credentials if a test
+environment contains shared data.
+
+An authorised employee requests `POST /api/v1/invoices/{id}/payment-link`
+for a pending database invoice. Open the returned `url` and continue to the
+sandbox checkout. Verify that the corresponding payment is collected only
+after Redsys posts a matching signed notification to
+`POST /api/v1/payments/redsys/notification`. The invoice status is calculated
+by the database view; the manual invoice screen and PDF generation are
+independent of this test.
 
 ## Run the API
 

@@ -23,6 +23,8 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS:?set by the deploy workflow}
       # Every hostname that gets a certificate (default: just SITE_ADDRESS).
       SITE_ADDRESSES: ${SITE_ADDRESSES:-${SITE_ADDRESS}}
+      # Base name of the area hostnames (gestion.<base>, logistica.<base>...).
+      AREA_BASE: ${SITE_ADDRESS}
       # Public IP served over HTTPS without a domain. Left unset where the
       # environment does not use it: Caddy then only answers on localhost.
       IP_ADDRESS: ${IP_ADDRESS:-localhost}
@@ -98,6 +100,34 @@ services:
       SIMULATOR_WS_URL: ws://api:3000/ws/positions
       SIMULATOR_TOKEN: ${SIMULATOR_TOKEN:-}
     depends_on: [api]
+    logging: *logging
+
+  # ADR 0009, step 2. Both have no published port and sit behind no Caddy
+  # route. They only start with the "services" profile, because until the
+  # event bus exists they validate their settings and wait: the API still
+  # sends mail and stores documents in process.
+  mail-service:
+    image: ${IMAGE_PREFIX:?}/mail-service:${IMAGE_TAG:?}
+    profiles: [services]
+    restart: unless-stopped
+    env_file:
+      - api.env
+      - ${IMAGE_TAG:?}.env
+    depends_on: [nats]
+    logging: *logging
+
+  files-service:
+    image: ${IMAGE_PREFIX:?}/files-service:${IMAGE_TAG:?}
+    profiles: [services]
+    restart: unless-stopped
+    env_file:
+      - api.env
+      - ${IMAGE_TAG:?}.env
+    environment:
+      DOCUMENT_STORAGE_DIR: /var/lib/amason/documents
+    volumes:
+      - documents:/var/lib/amason/documents
+    depends_on: [nats]
     logging: *logging
 
 volumes:

@@ -4,13 +4,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use domain::tracking::TrackingEvent;
+use files_service::Storage;
 use sqlx::MySqlPool;
 use tokio::sync::broadcast;
 
-use crate::documents::storage::Storage;
 use crate::events::EventBus;
 use crate::jwt::Jwt;
 use crate::mail::{InMemoryMessages, MailService, MailTransport};
+use crate::payments::RedsysConfig;
+use crate::tracking::DeviationWatch;
 
 /// Events kept for a panel that falls behind. At one position per van every
 /// 5 seconds this is several ticks of a large fleet; older ones are dropped.
@@ -22,13 +24,16 @@ pub struct AppState {
     pub database: MySqlPool,
     /// Fan-out from the positions socket to every connected panel.
     pub tracking: broadcast::Sender<TrackingEvent>,
+    /// Route deviation alarm of every vehicle (TRK-02).
+    pub deviations: DeviationWatch,
     pub jwt: Jwt,
     /// Messages are kept in memory; those to collaborators also go by SMTP.
     pub mail: Arc<MailService<InMemoryMessages>>,
     /// Domain events between modules (ADR 0005).
     pub events: EventBus,
     /// Private storage for uploaded documents.
-    pub(crate) document_storage: Storage,
+    pub document_storage: Storage,
+    pub(crate) redsys: Option<Arc<RedsysConfig>>,
 }
 
 impl AppState {
@@ -41,9 +46,11 @@ impl AppState {
             )),
             database,
             tracking,
+            deviations: DeviationWatch::default(),
             jwt,
             events: EventBus::new(),
             document_storage: Storage::local_default(),
+            redsys: None,
         }
     }
 
@@ -64,5 +71,10 @@ impl AppState {
     pub fn with_configured_document_storage(mut self) -> Result<Self, &'static str> {
         self.document_storage = Storage::from_env()?;
         Ok(self)
+    }
+
+    pub fn with_redsys(mut self, config: Option<RedsysConfig>) -> Self {
+        self.redsys = config.map(Arc::new);
+        self
     }
 }

@@ -78,6 +78,15 @@ impl IntoResponse for AppError {
     }
 }
 
+impl From<files_service::StorageError> for AppError {
+    fn from(error: files_service::StorageError) -> Self {
+        match error {
+            files_service::StorageError::NotFound => Self::NotFound("Document file"),
+            files_service::StorageError::Failed(message) => Self::Internal(message.into()),
+        }
+    }
+}
+
 impl From<JsonRejection> for AppError {
     fn from(rejection: JsonRejection) -> Self {
         Self::InvalidRequest(rejection.body_text())

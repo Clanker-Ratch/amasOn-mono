@@ -82,6 +82,48 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      prepaid-mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_prepaid_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports:
+          - 3311:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      warehouse-mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_warehouse_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports:
+          - 3310:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      routing-mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_routing_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports:
+          - 3311:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
       master-data-mariadb:
         image: mariadb:11.8
         env:
@@ -145,10 +187,34 @@ jobs:
           SHIPMENTS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3307/amason_shipments_test
         run: cargo +stable test -p api --locked --test shipments -- --ignored
 
+      - name: Run prepaid shipment integration tests against MariaDB
+        env:
+          PREPAID_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3311/amason_prepaid_test
+        run: cargo +stable test -p api --locked --test prepaid -- --ignored
+
+      - name: Run warehouse assignment integration tests against MariaDB
+        env:
+          WAREHOUSE_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3310/amason_warehouse_test
+        run: cargo +stable test -p api --locked --test warehouse -- --ignored
+
+      - name: Run route proposal integration tests against MariaDB
+        env:
+          ROUTING_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3311/amason_routing_test
+        run: cargo +stable test -p api --locked --test routing -- --ignored
+
       - name: Run master data integration tests against MariaDB
         env:
           MASTER_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3309/amason_master_test
         run: cargo +stable test -p api --locked --test master_data -- --ignored
+
+      - name: Run Redsys payment integration tests against MariaDB
+        env:
+          PAYMENTS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3308/amason_payments_test
+          FIXTURE_DB_CONTAINER: ${{ job.services.document-mariadb.id }}
+        run: |
+          docker exec "$FIXTURE_DB_CONTAINER" mariadb -uroot -pfixture_only \
+            -e "CREATE DATABASE amason_payments_test; GRANT ALL ON amason_payments_test.* TO 'amason'@'%'"
+          cargo +stable test -p api --locked --test payments -- --ignored
 
       - name: Run document integration tests on disk and FTPS
         env:

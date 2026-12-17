@@ -10,7 +10,9 @@ pub mod jwt;
 mod login;
 pub mod mail;
 mod master_data;
+pub mod payments;
 mod pdf;
+mod routing;
 mod shipments;
 pub mod state;
 pub mod tables;
@@ -30,8 +32,15 @@ pub fn app(state: AppState) -> Router {
         .merge(mail::routes())
         .merge(master_data::routes())
         .merge(shipments::routes())
+        .merge(routing::routes())
         .merge(users::routes())
         .merge(audit::routes())
         .merge(documents::routes())
-        .with_state(state)
+        .merge(payments::routes())
+        .with_state(state.clone())
+        // Outermost, so it sees the final status of every request.
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            audit::process::capture_failures,
+        ))
 }
