@@ -7,11 +7,15 @@
 -- dev_audit_log.action. The existing values keep their order, so no row
 -- changes and the current code keeps working.
 --
+-- The database team runs it after 0001_add_folder_management_permission.sql.
+-- Neither script needs the other.
+--
 -- It can run more than once: the second time it changes nothing. Do not run
 -- it again after a later script that adds more values: it would remove them.
 --
--- Rollback: rows that already use the new values block it, because the log is
--- never rewritten. Make a backup and check that this returns 0:
+-- Rollback: only the database team runs it. Rows that already use the new
+-- values block it, because the log is never rewritten. Make a backup and check
+-- that this returns 0:
 --
 --   SELECT COUNT(*) FROM dev_audit_log
 --   WHERE action IN ('started', 'abandoned', 'failed');

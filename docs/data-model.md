@@ -207,7 +207,7 @@ A permission with a department only works for the employees of that department. 
 
 Rows are only inserted. The account of the API must not have `UPDATE` or `DELETE` here (see [Database account](deployment.md#database-account)).
 
-`started`, `abandoned` and `failed` are for processes, not for changes to a record. In these entries `entity` is the block and `data_after` holds the process and its detail (JSON). [`0001_add_audit_log_process_actions.sql`](database/0001_add_audit_log_process_actions.sql) adds the three values.
+`started`, `abandoned` and `failed` are for processes, not for changes to a record. In these entries `entity` is the block and `data_after` holds the process and its detail (JSON). [`0002_add_audit_log_process_actions.sql`](database/0002_add_audit_log_process_actions.sql) adds the three values.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
