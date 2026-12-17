@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::{AppState, auth::EmployeeAccess, error::AppError, shipments::prepaid, tables::sql};
 
 mod redsys;
+mod store;
 pub use redsys::RedsysConfig;
 use redsys::{ORDER_URL, SignedForm};
 
@@ -20,6 +21,10 @@ const REFERENCE_ATTEMPTS: u8 = 3;
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/invoices/{id}/payment-link", post(invoice_link))
+        .route(
+            "/api/v1/store/orders/{id}/payment-link",
+            post(store::payment_link),
+        )
         .route(
             "/api/v1/payments/redsys/checkout/{reference}",
             get(checkout),
@@ -31,6 +36,11 @@ pub(crate) fn routes() -> Router<AppState> {
 #[derive(Serialize)]
 struct PaymentLink {
     url: String,
+}
+
+enum PaymentTarget {
+    Invoice(i32),
+    Order(i32),
 }
 
 async fn invoice_link(
@@ -114,18 +124,41 @@ async fn prepare_invoice(
     let installment = (1..=installments)
         .find(|installment| payments.iter().all(|payment| payment.0 != *installment))
         .ok_or_else(|| invoice_conflict("The invoice has no free payment instalment"))?;
-    let insert = sql("INSERT INTO {prefix}payment
-         (invoice_id, amount_cents, method, installment_number, redsys_reference, recorded_by)
-         VALUES (?, ?, 'redsys', ?, ?, ?)");
+    create_payment(
+        transaction,
+        PaymentTarget::Invoice(id),
+        remaining,
+        installment,
+        Some(employee_id),
+    )
+    .await
+}
+
+async fn create_payment(
+    transaction: &mut MySqlConnection,
+    target: PaymentTarget,
+    amount: i32,
+    installment: i8,
+    recorded_by: Option<i32>,
+) -> Result<String, AppError> {
+    let (column, target_id) = match target {
+        PaymentTarget::Invoice(id) => ("invoice_id", id),
+        PaymentTarget::Order(id) => ("order_id", id),
+    };
+    let insert = sql(&format!(
+        "INSERT INTO {{prefix}}payment
+         ({column}, amount_cents, method, installment_number, redsys_reference, recorded_by)
+         VALUES (?, ?, 'redsys', ?, ?, ?)"
+    ));
     for _ in 0..REFERENCE_ATTEMPTS {
         // The test terminal accepts 12 characters with four initial digits.
         let reference = (100_000_000_000 + Uuid::new_v4().as_u128() % 900_000_000_000).to_string();
         let result = sqlx::query(&insert)
-            .bind(id)
-            .bind(remaining)
+            .bind(target_id)
+            .bind(amount)
             .bind(installment)
             .bind(&reference)
-            .bind(employee_id)
+            .bind(recorded_by)
             .execute(&mut *transaction)
             .await;
         match result {
@@ -160,14 +193,19 @@ async fn checkout(
     if !config.valid_proof(&reference, &query.proof) {
         return Err(AppError::NotFound("Payment link"));
     }
-    let amount = sqlx::query_scalar(&sql("SELECT amount_cents FROM {prefix}payment
-         WHERE redsys_reference = ? AND method = 'redsys' AND status = 'pending'"))
+    let (payment_id, amount, is_order): (i32, i32, bool) = sqlx::query_as(&sql(
+        "SELECT id, amount_cents, invoice_id IS NULL AND shipment_id IS NULL FROM {prefix}payment
+         WHERE redsys_reference = ? AND method = 'redsys' AND status = 'pending'",
+    ))
     .bind(&reference)
     .fetch_optional(&state.database)
     .await
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Payment link"))?;
 
+    if is_order {
+        store::check_checkout(&state, payment_id).await?;
+    }
     let form = config.order(&reference, amount)?;
     let page = format!(
         r#"<!doctype html><html lang="es"><meta charset="utf-8"><title>Pago con Redsys</title>
@@ -199,13 +237,35 @@ async fn notification(
 ) -> Result<StatusCode, AppError> {
     let Form(form) = form.map_err(|_| redsys::invalid_notification())?;
     let notify = configured(&state)?.notification(&form)?;
-    let mut transaction = state.database.begin().await.map_err(database_error)?;
-    let mut paid_shipment = None;
-    let (amount, status, shipment): (i32, String, Option<i32>) = sqlx::query_as(&sql(
-        "SELECT amount_cents, status, shipment_id FROM {prefix}payment
-         WHERE redsys_reference = ? AND method = 'redsys' FOR UPDATE",
+    // Older schemas still handle invoice and shipment notifications. The
+    // new order columns are only read for an order payment.
+    let (payment_id, is_order): (i32, bool) = sqlx::query_as(&sql(
+        "SELECT id, invoice_id IS NULL AND shipment_id IS NULL FROM {prefix}payment
+         WHERE redsys_reference = ? AND method = 'redsys'",
     ))
     .bind(&notify.reference)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Redsys payment"))?;
+    let order_id = if is_order {
+        Some(store::order_id(&state, payment_id).await?)
+    } else {
+        None
+    };
+    let mut transaction = state.database.begin().await.map_err(database_error)?;
+    let order = if let Some(id) = order_id {
+        Some(store::lock_order(&mut transaction, id).await?)
+    } else {
+        None
+    };
+    let mut paid_shipment = None;
+    let mut paid_order = None;
+    let (amount, status, shipment): (i32, String, Option<i32>) = sqlx::query_as(&sql(
+        "SELECT amount_cents, status, shipment_id FROM {prefix}payment
+         WHERE id = ? FOR UPDATE",
+    ))
+    .bind(payment_id)
     .fetch_optional(&mut *transaction)
     .await
     .map_err(database_error)?
@@ -216,7 +276,7 @@ async fn notification(
     if status == "pending" {
         sqlx::query(&sql(
             "UPDATE {prefix}payment SET status = ?,
-             paid_at = CASE WHEN ? THEN UTC_TIMESTAMP() ELSE NULL END WHERE redsys_reference = ?",
+             paid_at = CASE WHEN ? THEN UTC_TIMESTAMP() ELSE NULL END WHERE id = ?",
         ))
         .bind(if notify.collected {
             "collected"
@@ -224,7 +284,7 @@ async fn notification(
             "failed"
         })
         .bind(notify.collected)
-        .bind(&notify.reference)
+        .bind(payment_id)
         .execute(&mut *transaction)
         .await
         .map_err(database_error)?;
@@ -234,10 +294,16 @@ async fn notification(
                 .await?
                 .then_some(shipment_id);
         }
+        if let Some(order) = order.filter(|_| notify.collected) {
+            paid_order = store::confirm_order(&mut transaction, order, payment_id, amount).await?;
+        }
     }
     transaction.commit().await.map_err(database_error)?;
     if let Some(shipment_id) = paid_shipment {
         prepaid::publish_paid(&state, shipment_id);
+    }
+    if let Some(event) = paid_order {
+        state.events.publish(None, event);
     }
     Ok(StatusCode::OK)
 }
