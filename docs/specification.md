@@ -13,7 +13,7 @@ This version aligns the specification with the feature schema the PO approved on
 - **Lighter logistics:** fleet maintenance and MOT, the daily vehicle assignment by driving licence, the "I'm stranded" button and the automatic rescue leave the scope. Vehicles are a simple list of available or not.
 - **Simpler driver flow:** load check, start of the route, delivery by scanning the QR code and the urgent cancellation alert, which the PO confirmed on December 17. Scanning the QR code is the whole proof of delivery: the signature, the ID check and the PIN for high-value shipments leave the scope (PO, December 17).
 - **Log:** the log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers, and only the administrator reads it (the "super administrator" of the schema is the administrator, not a new role: PO, December 17).
-- **Accounts:** the store and the shipments section work without logging in, and a guest can buy and send a parcel without an account. Customers and collaborators have an account for their own area, and one login sends each account to its view.
+- **Accounts:** browsing the store and tracking a shipment need no login, but buying in the store and sending a parcel need an account (PO, December 17). Customers and collaborators have an account for their own area, and one login sends each account to its view.
 
 ## Changes from the December 11 version
 
@@ -112,18 +112,18 @@ The public web. amaSón has no items of its own: collaborators sell everything (
 
 | Section | What it does |
 |---|---|
-| Store (no login) | Home and featured products, catalogue (search and categories), product page, cart, payment with Redsys |
-| Shipments (no login) | Tracking with the tracking code, send a parcel (parcel details, quote, prepayment and pickup point), receipt with the code to take to the point |
+| Store | Home and featured products, catalogue (search and categories), product page and cart without login; payment with Redsys needs an account |
+| Shipments | Tracking with the tracking code (no login), send a parcel with an account (parcel details, quote, prepayment and pickup point), receipt with the code to take to the point |
 | My account | My orders, my shipments, my details and addresses |
 | Become a collaborator | Apply to be a seller, a driver or a pickup point, and see the status of my applications |
 | Seller panel | My products (publish and edit), my sales, my payouts, my agreement |
 
-A guest can buy in the store and send a parcel without an account, leaving an email and their details at payment (PO, December 17, 2026). My account is optional.
+Without an account a visitor can only browse the store and track a shipment with its code. Paying for an order and sending a parcel need an account (PO, December 17, 2026, replacing the guest checkout decided earlier that day).
 
 ### Common base
 
 - **One PWA:** the whole web installs on phones and desktops, one app for everyone.
-- **Single login:** it sends each account to its view by role. The store and the shipments section do not need it.
+- **Single login:** it sends each account to its view by role. Browsing the store and tracking a shipment do not need it; buying and sending a parcel do.
 - **Internal and external mail:** inbox, sent, compose and reply.
 - **Documents:** folders per department, upload and download files.
 - **Notifications:** a bell with the alerts of the user's role.
@@ -141,7 +141,7 @@ A guest can buy in the store and send a parcel without an account, leaving an em
 
 ### Send a parcel
 
-1. **Parcel details** (Marketplace): weight, size, origin and destination.
+1. **Parcel details** (Marketplace, logged-in customer): weight, size, origin and destination.
 2. **Quote** (Marketplace): the price is calculated by weight and volume with the rates.
 3. **Prepayment** (Marketplace): the customer pays with Redsys and picks a pickup point, and gets a receipt with the code.
 4. **At the point** (pickup point view): the point checks weight and volume and puts the label on.
@@ -361,7 +361,7 @@ Permissions are always checked in the backend, never only in the interface. Ever
 
 ### Sessions and tokens
 
-There is one login for every account, and it opens the view of the account's type (see [Functional scope](#functional-scope)). Employees and administrators use Administration and Logistics, drivers and pickup points their views, customers My account and sellers their panel. The store and the shipments section (tracking and sending a parcel) need no login. Today only users of type `employee` and `admin` can log in: customer and collaborator accounts are still to build.
+There is one login for every account, and it opens the view of the account's type (see [Functional scope](#functional-scope)). Employees and administrators use Administration and Logistics, drivers and pickup points their views, customers My account and sellers their panel. Browsing the store and tracking a shipment need no login; buying in the store and sending a parcel need a customer account. Today only users of type `employee` and `admin` can log in: customer and collaborator accounts are still to build.
 
 **Login.** `POST /api/v1/auth/login` receives `{"email", "password", "client"}`. The email is trimmed and checked to look like an address; the password must not be empty and is at most 1024 bytes. The answer is `{"access_token", "expires_in", "refresh_token"}` with `Cache-Control: no-store`. A wrong email, a wrong password, an inactive user and a locked account all get the same 401, and the API checks a password hash even when the email does not exist, so the answer does not tell which emails exist.
 
