@@ -284,7 +284,8 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET/POST/PATCH /users, /roles, /permissions                                                                               | Manual management of users and permissions                                 | admin or head of department |
 | GET /audit-log?user=&entity=&from=&before= · GET /audit-log/export?format=csv\|pdf                                   | Log; the same filters exported as one CSV or PDF file (up to 5,000 entries) | administrator |
 | GET/POST /messages · GET /messages/{id}                                                                                   | Inbox and sending of internal and external mail                            | employee                    |
-| GET/POST /folders · POST /documents (multipart) · GET /documents/{id}/download · DELETE /documents/{id}                | Document management                                                        | per folder permission       |
+| GET/POST /folders · DELETE /folders/{id} · PATCH /folders/{id}/move · PUT /folders/{id}/permissions/{role_id}              | Folder management                                                          | folder edit grants and management rules |
+| POST /documents (multipart) · GET /documents/{id}/download · PATCH /documents/{id}/move · DELETE /documents/{id}          | Document management                                                        | per folder permission       |
 | CRUD /customers, /vehicles, /pickup-points                                                                       | Master data; a vehicle is only available or not                            | per department              |
 | POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API draws its PDF and saves it in Documents | `billing.issue` (administration) |
 | CRUD /orders · POST /invoices/{id}/payment-link                                                                          | Orders and payment link of an invoice                                      | sales, administration       |
@@ -391,6 +392,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `billing.issue` | Create delivery notes and invoices by hand (administration) | `POST /delivery-notes`, `POST /invoices` |
 | `customers.manage` | Create, edit and deactivate customers | `/customers` |
 | `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
+| `folders.manage` | Create and delete folders, subject to folder access | `POST /folders`, `DELETE /folders/{id}` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments | `/shipments` |
 | `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
@@ -400,7 +402,9 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 
 A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service.
 
-Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the log is for the administrator (today the API still lets heads of department read theirs), and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
+Documents use folder grants (`folder_permission`). Creating or deleting a folder also requires `folders.manage`. Employees can create subfolders under folders they can edit. A folder can be deleted only when it has no subfolders or document records, including deactivated documents. The move routes take `{"folder_id":123}` and require edit access at both ends. Folder moves stay within the same department and cannot create cycles. Administrators can set folder grants, and department heads can set grants for folders in their own department. Folder and document changes are audited.
+
+Internal mail is open to every employee. The log is for the administrator (today the API still lets heads of department read theirs), and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
 
 ## Integrations
 

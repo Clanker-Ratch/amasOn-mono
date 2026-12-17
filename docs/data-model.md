@@ -1099,6 +1099,11 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 
 ### `folder_permission`
 
+Folder creation and deletion also require the `folders.manage` code in the
+permission catalogue. The catalogue entry is installed by the database team's
+script `docs/database/0001_add_folder_management_permission.sql`. It grants
+the permission to no role by default.
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK, FK | `folder_id` | `INT` | Yes |  | [`folder`](#folder)`.id` |
