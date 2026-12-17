@@ -15,7 +15,7 @@ import { CatalogueProduct, priceWithVat } from './catalogue.service';
       <span class="hint">{{ item.seller }}</span>
       <span class="price">{{ formatPrice(priceWithVat(item)) }}</span>
       @if (!item.in_stock) {
-        <span class="hint">Out of stock</span>
+        <span class="hint" i18n>Out of stock</span>
       }
     </a>
   `,

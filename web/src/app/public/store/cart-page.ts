@@ -6,13 +6,14 @@ import { formatPrice } from '../../management/shipments/shipments.service';
 import { CartLine, CartService, MAX_QUANTITY } from './cart.service';
 import { priceWithVat } from './catalogue.service';
 import { PlacedOrder, StoreOrdersService } from './store-orders.service';
+import { LanguageSelector } from '../../language/language-selector';
 
 /** The API's refusals, in the customer's words. */
 const MESSAGES: Record<string, string> = {
-  PRODUCT_UNAVAILABLE: 'A product in your cart is no longer for sale. Remove it and try again.',
-  OUT_OF_STOCK: 'There is not enough stock of a product in your cart. Lower its quantity.',
-  ADDRESS_REQUIRED: 'Add your address, postal code and city in My account before you order.',
-  NO_APPLICABLE_RATE: 'The order is too heavy to send in one parcel. Split it into smaller orders.',
+  PRODUCT_UNAVAILABLE: $localize`A product in your cart is no longer for sale. Remove it and try again.`,
+  OUT_OF_STOCK: $localize`There is not enough stock of a product in your cart. Lower its quantity.`,
+  ADDRESS_REQUIRED: $localize`Add your address, postal code and city in My account before you order.`,
+  NO_APPLICABLE_RATE: $localize`The order is too heavy to send in one parcel. Split it into smaller orders.`,
 };
 
 /**
@@ -22,7 +23,7 @@ const MESSAGES: Record<string, string> = {
  */
 @Component({
   selector: 'app-cart-page',
-  imports: [RouterLink],
+  imports: [RouterLink, LanguageSelector],
   templateUrl: './cart-page.html',
   styleUrl: './store.css',
   styles: `
@@ -59,6 +60,7 @@ export class CartPage {
   protected readonly isCustomer = computed(() => this.auth.user()?.type === 'customer');
   protected readonly formatPrice = formatPrice;
   protected readonly priceWithVat = priceWithVat;
+  protected readonly quantityOf = (name: string) => $localize`Quantity of ${name}:name:`;
   protected readonly maxQuantity = MAX_QUANTITY;
 
   protected change(line: CartLine, value: string): void {
@@ -80,7 +82,9 @@ export class CartPage {
       this.placed.set(placed);
     } catch (error) {
       const known = error instanceof ApiError ? MESSAGES[error.code] : undefined;
-      this.error.set(known ?? errorMessage(error, 'Could not place the order. Try again.'));
+      this.error.set(
+        known ?? errorMessage(error, $localize`Could not place the order. Try again.`),
+      );
     } finally {
       this.busy.set(false);
     }

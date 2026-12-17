@@ -1,3 +1,4 @@
+import { LanguageSelector } from '../../language/language-selector';
 import { Component, effect, inject, input, numberAttribute, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -10,7 +11,7 @@ import { ProductCard } from './product-card';
  */
 @Component({
   selector: 'app-store-catalogue',
-  imports: [FormsModule, RouterLink, ProductCard],
+  imports: [FormsModule, RouterLink, ProductCard, LanguageSelector],
   templateUrl: './store-catalogue.html',
   styleUrl: './store.css',
   host: { class: 'brand-store' },
@@ -29,6 +30,7 @@ export class StoreCatalogue {
   protected readonly categories = signal<Category[]>([]);
   protected readonly error = signal<string | null>(null);
   protected text = '';
+  protected readonly catalogueTitle = $localize`Catalogue`;
 
   /** Answers to older searches are ignored, so a slow one never hides the latest. */
   private request = 0;
@@ -66,7 +68,8 @@ export class StoreCatalogue {
       const products = await this.catalogue.search({ text: text || undefined, categoryId });
       if (request === this.request) this.products.set(products);
     } catch {
-      if (request === this.request) this.error.set('Could not load the products. Try again later.');
+      if (request === this.request)
+        this.error.set($localize`Could not load the products. Try again later.`);
     }
   }
 }
