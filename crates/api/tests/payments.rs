@@ -1,6 +1,6 @@
 use api::{
     AppState, app,
-    jwt::{Jwt, Purpose},
+    jwt::{AccountKind, Jwt, Purpose},
     payments::RedsysConfig,
 };
 use axum::{
@@ -18,7 +18,7 @@ use des::TdesEde3;
 use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
-use sqlx::mysql::MySqlPoolOptions;
+use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tower::ServiceExt;
 use url::Url;
 
@@ -53,7 +53,8 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
              redsys_reference VARCHAR(40), paid_at DATETIME, recorded_by INT,
              active_key TINYINT GENERATED ALWAYS AS (if(status in ('pending','collected'),1,NULL)),
              UNIQUE KEY dev_uq_payment_redsys_reference (redsys_reference),
-             UNIQUE (invoice_id, installment_number, active_key)
+             UNIQUE (invoice_id, installment_number, active_key),
+             CONSTRAINT dev_payment_chk1 CHECK (invoice_id IS NULL <> (shipment_id IS NULL))
          );"
     ).execute(&pool).await.unwrap();
 
@@ -61,6 +62,12 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
     let sales = jwt.issue(1, Purpose::Access).unwrap();
     let logistics = jwt.issue(2, Purpose::Access).unwrap();
     let accounting = jwt.issue(3, Purpose::Access).unwrap();
+    let customer = jwt
+        .issue_for(4, Purpose::Access, AccountKind::Customer)
+        .unwrap();
+    let other = jwt
+        .issue_for(5, Purpose::Access, AccountKind::Customer)
+        .unwrap();
     let config = RedsysConfig::new(
         "999123456",
         "1",
@@ -250,6 +257,136 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
             .expect("the retry should save the payment");
     assert_ne!(reference, "111111111111");
     assert!(link.contains(&reference));
+    check_store_order_payment(&router, &pool, &customer, &other).await;
+}
+
+async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: &str, other: &str) {
+    sqlx::raw_sql(
+        "INSERT INTO dev_app_user VALUES (4,1,'customer',NULL),(5,1,'customer',NULL);
+         CREATE TABLE dev_customer (id INT PRIMARY KEY, user_id INT, active TINYINT);
+         INSERT INTO dev_customer VALUES (10,4,1),(20,5,1);
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY, customer_id INT, channel VARCHAR(10),
+            status VARCHAR(16), total_cents BIGINT, row_version INT DEFAULT 0);
+         INSERT INTO dev_customer_order (id,customer_id,channel,status,total_cents)
+            VALUES (1,10,'web','registered',120),(2,10,'web','registered',120);
+         CREATE VIEW dev_v_customer_order AS SELECT id,total_cents,channel,status FROM dev_customer_order;
+         CREATE TABLE dev_event (id INT PRIMARY KEY AUTO_INCREMENT, type VARCHAR(64), data JSON,
+             actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3));",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0009_link_payments_to_store_orders.sql"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+
+    let route = "/api/v1/store/orders/1/payment-link";
+    assert_eq!(
+        call(router, "POST", route, None, "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(router, "POST", route, Some(other), "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let (a, b) = tokio::join!(
+        call(router, "POST", route, Some(customer), ""),
+        call(router, "POST", route, Some(customer), ""),
+    );
+    let link = payment_link(a).await;
+    assert_eq!(link, payment_link(b).await);
+    let url = Url::parse(&link).unwrap();
+    let reference = url.path().rsplit('/').next().unwrap();
+    let checkout = format!("{}?{}", url.path(), url.query().unwrap());
+    assert_eq!(
+        call(router, "GET", &checkout, None, "").await.status(),
+        StatusCode::OK
+    );
+    let wrong = signed_response(reference, 100, "0000", false);
+    assert_eq!(
+        call(router, "POST", CALLBACK, None, &wrong).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let approved = signed_response(reference, 120, "0000", false);
+    let (a, b) = tokio::join!(
+        call(router, "POST", CALLBACK, None, &approved),
+        call(router, "POST", CALLBACK, None, &approved),
+    );
+    assert_eq!((a.status(), b.status()), (StatusCode::OK, StatusCode::OK));
+    let (payment_id, order_status, payment_status): (i32, String, String) = sqlx::query_as(
+        "SELECT p.id,o.status,p.status FROM dev_payment p
+         JOIN dev_customer_order o ON o.id=p.order_id WHERE p.order_id=1",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (order_status.as_str(), payment_status.as_str()),
+        ("in_logistics", "collected")
+    );
+    let events: Vec<String> = sqlx::query_scalar(
+        "SELECT CAST(data AS CHAR) FROM dev_event
+         WHERE type='payment.confirmed' AND source='public-api' AND published_at IS NULL",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        serde_json::from_str::<Value>(&events[0]).unwrap(),
+        json!({
+            "order_id":1,"payment_id":payment_id,"amount_cents":120
+        })
+    );
+
+    let link = payment_link(
+        call(
+            router,
+            "POST",
+            "/api/v1/store/orders/2/payment-link",
+            Some(customer),
+            "",
+        )
+        .await,
+    )
+    .await;
+    let url = Url::parse(&link).unwrap();
+    let reference = url.path().rsplit('/').next().unwrap();
+    sqlx::query("UPDATE dev_customer_order SET status='cancelled' WHERE id=2")
+        .execute(pool)
+        .await
+        .unwrap();
+    let checkout = format!("{}?{}", url.path(), url.query().unwrap());
+    assert_eq!(
+        call(router, "GET", &checkout, None, "").await.status(),
+        StatusCode::CONFLICT
+    );
+    let approved = signed_response(reference, 120, "0000", false);
+    assert_eq!(
+        call(router, "POST", CALLBACK, None, &approved)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let (order_status, payment_status): (String, String) = sqlx::query_as(
+        "SELECT o.status,p.status FROM dev_payment p
+         JOIN dev_customer_order o ON o.id=p.order_id WHERE p.order_id=2",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (order_status.as_str(), payment_status.as_str()),
+        ("cancelled", "collected")
+    );
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_event")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
 }
 
 fn signed_response(reference: &str, amount: i32, response: &str, tampered: bool) -> String {

@@ -16,17 +16,27 @@
   </head>
   <body>
     <header class="top">
-      <img src="/brand/store-logo.svg" alt="amaSón store" width="144" height="40" />
+      <img
+        src="/brand/store-logo.svg"
+        alt="amaSón store"
+        width="144"
+        height="40"
+        data-text-alt="logo"
+      />
+      <nav class="languages" aria-label="Language" data-text-aria-label="languages">
+        <a href="/es/track/" lang="es" hreflang="es" data-language="es">Español</a>
+        <a href="/en/track/" lang="en" hreflang="en" data-language="en">English</a>
+      </nav>
     </header>
 
     <main data-track-app>
-      <h1>Track your parcel</h1>
-      <p class="hint">
+      <h1 data-text="heading">Track your parcel</h1>
+      <p class="hint" data-text="hint">
         Enter the tracking code from your receipt or confirmation email. No account needed.
       </p>
 
       <form class="search" data-track-form novalidate>
-        <label for="tracking-code">Tracking code</label>
+        <label for="tracking-code" data-text="label">Tracking code</label>
         <div class="search-row">
           <input
             id="tracking-code"
@@ -39,7 +49,7 @@
             maxlength="20"
             required
           />
-          <button type="submit">Track</button>
+          <button type="submit" data-text="button">Track</button>
         </div>
       </form>
 

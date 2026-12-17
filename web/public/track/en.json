@@ -1,0 +1,30 @@
+{
+  "title": "Track your parcel · amaSón",
+  "description": "Check where your amaSón parcel is with its tracking code. No account needed.",
+  "logo": "amaSón store",
+  "languages": "Language",
+  "heading": "Track your parcel",
+  "hint": "Enter the tracking code from your receipt or confirmation email. No account needed.",
+  "label": "Tracking code",
+  "button": "Track",
+  "invalid": "Enter a valid tracking code: letters, digits and dashes, such as AMS-000123.",
+  "notFound": "We could not find a parcel with the code {code}. Check the code on your receipt and try again.",
+  "error": "Tracking is not available right now. Please try again in a few minutes.",
+  "searching": "Searching…",
+  "parcel": "Parcel {code}",
+  "estimatedDelivery": "Estimated delivery",
+  "approximateLocation": "Approximate location",
+  "history": "Shipment history, newest first",
+  "updated": "Updated {date}",
+  "statuses": {
+    "registered": "Registered",
+    "paid": "Paid",
+    "in_warehouse": "In the warehouse",
+    "assigned": "Assigned to a van",
+    "out_for_delivery": "Out for delivery",
+    "delivered": "Delivered",
+    "at_pickup_point": "At a pickup point",
+    "cancelled": "Cancelled",
+    "incident": "Incident"
+  }
+}

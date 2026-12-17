@@ -70,7 +70,7 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`shipment`](#shipment) | 32 | `app_user`, `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `vehicle`, `warehouse_sector` |
 | [`v_shipment`](#v_shipment) (view) | 36 | `shipment` |
 | [`shipment_status_history`](#shipment_status_history) | 9 | `app_user`, `shipment` |
-| [`payment`](#payment) | 12 | `app_user`, `invoice`, `shipment` |
+| [`payment`](#payment) | 13 | `app_user`, `customer_order`, `invoice`, `shipment` |
 | [`commission`](#commission) | 6 | `pickup_point`, `shipment` |
 | [`vehicle_type`](#vehicle_type) | 2 | — |
 | [`vehicle_model`](#vehicle_model) | 3 | — |
@@ -240,7 +240,7 @@ Rows are only inserted. The account of the API must not have `UPDATE` or `DELETE
 
 ### `event`
 
-The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)) and the outbox of NATS ([ADR 0009](adr/0009-event-driven-service-split.md)). `source` is the service that publishes the event, and `published_at` is empty until it does. The events from before these columns have the source `api` and count as published. The API does not write this table yet: it keeps the events in memory.
+The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)) and the outbox of NATS ([ADR 0009](adr/0009-event-driven-service-split.md)). `source` is the service that publishes the event, and `published_at` is empty until it does. The events from before these columns have the source `api` and count as published. Store payments write `payment.confirmed` to the outbox when the order enters logistics. Other API events still use the in-process bus.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -782,13 +782,14 @@ One row per status change, numbered per shipment by `sequence`. The current stat
 
 ### `payment`
 
-`active_key` with its unique keys allows only one pending or collected payment per instalment.
+`active_key` with its unique keys allows one pending or collected payment per invoice or shipment instalment, and one per store order. Script `0009_link_payments_to_store_orders.sql` adds the store order target.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
 | FK | `invoice_id` | `INT` | No |  | [`invoice`](#invoice)`.id` |
 | FK | `shipment_id` | `INT` | No |  | [`shipment`](#shipment)`.id` |
+| FK | `order_id` | `INT` | No |  | [`customer_order`](#customer_order)`.id` |
 |  | `amount_cents` | `INT` | Yes |  |  |
 |  | `method` | `ENUM('cash', 'card', 'redsys', 'bank_transfer')` | Yes |  |  |
 |  | `installment_number` | `TINYINT` | Yes | `1` |  |
@@ -800,13 +801,15 @@ One row per status change, numbered per shipment by `sequence`. The current stat
 |  | `active_key` | `TINYINT` | No | `generated: if(status in ('pending','collected'),1,NULL)` |  |
 
 - Unique key `uq_payment_invoice_installment` (`invoice_id`, `installment_number`, `active_key`).
+- Unique key `uq_payment_order_active` (`order_id`, `active_key`).
 - Unique key `uq_payment_redsys_reference` (`redsys_reference`).
 - Unique key `uq_payment_shipment_installment` (`shipment_id`, `installment_number`, `active_key`).
 - Foreign key `fk_payment_invoice_id`: (`invoice_id`) → `invoice` (`id`).
+- Foreign key `fk_payment_order_id`: (`order_id`) → `customer_order` (`id`).
 - Foreign key `fk_payment_recorded_by`: (`recorded_by`) → `app_user` (`id`), on delete: set null.
 - Foreign key `fk_payment_shipment_id`: (`shipment_id`) → `shipment` (`id`).
 - Index `fk_payment_recorded_by` (`recorded_by`).
-- Check `payment_chk1`: `invoice_id is null <> (shipment_id is null)`.
+- Check `payment_chk1`: exactly one of `invoice_id`, `shipment_id` or `order_id` is set.
 - Check `payment_chk2`: `amount_cents >= 0`.
 - Check `payment_chk3`: `installment_number between 1 and 3`.
 - Check `payment_chk4`: `status in ('collected','refunded') = (paid_at is not null)`.
