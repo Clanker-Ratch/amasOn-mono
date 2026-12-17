@@ -98,7 +98,6 @@ dependencies = [
  "futures-util",
  "hmac",
  "http-body-util",
- "jsonwebtoken",
  "mail-service",
  "pdf-writer",
  "qrcode",
@@ -712,6 +711,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "jsonwebtoken",
  "serde",
  "serde_json",
 ]

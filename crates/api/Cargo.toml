@@ -10,12 +10,11 @@ base64 = "0.22"
 cbc = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 des = "0.8"
-domain = { path = "../domain" }
+domain = { path = "../domain", features = ["jwt"] }
 dotenvy = "0.15"
 files-service = { path = "../files-service" }
 futures-util = { version = "0.3", default-features = false }
 hmac = "0.12"
-jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto"] }
 mail-service = { path = "../mail-service" }
 pdf-writer = "0.16"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
