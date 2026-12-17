@@ -1,0 +1,576 @@
+//! Route proposal and confirmation (RUT-02). The system proposes one route per
+//! vehicle with the parcels assigned to it, and the logistics manager confirms
+//! or reorders it. Nothing goes out for delivery before that: the driver can
+//! only start a `confirmed` route (see `shipments::driver_route`).
+
+use std::collections::HashMap;
+
+use axum::{
+    Json, Router,
+    extract::{
+        Path, Query, State,
+        rejection::{JsonRejection, PathRejection, QueryRejection},
+    },
+    routing::{get, patch, post},
+};
+use chrono::{NaiveDate, Utc};
+use domain::{
+    events::DomainEvent,
+    geo::Point,
+    routing::{Stop as RoutedStop, nearest_neighbour},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::MySqlConnection;
+
+use crate::{
+    AppState, audit,
+    auth::{RequirePermission, RoutePermission},
+    error::AppError,
+    tables::sql,
+};
+
+/// The routes of the day are managed by logistics, like shipments. A separate
+/// code for the manager needs a role of the database team first.
+struct ManageRoutes;
+
+impl RoutePermission for ManageRoutes {
+    const CODE: &'static str = "shipments.manage";
+}
+
+const PROPOSED: &str = "proposed";
+const CONFIRMED: &str = "confirmed";
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/routes", get(list))
+        .route("/api/v1/routes/propose", post(propose))
+        .route("/api/v1/routes/{id}", patch(edit))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DayQuery {
+    /// `YYYY-MM-DD`; today (Europe/Madrid) when missing.
+    date: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RouteEdit {
+    /// Every stop of the route, in the new order.
+    stops: Option<Vec<i32>>,
+    /// The only value is `confirmed`.
+    status: Option<String>,
+}
+
+#[derive(Serialize)]
+struct RouteView {
+    id: i32,
+    status: String,
+    date: String,
+    vehicle: VehicleView,
+    driver: DriverView,
+    stops: Vec<StopView>,
+}
+
+#[derive(Serialize)]
+struct VehicleView {
+    id: i32,
+    plate_number: String,
+}
+
+#[derive(Serialize)]
+struct DriverView {
+    id: i32,
+    name: String,
+    email: String,
+}
+
+#[derive(Serialize)]
+struct StopView {
+    id: i32,
+    order: i16,
+    #[serde(rename = "type")]
+    kind: String,
+    status: String,
+    shipment_id: Option<i32>,
+    tracking_code: Option<String>,
+    name: Option<String>,
+    address: Option<String>,
+    city: Option<String>,
+}
+
+type RouteRow = (i32, String, String, i32, String, i32, String, String);
+type StopRow = (
+    i32,
+    i32,
+    i16,
+    String,
+    String,
+    Option<i32>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+type ParcelRow = (i32, Option<i32>, Option<f64>, Option<f64>);
+
+fn database_error(_: sqlx::Error) -> AppError {
+    AppError::Internal("Route database operation failed".into())
+}
+
+/// The day of the query, today in Madrid when it is missing.
+fn day(query: Result<Query<DayQuery>, QueryRejection>) -> Result<NaiveDate, AppError> {
+    let Query(query) = query?;
+    match query.date {
+        None => Ok(domain::time::madrid_date(&Utc::now())),
+        Some(text) => NaiveDate::parse_from_str(&text, "%Y-%m-%d")
+            .map_err(|_| AppError::InvalidRequest("The date must be YYYY-MM-DD".into())),
+    }
+}
+
+async fn list(
+    State(state): State<AppState>,
+    _access: RequirePermission<ManageRoutes>,
+    query: Result<Query<DayQuery>, QueryRejection>,
+) -> Result<Json<Vec<RouteView>>, AppError> {
+    let date = day(query)?;
+    let mut connection = state.database.acquire().await.map_err(database_error)?;
+    load(&mut connection, date).await.map(Json)
+}
+
+/// Builds the proposed route of every vehicle that has an assignment and
+/// parcels for the day. Asking again recalculates the proposed routes, which
+/// picks up the parcels assigned since; confirmed routes are left as they are.
+async fn propose(
+    State(state): State<AppState>,
+    access: RequirePermission<ManageRoutes>,
+    query: Result<Query<DayQuery>, QueryRejection>,
+) -> Result<Json<Vec<RouteView>>, AppError> {
+    let date = day(query)?;
+    if date < domain::time::madrid_date(&Utc::now()) {
+        return Err(AppError::InvalidRequest(
+            "Routes cannot be proposed for a past day".into(),
+        ));
+    }
+    let actor = access.employee.user_id;
+    let mut tx = state.database.begin().await.map_err(database_error)?;
+    let depot = depot(&mut tx).await?;
+
+    let assignments: Vec<(i32, i32)> = sqlx::query_as(&sql(
+        "SELECT a.id,a.vehicle_id FROM {prefix}vehicle_assignment a
+         JOIN {prefix}vehicle v ON v.id=a.vehicle_id
+         WHERE a.assignment_date=? AND a.status<>'cancelled' AND a.source<>'rescue' AND v.status='active'
+         ORDER BY a.vehicle_id FOR UPDATE",
+    ))
+    .bind(date.to_string())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(database_error)?;
+
+    for (assignment_id, vehicle_id) in assignments {
+        let open: Option<(i32, String)> = sqlx::query_as(&sql(
+            "SELECT id,CAST(status AS CHAR) FROM {prefix}route WHERE assignment_id=? AND status<>'closed' FOR UPDATE",
+        ))
+        .bind(assignment_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        // A route the manager confirmed, or that is on the road, is not recalculated.
+        if open.as_ref().is_some_and(|(_, status)| status != PROPOSED) {
+            continue;
+        }
+        let route_id = open.map(|(id, _)| id);
+        if let Some(id) = route_id {
+            sqlx::query(&sql("DELETE FROM {prefix}route_stop WHERE route_id=?"))
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(database_error)?;
+        }
+
+        let parcels = parcels_of(&mut tx, vehicle_id).await?;
+        if parcels.is_empty() {
+            // Nothing left to deliver: an old proposal has no reason to stay.
+            if let Some(id) = route_id {
+                sqlx::query(&sql("DELETE FROM {prefix}route WHERE id=?"))
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(database_error)?;
+            }
+            continue;
+        }
+        let route_id = match route_id {
+            Some(id) => id,
+            None => {
+                let id = sqlx::query(&sql(
+                    "INSERT INTO {prefix}route (assignment_id,status) VALUES (?,'proposed')",
+                ))
+                .bind(assignment_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(database_error)?
+                .last_insert_id() as i32;
+                audit::record(
+                    &mut tx,
+                    actor,
+                    "create",
+                    "route",
+                    id,
+                    None,
+                    Some(json!({"status": PROPOSED, "stops": parcels.len()})),
+                )
+                .await?;
+                id
+            }
+        };
+
+        let located: Vec<RoutedStop> = parcels
+            .iter()
+            .map(|(id, _, lat, lon)| RoutedStop {
+                id: *id,
+                location: lat.zip(*lon).map(|(lat, lon)| Point { lat, lon }),
+            })
+            .collect();
+        let pickup_points: HashMap<i32, Option<i32>> = parcels
+            .iter()
+            .map(|(id, point, _, _)| (*id, *point))
+            .collect();
+        for (index, shipment_id) in nearest_neighbour(depot, &located).into_iter().enumerate() {
+            let pickup_point = pickup_points.get(&shipment_id).copied().flatten();
+            sqlx::query(&sql(
+                "INSERT INTO {prefix}route_stop (route_id,stop_order,type,shipment_id,pickup_point_id,status)
+                 VALUES (?,?,?,?,?,'pending')",
+            ))
+            .bind(route_id)
+            .bind(index as i16 + 1)
+            .bind(if pickup_point.is_some() { "pickup_point" } else { "delivery" })
+            .bind(shipment_id)
+            .bind(pickup_point)
+            .execute(&mut *tx)
+            .await
+            .map_err(database_error)?;
+        }
+    }
+    let routes = load(&mut tx, date).await?;
+    tx.commit().await.map_err(database_error)?;
+    Ok(Json(routes))
+}
+
+/// Reorders the stops of a proposed route and/or confirms it.
+async fn edit(
+    State(state): State<AppState>,
+    access: RequirePermission<ManageRoutes>,
+    path: Result<Path<i32>, PathRejection>,
+    body: Result<Json<RouteEdit>, JsonRejection>,
+) -> Result<Json<RouteView>, AppError> {
+    let Path(id) = path?;
+    let Json(edit) = body.map_err(|_| AppError::InvalidRequest("Invalid route edit".into()))?;
+    let confirm = match edit.status.as_deref() {
+        None => false,
+        Some(CONFIRMED) => true,
+        Some(_) => {
+            return Err(AppError::InvalidRequest(
+                "The only status a route can be set to is confirmed".into(),
+            ));
+        }
+    };
+    if edit.stops.is_none() && !confirm {
+        return Err(AppError::InvalidRequest(
+            "Send the new order of the stops or the status".into(),
+        ));
+    }
+
+    let actor = access.employee.user_id;
+    let mut tx = state.database.begin().await.map_err(database_error)?;
+    let status: String = sqlx::query_scalar(&sql(
+        "SELECT CAST(status AS CHAR) FROM {prefix}route WHERE id=? FOR UPDATE",
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Route"))?;
+    if status != PROPOSED {
+        return Err(AppError::Conflict {
+            code: "ROUTE_NOT_PROPOSED",
+            message: "Only a proposed route can be changed",
+        });
+    }
+
+    if let Some(order) = &edit.stops {
+        reorder(&mut tx, id, order).await?;
+        audit::record(
+            &mut tx,
+            actor,
+            "update",
+            "route_stops",
+            id,
+            None,
+            Some(json!({"order": order})),
+        )
+        .await?;
+    }
+    let mut confirmed = None;
+    if confirm {
+        let stops: i64 = sqlx::query_scalar(&sql(
+            "SELECT COUNT(*) FROM {prefix}route_stop WHERE route_id=? AND status='pending'",
+        ))
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        if stops == 0 {
+            return Err(AppError::Conflict {
+                code: "ROUTE_WITHOUT_STOPS",
+                message: "A route without stops cannot be confirmed",
+            });
+        }
+        sqlx::query(&sql(
+            "UPDATE {prefix}route SET status='confirmed',confirmed_by=?,confirmed_at=UTC_TIMESTAMP() WHERE id=?",
+        ))
+        .bind(actor)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        audit::record(
+            &mut tx,
+            actor,
+            "update",
+            "route",
+            id,
+            Some(json!({"status": PROPOSED})),
+            Some(json!({"status": CONFIRMED})),
+        )
+        .await?;
+        confirmed = Some(who_drives(&mut tx, id).await?);
+    }
+
+    let view = load_one(&mut tx, id).await?;
+    let actor_email: String =
+        sqlx::query_scalar(&sql("SELECT email FROM {prefix}app_user WHERE id=?"))
+            .bind(actor)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(database_error)?;
+    tx.commit().await.map_err(database_error)?;
+    if let Some((vehicle, driver)) = confirmed {
+        state.events.publish(
+            Some(&actor_email),
+            DomainEvent::RouteConfirmed {
+                route_id: id as u64,
+                vehicle,
+                driver,
+            },
+        );
+    }
+    Ok(Json(view))
+}
+
+/// Gives the stops the order the manager sent. It must name every stop of the
+/// route once, so a screen that is out of date cannot silently drop a parcel.
+async fn reorder(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    route_id: i32,
+    order: &[i32],
+) -> Result<(), AppError> {
+    let current: Vec<(i32, String)> = sqlx::query_as(&sql(
+        "SELECT id,CAST(status AS CHAR) FROM {prefix}route_stop WHERE route_id=? ORDER BY stop_order,id",
+    ))
+    .bind(route_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    // Stops that left the route (cancelled shipments) are not shown, so they are not sent.
+    let shown: Vec<i32> = current
+        .iter()
+        .filter(|(_, status)| status == "pending")
+        .map(|(id, _)| *id)
+        .collect();
+    let mut sent = order.to_vec();
+    sent.sort_unstable();
+    let mut expected = shown.clone();
+    expected.sort_unstable();
+    if sent != expected {
+        return Err(AppError::Conflict {
+            code: "STOPS_CHANGED",
+            message: "The stops sent are not the stops of the route",
+        });
+    }
+    let hidden = current
+        .iter()
+        .filter(|(_, status)| status != "pending")
+        .map(|(id, _)| *id);
+    // Negative first: the (route, order) pair is unique, so two stops cannot swap in one step.
+    sqlx::query(&sql(
+        "UPDATE {prefix}route_stop SET stop_order=-stop_order WHERE route_id=?",
+    ))
+    .bind(route_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    for (index, stop_id) in order.iter().copied().chain(hidden).enumerate() {
+        sqlx::query(&sql(
+            "UPDATE {prefix}route_stop SET stop_order=? WHERE id=? AND route_id=?",
+        ))
+        .bind(index as i16 + 1)
+        .bind(stop_id)
+        .bind(route_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(database_error)?;
+    }
+    Ok(())
+}
+
+/// Where the routes start: the first active warehouse with coordinates.
+async fn depot(connection: &mut MySqlConnection) -> Result<Option<Point>, AppError> {
+    let row: Option<(f64, f64)> = sqlx::query_as(&sql(
+        "SELECT CAST(latitude AS DOUBLE),CAST(longitude AS DOUBLE) FROM {prefix}warehouse
+         WHERE active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY id LIMIT 1",
+    ))
+    .fetch_optional(connection)
+    .await
+    .map_err(database_error)?;
+    Ok(row.map(|(lat, lon)| Point { lat, lon }))
+}
+
+/// The parcels assigned to a vehicle that are not on another route yet, with
+/// the pickup point they go to and where they go.
+async fn parcels_of(
+    connection: &mut MySqlConnection,
+    vehicle_id: i32,
+) -> Result<Vec<ParcelRow>, AppError> {
+    sqlx::query_as(&sql(
+        "SELECT s.id,s.pickup_point_id,
+           CAST(COALESCE(p.latitude,s.destination_latitude) AS DOUBLE),
+           CAST(COALESCE(p.longitude,s.destination_longitude) AS DOUBLE)
+         FROM {prefix}v_shipment s LEFT JOIN {prefix}pickup_point p ON p.id=s.pickup_point_id
+         WHERE s.status='assigned' AND s.suggested_vehicle_id=? AND NOT EXISTS (
+           SELECT 1 FROM {prefix}route_stop t WHERE t.shipment_id=s.id AND t.status='pending' AND t.type<>'pickup')
+         ORDER BY s.id",
+    ))
+    .bind(vehicle_id)
+    .fetch_all(connection)
+    .await
+    .map_err(database_error)
+}
+
+async fn who_drives(
+    connection: &mut MySqlConnection,
+    route_id: i32,
+) -> Result<(String, String), AppError> {
+    sqlx::query_as(&sql("SELECT v.plate_number,u.email FROM {prefix}route r
+         JOIN {prefix}vehicle_assignment a ON a.id=r.assignment_id
+         JOIN {prefix}vehicle v ON v.id=a.vehicle_id
+         JOIN {prefix}driver d ON d.id=a.driver_id
+         JOIN {prefix}app_user u ON u.id=d.user_id WHERE r.id=?"))
+    .bind(route_id)
+    .fetch_one(connection)
+    .await
+    .map_err(database_error)
+}
+
+const ROUTE_SELECT: &str = "SELECT r.id,CAST(r.status AS CHAR),CAST(a.assignment_date AS CHAR),
+      v.id,v.plate_number,d.id,TRIM(CONCAT_WS(' ',u.name,u.last_name)),u.email
+    FROM {prefix}route r
+    JOIN {prefix}vehicle_assignment a ON a.id=r.assignment_id
+    JOIN {prefix}vehicle v ON v.id=a.vehicle_id
+    JOIN {prefix}driver d ON d.id=a.driver_id
+    JOIN {prefix}app_user u ON u.id=d.user_id";
+
+async fn load(
+    connection: &mut MySqlConnection,
+    date: NaiveDate,
+) -> Result<Vec<RouteView>, AppError> {
+    let rows: Vec<RouteRow> = sqlx::query_as(&sql(&format!(
+        "{ROUTE_SELECT} WHERE a.assignment_date=? AND r.status<>'closed' ORDER BY v.plate_number,r.id"
+    )))
+    .bind(date.to_string())
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(database_error)?;
+    let ids: Vec<i32> = rows.iter().map(|row| row.0).collect();
+    assemble(connection, rows, &ids).await
+}
+
+async fn load_one(connection: &mut MySqlConnection, id: i32) -> Result<RouteView, AppError> {
+    let rows: Vec<RouteRow> = sqlx::query_as(&sql(&format!("{ROUTE_SELECT} WHERE r.id=?")))
+        .bind(id)
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(database_error)?;
+    assemble(connection, rows, &[id])
+        .await?
+        .pop()
+        .ok_or(AppError::NotFound("Route"))
+}
+
+async fn assemble(
+    connection: &mut MySqlConnection,
+    rows: Vec<RouteRow>,
+    ids: &[i32],
+) -> Result<Vec<RouteView>, AppError> {
+    let mut stops: HashMap<i32, Vec<StopView>> = HashMap::new();
+    if !ids.is_empty() {
+        let marks = vec!["?"; ids.len()].join(",");
+        let query = sql(&format!(
+            "SELECT t.route_id,t.id,t.stop_order,CAST(t.type AS CHAR),CAST(t.status AS CHAR),t.shipment_id,
+               s.tracking_code,
+               CASE t.type WHEN 'pickup_point' THEN p.name ELSE s.recipient_name END,
+               CASE t.type WHEN 'pickup_point' THEN p.address ELSE s.recipient_address END,
+               CASE t.type WHEN 'pickup_point' THEN p.city ELSE s.recipient_city END
+             FROM {{prefix}}route_stop t
+             LEFT JOIN {{prefix}}v_shipment s ON s.id=t.shipment_id
+             LEFT JOIN {{prefix}}pickup_point p ON p.id=t.pickup_point_id
+             WHERE t.route_id IN ({marks}) AND t.status NOT IN ('cancelled','reassigned')
+               AND COALESCE(s.status,'registered')<>'cancelled'
+             ORDER BY t.route_id,t.stop_order,t.id"
+        ));
+        let mut statement = sqlx::query_as::<_, StopRow>(&query);
+        for id in ids {
+            statement = statement.bind(id);
+        }
+        for (route_id, id, order, kind, status, shipment_id, tracking_code, name, address, city) in
+            statement
+                .fetch_all(&mut *connection)
+                .await
+                .map_err(database_error)?
+        {
+            stops.entry(route_id).or_default().push(StopView {
+                id,
+                order,
+                kind,
+                status,
+                shipment_id,
+                tracking_code,
+                name,
+                address,
+                city,
+            });
+        }
+    }
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, status, date, vehicle_id, plate_number, driver_id, name, email)| RouteView {
+                id,
+                status,
+                date,
+                vehicle: VehicleView {
+                    id: vehicle_id,
+                    plate_number,
+                },
+                driver: DriverView {
+                    id: driver_id,
+                    name,
+                    email,
+                },
+                stops: stops.remove(&id).unwrap_or_default(),
+            },
+        )
+        .collect())
+}
