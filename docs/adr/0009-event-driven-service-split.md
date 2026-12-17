@@ -1,7 +1,7 @@
 # 0009. Split the API into services connected by events over NATS JetStream
 
-- **Status:** Proposed
-- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Date:** 2026-12-16 (accepted on 2026-12-17 at the Sprint 3 meeting)
 - **Issue:** #272
 
 ## Context
@@ -209,6 +209,8 @@ Caddy routes by path to each service (`/api/v1/auth`, `/api/v1/management`, `/ap
 - **Ownership drift.** Without review, a service will read another's tables. A grants check in CI (or a review rule in CODEOWNERS) is needed.
 
 ## Migration order
+
+The team accepted the split for Sprint 3 and planned each step as an issue (#281 to #289). The modular monolith stays the fallback: if a step slips, what is done ships and the rest waits.
 
 1. Add the NATS client and the event envelope to `domain`, publish and consume with a durable consumer in the current API, keeping the in-process bus as an adapter. No behaviour change.
 2. Extract `mail-service` and `files-service` (they have no public HTTP and only react to `mail.send` and `document.uploaded`).
