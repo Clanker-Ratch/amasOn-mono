@@ -1,8 +1,16 @@
-.documents-layout {
+/* One card, like a desktop file manager: folders on the left, the open folder on the right. */
+.file-manager {
   display: grid;
-  grid-template-columns: minmax(12rem, 1fr) 3fr;
-  gap: 1rem;
-  align-items: start;
+  grid-template-columns: minmax(13rem, 16rem) 1fr;
+  padding: 0;
+  overflow: visible;
+}
+
+/* ---------- Folder tree ---------- */
+
+.folder-tree {
+  padding: 0.75rem 0.5rem;
+  border-right: 1px solid var(--border);
 }
 
 .folder-tree ul {
@@ -15,13 +23,62 @@
   padding-left: 0;
 }
 
+.tree-row {
+  display: flex;
+  align-items: center;
+}
+
+.twisty,
+.twisty-space {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+button.twisty {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+
+button.twisty:hover {
+  background: var(--background);
+}
+
+.twisty svg {
+  transition: transform 0.15s;
+}
+
+.twisty.expanded svg {
+  transform: rotate(90deg);
+}
+
 button.folder {
-  display: block;
-  width: 100%;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
   padding: 0.35rem 0.5rem;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   text-align: left;
+}
+
+button.folder.root {
+  width: 100%;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 button.folder:hover {
@@ -35,232 +92,385 @@ button.folder.open {
   background: var(--brand-light);
 }
 
-.folder-header {
+.folder-icon {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  color: #e9a800;
+}
+
+.folder-icon.large {
+  width: 3.5rem;
+  height: 3.5rem;
+  color: #f3cd62;
+}
+
+/* ---------- Open folder ---------- */
+
+.folder-content {
+  position: relative;
+  min-width: 0;
+  min-height: 22rem;
+  padding: 1rem 1.25rem 1.25rem;
+  /* The list hides columns by the width it gets, not the window's. */
+  container-type: inline-size;
+}
+
+.toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
 }
 
-.folder-header h2 {
+.breadcrumb {
+  min-width: 0;
+}
+
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.drop-zone {
+.breadcrumb li {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  margin: 0 0 1rem;
-  padding: 1.25rem;
-  border: 2px dashed var(--border);
-  border-radius: 10px;
+}
+
+.breadcrumb li + li::before {
+  content: '›';
+  margin: 0 0.35rem;
   color: var(--muted);
+  font-size: 1.25rem;
 }
 
-.drop-zone.dragging {
-  border-color: var(--brand);
-  background: var(--brand-light);
-}
-
-.drop-zone p {
+.breadcrumb h2 {
   margin: 0;
+  font-size: 1.35rem;
+  overflow-wrap: anywhere;
+}
+
+button.crumb {
+  padding: 0.2rem 0.35rem;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.1rem;
+}
+
+button.crumb:hover {
+  background: var(--background);
+  color: var(--text);
+}
+
+.folder-actions {
+  margin-left: auto;
+}
+
+.folder-actions button,
+.folder-actions .button {
+  white-space: nowrap;
+}
+
+.button.upload {
+  display: inline-flex;
+  align-items: center;
+  font-size: inherit;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.button.upload:hover {
+  background: var(--accent);
+  filter: brightness(0.95);
+}
+
+.button.upload.disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.banner {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  background: var(--background);
+  overflow-wrap: anywhere;
 }
 
 .success-text {
   color: var(--success);
+  background: #e6f4ec;
 }
 
-/* Notices and errors may name a document with a long name without spaces. */
-.success-text,
-.error {
-  overflow-wrap: anywhere;
+.error.banner {
+  background: #fbe3e1;
 }
+
+/* ---------- The list ---------- */
 
 .document-list {
   width: 100%;
   border-collapse: collapse;
-}
-
-/* The list switches to cards by the width it gets, not the window's. */
-.folder-content {
-  container-type: inline-size;
+  table-layout: fixed;
 }
 
 .document-list th,
 .document-list td {
-  padding: 0.5rem;
+  padding: 0.35rem 0.5rem;
   border-bottom: 1px solid var(--border);
   text-align: left;
   white-space: nowrap;
 }
 
-/*
- * Names and emails wrap; sizes, dates, headers and buttons never. `anywhere`,
- * unlike `break-word`, also lets the column shrink below a name without spaces,
- * so the table never grows past the page.
- */
-.document-list .document-name,
-.document-list .document-owner {
+.document-list th {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.document-list tbody tr:hover {
+  background: var(--background);
+}
+
+.document-list th.document-owner {
+  width: 11rem;
+}
+
+.document-list th.document-date {
+  width: 9rem;
+}
+
+.document-list th.document-size {
+  width: 5.5rem;
+}
+
+.document-list th:last-child {
+  width: 3rem;
+}
+
+.document-owner,
+.document-date,
+.document-size {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.document-owner {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.item-link {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 100%;
+  padding: 0.3rem 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+/* Long names without spaces wrap instead of pushing the table wider. */
+button.item-link .item-name {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-/*
- * Fixed widths for everything but the name, which takes the rest: in an
- * automatic layout a long name or an open confirmation squeezes the others.
- */
-.document-list {
-  table-layout: fixed;
+button.item-link:hover span:last-child {
+  color: var(--brand);
+  text-decoration: underline;
 }
 
-.document-list th:nth-child(2) {
-  width: 5.5rem;
-}
-
-.document-list th:nth-child(3) {
-  width: 11rem;
-}
-
-.document-list th:nth-child(4) {
-  width: 9.5rem;
-}
-
-.document-list th:nth-child(5) {
-  width: 14rem;
-}
-
-.document-list th {
-  color: var(--muted);
+.folder-row button.item-link {
   font-weight: 600;
 }
 
-/* Too narrow for five columns and a readable name: each document becomes a card. */
-@container (max-width: 50rem) {
-  .document-list,
-  .document-list tbody {
-    display: block;
-  }
+.file-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 1.4rem;
+  border-radius: 4px;
+  background: #6b7480;
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
 
-  .document-list thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
+.file-icon[data-kind='pdf'] {
+  background: #c8372d;
+}
 
-  .document-list tr {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 1rem;
-    padding: 0.75rem 0;
-    border-bottom: 1px solid var(--border);
-  }
+.file-icon[data-kind='sheet'] {
+  background: #1e7a46;
+}
 
-  .document-list td {
-    padding: 0;
-    border: 0;
-    color: var(--muted);
-    font-size: 0.9rem;
-  }
+.file-icon[data-kind='text'] {
+  background: #2b5fb4;
+}
 
-  .document-list .document-name {
-    flex: 1 1 100%;
-    color: inherit;
-    font-size: 1rem;
-    font-weight: 600;
-  }
+.file-icon[data-kind='slides'] {
+  background: #c25a12;
+}
 
-  .document-list .document-actions {
-    flex: 1 1 100%;
-    margin-top: 0.25rem;
-  }
+.file-icon[data-kind='image'] {
+  background: #7b2d6b;
+}
 
-  .document-actions .row-actions {
-    justify-content: flex-start;
+.file-icon[data-kind='archive'] {
+  background: #8a6d1f;
+}
+
+/* Narrow: only the name, the size and the menu. */
+@container (max-width: 40rem) {
+  .document-list .document-owner,
+  .document-list .document-date {
+    display: none;
   }
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding: 3rem 1rem;
+  text-align: center;
+}
+
+.empty p {
+  margin: 0;
+}
+
+/* ---------- Drop ---------- */
+
+.drop-overlay {
+  position: absolute;
+  inset: 0.5rem;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--brand);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--brand-light) 97%, transparent);
+  color: var(--brand-dark);
+  font-size: 1.1rem;
+  /* Over the rows, without catching the drop events meant for the folder. */
+  pointer-events: none;
+}
+
+/* ---------- Menus ---------- */
+
+.menu-anchor {
+  position: relative;
+  display: inline-block;
+}
+
+button.icon-button {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+}
+
+button.icon-button.ghost {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+
+button.icon-button.ghost:hover,
+button.icon-button.ghost[aria-expanded='true'] {
+  background: var(--border);
+  color: var(--text);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 11rem;
+  padding: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+
+.menu button {
+  padding: 0.5rem 0.75rem;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--background);
+}
+
+.menu button.danger-text {
+  color: var(--danger);
+}
+
+/* ---------- Dialogs ---------- */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(20 24 29 / 0.4);
+}
+
+.dialog {
+  position: fixed;
+  top: 18vh;
+  left: 50%;
+  z-index: 41;
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: 70vh;
+  margin: 0;
+  overflow: auto;
+  transform: translateX(-50%);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.25);
+  overflow-wrap: anywhere;
+}
+
+.dialog h2 {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+.dialog > label {
+  margin-bottom: 1rem;
+}
+
+.dialog .row-actions {
+  margin-top: 1rem;
 }
 
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 0.5rem;
-}
-
-/* The question names the document, so it may wrap; the buttons stay together. */
-.confirm-delete {
-  flex-wrap: wrap;
-  max-width: 24rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--danger);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--danger) 6%, transparent);
-  white-space: normal;
-}
-
-.confirm-delete span {
-  flex: 1 1 100%;
-  color: var(--text);
-  /* Room for the underscores of a long name that wraps. */
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-/* Solid red only to confirm; on the row it is an outline, so the list is not full of red. */
-button.danger,
-button.danger:hover {
-  background: var(--danger);
-}
-
-button.danger:hover {
-  filter: brightness(0.9);
-}
-
-button.secondary.danger {
-  background: transparent;
-  color: var(--danger);
-  border-color: var(--danger);
-}
-
-button.secondary.danger:hover {
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-  filter: none;
-}
-
-button.danger:focus-visible {
-  outline: 2px solid var(--danger);
-  outline-offset: 2px;
-}
-
-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-@media (max-width: 48rem) {
-  .documents-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
-.folder-panel {
-  margin-bottom: 1rem;
-}
-
-.folder-panel h2 {
-  margin-top: 0;
 }
 
 .panel-fields {
@@ -273,20 +483,6 @@ button:disabled {
 .panel-fields label {
   display: grid;
   gap: 0.25rem;
-}
-
-.folder-actions {
-  flex-wrap: wrap;
-  margin-left: auto;
-}
-
-.folder-actions button {
-  white-space: nowrap;
-}
-
-button.new-folder {
-  width: 100%;
-  margin-bottom: 0.75rem;
 }
 
 .panel-fields button {
@@ -308,5 +504,45 @@ button.new-folder {
 }
 
 .grant-list li > span {
-  min-width: 10rem;
+  flex: 1;
+  min-width: 8rem;
+}
+
+/* Solid red only to confirm a delete. */
+button.danger,
+button.danger:hover {
+  background: var(--danger);
+}
+
+button.danger:hover {
+  filter: brightness(0.9);
+}
+
+button.danger:focus-visible {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 48rem) {
+  .file-manager {
+    grid-template-columns: 1fr;
+  }
+
+  .folder-tree {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
 }
