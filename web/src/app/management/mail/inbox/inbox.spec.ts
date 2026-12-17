@@ -4,7 +4,13 @@ import { MailService, MessageSummary } from '../mail.service';
 import { INBOX_REFRESH_MS, Inbox } from './inbox';
 
 function summary(id: number, subject: string): MessageSummary {
-  return { id, from: 'ana@amason.com', subject, sent_at: '2026-12-17T10:00:00Z', read: false } as MessageSummary;
+  return {
+    id,
+    from: 'ana@amason.com',
+    subject,
+    sent_at: '2026-12-17T10:00:00Z',
+    read: false,
+  } as MessageSummary;
 }
 
 describe('Inbox auto-refresh', () => {
