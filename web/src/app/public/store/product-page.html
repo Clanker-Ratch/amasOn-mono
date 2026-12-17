@@ -1,5 +1,6 @@
 <main class="page">
-  <p><a routerLink="/store/catalogue">← Catalogue</a></p>
+  <app-language-selector />
+  <p><a routerLink="/store/catalogue" i18n>← Catalogue</a></p>
 
   @if (error(); as error) {
     <p class="error" role="alert">{{ error }}</p>
@@ -13,20 +14,24 @@
           }}</a>
         }
         <h1>{{ product.name }}</h1>
-        <p class="hint">Sold by {{ product.seller }} · Ref. {{ product.reference }}</p>
+        <p class="hint" i18n>Sold by {{ product.seller }} · Ref. {{ product.reference }}</p>
         <p class="price">{{ formatPrice(priceWithVat(product)) }}</p>
-        <p class="hint">VAT included ({{ product.vat_rate }}%)</p>
-        <p>{{ product.in_stock ? 'In stock' : 'Out of stock' }}</p>
+        <p class="hint" i18n>VAT included ({{ product.vat_rate }}%)</p>
+        @if (product.in_stock) {
+          <p i18n>In stock</p>
+        } @else {
+          <p i18n>Out of stock</p>
+        }
         @if (product.description) {
           <p class="description">{{ product.description }}</p>
         }
       </div>
     </article>
   } @else if (product() === null) {
-    <h1>Product not found</h1>
-    <p class="hint">This product does not exist or is no longer for sale.</p>
-    <p><a routerLink="/store/catalogue">See the catalogue</a></p>
+    <h1 i18n>Product not found</h1>
+    <p class="hint" i18n>This product does not exist or is no longer for sale.</p>
+    <p><a routerLink="/store/catalogue" i18n>See the catalogue</a></p>
   } @else {
-    <p class="hint">Loading the product…</p>
+    <p class="hint" i18n>Loading the product…</p>
   }
 </main>

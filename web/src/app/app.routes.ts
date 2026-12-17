@@ -17,7 +17,7 @@ export const routes: Routes = [
   {
     // Customer account area (PUB-03).
     path: 'account',
-    title: 'My account · amaSón',
+    title: $localize`My account · amaSón`,
     canActivate: [authGuard],
     loadComponent: () => import('./account/account').then((m) => m.Account),
   },
@@ -70,17 +70,17 @@ export const routes: Routes = [
     children: [
       {
         path: '',
-        title: 'Store · amaSón',
+        title: $localize`Store · amaSón`,
         loadComponent: () => import('./public/store/store-home').then((m) => m.StoreHome),
       },
       {
         path: 'catalogue',
-        title: 'Catalogue · amaSón',
+        title: $localize`Catalogue · amaSón`,
         loadComponent: () => import('./public/store/store-catalogue').then((m) => m.StoreCatalogue),
       },
       {
         path: 'products/:id',
-        title: 'Product · amaSón',
+        title: $localize`Product · amaSón`,
         loadComponent: () => import('./public/store/product-page').then((m) => m.ProductPage),
       },
     ],

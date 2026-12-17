@@ -1,3 +1,4 @@
+import { LanguageSelector } from '../../language/language-selector';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -7,7 +8,7 @@ import { ProductCard } from './product-card';
 /** Store home (PUB-05): search, the categories and the featured products, without login. */
 @Component({
   selector: 'app-store-home',
-  imports: [FormsModule, RouterLink, ProductCard],
+  imports: [FormsModule, RouterLink, ProductCard, LanguageSelector],
   templateUrl: './store-home.html',
   styleUrl: './store.css',
   host: { class: 'brand-store' },
@@ -24,7 +25,7 @@ export class StoreHome {
     const catalogue = inject(CatalogueService);
     catalogue.featured().then(
       (products) => this.featured.set(products),
-      () => this.error.set('Could not load the store. Try again later.'),
+      () => this.error.set($localize`Could not load the store. Try again later.`),
     );
     // The home still works without the categories: search and featured stay.
     catalogue.categories().then(

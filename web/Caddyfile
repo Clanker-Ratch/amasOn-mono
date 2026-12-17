@@ -1,21 +1,75 @@
 # Static server for the built Angular app, behind the edge Caddy.
+#
+# The public web is built once per language (ADR 0009): /srv/es and /srv/en,
+# each with base href /es/ or /en/. Every page lives under a language prefix;
+# an address without one is sent to the visitor's language.
+
+# One language build: its files, the static /track page and the client-side
+# routes. {args[0]} is the language code.
+(language) {
+	@{args[0]} path /{args[0]} /{args[0]}/*
+	handle @{args[0]} {
+		redir /{args[0]} /{args[0]}/ 308
+		# The public tracking page is a static folder, not an Angular route.
+		# Without the slash, try_files would hand it to Angular, which sends
+		# unknown routes to the management login.
+		redir /{args[0]}/track /{args[0]}/track/ 308
+		# try_files does not serve a folder's index file, so name it.
+		rewrite /{args[0]}/track/ /{args[0]}/track/index.html
+		# Client-side routes (/es/app/tracking...) fall back to index.html.
+		try_files {path} /{args[0]}/index.html
+		file_server
+	}
+}
+
 :8080 {
 	root * /srv
 	encode zstd gzip
 
 	# The service worker and the entry page must always be revalidated, or
 	# browsers keep running an old release after a deploy.
-	@revalidate path /index.html /ngsw.json /ngsw-worker.js
+	@revalidate path */index.html */ngsw.json */ngsw-worker.js
 	header @revalidate Cache-Control "no-cache"
 
-	# The public tracking page is a static folder, not an Angular route.
-	# Without the slash, try_files would hand it to Angular, which sends
-	# unknown routes to the management login.
-	redir /track /track/ 308
-	# try_files does not serve a folder's index file, so name it.
-	rewrite /track/ /track/index.html
+	# The visitor's language: the cookie set by the language links wins, then
+	# the first language of the browser, then Spanish.
+	map "{http.request.cookie.lang}|{http.request.header.Accept-Language}" {lang} {
+		~^(es|en)\| ${1}
+		~^[^|]*\|\s*en\b en
+		default es
+	}
 
-	# Client-side routes (/app/tracking...) fall back to index.html.
-	try_files {path} /index.html
-	file_server
+	import language es
+	import language en
+
+	# route keeps the order below: the 404s, then the shared files, then the
+	# redirect for everything else.
+	handle {
+		# The answer depends on these headers, so caches must not share it.
+		header Vary "Accept-Language, Cookie"
+
+		route {
+			# The service worker of the release before the language builds
+			# lived at the root. A missing manifest makes it unregister itself.
+			respond /ngsw.json 404
+			respond /ngsw-worker.js 404
+
+			# Shared files that pages link by absolute path (favicon, logos,
+			# fonts, icons) are the same in both builds.
+			@shared {
+				path /favicon.ico /brand/* /fonts/* /icons/*
+				file {
+					root /srv/es
+				}
+			}
+			handle @shared {
+				root * /srv/es
+				file_server
+			}
+
+			# Anything else (/, /store, /app/..., /track/?code=...) opens in
+			# the visitor's language, keeping the rest of the address.
+			redir * /{lang}{uri} 302
+		}
+	}
 }

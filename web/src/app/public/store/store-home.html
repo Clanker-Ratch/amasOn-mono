@@ -1,6 +1,7 @@
 <main class="page">
-  <h1>amaSón store</h1>
-  <p class="hint">Products from local sellers, delivered by amaSón.</p>
+  <app-language-selector />
+  <h1 i18n>amaSón store</h1>
+  <p class="hint" i18n>Products from local sellers, delivered by amaSón.</p>
 
   <form class="search" role="search" (ngSubmit)="search()">
     <input
@@ -8,15 +9,17 @@
       name="q"
       [(ngModel)]="text"
       placeholder="Search products"
+      i18n-placeholder
       aria-label="Search products"
+      i18n-aria-label
     />
-    <button type="submit">Search</button>
+    <button type="submit" i18n>Search</button>
   </form>
 
   @if (categories().length > 0) {
-    <nav aria-label="Categories">
+    <nav aria-label="Categories" i18n-aria-label>
       <ul class="categories">
-        <li><a routerLink="/store/catalogue">All products</a></li>
+        <li><a routerLink="/store/catalogue" i18n>All products</a></li>
         @for (category of categories(); track category.id) {
           <li>
             <a routerLink="/store/catalogue" [queryParams]="{ category: category.id }">{{
@@ -28,12 +31,12 @@
     </nav>
   }
 
-  <h2>Featured</h2>
+  <h2 i18n>Featured</h2>
   @if (error(); as error) {
     <p class="error" role="alert">{{ error }}</p>
   } @else if (featured(); as featured) {
     @if (featured.length === 0) {
-      <p class="hint">There are no featured products yet.</p>
+      <p class="hint" i18n>There are no featured products yet.</p>
     }
     <ul class="products">
       @for (product of featured; track product.id) {
@@ -41,6 +44,6 @@
       }
     </ul>
   } @else {
-    <p class="hint">Loading the products…</p>
+    <p class="hint" i18n>Loading the products…</p>
   }
 </main>

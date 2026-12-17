@@ -1,3 +1,4 @@
+import { LanguageSelector } from '../../language/language-selector';
 import { Component, effect, inject, input, numberAttribute, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { formatPrice } from '../../management/shipments/shipments.service';
@@ -6,7 +7,7 @@ import { CatalogueProduct, CatalogueService, priceWithVat } from './catalogue.se
 /** Product page of the store (PUB-05), without login. */
 @Component({
   selector: 'app-product-page',
-  imports: [RouterLink],
+  imports: [RouterLink, LanguageSelector],
   templateUrl: './product-page.html',
   styleUrl: './store.css',
   styles: `
@@ -68,7 +69,8 @@ export class ProductPage {
       const product = await this.catalogue.product(id);
       if (request === this.request) this.product.set(product);
     } catch {
-      if (request === this.request) this.error.set('Could not load the product. Try again later.');
+      if (request === this.request)
+        this.error.set($localize`Could not load the product. Try again later.`);
     }
   }
 }

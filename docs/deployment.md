@@ -176,6 +176,17 @@ Compose file.
 | `conductor.<base>` | Driver PWA: `/` redirects to `/driver` |
 | `seguimiento.<base>` | Public tracking page: `/` redirects to `/track/` |
 
+Behind the edge, the web image ([`web/Caddyfile`](../web/Caddyfile)) serves one
+build per language (ADR 0009): every page lives under `/es/` or `/en/`. An
+address without the prefix, such as `/app/` or `/track/?code=...`, is
+redirected to the visitor's language, keeping the rest of the address: the
+`lang` cookie that the language links set wins, then the first language of
+`Accept-Language`, then Spanish. So `gestion.<base>` ends at `/es/app/`. The
+favicon, logos, fonts and icons also answer without the prefix, because pages
+link them by absolute path. `/ngsw.json` answers 404 at the root, so the
+service worker that browsers installed before the language builds unregisters
+itself.
+
 - **Built from** `AREA_BASE` in `infra/deploy/docker-compose.prod.yml`, which
   takes the value of `SITE_ADDRESS`. For dev that gives
   `gestion.amason-dev.duckdns.org`, and for prod `gestion.amas0n.duckdns.org`.
