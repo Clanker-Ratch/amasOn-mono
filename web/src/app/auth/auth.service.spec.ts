@@ -32,6 +32,7 @@ describe('AuthService', () => {
 
     expect(admin.allows({ permission: 'fleet.manage' })).toBe(true);
     expect(admin.allows({ departmentHead: true })).toBe(true);
+    expect(admin.allows({ admin: true })).toBe(true);
     expect(admin.hasPermission('shipments.manage')).toBe(true);
   });
 
@@ -42,6 +43,13 @@ describe('AuthService', () => {
     expect(employee.allows({ permission: 'fleet.manage' })).toBe(false);
     expect(employee.allows({ departmentHead: true })).toBe(false);
     expect(employee.hasPermission('shipments.manage')).toBe(false);
+  });
+
+  it('keeps administrator-only sections from a head of department', () => {
+    const head = auth({ is_department_head: true, permissions: ['tracking.view'] });
+
+    expect(head.allows({ departmentHead: true })).toBe(true);
+    expect(head.allows({ admin: true })).toBe(false);
   });
 
   it('allows nothing without a session', () => {

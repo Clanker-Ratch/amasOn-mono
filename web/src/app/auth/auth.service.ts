@@ -31,6 +31,7 @@ export abstract class AuthService {
     if (!user) return false;
     // The administrator sees and does everything.
     if (user.type === 'admin') return true;
+    if (access.admin) return false;
     if (access.departmentHead && !user.is_department_head) return false;
     return !access.permission || user.permissions.includes(access.permission);
   }
@@ -44,8 +45,10 @@ export abstract class AuthService {
 export interface Access {
   /** A code from the catalogue, such as `tracking.view`. */
   readonly permission?: string;
-  /** Only heads of department, as for the audit log. */
+  /** Only heads of department, as for users and permissions. */
   readonly departmentHead?: boolean;
+  /** Only the administrator (type `admin`), as for the audit log. */
+  readonly admin?: boolean;
 }
 
 /** The body of `POST /api/v1/auth/register`. */

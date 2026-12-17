@@ -1,10 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { ApiError } from '../../api/api-error';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
 import { AuthService } from '../../auth/auth.service';
-import { FakeAuthService } from '../../auth/fake-auth.service';
+import { FakeAdminAuthService, FakeAuthService } from '../../auth/fake-auth.service';
 import {
   AUDIT_PAGE_SIZE,
   AuditCriteria,
@@ -52,26 +52,38 @@ describe('Audit log page', () => {
   let harness: RouterTestingHarness;
   let stub: StubAuditLog;
 
-  beforeEach(async () => {
+  async function start(auth: typeof FakeAuthService = FakeAdminAuthService): Promise<void> {
     sessionStorage.clear();
     stub = new StubAuditLog();
+    TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes, withComponentInputBinding()),
-        { provide: AuthService, useClass: FakeAuthService },
+        { provide: AuthService, useClass: auth },
         { provide: AuditLogService, useValue: stub },
       ],
     });
     harness = await RouterTestingHarness.create();
-  });
+  }
+
+  // Only the administrator reads the log (AUD-05).
+  beforeEach(() => start());
 
   async function open(): Promise<HTMLElement> {
-    await harness.navigateByUrl('/login');
-    // The sample head of department of the fake login.
-    await TestBed.inject(AuthService).login('administration@amason.com', 'secret');
     await harness.navigateByUrl('/app/audit-log');
     return settle();
   }
+
+  it('sends a head of department back to the management home', async () => {
+    await start(FakeAuthService);
+    await harness.navigateByUrl('/login');
+    // The sample head of department of the fake login.
+    await TestBed.inject(AuthService).login('administration@amason.com', 'secret');
+
+    await harness.navigateByUrl('/app/audit-log');
+
+    expect(TestBed.inject(Router).url).toBe('/app');
+  });
 
   async function settle(): Promise<HTMLElement> {
     await vi.waitFor(() => {

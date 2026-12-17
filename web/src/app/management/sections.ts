@@ -103,9 +103,10 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./payouts/payouts').then((m) => m.Payouts),
   },
   {
+    // Only the administrator reads the log (PO decision, AUD-05).
     path: 'audit-log',
     label: 'Audit log',
-    access: { departmentHead: true },
+    access: { admin: true },
     loadComponent: () => import('./audit-log/audit-log').then((m) => m.AuditLog),
   },
 ];
