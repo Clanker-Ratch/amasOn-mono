@@ -13,6 +13,8 @@ import {
   PayoutsService,
   PendingPayout,
 } from './payouts.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 /** Answers from fixed lists and records every request. */
 class StubPayouts extends PayoutsService {
@@ -91,6 +93,7 @@ describe('Seller payouts page', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: PayoutsService, useValue: stub },
       ],
     });

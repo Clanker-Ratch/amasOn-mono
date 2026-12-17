@@ -14,6 +14,8 @@ import {
   Terms,
   termsError,
 } from './sellers.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 function agreement(id: number, status: AgreementStatus): AgreementDetail {
   return {
@@ -119,6 +121,7 @@ describe('Sellers pages', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: SellersService, useValue: stub },
       ],
     });
