@@ -11,6 +11,7 @@ mod login;
 pub mod mail;
 mod master_data;
 mod pdf;
+mod routing;
 mod shipments;
 pub mod state;
 pub mod tables;
@@ -30,6 +31,7 @@ pub fn app(state: AppState) -> Router {
         .merge(mail::routes())
         .merge(master_data::routes())
         .merge(shipments::routes())
+        .merge(routing::routes())
         .merge(users::routes())
         .merge(audit::routes())
         .merge(documents::routes())

@@ -4,5 +4,6 @@ pub mod assignment;
 pub mod events;
 pub mod geo;
 pub mod mail;
+pub mod routing;
 pub mod time;
 pub mod tracking;
