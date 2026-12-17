@@ -536,7 +536,14 @@ button:disabled {
   clip-path: inset(50%);
 }
 
-@media (max-width: 48rem) {
+/* With the side menu, a laptop screen leaves little room: a narrower tree gives it to the names. */
+@media (max-width: 75rem) {
+  .file-manager {
+    grid-template-columns: 12rem 1fr;
+  }
+}
+
+@media (max-width: 56rem) {
   .file-manager {
     grid-template-columns: 1fr;
   }

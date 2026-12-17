@@ -581,6 +581,7 @@
           <button
             type="button"
             class="folder"
+            [title]="node.name"
             [class.open]="node.id === current()?.id"
             [attr.aria-current]="node.id === current()?.id ? 'page' : null"
             (click)="open(node)"
