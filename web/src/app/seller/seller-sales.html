@@ -1,0 +1,77 @@
+<main class="page">
+  <h1>My sales</h1>
+  <p class="hint">
+    Each sale with the commission of your agreement. You are owed a sale once its order is
+    delivered.
+  </p>
+
+  <form class="card filters" (submit)="$event.preventDefault(); search()">
+    <label>
+      From
+      <input
+        name="from"
+        type="date"
+        [value]="from()"
+        (input)="from.set($any($event.target).value)"
+      />
+    </label>
+    <label>
+      To
+      <input name="to" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
+    </label>
+    <button type="submit">Search</button>
+    <button type="button" class="secondary" (click)="clear()">Clear</button>
+  </form>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (sales(); as rows) {
+    @if (rows.length === 0) {
+      <p class="hint">No sales found.</p>
+    } @else {
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Order</th>
+            <th scope="col">Product</th>
+            <th scope="col" class="amount">Sale</th>
+            <th scope="col" class="amount">Commission</th>
+            <th scope="col" class="amount">You receive</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (sale of rows; track sale.line_id) {
+            <tr>
+              <td>{{ sale.order_date }}</td>
+              <td>{{ sale.order_number }}</td>
+              <td>
+                {{ sale.product_name }}
+                <br /><small>{{ sale.quantity }} × {{ formatPrice(sale.unit_price_cents) }}</small>
+              </td>
+              <td class="amount">{{ formatPrice(sale.sales_cents) }}</td>
+              <td class="amount">
+                {{ formatPrice(sale.commission_cents) }}
+                <br /><small>{{ sale.commission_pct }} %</small>
+              </td>
+              <td class="amount">
+                <strong>{{ formatPrice(sale.amount_cents) }}</strong>
+              </td>
+              <td>{{ status(sale) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (hasMore()) {
+        <button type="button" class="secondary" [disabled]="loadingMore()" (click)="loadMore()">
+          Load more
+        </button>
+      }
+    }
+  } @else {
+    <p class="hint">Loading your sales…</p>
+  }
+</main>
