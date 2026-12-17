@@ -1,0 +1,75 @@
+<header class="page-header">
+  <h1>Today's routes</h1>
+  <button type="button" class="propose" [disabled]="busy()" (click)="propose()">
+    Propose routes
+  </button>
+</header>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+}
+@if (notice(); as notice) {
+  <p class="success-text" role="status">{{ notice }}</p>
+}
+
+@if (routes(); as routes) {
+  @if (routes.length === 0) {
+    <p class="hint">
+      There are no routes for today yet. Assign the parcels in the warehouse scan, then propose the
+      routes.
+    </p>
+  }
+  @for (route of routes; track route.id) {
+    <section class="card route-card" [attr.aria-label]="'Route of ' + route.vehicle.plate_number">
+      <header class="route-header">
+        <h2>{{ route.vehicle.plate_number }}</h2>
+        <span>{{ route.driver.name }}</span>
+        <span class="badge" [class.delivered]="route.status !== 'proposed'">{{
+          labels[route.status]
+        }}</span>
+        @if (route.status === 'proposed') {
+          <button type="button" class="confirm" [disabled]="busy()" (click)="confirm(route)">
+            Confirm route
+          </button>
+        }
+      </header>
+
+      @if (route.stops.length === 0) {
+        <p class="hint">This route has no stops.</p>
+      } @else {
+        <ol class="stops">
+          @for (stop of route.stops; track stop.id; let index = $index, last = $last) {
+            <li>
+              <span class="stop-text">
+                <strong>{{ stop.tracking_code ?? stop.type }}</strong>
+                {{ stop.name }} · {{ stop.address }}, {{ stop.city }}
+              </span>
+              @if (route.status === 'proposed') {
+                <button
+                  type="button"
+                  class="secondary"
+                  [disabled]="busy() || index === 0"
+                  [attr.aria-label]="'Move ' + (stop.tracking_code ?? 'stop') + ' up'"
+                  (click)="move(route, index, -1)"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  class="secondary"
+                  [disabled]="busy() || last"
+                  [attr.aria-label]="'Move ' + (stop.tracking_code ?? 'stop') + ' down'"
+                  (click)="move(route, index, 1)"
+                >
+                  ↓
+                </button>
+              }
+            </li>
+          }
+        </ol>
+      }
+    </section>
+  }
+} @else if (!error()) {
+  <p class="hint">Loading routes…</p>
+}
