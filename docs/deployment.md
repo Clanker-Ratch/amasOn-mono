@@ -144,6 +144,32 @@ three addresses, all served by the edge Caddy (`infra/deploy/Caddyfile`):
   lost, set its entry of `duckdns_subdomains` to `""` and the FTP server follows the sslip.io
   certificate; FileZilla then connects to `<ip-with-dashes>.sslip.io`.
 
+## One hostname per area
+
+The edge Caddy serves each area of the application on its own hostname. The
+names hang from the base host of the environment (`SITE_ADDRESS`, which the
+deploy script sets to the DuckDNS name, or to the sslip.io name when DuckDNS is
+not available). Nothing is hardcoded: dev and prod use the same Caddyfile and
+Compose file.
+
+| Hostname | Area |
+|---|---|
+| `<base>` | Marketplace store. It does not exist yet, so the root answers a "coming soon" text. `/app`, `/driver` and `/track` still work by path |
+| `gestion.<base>` | Management web: `/` redirects to `/app/` |
+| `logistica.<base>` | Management web at the live map: `/` redirects to `/app/tracking` |
+| `conductor.<base>` | Driver PWA: `/` redirects to `/driver` |
+| `seguimiento.<base>` | Public tracking page: `/` redirects to `/track/` |
+
+- **Built from** `AREA_BASE` in `infra/deploy/docker-compose.prod.yml`, which
+  takes the value of `SITE_ADDRESS`. For dev that gives
+  `gestion.amason-dev.duckdns.org`, and for prod `gestion.amas0n.duckdns.org`.
+- **Every hostname proxies** `/api` and `/ws` to the API, so each one is
+  same-origin and needs no CORS. Session cookies are per host: each hostname
+  has its own login.
+- **Certificates.** DuckDNS and sslip.io resolve any sub-subdomain to the
+  registered IP, and Caddy requests one Let's Encrypt certificate per name.
+  Check them with `docker compose logs caddy`.
+
 ## Mail and file services
 
 `mail-service` and `files-service` are the second step of
