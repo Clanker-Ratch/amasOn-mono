@@ -1,13 +1,53 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { errorMessage } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
+import { formatPrice } from '../shipments/shipments.service';
+import {
+  Dashboard,
+  DashboardService,
+  PendingTask,
+  TASK_VIEWS,
+  TaskView,
+} from './dashboard.service';
 
+/**
+ * Home of the management web (PAN-01): what happened today and what is left
+ * to do. The API decides which parts each role sees.
+ */
 @Component({
   selector: 'app-home',
-  template: `
-    <h1>Welcome</h1>
-    <p>You are logged in as {{ user()?.email }}. Pick a section in the menu.</p>
-  `,
+  imports: [RouterLink],
+  templateUrl: './home.html',
+  styleUrl: './home.css',
 })
 export class Home {
+  private readonly service = inject(DashboardService);
+
   protected readonly user = inject(AuthService).user;
+  protected readonly dashboard = signal<Dashboard | null>(null);
+  protected readonly error = signal<string | null>(null);
+  protected readonly formatPrice = formatPrice;
+
+  constructor() {
+    void this.load();
+  }
+
+  protected async load(): Promise<void> {
+    this.error.set(null);
+    try {
+      this.dashboard.set(await this.service.today());
+    } catch (error) {
+      this.error.set(errorMessage(error, 'The dashboard could not be loaded.'));
+    }
+  }
+
+  /** A task the web does not know yet still shows, under its code. */
+  protected view(task: PendingTask): TaskView {
+    return TASK_VIEWS[task.task] ?? { label: task.task };
+  }
+
+  protected nothingPending(dashboard: Dashboard): boolean {
+    return dashboard.pending.every((task) => task.count === 0);
+  }
 }

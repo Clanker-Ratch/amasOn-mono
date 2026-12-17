@@ -8,6 +8,8 @@ import { DocumentSummary, DocumentsService } from '../documents/documents.servic
 import { FakeDocumentsService } from '../documents/fake-documents.service';
 import { toCents } from './billing';
 import { BillingForm, BillingKind, BillingService } from './billing.service';
+import { DashboardService } from '../home/dashboard.service';
+import { FakeDashboardService } from '../home/fake-dashboard.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
@@ -40,6 +42,7 @@ describe('Delivery notes and invoices page', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: DashboardService, useClass: FakeDashboardService },
         { provide: AlertsService, useClass: FakeAlertsService },
         { provide: DocumentsService, useClass: FakeDocumentsService },
         { provide: BillingService, useValue: stub },

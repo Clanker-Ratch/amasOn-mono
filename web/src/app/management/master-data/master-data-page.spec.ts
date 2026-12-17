@@ -6,6 +6,8 @@ import { AuthService } from '../../auth/auth.service';
 import { FakeAdminAuthService, FakeAuthService } from '../../auth/fake-auth.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
+import { DashboardService } from '../home/dashboard.service';
+import { FakeDashboardService } from '../home/fake-dashboard.service';
 import { CUSTOMERS, toBody } from './kinds';
 import {
   MasterDataFilters,
@@ -92,6 +94,7 @@ describe('Master data pages', () => {
           : { provide: AuthService, useClass: FakeAuthService },
         { provide: AlertsService, useClass: FakeAlertsService },
         { provide: MasterDataService, useValue: stub },
+        { provide: DashboardService, useClass: FakeDashboardService },
       ],
     });
     harness = await RouterTestingHarness.create();

@@ -155,6 +155,7 @@ Without an account a visitor can only browse the store and track a shipment with
 - **Internal and external mail:** inbox, sent, compose and reply.
 - **Documents:** folders per department, upload and download files.
 - **Notifications:** a bell with the alerts of the user's role.
+- **Daily dashboard:** the home page of the management web shows what happened today and what is left to do, with only the parts of the sections the employee can open. Shipments (with `shipments.manage`): how many were registered, delivered or had an incident today, from the status history. Invoices (with `billing.issue`): how many were issued today and their total, voided ones left out, and how many are overdue. Pending tasks, each with its count and a link to its section: unread alerts (everyone), collaborator applications to review (`logistics.collaborators.approve`), seller agreements in negotiation (`marketplace.agreements.manage`) and sellers waiting for a payout (`payouts.manage`). "Today" is the Madrid calendar day.
 
 ### How the blocks connect
 
@@ -226,6 +227,7 @@ amason/
 │   │       ├── users/      # users and roles
 │   │       ├── audit.rs, audit/ # audit log, process entries and PDF export
 │   │       ├── alerts.rs   # role alerts written from domain events
+│   │       ├── dashboard.rs # daily dashboard of the management web
 │   │       ├── mail/       # internal and external mail, attachments
 │   │       ├── documents.rs, documents/ # folders, documents and their permissions, delivery notes and invoices
 │   │       ├── pdf.rs      # PDF drawing shared by billing and the log export
@@ -245,8 +247,6 @@ amason/
 │   └── public/track/       # public tracking page: plain HTML, CSS and JS, no build
 └── infra/                  # deployment: Compose and Caddy (deploy/), Google Cloud (gcp/), Oracle, not used for now (terraform/)
 ```
-
-Still to build in the API: the daily dashboard (`/dashboard/today`).
 
 Every backend module follows the same four layers, in separate files:
 
@@ -361,7 +361,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET /payments/redsys/checkout/{reference}?proof= | The page that sends the customer to the Redsys POS for one pending payment; the `proof` in the link stands for the token | public, signed link |
 | POST /store/orders/{id}/payment-link | Returns `{"url":"…"}` for the persisted web order, using its current database total | customer who owns the order |
 | GET /alerts?unread= · POST /alerts/{id}/read                                                                                | The caller's alerts, newest first, with the unread count; mark one as read | employee (own alerts)       |
-| GET /dashboard/today | Daily dashboard (not built yet, [#57](https://github.com/Clanker-Ratch/amasOn-mono/issues/57)) | per role |
+| GET /dashboard/today | Daily dashboard (see [Common base](#common-base)): `date` (`YYYY-MM-DD`), `shipments` (`registered`, `delivered`, `incidents`) and `invoices` (`issued`, `issued_cents`, `overdue`) only for who holds the permission of their section, and `pending`, a list of `{"task", "count"}` with the tasks the caller can act on (`unread_alerts`, `collaborator_applications`, `agreements_negotiating`, `seller_payouts`), also those at 0 | employee; each part per permission |
 
 ### Real time over WebSocket
 

@@ -13,6 +13,8 @@ import {
   AuditFilters,
   AuditLogService,
 } from './audit-log.service';
+import { DashboardService } from '../home/dashboard.service';
+import { FakeDashboardService } from '../home/fake-dashboard.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
@@ -64,6 +66,7 @@ describe('Audit log page', () => {
         { provide: AuthService, useClass: auth },
         { provide: AlertsService, useClass: FakeAlertsService },
         { provide: AuditLogService, useValue: stub },
+        { provide: DashboardService, useClass: FakeDashboardService },
       ],
     });
     harness = await RouterTestingHarness.create();

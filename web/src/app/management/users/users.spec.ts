@@ -16,6 +16,8 @@ import {
   UsersService,
   UserWithRoles,
 } from './users.service';
+import { DashboardService } from '../home/dashboard.service';
+import { FakeDashboardService } from '../home/fake-dashboard.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
@@ -137,6 +139,7 @@ describe('Users page', () => {
         { provide: AuthService, useValue: auth },
         { provide: AlertsService, useClass: FakeAlertsService },
         { provide: UsersService, useValue: stub },
+        { provide: DashboardService, useClass: FakeDashboardService },
       ],
     });
     harness = await RouterTestingHarness.create();

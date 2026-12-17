@@ -14,6 +14,8 @@ import {
   Terms,
   termsError,
 } from './sellers.service';
+import { DashboardService } from '../home/dashboard.service';
+import { FakeDashboardService } from '../home/fake-dashboard.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
@@ -121,6 +123,7 @@ describe('Sellers pages', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: DashboardService, useClass: FakeDashboardService },
         { provide: AlertsService, useClass: FakeAlertsService },
         { provide: SellersService, useValue: stub },
       ],
