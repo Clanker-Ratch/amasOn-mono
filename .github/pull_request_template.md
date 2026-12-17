@@ -12,7 +12,7 @@ Closes #
 
 ## Time spent
 
-<!-- Required before merging. Worked minutes from picking up the issue until this PR is ready for review. Keep "Closes #N" above: when the PR is merged, a workflow copies this number to the issue as "Actual (min)" and to its card on the board. Do not edit them by hand. -->
+<!-- Required before merging. Cumulative worked minutes from picking up the issue, review fixes included. Update it with the total right before merging. Keep "Closes #N" above: when the PR is merged, a workflow copies this number to the issue as "Actual (min)" and to its card on the board. Do not edit them by hand. -->
 
 Time spent: min
 
