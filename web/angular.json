@@ -12,11 +12,24 @@
       "root": "",
       "sourceRoot": "src",
       "prefix": "app",
+      "i18n": {
+        "sourceLocale": {
+          "code": "en",
+          "baseHref": "/en/"
+        },
+        "locales": {
+          "es": {
+            "translation": "src/locale/messages.es.json",
+            "baseHref": "/es/"
+          }
+        }
+      },
       "architect": {
         "build": {
           "builder": "@angular/build:application",
           "options": {
             "browser": "src/main.ts",
+            "polyfills": ["@angular/localize/init"],
             "tsConfig": "tsconfig.app.json",
             "assets": [
               {
@@ -25,7 +38,8 @@
               }
             ],
             "styles": ["node_modules/leaflet/dist/leaflet.css", "src/styles.css"],
-            "allowedCommonJsDependencies": ["leaflet", "qrcode"]
+            "allowedCommonJsDependencies": ["leaflet", "qrcode"],
+            "i18nMissingTranslation": "error"
           },
           "configurations": {
             "production": {
@@ -42,12 +56,16 @@
                 }
               ],
               "outputHashing": "all",
-              "serviceWorker": "ngsw-config.json"
+              "serviceWorker": "ngsw-config.json",
+              "localize": true
             },
             "development": {
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "es": {
+              "localize": ["es"]
             }
           },
           "defaultConfiguration": "production"
@@ -60,6 +78,9 @@
             },
             "development": {
               "buildTarget": "amason-web:build:development"
+            },
+            "es": {
+              "buildTarget": "amason-web:build:development,es"
             }
           },
           "defaultConfiguration": "development",

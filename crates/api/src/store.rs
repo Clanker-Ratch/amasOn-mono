@@ -22,6 +22,8 @@ use sqlx::{MySql, QueryBuilder};
 
 use crate::{AppState, error::AppError, tables::sql};
 
+mod checkout;
+
 /// A search answers with one page: the public web has no pagination yet.
 const SEARCH_LIMIT: i64 = 100;
 const MAX_SEARCH_CHARS: usize = 100;
@@ -59,6 +61,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/store/products/{id}", get(product))
         .route("/api/v1/store/featured", get(featured))
         .route("/api/v1/store/categories", get(categories))
+        .merge(checkout::routes())
 }
 
 /// Only what a visitor may see: never the stock number, the cost or the

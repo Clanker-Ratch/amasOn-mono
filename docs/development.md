@@ -48,6 +48,7 @@ with `-- --ignored`:
 | `payments` | `PAYMENTS_TEST_DATABASE_URL` | `amason_payments_test` |
 | `prepaid` | `PREPAID_TEST_DATABASE_URL` | `amason_prepaid_test` |
 | `orders` | `ORDERS_TEST_DATABASE_URL` | `amason_orders_test` |
+| `store_orders` (store checkout) | `STORE_ORDERS_TEST_DATABASE_URL` | `amason_store_orders_test` |
 | `payouts` | `PAYOUTS_TEST_DATABASE_URL` | `amason_payouts_test` |
 
 For example, in PowerShell:
@@ -94,6 +95,17 @@ after Redsys posts a matching signed notification to
 `POST /api/v1/payments/redsys/notification`. The invoice status is calculated
 by the database view; the manual invoice screen and PDF generation are
 independent of this test.
+
+For store checkout, apply the database baseline and scripts through
+`0009_link_payments_to_store_orders.sql` in a disposable MariaDB database.
+Create a web order with its saved lines for a test customer. Call
+`POST /api/v1/store/orders/{id}/payment-link` with that customer's access
+token and no request body. Open the returned `url` and complete the sandbox
+payment. The signed notification moves the order from `registered` to
+`in_logistics` and adds `payment.confirmed` to the outbox in the same
+transaction. The checkout must keep the saved lines fixed while the link
+is pending. If a valid payment arrives after cancellation or an amount
+change, the payment stays recorded and the order does not enter logistics.
 
 ## Run the API
 
@@ -269,10 +281,22 @@ refresh cookie. The preview pages are `/preview/send`, `/preview/track` and
 `/preview/driver`; sample tracking codes go from `AMS-100001` to
 `AMS-100004`.
 
+`npm start` serves the English source texts without a language prefix. The
+store and the customer area are also built in Spanish (ADR 0009); to work on
+that build, run `npx ng serve --configuration=development,es` and open
+http://localhost:4200/store (the dev server keeps the base href `/`). Texts are marked with `i18n` in templates and
+`$localize` in code. After adding or changing one, run
+`npx ng extract-i18n --format=json --output-path /tmp/i18n` and copy the new
+ids with their Spanish text into `src/locale/messages.es.json`: the
+production build fails when a translation is missing.
+
 The public tracking page is plain HTML, CSS and JavaScript in
 `web/public/track/`, with no build step. With `npm start` it opens at
 http://localhost:4200/track/ and reads `GET /api/v1/public/tracking/{code}`
 from the API; a link such as `/track/?code=AMS-000123` opens one shipment.
+Its texts are in `es.json` and `en.json` next to it: the page takes the
+language from the `/es/` or `/en/` prefix of the path, then from the `lang`
+cookie, then Spanish, so without a prefix the dev server shows it in Spanish.
 Its tests run with the rest of the web tests (`npm test`).
 
 ### Live map
@@ -289,10 +313,15 @@ build, never with `npm start`. Browsers only allow it over HTTPS or on
 
 ```text
 npm run build
-npx http-server dist/amason-web/browser -p 8080 -c-1 --proxy http://localhost:8080?
+npx http-server dist/amason-web/browser/es -p 8080 -c-1 --proxy http://localhost:8080?
 ```
 
-Open http://localhost:8080/driver and install the app from the browser menu.
+The build has one folder per language with base href `/es/` or `/en/`, so
+this serves the Spanish folder alone: open http://localhost:8080/driver and
+install the app from the browser menu. To try the language prefixes and
+redirects as deployed, serve `dist/amason-web/browser` with the web image's
+`Caddyfile` instead (for example with Docker and the `caddy:2.11-alpine`
+image, mounting the folder at `/srv`).
 In the browser's developer tools, **Application** shows the manifest and the
 service worker. The `--proxy` option sends every page to `index.html`, as the
 server does. This static server does not forward `/api` to the API, so the
@@ -306,8 +335,8 @@ that uses it.
 The public tracking page (`web/public/track/`, PUB-01) is plain HTML outside
 Angular. `navigationUrls` in `web/ngsw-config.json` leaves `/track` out, so
 the service worker never answers it with the Angular app, and
-`web/Caddyfile` sends `/track` to `/track/`. In the build served above, open
-http://localhost:8080/track/ with the trailing slash.
+`web/Caddyfile` sends `/es/track` to `/es/track/` (the same in English). The
+patterns are relative to the service worker's scope, `/es/` or `/en/`.
 
 ### Add a section to the management web
 

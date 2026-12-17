@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { CatalogueProduct, CatalogueService, Category } from './catalogue.service';
+import { CartService } from './cart.service';
 import { ProductPage } from './product-page';
 
 const FOOD: Category = { id: 3, name: 'Food' };
@@ -49,6 +50,20 @@ describe('ProductPage', () => {
     expect(page.querySelector('.price')!.textContent).toBe('€12.10');
     expect(page.textContent).toContain('In stock');
     expect(page.querySelector('a[href="/store/catalogue?category=3"]')).not.toBeNull();
+  });
+
+  it('adds the product to the cart', async () => {
+    localStorage.clear();
+    const { fixture, page } = render('3');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    page.querySelector<HTMLButtonElement>('article button')!.click();
+    fixture.detectChanges();
+
+    expect(TestBed.inject(CartService).count()).toBe(1);
+    expect(page.querySelector('[role="status"] a')!.textContent).toContain('See the cart (1)');
+    localStorage.clear();
   });
 
   it('says the product is not for sale when the catalogue does not have it', async () => {
