@@ -1,6 +1,6 @@
 # 0005. In-process domain event bus
 
-- **Status:** Accepted
+- **Status:** Superseded by [0009](0009-event-driven-service-split.md)
 - **Date:** 2026-12-14
 - **Issue:** #88
 

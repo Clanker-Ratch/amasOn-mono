@@ -18,8 +18,8 @@ An accepted ADR is not edited to change the decision: a new ADR **supersedes** i
 | [0002](0002-record-the-application-stack.md) | Record the application stack | Accepted |
 | [0003](0003-position-websocket-protocol.md) | Position WebSocket protocol | Accepted |
 | [0004](0004-api-error-format.md) | API error format | Accepted |
-| [0005](0005-domain-event-bus.md) | In-process domain event bus | Accepted |
+| [0005](0005-domain-event-bus.md) | In-process domain event bus | Superseded by 0009 |
 | [0006](0006-deploy-on-oracle-cloud-always-free.md) | Deploy on Oracle Cloud Always Free with Docker Compose | Accepted |
 | [0007](0007-environments-mail-and-documents.md) | Environments, table prefix, mail and documents | Accepted |
 | [0008](0008-document-storage-over-ftps.md) | Document storage over FTPS | Accepted |
-| [0009](0009-event-driven-service-split.md) | Split the API into services connected by events over NATS JetStream | Proposed |
+| [0009](0009-event-driven-service-split.md) | Split the API into services connected by events over NATS JetStream | Accepted |
