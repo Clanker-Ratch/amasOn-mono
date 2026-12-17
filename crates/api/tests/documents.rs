@@ -303,10 +303,86 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     assert_eq!(issued["name"], "Invoice F-1.pdf");
     assert_eq!(issued["mime_type"], "application/pdf");
     assert_eq!(
-        post(2, "/api/v1/invoices", invoice).await.status(),
+        post(2, "/api/v1/invoices", invoice.clone()).await.status(),
         StatusCode::CONFLICT
     );
+    assert_eq!(issued["csv"]["name"], "Invoice F-1.csv");
+    assert_eq!(issued["csv"]["mime_type"], "text/csv");
+    assert_eq!(issued["csv"]["folder_id"], issued["folder_id"]);
+    let billing_folder_id = issued["folder_id"].as_i64().unwrap();
+    let list_url = format!("/api/v1/folders/{billing_folder_id}/documents");
+    let listed = call(&client, &state, 2, "GET", &list_url, "", String::new()).await;
+    assert_eq!(listed.status(), StatusCode::OK);
+    let listed = json_body(listed).await;
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+    assert!(listed.as_array().unwrap().contains(&issued["csv"]));
+
+    let csv_id = issued["csv"]["id"].as_i64().unwrap();
+    let csv_url = format!("/api/v1/documents/{csv_id}/download");
+    let csv = call(&client, &state, 2, "GET", &csv_url, "", String::new()).await;
+    assert_eq!(csv.status(), StatusCode::OK);
+    let csv = to_bytes(csv.into_body(), 1 << 20).await.unwrap();
+    assert!(csv.starts_with(b"\xef\xbb\xbfnumber;type;date;"));
+    assert!(csv.ends_with(b";;Total;;;45,38\r\n"));
+    assert_eq!(
+        call(&client, &state, 3, "GET", &csv_url, "", String::new())
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
     let pdf_id = issued["id"].as_i64().unwrap();
+    let issued_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_document WHERE name IN ('Invoice F-1.pdf','Invoice F-1.csv') AND active=1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(issued_count, 2);
+
+    // A surviving CSV on its own still reserves the document number.
+    sqlx::query("UPDATE dev_document SET active=0 WHERE id=?")
+        .bind(pdf_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        post(2, "/api/v1/invoices", invoice.clone()).await.status(),
+        StatusCode::CONFLICT
+    );
+    sqlx::query("UPDATE dev_document SET active=1 WHERE id=?")
+        .bind(pdf_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // A failure inserting the CSV rolls back the PDF record too.
+    sqlx::raw_sql(
+        "CREATE TRIGGER fixture_fail_csv BEFORE INSERT ON dev_document FOR EACH ROW
+         BEGIN
+           IF NEW.name = 'Invoice F-2.csv' THEN
+             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture rejects CSV';
+           END IF;
+         END",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let failed_invoice = invoice.replace("F-1", "F-2");
+    assert_eq!(
+        post(2, "/api/v1/invoices", failed_invoice).await.status(),
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    sqlx::query("DROP TRIGGER fixture_fail_csv")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let failed_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_document WHERE name IN ('Invoice F-2.pdf','Invoice F-2.csv')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(failed_count, 0);
     let pdf_url = format!("/api/v1/documents/{pdf_id}/download");
     let pdf = call(&client, &state, 2, "GET", &pdf_url, "", String::new()).await;
     assert_eq!(pdf.status(), StatusCode::OK);
@@ -382,7 +458,10 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     .to_string();
     let note = post(1, "/api/v1/delivery-notes", note).await;
     assert_eq!(note.status(), StatusCode::CREATED);
-    assert_eq!(json_body(note).await["name"], "Delivery note A-1.pdf");
+    let note = json_body(note).await;
+    assert_eq!(note["name"], "Delivery note A-1.pdf");
+    assert_eq!(note["csv"]["name"], "Delivery note A-1.csv");
+    assert_eq!(note["csv"]["folder_id"], note["folder_id"]);
 
     let issued_entries: Vec<(i32, String)> = sqlx::query_as(
         "SELECT user_id, entity FROM dev_audit_log WHERE entity IN ('invoice','delivery_note') ORDER BY id",
