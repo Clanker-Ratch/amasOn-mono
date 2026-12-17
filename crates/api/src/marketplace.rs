@@ -2,11 +2,14 @@
 //! touching logistics (specification, "Marketplace and collaborators").
 
 mod agreements;
+mod payouts;
 
 use axum::Router;
 
 use crate::AppState;
 
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().merge(agreements::routes())
+    Router::new()
+        .merge(agreements::routes())
+        .merge(payouts::routes())
 }
