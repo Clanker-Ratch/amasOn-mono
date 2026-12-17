@@ -50,6 +50,13 @@ export const SECTIONS: readonly Section[] = [
       import('./delivery-routes/delivery-routes.routes').then((m) => m.deliveryRoutes),
   },
   {
+    // Outside drivers and pickup points (COL-01), for the logistics manager.
+    path: 'collaborators',
+    label: 'Collaborators',
+    access: { permission: 'logistics.collaborators.approve' },
+    loadComponent: () => import('./collaborators/collaborators').then((m) => m.Collaborators),
+  },
+  {
     path: 'documents',
     label: 'Documents',
     access: {},
