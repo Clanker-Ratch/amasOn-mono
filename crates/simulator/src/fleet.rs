@@ -16,7 +16,15 @@ pub struct Van {
     pub id: String,
     pub speed_kmh: f64,
     pub route: Route,
+    /// Leaves its route after [`DEVIATION_START`] to test the deviation alarm.
+    pub deviates: bool,
 }
+
+/// Simulated time a deviating van keeps to its route before leaving it.
+const DEVIATION_START: Duration = Duration::from_secs(60);
+/// How far north a deviating van drifts: 0.03 degrees are about 3.3 km, over
+/// the 2 km default threshold of the alarm.
+const DEVIATION_LAT: f64 = 0.03;
 
 impl Van {
     /// Position after `elapsed` of simulated time since the start.
@@ -29,9 +37,14 @@ impl Van {
         let point = self
             .route
             .point_at(self.speed_kmh / 3.6 * elapsed.as_secs_f64());
+        let drift = if self.deviates && elapsed >= DEVIATION_START {
+            DEVIATION_LAT
+        } else {
+            0.0
+        };
         VehiclePosition {
             vehicle: self.id.clone(),
-            lat: point.lat,
+            lat: point.lat + drift,
             lon: point.lon,
             // Report the accelerated speed so it matches the distance observed
             // between two messages sent in real time.
@@ -163,8 +176,21 @@ pub fn malaga_fleet() -> Vec<Van> {
                     .collect(),
             )
             .expect("fixed routes have at least two distinct waypoints"),
+            deviates: false,
         })
         .collect()
+}
+
+/// Makes the van with this id leave its route. Returns `false` if the fleet
+/// has no such van.
+pub fn force_deviation(fleet: &mut [Van], id: &str) -> bool {
+    fleet
+        .iter_mut()
+        .find(|van| van.id == id)
+        .is_some_and(|van| {
+            van.deviates = true;
+            true
+        })
 }
 
 /// Positions of every van after `real_elapsed` of wall-clock time, with time
@@ -228,6 +254,27 @@ mod tests {
                 "{}: {moved_m}",
                 van.id
             );
+        }
+    }
+
+    #[test]
+    fn a_deviating_van_leaves_its_route_after_a_minute() {
+        let mut fleet = malaga_fleet();
+        assert!(force_deviation(&mut fleet, "van-3"));
+        assert!(!force_deviation(&mut fleet, "van-99"));
+        let now = Utc::now();
+        let normal = malaga_fleet();
+
+        let before = snapshot(&fleet, Duration::from_secs(30), 1.0, now);
+        let expected = snapshot(&normal, Duration::from_secs(30), 1.0, now);
+        assert_eq!(before, expected);
+
+        let after = snapshot(&fleet, Duration::from_secs(90), 1.0, now);
+        let expected = snapshot(&normal, Duration::from_secs(90), 1.0, now);
+        for (i, (a, e)) in after.iter().zip(&expected).enumerate() {
+            let moved = distance_m(point(a), point(e));
+            // Only van-3 (index 2) is about 3.3 km away from where it should be.
+            assert_eq!(moved > 3000.0, i == 2, "{}: {moved}", a.vehicle);
         }
     }
 

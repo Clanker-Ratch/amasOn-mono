@@ -73,14 +73,29 @@ impl VehiclePosition {
     }
 }
 
+/// A vehicle that stayed too far from its route for too long (TRK-02).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouteDeviation {
+    pub vehicle: String,
+    pub route_id: u64,
+    /// Distance to the route when the alarm was raised, in meters.
+    pub distance_m: u32,
+    /// Limit of the route that was exceeded, in meters.
+    pub threshold_m: u32,
+    /// Moment of the position that raised the alarm.
+    #[serde(with = "crate::time::madrid")]
+    pub timestamp: DateTime<Utc>,
+}
+
 /// Message the API sends on the tracking WebSocket to the logistics panel.
 ///
-/// Tagged with `type` because the same socket will also carry deviation
-/// alarms and status changes (ADR 0003).
+/// Tagged with `type` because the same socket also carries deviation alarms
+/// and will carry status changes later (ADR 0003).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TrackingEvent {
     Position(VehiclePosition),
+    Deviation(RouteDeviation),
 }
 
 #[cfg(test)]
@@ -88,6 +103,29 @@ mod tests {
     use super::*;
     use chrono::TimeZone;
     use serde_json::json;
+
+    #[test]
+    fn deviation_event_is_tagged_with_its_type() {
+        let event = TrackingEvent::Deviation(RouteDeviation {
+            vehicle: "van-3".to_owned(),
+            route_id: 7,
+            distance_m: 3300,
+            threshold_m: 2000,
+            timestamp: Utc.with_ymd_and_hms(2026, 12, 11, 10, 46, 0).unwrap(),
+        });
+
+        assert_eq!(
+            serde_json::to_value(&event).unwrap(),
+            json!({
+                "type": "deviation",
+                "vehicle": "van-3",
+                "route_id": 7,
+                "distance_m": 3300,
+                "threshold_m": 2000,
+                "timestamp": "2026-12-11T11:46:00+01:00"
+            })
+        );
+    }
 
     fn malaga_position() -> VehiclePosition {
         VehiclePosition {
