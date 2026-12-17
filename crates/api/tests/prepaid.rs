@@ -1,6 +1,6 @@
 use api::{
     AppState, app,
-    jwt::{Jwt, Purpose},
+    jwt::{AccountKind, Jwt, Purpose},
     payments::RedsysConfig,
 };
 use axum::{
@@ -185,7 +185,10 @@ async fn reference_of(pool: &MySqlPool, code: &str) -> String {
 async fn a_customer_quotes_prepays_and_gets_a_receipt() {
     let pool = setup().await;
     let jwt = Jwt::new(&[1; 32]).unwrap();
-    let token = |user| jwt.issue(user, Purpose::Access).unwrap();
+    let token = |user| {
+        jwt.issue_for(user, Purpose::Access, AccountKind::Customer)
+            .unwrap()
+    };
     let (ana, bea) = (token(1), token(2));
     let state = AppState::new(jwt.clone(), pool.clone());
     let api = app(state.clone());
@@ -197,6 +200,10 @@ async fn a_customer_quotes_prepays_and_gets_a_receipt() {
         let (status, _) = call(&api, other.as_deref(), "POST", PREPAID, Some(request(1))).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
+    // An employee token is authenticated, just not a customer.
+    let staff = jwt.issue(3, Purpose::Access).unwrap();
+    let (status, _) = call(&api, Some(&staff), "POST", QUOTE, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 
     // Quote by weight and volume: the cheapest active rate that fits.
     let parcel = |weight: i32, side: i32| json!({"type":"parcel","weight_grams":weight,"length_cm":side,"width_cm":10,"height_cm":10});

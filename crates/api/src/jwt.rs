@@ -20,6 +20,16 @@ pub enum Purpose {
     Simulator,
 }
 
+/// Which kind of account a token was issued to. Tokens issued before
+/// customers existed carry no claim and are employee ones.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountKind {
+    #[default]
+    Employee,
+    Customer,
+}
+
 impl Purpose {
     fn lifetime(self) -> u64 {
         match self {
@@ -43,11 +53,14 @@ struct Claims {
     iss: String,
     exp: u64,
     purpose: Purpose,
+    #[serde(default)]
+    account: AccountKind,
 }
 
 pub struct Session {
     pub user_id: i32,
     pub purpose: Purpose,
+    pub account: AccountKind,
     expires_at: u64,
 }
 
@@ -73,14 +86,25 @@ impl Jwt {
         })
     }
 
+    /// Issues a token for an employee, an administrator or a service account.
     pub fn issue(&self, user_id: i32, purpose: Purpose) -> jsonwebtoken::errors::Result<String> {
-        self.issue_until(user_id, purpose, now() + purpose.lifetime())
+        self.issue_for(user_id, purpose, AccountKind::Employee)
+    }
+
+    pub fn issue_for(
+        &self,
+        user_id: i32,
+        purpose: Purpose,
+        account: AccountKind,
+    ) -> jsonwebtoken::errors::Result<String> {
+        self.issue_until(user_id, purpose, account, now() + purpose.lifetime())
     }
 
     fn issue_until(
         &self,
         user_id: i32,
         purpose: Purpose,
+        account: AccountKind,
         expires_at: u64,
     ) -> jsonwebtoken::errors::Result<String> {
         encode(
@@ -90,6 +114,7 @@ impl Jwt {
                 iss: ISSUER.to_owned(),
                 exp: expires_at,
                 purpose,
+                account,
             },
             &self.encode_key,
         )
@@ -103,6 +128,7 @@ impl Jwt {
         (user_id > 0 && claims.exp > now()).then_some(Session {
             user_id,
             purpose: claims.purpose,
+            account: claims.account,
             expires_at: claims.exp,
         })
     }
@@ -133,7 +159,22 @@ mod tests {
             assert!(session.remaining().as_secs() >= purpose.lifetime() - 2);
             assert!(other.verify(&token).is_none());
         }
-        let expired = jwt.issue_until(42, Purpose::Access, now() - 1).unwrap();
+        let customer = jwt
+            .issue_for(42, Purpose::Access, AccountKind::Customer)
+            .unwrap();
+        assert_eq!(
+            jwt.verify(&customer).unwrap().account,
+            AccountKind::Customer
+        );
+        assert_eq!(
+            jwt.verify(&jwt.issue(42, Purpose::Access).unwrap())
+                .unwrap()
+                .account,
+            AccountKind::Employee
+        );
+        let expired = jwt
+            .issue_until(42, Purpose::Access, AccountKind::Employee, now() - 1)
+            .unwrap();
         assert!(jwt.verify(&expired).is_none());
     }
 }
