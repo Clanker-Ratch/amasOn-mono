@@ -185,4 +185,128 @@ describe('Documents page', () => {
       expect(page.querySelector('.confirm-delete')).toBeNull();
     });
   });
+
+  describe('folders', () => {
+    const buttonNamed = (page: HTMLElement, text: string) =>
+      Array.from(page.querySelectorAll<HTMLButtonElement>('button')).find(
+        (candidate) => candidate.textContent!.trim() === text,
+      );
+
+    async function press(page: HTMLElement, text: string): Promise<void> {
+      buttonNamed(page, text)!.click();
+      await harness.fixture.whenStable();
+    }
+
+    it('offers create, delete and permissions only with their permissions', async () => {
+      const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+
+      expect(buttonNamed(page, 'New subfolder')).toBeUndefined();
+      expect(buttonNamed(page, 'Delete folder')).toBeUndefined();
+      expect(buttonNamed(page, 'Permissions')).toBeUndefined();
+      expect(buttonNamed(page, 'Move folder')).toBeDefined();
+    });
+
+    it('offers no folder action in a view-only folder', async () => {
+      const page = await openAs('administration@amason.com', '/app/documents?folder=5');
+
+      expect(buttonNamed(page, 'New subfolder')).toBeUndefined();
+      expect(buttonNamed(page, 'Delete folder')).toBeUndefined();
+      expect(buttonNamed(page, 'Move folder')).toBeUndefined();
+    });
+
+    it('creates a subfolder with the role picked and opens it', async () => {
+      const service = TestBed.inject(DocumentsService);
+      const create = vi.spyOn(service, 'createFolder');
+      const page = await openAs('administration@amason.com', '/app/documents?folder=2');
+
+      await press(page, 'New subfolder');
+      await vi.waitFor(() => expect(page.querySelector('.folder-panel option')).not.toBeNull());
+      const name = page.querySelector<HTMLInputElement>('.folder-panel input')!;
+      name.value = 'Contracts';
+      await press(page, 'Create');
+
+      await vi.waitFor(() => expect(names(page, 'button.folder')).toContain('Contracts'));
+      expect(create).toHaveBeenCalledExactlyOnceWith(2, 'Contracts', 4);
+      expect(page.querySelector('button.folder.open')!.textContent).toContain('Contracts');
+      expect(page.querySelector('[role=status]')!.textContent).toContain(
+        'Folder Contracts created.',
+      );
+    });
+
+    it('explains that a folder with content cannot be deleted', async () => {
+      const page = await openAs('administration@amason.com', '/app/documents?folder=2');
+
+      await press(page, 'Delete folder');
+      expect(page.querySelector('.folder-panel')!.textContent).toContain(
+        'Delete the folder Customers?',
+      );
+      await press(page, 'Delete folder');
+
+      await vi.waitFor(() =>
+        expect(page.querySelector('[role=alert]')?.textContent).toContain(
+          'Only an empty folder can be deleted',
+        ),
+      );
+      expect(names(page, 'button.folder')).toContain('Customers');
+    });
+
+    it('deletes an empty folder', async () => {
+      const page = await openAs('administration@amason.com', '/app/documents?folder=4');
+
+      await press(page, 'Delete folder');
+      await press(page, 'Delete folder');
+
+      await vi.waitFor(() => expect(names(page, 'button.folder')).not.toContain('Bodegas Jerez'));
+      expect(page.querySelector('[role=status]')!.textContent).toContain(
+        'Folder Bodegas Jerez deleted.',
+      );
+    });
+
+    it('moves a folder into another one it can edit', async () => {
+      const service = TestBed.inject(DocumentsService);
+      const move = vi.spyOn(service, 'moveFolder');
+      const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+
+      await press(page, 'Move folder');
+      const options = names(page, '.folder-panel option');
+      expect(options).toEqual(['Bodegas Jerez']);
+      await press(page, 'Move');
+
+      await vi.waitFor(() => expect(move).toHaveBeenCalledExactlyOnceWith(3, 4));
+      expect(page.querySelector('[role=status]')!.textContent).toContain(
+        'Folder Ferretería López moved.',
+      );
+    });
+
+    it('moves a document to another folder', async () => {
+      const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+
+      await press(page, 'Move');
+      const target = page.querySelector<HTMLSelectElement>('.document-list select')!;
+      target.value = '4';
+      await press(page, 'Move');
+
+      await vi.waitFor(() => expect(page.textContent).toContain('This folder is empty'));
+      expect(page.querySelector('[role=status]')!.textContent).toContain(
+        'Framework agreement.txt moved to Bodegas Jerez.',
+      );
+    });
+
+    it('lets a head of department grant a role access to a folder', async () => {
+      const service = TestBed.inject(DocumentsService);
+      const grant = vi.spyOn(service, 'setPermission');
+      const page = await openAs('administration@amason.com', '/app/documents?folder=1');
+
+      await press(page, 'Permissions');
+      await vi.waitFor(() =>
+        expect(names(page, '.folder-panel option')).toContain('administration'),
+      );
+      await press(page, 'Save');
+
+      await vi.waitFor(() => expect(grant).toHaveBeenCalledExactlyOnceWith(1, 4, 'view'));
+      expect(page.querySelector('[role=status]')!.textContent).toContain(
+        'administration can now view Company.',
+      );
+    });
+  });
 });

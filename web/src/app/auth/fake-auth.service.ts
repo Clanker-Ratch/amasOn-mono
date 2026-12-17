@@ -14,6 +14,7 @@ export const SAMPLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
     'billing.issue',
     'customers.manage',
     'fleet.manage',
+    'folders.manage',
     'settings.manage',
     'shipments.manage',
     'tracking.view',

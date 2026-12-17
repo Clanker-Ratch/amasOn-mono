@@ -5,6 +5,7 @@ import {
   DocumentNotFoundError,
   folderTree,
   formatSize,
+  moveTargets,
   NoPermissionError,
 } from './documents.service';
 import { FakeDocumentsService } from './fake-documents.service';
@@ -105,5 +106,47 @@ describe('formatSize', () => {
     [1_572_864, '1.5 MB'],
   ])('shows %i as %s', (bytes, text) => {
     expect(formatSize(bytes)).toBe(text);
+  });
+});
+
+describe('moveTargets', () => {
+  it('offers only editable folders outside the folder and its current parent', () => {
+    const folders = [
+      { id: 1, parent_id: null, name: 'Root', can_edit: true },
+      { id: 2, parent_id: 1, name: 'Moving', can_edit: true },
+      { id: 3, parent_id: 2, name: 'Child', can_edit: true },
+      { id: 4, parent_id: 3, name: 'Grandchild', can_edit: true },
+      { id: 5, parent_id: 1, name: 'Sibling', can_edit: true },
+      { id: 6, parent_id: null, name: 'Read only', can_edit: false },
+    ];
+
+    expect(moveTargets(folders, folders[1]).map((folder) => folder.name)).toEqual(['Sibling']);
+  });
+});
+
+describe('FakeDocumentsService folders', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [FakeDocumentsService, { provide: AuthService, useClass: FakeAuthService }],
+    });
+  });
+
+  it('lists roles only for heads of department and the administrator', async () => {
+    const auth = TestBed.inject(AuthService);
+    const documents = TestBed.inject(FakeDocumentsService);
+
+    await auth.login('sales@amason.com', 'secret');
+    await expect(documents.roles()).rejects.toBeInstanceOf(NoPermissionError);
+
+    await auth.login('administration@amason.com', 'secret');
+    expect((await documents.roles()).map((role) => role.name)).toEqual(['administration']);
+  });
+
+  it('never moves a folder into its own subfolder', async () => {
+    await TestBed.inject(AuthService).login('sales@amason.com', 'secret');
+    const documents = TestBed.inject(FakeDocumentsService);
+
+    await expect(documents.moveFolder(2, 3)).rejects.toThrow('into itself or a subfolder');
   });
 });

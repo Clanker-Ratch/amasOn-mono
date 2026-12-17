@@ -5,7 +5,10 @@ import {
   DocumentSummary,
   DocumentsService,
   Folder,
+  FolderAccess,
+  FolderNotEmptyError,
   NoPermissionError,
+  Role,
 } from './documents.service';
 
 // TODO(#29): replace with an implementation that calls /api/v1/folders and
@@ -13,7 +16,7 @@ import {
 
 /** A folder and, per department, whether it can view (`view`) or also upload (`edit`). */
 interface SampleFolder extends Omit<Folder, 'can_edit'> {
-  readonly access: Readonly<Record<string, 'view' | 'edit'>>;
+  readonly access: Record<string, FolderAccess>;
 }
 
 interface StoredDocument extends DocumentSummary {
@@ -24,7 +27,7 @@ interface StoredDocument extends DocumentSummary {
  * Sample folders with the department rule of the spec: sales cannot see
  * accounting's billing documents.
  */
-const FOLDERS: readonly SampleFolder[] = [
+const FOLDERS: readonly Readonly<SampleFolder>[] = [
   {
     id: 1,
     parent_id: null,
@@ -60,6 +63,16 @@ const FOLDERS: readonly SampleFolder[] = [
   },
 ];
 
+/** One sample role per department, named after it, as the API lists them. */
+const ROLES: readonly Role[] = [
+  'purchasing',
+  'sales',
+  'accounting',
+  'administration',
+  'logistics',
+  'delivery',
+].map((department, index) => ({ id: index + 1, name: department, department_id: index + 1 }));
+
 function sample(
   id: number,
   folder_id: number,
@@ -88,6 +101,11 @@ function sample(
 @Injectable()
 export class FakeDocumentsService extends DocumentsService {
   private readonly auth = inject(AuthService);
+  /** A copy per page, so created, moved and deleted folders stay in this tab only. */
+  private readonly sampleFolders: SampleFolder[] = FOLDERS.map((folder) => ({
+    ...folder,
+    access: { ...folder.access },
+  }));
   private readonly stored: StoredDocument[] = [
     sample(
       1,
@@ -125,10 +143,12 @@ export class FakeDocumentsService extends DocumentsService {
 
   async folders(): Promise<Folder[]> {
     const department = this.department();
-    return FOLDERS.filter((folder) => folder.access[department]).map(({ access, ...folder }) => ({
-      ...folder,
-      can_edit: access[department] === 'edit',
-    }));
+    return this.sampleFolders
+      .filter((folder) => folder.access[department])
+      .map(({ access, ...folder }) => ({
+        ...folder,
+        can_edit: access[department] === 'edit',
+      }));
   }
 
   async documents(folderId: number): Promise<DocumentSummary[]> {
@@ -165,10 +185,78 @@ export class FakeDocumentsService extends DocumentsService {
     // Like the API, a document in a folder the user cannot view does not exist for them.
     const access =
       document &&
-      FOLDERS.find((folder) => folder.id === document.folder_id)?.access[this.department()];
+      this.sampleFolders.find((folder) => folder.id === document.folder_id)?.access[
+        this.department()
+      ];
     if (!document || !access) throw new DocumentNotFoundError();
     if (access !== 'edit') throw new NoPermissionError();
     this.stored.splice(this.stored.indexOf(document), 1);
+  }
+
+  async createFolder(parentId: number | null, name: string, editorRoleId: number): Promise<Folder> {
+    if (!this.auth.hasPermission('folders.manage')) throw new NoPermissionError();
+    const role = ROLES.find((candidate) => candidate.id === editorRoleId);
+    if (!role) throw new Error('That role does not exist.');
+    // Like the API, only the administrator creates top-level folders.
+    if (parentId === null) {
+      if (this.auth.user()?.type !== 'admin') throw new NoPermissionError();
+    } else if (this.access(parentId) !== 'edit') {
+      throw new NoPermissionError();
+    }
+    const folder: SampleFolder = {
+      id: Math.max(0, ...this.sampleFolders.map((candidate) => candidate.id)) + 1,
+      parent_id: parentId,
+      name: name.trim(),
+      access: { [this.department()]: 'edit', [role.name]: 'edit' },
+    };
+    this.sampleFolders.push(folder);
+    return { id: folder.id, parent_id: folder.parent_id, name: folder.name, can_edit: true };
+  }
+
+  async deleteFolder(folderId: number): Promise<void> {
+    if (!this.auth.hasPermission('folders.manage')) throw new NoPermissionError();
+    if (this.access(folderId) !== 'edit') throw new NoPermissionError();
+    const occupied =
+      this.stored.some((document) => document.folder_id === folderId) ||
+      this.sampleFolders.some((folder) => folder.parent_id === folderId);
+    if (occupied) throw new FolderNotEmptyError();
+    this.sampleFolders.splice(this.sampleFolders.indexOf(this.folder(folderId)), 1);
+  }
+
+  async moveDocument(documentId: number, folderId: number): Promise<void> {
+    const index = this.stored.findIndex((document) => document.id === documentId);
+    if (index < 0) throw new DocumentNotFoundError();
+    const document = this.stored[index];
+    if (this.access(document.folder_id) !== 'edit' || this.access(folderId) !== 'edit') {
+      throw new NoPermissionError();
+    }
+    this.stored[index] = { ...document, folder_id: folderId };
+  }
+
+  async moveFolder(folderId: number, targetId: number): Promise<void> {
+    if (this.access(folderId) !== 'edit' || this.access(targetId) !== 'edit') {
+      throw new NoPermissionError();
+    }
+    for (let id: number | null = targetId; id !== null; id = this.folder(id).parent_id) {
+      if (id === folderId) throw new Error('A folder cannot be moved into itself or a subfolder.');
+    }
+    const index = this.sampleFolders.indexOf(this.folder(folderId));
+    this.sampleFolders[index] = { ...this.sampleFolders[index], parent_id: targetId };
+  }
+
+  async roles(): Promise<Role[]> {
+    this.requireManager();
+    const user = this.auth.user()!;
+    return user.type === 'admin'
+      ? [...ROLES]
+      : ROLES.filter((role) => role.name === user.department);
+  }
+
+  async setPermission(folderId: number, roleId: number, access: FolderAccess): Promise<void> {
+    this.requireManager();
+    const role = ROLES.find((candidate) => candidate.id === roleId);
+    if (!role) throw new Error('That role does not exist.');
+    this.folder(folderId).access[role.name] = access;
   }
 
   private department(): string {
@@ -179,8 +267,19 @@ export class FakeDocumentsService extends DocumentsService {
 
   /** Like the API, a folder the user cannot view answers as if it did not exist. */
   private access(folderId: number): 'view' | 'edit' {
-    const access = FOLDERS.find((folder) => folder.id === folderId)?.access[this.department()];
+    const access = this.folder(folderId).access[this.department()];
     if (!access) throw new Error('This folder does not exist.');
     return access;
+  }
+
+  private folder(folderId: number): SampleFolder {
+    const folder = this.sampleFolders.find((candidate) => candidate.id === folderId);
+    if (!folder) throw new Error('This folder does not exist.');
+    return folder;
+  }
+
+  private requireManager(): void {
+    const user = this.auth.user();
+    if (!user || (user.type !== 'admin' && !user.is_department_head)) throw new NoPermissionError();
   }
 }
