@@ -1,4 +1,5 @@
-//! Identity verified through an access JWT: employees and customers.
+//! Identity verified through an access JWT: employees, customers and
+//! collaborators.
 
 use axum::extract::FromRequestParts;
 use axum::http::{HeaderMap, header, request::Parts};
@@ -10,9 +11,11 @@ use crate::{
     tables::sql,
 };
 
+mod collaborator;
 mod customer;
 mod permissions;
 
+pub use collaborator::CollaboratorAccess;
 pub use customer::{Account, CustomerAccess};
 pub use permissions::{EmployeeAccess, RequirePermission, RoutePermission};
 

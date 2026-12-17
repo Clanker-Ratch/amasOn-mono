@@ -1,11 +1,10 @@
 {
-  "name": "amaSón Logistics Driver",
+  "name": "amaSón",
   "short_name": "amaSón",
-  "description": "Route and deliveries for amaSón Logistics drivers.",
+  "description": "amaSón: store, shipments, and the views of employees, drivers, pickup points and sellers.",
   "display": "standalone",
-  "orientation": "portrait",
   "scope": "./",
-  "start_url": "./driver",
+  "start_url": "./",
   "theme_color": "#0d6e6e",
   "background_color": "#f5f7f6",
   "icons": [

@@ -101,6 +101,10 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
          CREATE TABLE dev_user_role (user_id INT, role_id INT);
          CREATE TABLE dev_permission (id INT, code VARCHAR(80), department_id INT NULL);
          CREATE TABLE dev_role_permission (role_id INT, permission_id INT);
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY, user_id INT NULL, active TINYINT(1) NOT NULL);
+         CREATE TABLE dev_v_collaborator (
+            id INT PRIMARY KEY, user_id INT NULL, active TINYINT(1) NOT NULL,
+            is_driver INT NOT NULL, is_pickup_point INT NOT NULL, is_seller INT NOT NULL);
          CREATE TABLE dev_audit_log (
             id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
             entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT,
@@ -348,9 +352,22 @@ async fn check_current_user_and_password_change(state: &AppState, email: &str) {
         json!({
             "id": 1, "email": email, "name": "Lucia", "department": "Logistics",
             "is_department_head": false, "type": "employee",
-            "permissions": ["fleet.manage", "tracking.view"]
+            "permissions": ["fleet.manage", "tracking.view"], "services": []
         })
     );
+    // The account of an active own pickup point also opens that view.
+    sqlx::raw_sql("INSERT INTO dev_pickup_point VALUES (1, 1, 0), (2, NULL, 1);")
+        .execute(&state.database)
+        .await
+        .unwrap();
+    let me = authorized(state, Request::get("/api/v1/auth/me"), &token, None).await;
+    assert_eq!(json_body(me).await["services"], json!([]));
+    sqlx::query("UPDATE dev_pickup_point SET active = 1 WHERE id = 1")
+        .execute(&state.database)
+        .await
+        .unwrap();
+    let me = authorized(state, Request::get("/api/v1/auth/me"), &token, None).await;
+    assert_eq!(json_body(me).await["services"], json!(["pickup_point"]));
     let anonymous = app(state.clone())
         .oneshot(Request::get("/api/v1/auth/me").body(Body::empty()).unwrap())
         .await

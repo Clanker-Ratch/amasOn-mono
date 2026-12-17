@@ -1,8 +1,9 @@
 import { Routes } from '@angular/router';
-import { authGuard } from './auth/auth.guards';
+import { authGuard, homeRedirect } from './auth/auth.guards';
 
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'app' },
+  // The installed PWA starts here: each account lands on its view (PWA-01).
+  { path: '', pathMatch: 'full', redirectTo: homeRedirect },
   {
     path: 'login',
     title: 'Log in · amaSón',
@@ -27,12 +28,24 @@ export const routes: Routes = [
     loadChildren: () => import('./management/management.routes').then((m) => m.managementRoutes),
   },
   {
-    // Driver app (APP-01), the page the installed PWA opens. Any logged-in
-    // employee can open it, but the API only gives a route to drivers.
+    // Driver app (APP-01). Any logged-in account can open it, but the API
+    // only gives a route to drivers.
     path: 'driver',
     title: "Today's route · amaSón",
     canActivate: [authGuard],
     loadComponent: () => import('./driver/driver-home').then((m) => m.DriverHome),
+  },
+  {
+    // Seller panel: where a seller lands (PWA-01). Its screens come with the
+    // seller's own issues; the API checks the seller on every request.
+    path: 'seller',
+    title: 'Seller panel · amaSón',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./management/section-placeholder/section-placeholder').then(
+        (m) => m.SectionPlaceholder,
+      ),
+    data: { label: 'Seller panel' },
   },
   // Customer area of ADR 0009: the account page (PUB-03) already is it.
   { path: 'customer', redirectTo: 'account' },
@@ -87,5 +100,5 @@ export const routes: Routes = [
     path: 'preview',
     loadChildren: () => import('./preview/preview.routes').then((m) => m.previewRoutes),
   },
-  { path: '**', redirectTo: 'app' },
+  { path: '**', redirectTo: homeRedirect },
 ];
