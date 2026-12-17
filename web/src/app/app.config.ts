@@ -12,6 +12,8 @@ import { routes } from './app.routes';
 import { apiAuthInterceptor } from './auth/api-auth.interceptor';
 import { ApiAuthService } from './auth/api-auth.service';
 import { AuthService } from './auth/auth.service';
+import { ApiAlertsService } from './management/alerts/api-alerts.service';
+import { AlertsService } from './management/alerts/alerts.service';
 import { ApiMailService } from './management/mail/api-mail.service';
 import { MailService } from './management/mail/mail.service';
 import { ApiAuditLogService } from './management/audit-log/api-audit-log.service';
@@ -51,6 +53,7 @@ export const appConfig: ApplicationConfig = {
     { provide: AuthService, useExisting: ApiAuthService },
     // Before the first page opens, so a reload keeps the employee logged in.
     provideAppInitializer(() => inject(ApiAuthService).restore()),
+    { provide: AlertsService, useClass: ApiAlertsService },
     { provide: MailService, useClass: ApiMailService },
     { provide: ShipmentsService, useClass: ApiShipmentsService },
     { provide: DeliveryRoutesService, useClass: ApiDeliveryRoutesService },

@@ -51,15 +51,18 @@ export class FakeDeliveryRoutesService extends DeliveryRoutesService {
     parcel(105, 'AMS-100105', 45000, 'Bodegas Jerez', 'Calle Porvera 3', 'Jerez', null),
   ];
   private routeList: DeliveryRoute[] = [];
+  private fleet: Vehicle[] = [...VEHICLES];
 
   async scan(qrCode: string): Promise<ScanResult> {
     const found = this.parcels.find(
       (candidate) => candidate.tracking_code === qrCode.trim().toUpperCase(),
     );
     if (!found) throw new UnknownQrCodeError();
-    const fitting = VEHICLES.filter(
-      (vehicle) => vehicle.status === 'active' && vehicle.max_load_kg * 1000 >= found.weight_grams,
-    )
+    const fitting = this.fleet
+      .filter(
+        (vehicle) =>
+          vehicle.status === 'active' && vehicle.max_load_kg * 1000 >= found.weight_grams,
+      )
       .map((vehicle) => ({ vehicle, score: this.sameCity(vehicle.id, found.city) }))
       .sort((a, b) => b.score - a.score || a.vehicle.id - b.vehicle.id)
       .map(({ vehicle }) => choice(vehicle));
@@ -79,7 +82,7 @@ export class FakeDeliveryRoutesService extends DeliveryRoutesService {
 
   async assign(shipmentId: number, vehicleId: number): Promise<Assignment> {
     const found = this.parcels.find((candidate) => candidate.id === shipmentId);
-    const vehicle = VEHICLES.find((candidate) => candidate.id === vehicleId);
+    const vehicle = this.fleet.find((candidate) => candidate.id === vehicleId);
     if (!found || !vehicle) throw new Error('Not found.');
     if (vehicle.status !== 'active') {
       throw new ApiError(
@@ -101,7 +104,7 @@ export class FakeDeliveryRoutesService extends DeliveryRoutesService {
 
   /** One route per vehicle with parcels; routes already confirmed stay as they are. */
   async propose(): Promise<DeliveryRoute[]> {
-    const vehicles = VEHICLES.filter((vehicle) =>
+    const vehicles = this.fleet.filter((vehicle) =>
       this.parcels.some((candidate) => candidate.vehicle_id === vehicle.id),
     );
     this.routeList = vehicles.map((vehicle, index) => {
@@ -150,7 +153,15 @@ export class FakeDeliveryRoutesService extends DeliveryRoutesService {
   }
 
   async vehicles(): Promise<Vehicle[]> {
-    return [...VEHICLES];
+    return [...this.fleet];
+  }
+
+  async setAvailable(vehicleId: number, available: boolean): Promise<Vehicle> {
+    const vehicle = this.fleet.find((candidate) => candidate.id === vehicleId);
+    if (!vehicle) throw new Error(`No vehicle ${vehicleId}.`);
+    const changed: Vehicle = { ...vehicle, status: available ? 'active' : 'in_workshop' };
+    this.fleet = this.fleet.map((candidate) => (candidate.id === vehicleId ? changed : candidate));
+    return changed;
   }
 
   private proposed(routeId: number): DeliveryRoute {

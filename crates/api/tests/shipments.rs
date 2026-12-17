@@ -786,6 +786,7 @@ async fn pickup_point_hands_over_its_parcels(api: &Router, state: &AppState) {
     assert_eq!(audited[0].0, 6);
 
     pickup_point_collaborator_hands_over(api, state).await;
+    driver_collaborator_runs_its_route(api, state).await;
 }
 
 /// A collaborator approved as a pickup point (user 8) works at its own points;
@@ -833,6 +834,86 @@ async fn pickup_point_collaborator_hands_over(api: &Router, state: &AppState) {
     let (status, done) = call_with(api, Some(token(8)), "POST", handover, scan("QR-722")).await;
     assert_eq!(status, StatusCode::OK, "{done}");
     assert_eq!(status_of(state, 722).await, "delivered");
+}
+
+/// A collaborator approved as a driver (user 10) works its own route like an
+/// employee driver; one approved only as a pickup point (user 8) and one with
+/// no driver application (user 11) get 403.
+async fn driver_collaborator_runs_its_route(api: &Router, state: &AppState) {
+    let pool = &state.database;
+    let today = domain::time::madrid_date(&chrono::Utc::now()).to_string();
+    sqlx::raw_sql(&format!(
+        "ALTER TABLE dev_v_collaborator ADD COLUMN is_driver INT NOT NULL DEFAULT 0;
+         INSERT INTO dev_app_user VALUES (10,'outside-driver@amason.test',1,'collaborator',NULL),
+           (11,'no-driver@amason.test',1,'collaborator',NULL);
+         INSERT INTO dev_v_collaborator (id,user_id,active,is_pickup_point,is_driver) VALUES (40,10,1,0,1),(41,11,1,0,0);
+         INSERT INTO dev_driver VALUES (30,10);
+         INSERT INTO dev_vehicle_assignment (id,driver_id,vehicle_id,assignment_date) VALUES (520,30,30,'{today}');
+         INSERT INTO dev_route (id,assignment_id,status) VALUES (620,520,'confirmed');
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,sender_name,sender_address,recipient_name,
+             recipient_address,recipient_postal_code,recipient_city) VALUES
+           (730,'R-730','QR-730','Sender','Warehouse','Ana','Fourth Street','29001','Málaga');
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
+           (730,1,'assigned',UTC_TIMESTAMP());
+         INSERT INTO dev_route_stop (id,route_id,stop_order,type,shipment_id,status,estimated_time,pickup_point_id) VALUES
+           (830,620,1,'delivery',730,'pending',NULL,NULL);"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    let token = |user| {
+        state
+            .jwt
+            .issue_for(user, Purpose::Access, AccountKind::Collaborator)
+            .unwrap()
+    };
+    let route = "/api/v1/driver/todays-route";
+    let start = format!("{route}/start");
+    let close = format!("{route}/stops/830/close");
+    let returns = "/api/v1/driver/returns";
+
+    for user in [8, 11] {
+        for (method, path, body) in [
+            ("GET", route, None),
+            ("POST", start.as_str(), Some(json!({"scanned":[]}))),
+            ("GET", returns, None),
+        ] {
+            let (status, _) = call_with(api, Some(token(user)), method, path, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} as {user}");
+        }
+    }
+    let (status, _) = call_with(api, None, "GET", route, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, mine) = call_with(api, Some(token(10)), "GET", route, None).await;
+    assert_eq!(status, StatusCode::OK, "{mine}");
+    assert_eq!(mine["id"], 620);
+    let (status, pickups) = call_with(api, Some(token(10)), "GET", returns, None).await;
+    assert_eq!(status, StatusCode::OK, "{pickups}");
+    assert_eq!(pickups, json!([]));
+    let (status, error) = call_with(
+        api,
+        Some(token(10)),
+        "POST",
+        &start,
+        Some(json!({"scanned":[]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    let (status, started) = call_with(
+        api,
+        Some(token(10)),
+        "POST",
+        &start,
+        Some(json!({"scanned":["QR-730"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert_eq!(status_of(state, 730).await, "out_for_delivery");
+    let done = Some(json!({"result":"done","qr_code":"QR-730"}));
+    let (status, closed) = call_with(api, Some(token(10)), "POST", &close, done).await;
+    assert_eq!(status, StatusCode::OK, "{closed}");
+    assert_eq!(status_of(state, 730).await, "delivered");
 }
 
 async fn status_of(state: &AppState, shipment_id: i32) -> String {
