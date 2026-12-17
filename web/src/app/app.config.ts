@@ -36,6 +36,8 @@ import { ApiPickupPointsService } from './public/pickup-points/api-pickup-points
 import { PickupPointsService } from './public/pickup-points/pickup-points.service';
 import { ApiPrepaidShipmentsService } from './public/send-parcel/api-prepaid-shipments.service';
 import { PrepaidShipmentsService } from './public/send-parcel/prepaid-shipments.service';
+import { ApiMyApplicationsService } from './public/collaborate/api-my-applications.service';
+import { MyApplicationsService } from './public/collaborate/my-applications.service';
 import { CatalogueService } from './public/store/catalogue.service';
 import { FakeCatalogueService } from './public/store/fake-catalogue.service';
 
@@ -60,6 +62,7 @@ export const appConfig: ApplicationConfig = {
     // TODO: switch to the API implementation once GET /api/v1/public/pickup-points exists.
     { provide: PickupPointsService, useClass: ApiPickupPointsService },
     { provide: PrepaidShipmentsService, useClass: ApiPrepaidShipmentsService },
+    { provide: MyApplicationsService, useClass: ApiMyApplicationsService },
     // TODO: switch to the API implementation once the public catalogue endpoints exist (#237).
     { provide: CatalogueService, useClass: FakeCatalogueService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,

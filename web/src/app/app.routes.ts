@@ -83,6 +83,14 @@ export const routes: Routes = [
     ],
   },
   {
+    // Become a collaborator (PUB-09): a customer applies and sees their applications.
+    path: 'collaborate',
+    title: 'Become a collaborator · amaSón',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./public/collaborate/become-collaborator').then((m) => m.BecomeCollaborator),
+  },
+  {
     // Client preview (WEB-00): public sample pages.
     path: 'preview',
     loadChildren: () => import('./preview/preview.routes').then((m) => m.previewRoutes),
