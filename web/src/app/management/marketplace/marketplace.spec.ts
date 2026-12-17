@@ -12,6 +12,8 @@ import {
 } from './marketplace.service';
 import { DashboardService } from '../home/dashboard.service';
 import { FakeDashboardService } from '../home/fake-dashboard.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 const SOL = {
   id: 20,
@@ -88,6 +90,7 @@ describe('Marketplace supervision page', () => {
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
         { provide: DashboardService, useClass: FakeDashboardService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: MarketplaceService, useValue: stub },
       ],
     });

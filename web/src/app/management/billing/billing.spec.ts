@@ -10,6 +10,8 @@ import { toCents } from './billing';
 import { BillingForm, BillingKind, BillingService } from './billing.service';
 import { DashboardService } from '../home/dashboard.service';
 import { FakeDashboardService } from '../home/fake-dashboard.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 /** Records every request and answers with a saved document. */
 class StubBilling extends BillingService {
@@ -41,6 +43,7 @@ describe('Delivery notes and invoices page', () => {
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
         { provide: DashboardService, useClass: FakeDashboardService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: DocumentsService, useClass: FakeDocumentsService },
         { provide: BillingService, useValue: stub },
       ],

@@ -16,6 +16,8 @@ import {
 } from './sellers.service';
 import { DashboardService } from '../home/dashboard.service';
 import { FakeDashboardService } from '../home/fake-dashboard.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 function agreement(id: number, status: AgreementStatus): AgreementDetail {
   return {
@@ -122,6 +124,7 @@ describe('Sellers pages', () => {
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
         { provide: DashboardService, useClass: FakeDashboardService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: SellersService, useValue: stub },
       ],
     });

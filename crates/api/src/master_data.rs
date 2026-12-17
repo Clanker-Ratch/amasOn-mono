@@ -15,7 +15,7 @@ use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql}
 
 mod models;
 mod opening_hours;
-use models::{Customer, Item, PickupPoint, Supplier, Vehicle};
+use models::{Customer, PickupPoint, Vehicle};
 
 type Tx<'a> = Transaction<'a, MySql>;
 
@@ -39,11 +39,6 @@ pub(crate) fn routes() -> Router<AppState> {
             "/api/v1/pickup-points/{id}",
         ))
         .route("/api/v1/public/pickup-points", get(public_pickup_points))
-        .merge(routes_for::<Supplier>(
-            "/api/v1/suppliers",
-            "/api/v1/suppliers/{id}",
-        ))
-        .merge(routes_for::<Item>("/api/v1/items", "/api/v1/items/{id}"))
 }
 
 #[derive(Serialize)]
@@ -122,7 +117,6 @@ trait MasterData: Serialize + DeserializeOwned + Send + 'static {
     const READ_ONLY: &'static [&'static str] = &[];
     const SEARCH: &'static str;
     const SEARCH_PREFIX: Option<&'static str> = None;
-    const SUPPLIER_LINK: bool = false;
     const MODEL_LINK: bool = false;
     const OPENING_HOURS: bool = false;
     const BOOLEAN_FIELDS: &'static [&'static str] = &[];
@@ -249,9 +243,6 @@ async fn create<M: MasterData>(
     let Json(input) = body.map_err(|_| invalid("Invalid master-data request"))?;
     let fields = validated_fields(input)?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    if M::SUPPLIER_LINK {
-        check_supplier(&mut tx, &fields["supplier_id"]).await?;
-    }
     let stored = stored_fields::<M>(&mut tx, &fields).await?;
     let mut query = QueryBuilder::<MySql>::new(sql(&format!(
         "INSERT INTO {{prefix}}{} ({}",
@@ -344,9 +335,6 @@ async fn edit<M: MasterData>(
         serde_json::from_value(Value::Object(merged))
             .map_err(|_| invalid("Invalid master-data fields"))?,
     )?;
-    if M::SUPPLIER_LINK && fields["supplier_id"] != current["supplier_id"] {
-        check_supplier(&mut tx, &fields["supplier_id"]).await?;
-    }
 
     if fields == current && active.unwrap_or(before.active) == before.active {
         tx.commit().await.map_err(database_error)?;
@@ -589,25 +577,6 @@ async fn save_opening_hours(tx: &mut Tx<'_>, id: i32, hours: &Value) -> Result<(
         .execute(&mut **tx)
         .await
         .map_err(database_error)?;
-    Ok(())
-}
-
-async fn check_supplier(tx: &mut Tx<'_>, value: &Value) -> Result<(), AppError> {
-    if let Some(id) = value.as_i64() {
-        let supplier: Option<i32> = sqlx::query_scalar(&sql(
-            "SELECT id FROM {prefix}supplier WHERE id=? AND active=1 FOR UPDATE",
-        ))
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(database_error)?;
-        if supplier.is_none() {
-            return Err(AppError::Unprocessable {
-                code: "INVALID_SUPPLIER",
-                message: "Select an active supplier".into(),
-            });
-        }
-    }
     Ok(())
 }
 

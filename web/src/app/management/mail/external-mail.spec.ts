@@ -6,6 +6,8 @@ import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeMailService } from './fake-mail.service';
 import { MailService } from './mail.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 describe('External mail pages', () => {
   let harness: RouterTestingHarness;
@@ -16,6 +18,7 @@ describe('External mail pages', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: MailService, useClass: FakeMailService },
       ],
     });

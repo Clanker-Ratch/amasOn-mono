@@ -96,4 +96,17 @@ describe('ApiDeliveryRoutesService', () => {
 
     await vehicles;
   });
+
+  it.each([
+    [true, 'active'],
+    [false, 'in_workshop'],
+  ] as const)('sets the availability %s as the status %s', async (available, status) => {
+    const changed = service.setAvailable(7, available);
+
+    const request = http.expectOne({ method: 'PATCH', url: '/api/v1/vehicles/7' });
+    expect(request.request.body).toEqual({ status });
+    request.flush({ id: 7, status });
+
+    expect((await changed).status).toBe(status);
+  });
 });

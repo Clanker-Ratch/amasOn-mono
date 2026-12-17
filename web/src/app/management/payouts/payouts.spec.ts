@@ -15,6 +15,8 @@ import {
 } from './payouts.service';
 import { DashboardService } from '../home/dashboard.service';
 import { FakeDashboardService } from '../home/fake-dashboard.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 /** Answers from fixed lists and records every request. */
 class StubPayouts extends PayoutsService {
@@ -94,6 +96,7 @@ describe('Seller payouts page', () => {
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
         { provide: DashboardService, useClass: FakeDashboardService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: PayoutsService, useValue: stub },
       ],
     });

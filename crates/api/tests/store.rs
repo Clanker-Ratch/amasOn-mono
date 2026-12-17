@@ -39,6 +39,8 @@ async fn the_catalogue_only_shows_products_of_sellers_with_an_agreement_in_force
            id INT PRIMARY KEY, collaborator_id INT, reference VARCHAR(40) NOT NULL,
            name VARCHAR(150) NOT NULL, description TEXT, price_cents INT,
            vat_rate DECIMAL(5,2) NOT NULL DEFAULT 21.00, stock INT, active TINYINT(1) NOT NULL DEFAULT 1);
+         CREATE TEMPORARY TABLE dev_setting (
+           setting_key VARCHAR(80) PRIMARY KEY, setting_value VARCHAR(500) NOT NULL);
          INSERT INTO dev_collaborator VALUES
            (1, 'Cerámicas del Sur SL', 'Barro Fino', 1),
            (2, 'Paco Pérez', NULL, 1),
@@ -75,12 +77,19 @@ async fn the_catalogue_only_shows_products_of_sellers_with_an_agreement_in_force
            (8, 5, 'EXP-1', 'Taza caducada', NULL, 900, 21.00, 5, 1),
            (9, 6, 'NEG-1', 'Taza en negociación', NULL, 900, 21.00, 5, 1),
            (10, 7, 'INA-1', 'Taza de vendedor inactivo', NULL, 900, 21.00, 5, 1),
-           (11, NULL, 'OWN-1', 'Taza propia', NULL, 900, 21.00, 5, 1);",
+           (11, NULL, 'OWN-1', 'Taza propia', NULL, 900, 21.00, 5, 1);
+         INSERT INTO dev_setting VALUES
+           ('store.featured_products', '3,4,99,1'),
+           ('store.category.2', 'MUG:Cerámica'),
+           ('store.category.5', 'BAG:Bolsos'),
+           ('store.category.9', 'TOY:Juguetes'),
+           ('store.category.x', 'BAD:Mal escrita'),
+           ('routes.departure_time', '09:00');",
     )
     .execute(&database)
     .await
     .unwrap();
-    let api = app(AppState::new(Jwt::new(&[5; 32]).unwrap(), database));
+    let api = app(AppState::new(Jwt::new(&[5; 32]).unwrap(), database.clone()));
 
     let (status, all) = get(&api, "/api/v1/store/products").await;
     assert_eq!(status, StatusCode::OK);
@@ -92,7 +101,8 @@ async fn the_catalogue_only_shows_products_of_sellers_with_an_agreement_in_force
     assert_eq!(
         all[2],
         json!({"id": 1, "reference": "MUG-1", "name": "Taza de barro", "description": "Hecha a mano",
-               "price_cents": 1000, "vat_rate": 21.0, "seller": "Barro Fino", "in_stock": true})
+               "price_cents": 1000, "vat_rate": 21.0, "category": {"id": 2, "name": "Cerámica"},
+               "seller": "Barro Fino", "in_stock": true})
     );
     assert_eq!(
         all[0]["seller"], "Paco Pérez",
@@ -135,6 +145,60 @@ async fn the_catalogue_only_shows_products_of_sellers_with_an_agreement_in_force
         assert_eq!(status, StatusCode::NOT_FOUND, "product {id}");
         assert_eq!(body["code"], "NOT_FOUND");
     }
+
+    let (status, featured) = get(&api, "/api/v1/store/featured").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        ids(&featured),
+        [3, 1],
+        "in the order of the setting, only products for sale"
+    );
+
+    let (status, categories) = get(&api, "/api/v1/store/categories").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        categories,
+        json!([{"id": 5, "name": "Bolsos"}, {"id": 2, "name": "Cerámica"},
+               {"id": 9, "name": "Juguetes"}]),
+        "by name, skipping settings out of format"
+    );
+
+    let (_, found) = get(&api, "/api/v1/store/products?category=2").await;
+    assert_eq!(ids(&found), [3, 1], "references starting with MUG-");
+    let (_, found) = get(&api, "/api/v1/store/products?category=2&q=barro").await;
+    assert_eq!(ids(&found), [1], "category and text together");
+    let (_, found) = get(&api, "/api/v1/store/products?category=5").await;
+    assert_eq!(found[0]["category"], json!({"id": 5, "name": "Bolsos"}));
+    let (_, found) = get(&api, "/api/v1/store/products?category=9").await;
+    assert_eq!(
+        ids(&found),
+        Vec::<i64>::new(),
+        "a category with nothing for sale"
+    );
+    let (status, found) = get(&api, "/api/v1/store/products?category=77").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ids(&found), Vec::<i64>::new(), "an unknown category");
+    let (status, _) = get(&api, "/api/v1/store/products?category=abc").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    sqlx::raw_sql("DELETE FROM dev_setting")
+        .execute(&database)
+        .await
+        .unwrap();
+    let (_, featured) = get(&api, "/api/v1/store/featured").await;
+    assert_eq!(
+        ids(&featured),
+        Vec::<i64>::new(),
+        "nothing featured without the setting"
+    );
+    let (_, categories) = get(&api, "/api/v1/store/categories").await;
+    assert_eq!(categories, json!([]));
+    let (_, product) = get(&api, "/api/v1/store/products/1").await;
+    assert_eq!(
+        product["category"],
+        Value::Null,
+        "no category without the setting"
+    );
 }
 
 async fn get(api: &Router, uri: &str) -> (StatusCode, Value) {

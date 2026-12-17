@@ -8,6 +8,8 @@ import { FakePickupPointsService } from './public/pickup-points/fake-pickup-poin
 import { PickupPointsService } from './public/pickup-points/pickup-points.service';
 import { DashboardService } from './management/home/dashboard.service';
 import { FakeDashboardService } from './management/home/fake-dashboard.service';
+import { AlertsService } from './management/alerts/alerts.service';
+import { FakeAlertsService } from './management/alerts/fake-alerts.service';
 
 describe('App routes', () => {
   beforeEach(() => {
@@ -17,6 +19,7 @@ describe('App routes', () => {
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
         { provide: DashboardService, useClass: FakeDashboardService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: PickupPointsService, useClass: FakePickupPointsService },
       ],
     });

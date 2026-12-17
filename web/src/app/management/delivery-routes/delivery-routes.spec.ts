@@ -6,6 +6,8 @@ import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { DeliveryRoutesService } from './delivery-routes.service';
 import { FakeDeliveryRoutesService } from './fake-delivery-routes.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 describe('Routes section', () => {
   let harness: RouterTestingHarness;
@@ -16,6 +18,7 @@ describe('Routes section', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: DeliveryRoutesService, useClass: FakeDeliveryRoutesService },
       ],
     });
@@ -148,6 +151,43 @@ describe('Routes section', () => {
       expect(rows).toHaveLength(4);
       expect(rows.find((row) => row.startsWith('3456-JKL'))).toContain('Not available');
       expect(rows.find((row) => row.startsWith('1234-ABC'))).toContain('Available');
+    });
+
+    it('takes a vehicle out of routes and brings it back', async () => {
+      const service = TestBed.inject(DeliveryRoutesService);
+      const setAvailable = vi.spyOn(service, 'setAvailable');
+      const page = await openAs('logistics@amason.com', '/app/routes/vehicles');
+      const row = (plate: string) =>
+        Array.from(page.querySelectorAll<HTMLTableRowElement>('.data-table tbody tr')).find((tr) =>
+          tr.textContent!.trim().startsWith(plate),
+        )!;
+
+      row('1234-ABC').querySelector('button')!.click();
+      await vi.waitFor(() =>
+        expect(text(page, '[role=status]')).toBe('1234-ABC is out of routes.'),
+      );
+      expect(setAvailable).toHaveBeenLastCalledWith(1, false);
+      expect(row('1234-ABC').textContent).toContain('Not available');
+
+      row('3456-JKL').querySelector('button')!.click();
+      await vi.waitFor(() =>
+        expect(text(page, '[role=status]')).toBe('3456-JKL is available for routes.'),
+      );
+      expect(setAvailable).toHaveBeenLastCalledWith(4, true);
+      expect(row('3456-JKL').querySelector('.badge')!.textContent!.trim()).toBe('Available');
+    });
+
+    it('says so when the change fails and keeps the list', async () => {
+      const service = TestBed.inject(DeliveryRoutesService);
+      vi.spyOn(service, 'setAvailable').mockRejectedValue(new Error('offline'));
+      const page = await openAs('logistics@amason.com', '/app/routes/vehicles');
+
+      button(page, 'Mark not available')!.click();
+
+      await vi.waitFor(() =>
+        expect(text(page, '[role=alert]')).toBe('Could not change 1234-ABC. Try again.'),
+      );
+      expect(page.querySelectorAll('.data-table tbody tr')).toHaveLength(4);
     });
   });
 });
