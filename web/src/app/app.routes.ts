@@ -9,6 +9,18 @@ export const routes: Routes = [
     loadComponent: () => import('./auth/login/login').then((m) => m.Login),
   },
   {
+    path: 'register',
+    title: 'Create account · amaSón',
+    loadComponent: () => import('./auth/register/register').then((m) => m.Register),
+  },
+  {
+    // Customer account area (PUB-03).
+    path: 'account',
+    title: 'My account · amaSón',
+    canActivate: [authGuard],
+    loadComponent: () => import('./account/account').then((m) => m.Account),
+  },
+  {
     // Management web (WEB-01): every page needs a logged-in employee.
     path: 'app',
     canActivate: [authGuard],

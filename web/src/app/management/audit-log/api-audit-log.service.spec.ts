@@ -32,6 +32,7 @@ describe('ApiAuditLogService', () => {
     const entries = audit.entries({
       user: 7,
       entity: 'document',
+      action: 'abandoned',
       from: '2026-12-14T23:00:00.000Z',
       before: '2026-12-15T23:00:00.000Z',
       limit: 50,
@@ -42,6 +43,7 @@ describe('ApiAuditLogService', () => {
     const params = request.request.params;
     expect(params.get('user')).toBe('7');
     expect(params.get('entity')).toBe('document');
+    expect(params.get('action')).toBe('abandoned');
     expect(params.get('from')).toBe('2026-12-14T23:00:00.000Z');
     expect(params.get('before')).toBe('2026-12-15T23:00:00.000Z');
     expect(params.get('offset')).toBe('50');
@@ -65,12 +67,12 @@ describe('ApiAuditLogService export', () => {
   afterEach(() => http.verify());
 
   it('downloads the file with the filters and the format', async () => {
-    const file = audit.export('csv', { entity: 'document' });
+    const file = audit.export('pdf', { entity: 'document', action: 'failed' });
 
     const request = http.expectOne((req) => req.url === '/api/v1/audit-log/export');
     expect(request.request.responseType).toBe('blob');
-    expect(request.request.params.keys().sort()).toEqual(['entity', 'format']);
-    expect(request.request.params.get('format')).toBe('csv');
+    expect(request.request.params.keys().sort()).toEqual(['action', 'entity', 'format']);
+    expect(request.request.params.get('format')).toBe('pdf');
     request.flush(new Blob(['id']));
 
     expect((await file).size).toBe(2);

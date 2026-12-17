@@ -6,7 +6,10 @@ use std::time::{Duration, Instant};
 use api::jwt::{Jwt, Purpose};
 use api::{AppState, app};
 use chrono::{SubsecRound, Utc};
-use domain::tracking::{AuthMessage, TrackingEvent, VehiclePosition};
+use domain::events::DomainEvent;
+use domain::tracking::{
+    AuthMessage, CancelledShipment, DriverAlert, TrackingEvent, VehiclePosition,
+};
 use futures_util::{SinkExt, StreamExt};
 use sqlx::mysql::MySqlPoolOptions;
 use tokio::net::{TcpListener, TcpStream};
@@ -55,8 +58,9 @@ async fn start_server_with_employees() -> (String, AppState) {
          INSERT INTO dev_app_user VALUES (1, 'employee', 1, NULL), (2, 'employee', 1, NULL), (3, 'employee', 1, NULL);
          INSERT INTO dev_role VALUES (1, NULL), (2, NULL);
          INSERT INTO dev_user_role VALUES (1, 1), (2, 2);
-         INSERT INTO dev_permission VALUES (1, 'tracking.view', NULL), (2, 'tracking.positions.send', NULL);
-         INSERT INTO dev_role_permission VALUES (1, 1), (2, 2);",
+         INSERT INTO dev_permission VALUES (1, 'tracking.view', NULL), (2, 'tracking.positions.send', NULL),
+           (3, 'routes.drive', NULL);
+         INSERT INTO dev_role_permission VALUES (1, 1), (2, 2), (2, 3);",
     )
     .execute(&database)
     .await
@@ -257,10 +261,10 @@ async fn no_alarm_for_a_van_without_a_route_or_close_to_it() {
 }
 
 #[tokio::test]
-async fn wrong_token_closes_both_sockets() {
+async fn wrong_token_closes_every_socket() {
     let (base, state) = start_server().await;
 
-    for path in ["/ws/positions", "/ws/tracking"] {
+    for path in ["/ws/positions", "/ws/tracking", "/ws/driver"] {
         let mut socket = connect(&base, path, "wrong").await;
         match next_message(&mut socket).await {
             Message::Close(Some(frame)) => assert_eq!(frame.code, CloseCode::Policy),
@@ -282,6 +286,8 @@ async fn each_socket_needs_its_own_permission() {
         (VIEWER, "/ws/positions"),
         (NO_PERMISSION, "/ws/tracking"),
         (NO_PERMISSION, "/ws/positions"),
+        (VIEWER, "/ws/driver"),
+        (NO_PERMISSION, "/ws/driver"),
     ] {
         let token = state.jwt.issue(employee, Purpose::Access).unwrap();
         let mut socket = connect(&base, path, &token).await;
@@ -304,4 +310,85 @@ async fn sockets_close_when_the_permission_cannot_be_checked() {
         other => panic!("expected a close frame, got {other:?}"),
     }
     assert_eq!(state.tracking.receiver_count(), 0);
+}
+
+fn cancel(shipment_id: u64, during_delivery: bool) -> DomainEvent {
+    DomainEvent::ShipmentCancelled {
+        shipment_id,
+        during_delivery,
+    }
+}
+
+async fn next_alert(socket: &mut Socket) -> DriverAlert {
+    serde_json::from_str(next_message(socket).await.to_text().unwrap()).unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable MariaDB database in AUTH_TEST_DATABASE_URL"]
+async fn driver_gets_an_alert_only_for_parcels_of_their_route_cancelled_on_the_way() {
+    let (base, state) = start_server_with_employees().await;
+    let today = domain::time::madrid_date(&Utc::now());
+    // The DRIVER carries shipments 10 and 11; shipment 20 is on another
+    // driver's route, and 12 was moved from the DRIVER's route to another one.
+    sqlx::raw_sql(&format!(
+        "CREATE TEMPORARY TABLE dev_driver (id INT PRIMARY KEY, user_id INT);
+         CREATE TEMPORARY TABLE dev_vehicle_assignment (
+           id INT PRIMARY KEY, driver_id INT, assignment_date DATE, status VARCHAR(20));
+         CREATE TEMPORARY TABLE dev_route (id INT PRIMARY KEY, assignment_id INT, status VARCHAR(20));
+         CREATE TEMPORARY TABLE dev_route_stop (
+           id INT PRIMARY KEY, route_id INT, shipment_id INT, status VARCHAR(20));
+         CREATE TEMPORARY TABLE dev_v_shipment (id INT PRIMARY KEY, qr_code VARCHAR(64));
+         INSERT INTO dev_driver VALUES (1, {DRIVER}), (2, 99);
+         INSERT INTO dev_vehicle_assignment VALUES (1, 1, '{today}', 'confirmed'), (2, 2, '{today}', 'confirmed');
+         INSERT INTO dev_route VALUES (1, 1, 'in_progress'), (2, 2, 'in_progress');
+         INSERT INTO dev_route_stop VALUES
+           (1, 1, 10, 'pending'), (2, 1, 11, 'pending'), (3, 2, 20, 'pending'), (4, 1, 12, 'reassigned');
+         INSERT INTO dev_v_shipment VALUES (10, 'QR-10'), (11, 'QR-11'), (12, 'QR-12'), (20, 'QR-20');"
+    ))
+    .execute(&state.database)
+    .await
+    .unwrap();
+    let token = state.jwt.issue(DRIVER, Purpose::Access).unwrap();
+    let mut app = connect(&base, "/ws/driver", &token).await;
+
+    // The socket has no acknowledgement: publish until the app is listening.
+    let first = timeout(Duration::from_secs(5), async {
+        loop {
+            state.events.publish(None, cancel(10, true));
+            if let Ok(Some(Ok(message))) = timeout(Duration::from_millis(200), app.next()).await {
+                return message;
+            }
+        }
+    })
+    .await
+    .expect("first alert");
+    let first: DriverAlert = serde_json::from_str(first.to_text().unwrap()).unwrap();
+    assert_eq!(
+        first,
+        DriverAlert::ShipmentCancelled(CancelledShipment {
+            shipment_id: 10,
+            qr_code: Some("QR-10".to_owned()),
+        })
+    );
+
+    // Not before delivery, not another driver's parcel, not a moved stop.
+    state.events.publish(None, cancel(11, false));
+    state.events.publish(None, cancel(20, true));
+    state.events.publish(None, cancel(12, true));
+    state.events.publish(None, cancel(11, true));
+    let next = loop {
+        match next_alert(&mut app).await {
+            DriverAlert::ShipmentCancelled(CancelledShipment {
+                shipment_id: 10, ..
+            }) => continue,
+            other => break other,
+        }
+    };
+    assert_eq!(
+        next,
+        DriverAlert::ShipmentCancelled(CancelledShipment {
+            shipment_id: 11,
+            qr_code: Some("QR-11".to_owned()),
+        })
+    );
 }
