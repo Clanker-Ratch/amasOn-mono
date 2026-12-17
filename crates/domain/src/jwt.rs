@@ -49,6 +49,12 @@ pub struct Jwt {
     validation: Validation,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct AccessGrant {
+    pub department_id: Option<i32>,
+    pub permissions: Vec<String>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Claims {
     sub: String,
@@ -57,6 +63,10 @@ struct Claims {
     purpose: Purpose,
     #[serde(default)]
     account: AccountKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    department_id: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    permissions: Option<Vec<String>>,
 }
 
 pub struct Session {
@@ -64,6 +74,7 @@ pub struct Session {
     pub purpose: Purpose,
     pub account: AccountKind,
     expires_at: u64,
+    pub access_grant: Option<AccessGrant>,
 }
 
 impl Session {
@@ -99,7 +110,22 @@ impl Jwt {
         purpose: Purpose,
         account: AccountKind,
     ) -> jsonwebtoken::errors::Result<String> {
-        self.issue_until(user_id, purpose, account, now() + purpose.lifetime())
+        self.issue_until(user_id, purpose, account, now() + purpose.lifetime(), None)
+    }
+
+    pub fn issue_access(
+        &self,
+        user_id: i32,
+        account: AccountKind,
+        grant: AccessGrant,
+    ) -> jsonwebtoken::errors::Result<String> {
+        self.issue_until(
+            user_id,
+            Purpose::Access,
+            account,
+            now() + ACCESS_SECONDS,
+            Some(grant),
+        )
     }
 
     fn issue_until(
@@ -108,7 +134,9 @@ impl Jwt {
         purpose: Purpose,
         account: AccountKind,
         expires_at: u64,
+        grant: Option<AccessGrant>,
     ) -> jsonwebtoken::errors::Result<String> {
+        let department_id = grant.as_ref().and_then(|grant| grant.department_id);
         encode(
             &Header::new(Algorithm::HS256),
             &Claims {
@@ -117,6 +145,8 @@ impl Jwt {
                 exp: expires_at,
                 purpose,
                 account,
+                department_id,
+                permissions: grant.map(|grant| grant.permissions),
             },
             &self.encode_key,
         )
@@ -132,6 +162,14 @@ impl Jwt {
             purpose: claims.purpose,
             account: claims.account,
             expires_at: claims.exp,
+            access_grant: if claims.purpose == Purpose::Access {
+                claims.permissions.map(|permissions| AccessGrant {
+                    department_id: claims.department_id,
+                    permissions,
+                })
+            } else {
+                None
+            },
         })
     }
 }
@@ -175,7 +213,7 @@ mod tests {
             AccountKind::Employee
         );
         let expired = jwt
-            .issue_until(42, Purpose::Access, AccountKind::Employee, now() - 1)
+            .issue_until(42, Purpose::Access, AccountKind::Employee, now() - 1, None)
             .unwrap();
         assert!(jwt.verify(&expired).is_none());
     }

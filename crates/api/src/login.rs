@@ -1,3 +1,4 @@
+use auth_service::authorization::employee_grant;
 use axum::{
     Json, Router,
     extract::{State, rejection::JsonRejection},
@@ -16,7 +17,7 @@ use crate::{
         active_employee, authenticate_account, hash_password,
     },
     error::AppError,
-    jwt::{ACCESS_SECONDS, AccountKind, Purpose, REFRESH_SECONDS},
+    jwt::{ACCESS_SECONDS, AccessGrant, AccountKind, Purpose, REFRESH_SECONDS},
     tables::sql,
 };
 
@@ -110,10 +111,7 @@ async fn login(
             .map_err(|_| AppError::Internal("Account authentication failed".into()))?
             .ok_or(AppError::Unauthenticated)?;
 
-    let access_token = state
-        .jwt
-        .issue_for(user_id, Purpose::Access, account)
-        .map_err(|_| AppError::Internal("Access token issuance failed".into()))?;
+    let access_token = issue_access(&state, user_id, account).await?;
     let refresh_token = state
         .jwt
         .issue_for(user_id, Purpose::Refresh, account)
@@ -180,10 +178,7 @@ async fn refresh(
         return Err(AppError::Unauthenticated);
     }
 
-    let access_token = state
-        .jwt
-        .issue_for(session.user_id, Purpose::Access, session.account)
-        .map_err(|_| AppError::Internal("Access token issuance failed".into()))?;
+    let access_token = issue_access(&state, session.user_id, session.account).await?;
     Ok((
         no_store(),
         Json(Tokens {
@@ -193,6 +188,25 @@ async fn refresh(
         }),
     )
         .into_response())
+}
+
+async fn issue_access(
+    state: &AppState,
+    user_id: i32,
+    account: AccountKind,
+) -> Result<String, AppError> {
+    let grant = if account == AccountKind::Employee {
+        employee_grant(&state.database, user_id)
+            .await
+            .map_err(|_| AppError::Internal("Employee permissions lookup failed".into()))?
+            .ok_or(AppError::Unauthenticated)?
+    } else {
+        AccessGrant::default()
+    };
+    state
+        .jwt
+        .issue_access(user_id, account, grant)
+        .map_err(|_| AppError::Internal("Access token issuance failed".into()))
 }
 
 /// Deletes the refresh cookie. The access token expires on its own.
@@ -226,29 +240,16 @@ async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, 
         .await
         .map_err(lookup_failed)?
         .ok_or(AppError::Unauthenticated)?;
-    let permissions = if !matches!(caller, Account::Employee(_)) {
-        Vec::new()
+    let permissions = if matches!(caller, Account::Employee(_)) {
+        employee_grant(&state.database, id)
+            .await
+            .map_err(lookup_failed)?
+            .ok_or(AppError::Unauthenticated)?
+            .permissions
     } else {
-        sqlx::query_scalar(&sql(
-            "SELECT DISTINCT p.code FROM {prefix}app_user AS employee
-         JOIN {prefix}user_role AS ur ON ur.user_id = employee.id
-         JOIN {prefix}role AS r ON r.id = ur.role_id
-         JOIN {prefix}role_permission AS rp ON rp.role_id = r.id
-         JOIN {prefix}permission AS p ON p.id = rp.permission_id
-         WHERE employee.id = ?
-             AND (r.department_id IS NULL OR r.department_id = employee.department_id)
-             AND (p.department_id IS NULL OR p.department_id = employee.department_id)
-         UNION
-         SELECT p.code FROM {prefix}permission AS p
-         WHERE ? = 'admin'
-         ORDER BY code",
-        ))
-        .bind(id)
-        .bind(&kind)
-        .fetch_all(&state.database)
-        .await
-        .map_err(lookup_failed)?
+        Vec::new()
     };
+
     let services = account_services(&state.database, id)
         .await
         .map_err(lookup_failed)?;

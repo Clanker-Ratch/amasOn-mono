@@ -144,6 +144,10 @@ async fn customers_register_log_in_and_stay_out_of_employee_routes() {
             department_id INT NULL, is_department_head TINYINT(1) NOT NULL DEFAULT 0,
             active TINYINT(1) NOT NULL DEFAULT 1, failed_attempts TINYINT NOT NULL DEFAULT 0,
             locked_until DATETIME NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL);
+         CREATE TABLE dev_role (id INT PRIMARY KEY, department_id INT NULL);
+         CREATE TABLE dev_user_role (user_id INT, role_id INT);
+         CREATE TABLE dev_permission (id INT, code VARCHAR(80), department_id INT NULL);
+         CREATE TABLE dev_role_permission (role_id INT, permission_id INT);
          CREATE TABLE dev_customer (
             id INT PRIMARY KEY AUTO_INCREMENT, type ENUM('individual','company') NOT NULL,
             tax_id VARCHAR(15) UNIQUE NOT NULL, name VARCHAR(150) NOT NULL, email VARCHAR(150),
