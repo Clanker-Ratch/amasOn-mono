@@ -73,7 +73,9 @@ async fn proposes_reorders_and_confirms_routes() {
            confirmed_by INT,confirmed_at DATETIME);
          CREATE TABLE dev_route_stop (id INT AUTO_INCREMENT PRIMARY KEY,route_id INT,stop_order SMALLINT,
            type ENUM('delivery','pickup','pickup_point'),shipment_id INT,pickup_point_id INT,
-           status ENUM('pending','done','cancelled','failed','reassigned'),UNIQUE KEY (route_id,stop_order));
+           status ENUM('pending','done','cancelled','failed','reassigned'),estimated_time DATETIME,UNIQUE KEY (route_id,stop_order));
+         CREATE TABLE dev_setting (setting_key VARCHAR(80) PRIMARY KEY,setting_value VARCHAR(500));
+         INSERT INTO dev_setting VALUES ('routes.departure_time','23:00'),('routes.delivery_minutes','10');
          -- Van 1: three parcels along the equator (far, near and a shop in between); van 2: one; van 3: none.
          INSERT INTO dev_shipment VALUES
            (101,'AMS-101','Far','Far street','Madrid',NULL,0,0.20,1),
@@ -132,6 +134,25 @@ async fn proposes_reorders_and_confirms_routes() {
     assert_eq!(van1["stops"][1]["name"], "Corner shop");
     assert_eq!(stop_ids(&routes[1]), vec![104]);
 
+    // Every stop has an arrival time, later than the one before it by at
+    // least the configured 10 minutes at each stop (RUT-03).
+    let times: Vec<chrono::DateTime<chrono::FixedOffset>> = van1["stops"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stop| {
+            chrono::DateTime::parse_from_rfc3339(stop["estimated_time"].as_str().unwrap()).unwrap()
+        })
+        .collect();
+    assert!(
+        times
+            .windows(2)
+            .all(|pair| (pair[1] - pair[0]).num_minutes() >= 10),
+        "{times:?}"
+    );
+    // The route of today leaves at 23:00 Madrid at the earliest, never in the past.
+    assert!(times[0] > chrono::Utc::now() - chrono::Duration::minutes(1));
+
     // Asking again recalculates and picks up parcels assigned meanwhile.
     sqlx::query("UPDATE dev_shipment SET suggested_vehicle_id=2 WHERE id=105")
         .execute(&pool)
@@ -144,6 +165,27 @@ async fn proposes_reorders_and_confirms_routes() {
     assert_eq!(stop_ids(&again[1]), vec![104, 105]);
     let (_, listed) = call(&api, &state, Some(1), "GET", "/api/v1/routes", None).await;
     assert_eq!(listed, again);
+
+    // A departure that has already passed today means "now": the vehicle
+    // cannot leave in the past, so no stop is expected before this moment.
+    sqlx::query(
+        "UPDATE dev_setting SET setting_value='00:01' WHERE setting_key='routes.departure_time'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let asked = chrono::Utc::now();
+    let (_, late) = call(&api, &state, Some(1), "POST", propose, None).await;
+    for route in late.as_array().unwrap() {
+        let first = route["stops"][0]["estimated_time"].as_str().unwrap();
+        let first = chrono::DateTime::parse_from_rfc3339(first).unwrap();
+        assert!(
+            first >= asked - chrono::Duration::seconds(1),
+            "{first} < {asked}"
+        );
+        assert!(first < asked + chrono::Duration::minutes(60));
+    }
+    let again = late;
 
     // The manager reorders; the stops sent must be exactly those of the route.
     // Recalculating makes new stops, so the ids come from the last answer.
@@ -208,6 +250,7 @@ async fn proposes_reorders_and_confirms_routes() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // Confirming publishes the event and freezes the route.
+    let before_confirming = chrono::Utc::now();
     let (status, confirmed) = call(
         &api,
         &state,
@@ -219,6 +262,13 @@ async fn proposes_reorders_and_confirms_routes() {
     .await;
     assert_eq!(status, StatusCode::OK, "{confirmed}");
     assert_eq!(confirmed["status"], "confirmed");
+    // Confirming recalculates from now, because the 00:01 departure is long gone.
+    let first = confirmed["stops"][0]["estimated_time"].as_str().unwrap();
+    let first = chrono::DateTime::parse_from_rfc3339(first).unwrap();
+    assert!(
+        first >= before_confirming - chrono::Duration::seconds(1),
+        "{first}"
+    );
     assert_eq!(stop_ids(&confirmed), vec![101, 103, 102]);
     assert_eq!(
         events.recv().await.unwrap().event,

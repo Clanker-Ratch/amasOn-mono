@@ -13,11 +13,11 @@ use axum::{
     },
     routing::{get, patch, post},
 };
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use domain::{
     events::DomainEvent,
     geo::Point,
-    routing::{Stop as RoutedStop, nearest_neighbour},
+    routing::{Pace, Stop as RoutedStop, arrival_times, nearest_neighbour},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -27,6 +27,7 @@ use crate::{
     AppState, audit,
     auth::{RequirePermission, RoutePermission},
     error::AppError,
+    shipments::wire_time,
     tables::sql,
 };
 
@@ -99,6 +100,8 @@ struct StopView {
     name: Option<String>,
     address: Option<String>,
     city: Option<String>,
+    /// When the vehicle is expected at the stop (RUT-03), with the Madrid offset.
+    estimated_time: Option<String>,
 }
 
 type RouteRow = (i32, String, String, i32, String, i32, String, String);
@@ -109,6 +112,7 @@ type StopRow = (
     String,
     String,
     Option<i32>,
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -157,6 +161,7 @@ async fn propose(
     let actor = access.employee.user_id;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let depot = depot(&mut tx).await?;
+    let plan = Plan::read(&mut tx).await?;
 
     let assignments: Vec<(i32, i32)> = sqlx::query_as(&sql(
         "SELECT a.id,a.vehicle_id FROM {prefix}vehicle_assignment a
@@ -253,6 +258,7 @@ async fn propose(
             .await
             .map_err(database_error)?;
         }
+        estimate(&mut tx, route_id, date, depot, &plan).await?;
     }
     let routes = load(&mut tx, date).await?;
     tx.commit().await.map_err(database_error)?;
@@ -349,6 +355,11 @@ async fn edit(
         confirmed = Some(who_drives(&mut tx, id).await?);
     }
 
+    // The order or the moment changed, so the times do too.
+    let date = route_date(&mut tx, id).await?;
+    let depot = depot(&mut tx).await?;
+    let plan = Plan::read(&mut tx).await?;
+    estimate(&mut tx, id, date, depot, &plan).await?;
     let view = load_one(&mut tx, id).await?;
     let actor_email: String =
         sqlx::query_scalar(&sql("SELECT email FROM {prefix}app_user WHERE id=?"))
@@ -522,7 +533,8 @@ async fn assemble(
                s.tracking_code,
                CASE t.type WHEN 'pickup_point' THEN p.name ELSE s.recipient_name END,
                CASE t.type WHEN 'pickup_point' THEN p.address ELSE s.recipient_address END,
-               CASE t.type WHEN 'pickup_point' THEN p.city ELSE s.recipient_city END
+               CASE t.type WHEN 'pickup_point' THEN p.city ELSE s.recipient_city END,
+               CAST(t.estimated_time AS CHAR)
              FROM {{prefix}}route_stop t
              LEFT JOIN {{prefix}}v_shipment s ON s.id=t.shipment_id
              LEFT JOIN {{prefix}}pickup_point p ON p.id=t.pickup_point_id
@@ -534,11 +546,22 @@ async fn assemble(
         for id in ids {
             statement = statement.bind(id);
         }
-        for (route_id, id, order, kind, status, shipment_id, tracking_code, name, address, city) in
-            statement
-                .fetch_all(&mut *connection)
-                .await
-                .map_err(database_error)?
+        for (
+            route_id,
+            id,
+            order,
+            kind,
+            status,
+            shipment_id,
+            tracking_code,
+            name,
+            address,
+            city,
+            time,
+        ) in statement
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(database_error)?
         {
             stops.entry(route_id).or_default().push(StopView {
                 id,
@@ -550,6 +573,7 @@ async fn assemble(
                 name,
                 address,
                 city,
+                estimated_time: time.as_deref().map(wire_time).transpose()?,
             });
         }
     }
@@ -573,4 +597,156 @@ async fn assemble(
             },
         )
         .collect())
+}
+
+/// Settings of the estimate, read from the `setting` table (RUT-03). A missing
+/// or invalid value falls back to its default, so a typo cannot stop routes
+/// from being proposed.
+struct Plan {
+    /// Wall-clock time in Madrid at which the vehicles leave the warehouse.
+    departure: NaiveTime,
+    pace: Pace,
+}
+
+const DEPARTURE_KEY: &str = "routes.departure_time";
+const STOP_MINUTES_KEY: &str = "routes.delivery_minutes";
+const SPEED_KEY: &str = "routes.average_speed_kmh";
+
+impl Plan {
+    async fn read(connection: &mut MySqlConnection) -> Result<Self, AppError> {
+        let rows: Vec<(String, String)> = sqlx::query_as(&sql(
+            "SELECT setting_key,setting_value FROM {prefix}setting WHERE setting_key IN (?,?,?)",
+        ))
+        .bind(DEPARTURE_KEY)
+        .bind(STOP_MINUTES_KEY)
+        .bind(SPEED_KEY)
+        .fetch_all(connection)
+        .await
+        .map_err(database_error)?;
+        Ok(Self::from_settings(&rows))
+    }
+
+    fn from_settings(rows: &[(String, String)]) -> Self {
+        let value = |key: &str| {
+            rows.iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value.trim())
+        };
+        Self {
+            departure: value(DEPARTURE_KEY)
+                .and_then(|text| NaiveTime::parse_from_str(text, "%H:%M").ok())
+                .unwrap_or(NaiveTime::from_hms_opt(9, 0, 0).expect("valid time")),
+            pace: Pace {
+                minutes_per_stop: value(STOP_MINUTES_KEY)
+                    .and_then(|text| text.parse().ok())
+                    .filter(|minutes| *minutes <= 120)
+                    .unwrap_or(5),
+                speed_kmh: value(SPEED_KEY)
+                    .and_then(|text| text.parse().ok())
+                    .filter(|speed| (5.0..=120.0).contains(speed))
+                    .unwrap_or(30.0),
+            },
+        }
+    }
+}
+
+/// Stores the expected arrival at every pending stop of the route, following
+/// its current order. The vehicle cannot leave in the past, so on the day
+/// itself the departure is never earlier than now.
+async fn estimate(
+    connection: &mut MySqlConnection,
+    route_id: i32,
+    date: NaiveDate,
+    depot: Option<Point>,
+    plan: &Plan,
+) -> Result<(), AppError> {
+    let stops: Vec<(i32, Option<f64>, Option<f64>)> = sqlx::query_as(&sql(
+        "SELECT t.id,CAST(COALESCE(p.latitude,s.destination_latitude) AS DOUBLE),
+           CAST(COALESCE(p.longitude,s.destination_longitude) AS DOUBLE)
+         FROM {prefix}route_stop t
+         LEFT JOIN {prefix}v_shipment s ON s.id=t.shipment_id
+         LEFT JOIN {prefix}pickup_point p ON p.id=t.pickup_point_id
+         WHERE t.route_id=? AND t.status='pending' AND COALESCE(s.status,'registered')<>'cancelled'
+         ORDER BY t.stop_order,t.id",
+    ))
+    .bind(route_id)
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(database_error)?;
+    let scheduled = domain::time::madrid_to_utc(date, plan.departure)
+        .ok_or(AppError::Internal("Invalid route departure".into()))?;
+    let departure = scheduled.max(Utc::now());
+    let locations: Vec<Option<Point>> = stops
+        .iter()
+        .map(|(_, lat, lon)| lat.zip(*lon).map(|(lat, lon)| Point { lat, lon }))
+        .collect();
+    let arrivals: Vec<DateTime<Utc>> = arrival_times(departure, depot, &locations, plan.pace);
+    for ((stop_id, _, _), arrival) in stops.iter().zip(arrivals) {
+        sqlx::query(&sql(
+            "UPDATE {prefix}route_stop SET estimated_time=? WHERE id=?",
+        ))
+        .bind(arrival.format("%Y-%m-%d %H:%M:%S").to_string())
+        .bind(stop_id)
+        .execute(&mut *connection)
+        .await
+        .map_err(database_error)?;
+    }
+    Ok(())
+}
+
+async fn route_date(
+    connection: &mut MySqlConnection,
+    route_id: i32,
+) -> Result<NaiveDate, AppError> {
+    let date: String = sqlx::query_scalar(&sql(
+        "SELECT CAST(a.assignment_date AS CHAR) FROM {prefix}route r
+         JOIN {prefix}vehicle_assignment a ON a.id=r.assignment_id WHERE r.id=?",
+    ))
+    .bind(route_id)
+    .fetch_one(connection)
+    .await
+    .map_err(database_error)?;
+    NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+        .map_err(|_| AppError::Internal("Invalid route date".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setting(key: &str, value: &str) -> (String, String) {
+        (key.to_owned(), value.to_owned())
+    }
+
+    #[test]
+    fn uses_the_defaults_without_settings() {
+        let plan = Plan::from_settings(&[]);
+        assert_eq!(plan.departure, NaiveTime::from_hms_opt(9, 0, 0).unwrap());
+        assert_eq!(plan.pace.minutes_per_stop, 5);
+        assert_eq!(plan.pace.speed_kmh, 30.0);
+    }
+
+    #[test]
+    fn reads_the_configured_values() {
+        let plan = Plan::from_settings(&[
+            setting(DEPARTURE_KEY, " 07:30 "),
+            setting(STOP_MINUTES_KEY, "8"),
+            setting(SPEED_KEY, "42.5"),
+        ]);
+        assert_eq!(plan.departure, NaiveTime::from_hms_opt(7, 30, 0).unwrap());
+        assert_eq!(plan.pace.minutes_per_stop, 8);
+        assert_eq!(plan.pace.speed_kmh, 42.5);
+    }
+
+    #[test]
+    fn invalid_values_fall_back_to_the_defaults() {
+        let plan = Plan::from_settings(&[
+            setting(DEPARTURE_KEY, "late"),
+            setting(STOP_MINUTES_KEY, "-3"),
+            setting(SPEED_KEY, "0"),
+        ]);
+        assert_eq!(plan.pace.minutes_per_stop, 5);
+        assert_eq!(plan.pace.speed_kmh, 30.0);
+        assert_eq!(plan.departure, NaiveTime::from_hms_opt(9, 0, 0).unwrap());
+    }
 }
