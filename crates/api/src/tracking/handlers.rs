@@ -12,6 +12,7 @@ use domain::tracking::{AuthMessage, TrackingEvent, VehiclePosition};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
+use super::deviation;
 use crate::{
     AppState,
     auth::EmployeeAccess,
@@ -68,7 +69,17 @@ async fn receive_positions(mut socket: WebSocket, state: AppState) {
         match serde_json::from_str::<VehiclePosition>(&text) {
             Ok(position) => match position.validate() {
                 // Send only fails when no panel is connected, which is fine.
-                Ok(()) => drop(state.tracking.send(TrackingEvent::Position(position))),
+                Ok(()) => {
+                    state
+                        .tracking
+                        .send(TrackingEvent::Position(position.clone()))
+                        .ok();
+                    if let Some(deviation) =
+                        state.deviations.check(&state.database, &position).await
+                    {
+                        deviation::announce(&state.tracking, &state.events, deviation);
+                    }
+                }
                 Err(error) => eprintln!("rejected position from {}: {error}", position.vehicle),
             },
             Err(error) => eprintln!("rejected malformed position: {error}"),
