@@ -6,49 +6,12 @@
 </div>
 
 @if (editing(); as editing) {
-  <form class="card master-form" (submit)="$event.preventDefault(); save()">
-    <h2>{{ editing.id === null ? 'New ' + kind().singular : 'Edit ' + kind().singular }}</h2>
-    <fieldset>
-      @for (field of shownFields(); track field.key) {
-        <label>
-          {{ field.label }}
-          @if (field.input === 'select') {
-            <select
-              [name]="field.key"
-              [required]="!!field.required"
-              (change)="setValue(field, $any($event.target).value)"
-            >
-              @for (option of field.options; track option.value) {
-                <option [value]="option.value" [selected]="values()[field.key] === option.value">
-                  {{ option.label }}
-                </option>
-              }
-            </select>
-          } @else {
-            <input
-              [name]="field.key"
-              [type]="field.input"
-              [required]="!!field.required"
-              [attr.maxlength]="field.maxlength ?? null"
-              [attr.min]="field.min ?? null"
-              [attr.max]="field.max ?? null"
-              [attr.step]="field.step ?? null"
-              [placeholder]="field.placeholder ?? ''"
-              [value]="values()[field.key] ?? ''"
-              (input)="setValue(field, $any($event.target).value)"
-            />
-          }
-        </label>
-      }
-    </fieldset>
-    @if (formError(); as formError) {
-      <p class="error" role="alert">{{ formError }}</p>
-    }
-    <div class="actions">
-      <button type="submit" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save' }}</button>
-      <button type="button" class="secondary" (click)="close()">Cancel</button>
-    </div>
-  </form>
+  <app-master-data-form
+    [kind]="kind()"
+    [record]="editing.record"
+    (saved)="onSaved($event)"
+    (cancelled)="close()"
+  />
 }
 
 @if (notice(); as notice) {

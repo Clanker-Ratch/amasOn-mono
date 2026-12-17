@@ -4,6 +4,8 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAdminAuthService, FakeAuthService } from '../../auth/fake-auth.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 import { CUSTOMERS, toBody } from './kinds';
 import {
   MasterDataFilters,
@@ -88,6 +90,7 @@ describe('Master data pages', () => {
         auth === 'admin'
           ? { provide: AuthService, useClass: FakeAdminAuthService }
           : { provide: AuthService, useClass: FakeAuthService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: MasterDataService, useValue: stub },
       ],
     });

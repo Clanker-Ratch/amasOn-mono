@@ -42,6 +42,8 @@ export interface MasterDataKind {
   readonly searchLabel: string;
   readonly columns: readonly Column[];
   readonly fields: readonly Field[];
+  /** Sent on create only: required by the API but not asked in the form. */
+  readonly createDefaults?: Readonly<Record<string, unknown>>;
   /** Only the administrator creates, activates and deactivates (MAE-01). */
   readonly adminControlsAvailability?: boolean;
   readonly deactivateLabel: string;
@@ -142,6 +144,52 @@ export const CUSTOMERS: MasterDataKind = {
   ],
   deactivateLabel: 'Deactivate',
   inactiveLabel: 'Inactive',
+};
+
+const VEHICLE_TYPES: readonly Option[] = [
+  { value: 'motorbike', label: 'Motorbike' },
+  { value: 'van', label: 'Van' },
+  { value: 'truck', label: 'Truck' },
+];
+
+/**
+ * A vehicle is a plate with its load and volume, available or not
+ * (specification, Vehicles). It lives in Routes › Vehicles, which switches
+ * its availability, so the form only has the vehicle itself.
+ */
+export const VEHICLES: MasterDataKind = {
+  resource: 'vehicles',
+  title: 'Vehicles',
+  singular: 'vehicle',
+  permission: 'fleet.manage',
+  searchLabel: 'Plate',
+  columns: [],
+  fields: [
+    { key: 'plate_number', label: 'Plate', input: 'text', required: true, maxlength: 10 },
+    { key: 'type', label: 'Type', input: 'select', required: true, options: VEHICLE_TYPES },
+    { key: 'make_model', label: 'Make and model', input: 'text', maxlength: 80 },
+    {
+      key: 'max_load_kg',
+      label: 'Maximum load (kg)',
+      input: 'number',
+      required: true,
+      min: 0,
+      max: 99999.99,
+      step: '0.01',
+    },
+    {
+      key: 'max_volume_m3',
+      label: 'Volume (m³)',
+      input: 'number',
+      min: 0,
+      max: 9999.99,
+      step: '0.01',
+    },
+  ],
+  // Mileage is out of scope (specification, Vehicles); a new vehicle is available.
+  createDefaults: { mileage: 0, status: 'active' },
+  deactivateLabel: 'Retire',
+  inactiveLabel: 'Retired',
 };
 
 export const PICKUP_POINTS: MasterDataKind = {

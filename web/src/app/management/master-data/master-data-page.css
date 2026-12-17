@@ -7,10 +7,6 @@
   margin-bottom: 1rem;
 }
 
-.master-form fieldset {
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-}
-
 .search {
   margin-bottom: 1rem;
 }

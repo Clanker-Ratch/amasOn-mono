@@ -1,25 +1,61 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { errorMessage } from '../../../api/api-error';
+import { AuthService } from '../../../auth/auth.service';
+import { VEHICLES } from '../../master-data/kinds';
+import { MasterDataForm } from '../../master-data/master-data-form';
+import { MasterRecord } from '../../master-data/master-data.service';
 import { DeliveryRoutesService, VEHICLE_STATUS_LABELS, Vehicle } from '../delivery-routes.service';
 
 /**
  * The fleet as a simple list: each vehicle is available for routes or not
- * (RUT-04), and the manager switches it between the two (FLT-05).
+ * (RUT-04), and the manager switches it between the two (FLT-05). With
+ * `fleet.manage`, vehicles are also created and edited here (WEB-05).
  */
 @Component({
   selector: 'app-vehicle-list',
+  imports: [MasterDataForm],
   templateUrl: './vehicle-list.html',
   styleUrl: '../delivery-routes.css',
 })
 export class VehicleList {
   private readonly service = inject(DeliveryRoutesService);
+  private readonly auth = inject(AuthService);
   protected readonly vehicles = signal<Vehicle[] | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly labels = VEHICLE_STATUS_LABELS;
+  protected readonly kind = VEHICLES;
+  protected readonly canManage = computed(() => this.auth.hasPermission(VEHICLES.permission));
+  /** The vehicle in the form: null when closed, `{ record: null }` for a new one. */
+  protected readonly editing = signal<{ record: MasterRecord | null } | null>(null);
 
   constructor() {
+    this.load();
+  }
+
+  protected openNew(): void {
+    this.notice.set(null);
+    this.editing.set({ record: null });
+  }
+
+  protected openEdit(vehicle: Vehicle): void {
+    this.notice.set(null);
+    // The API answers with every field of the vehicle, the volume included.
+    this.editing.set({ record: { ...vehicle, active: true } });
+  }
+
+  protected close(): void {
+    this.editing.set(null);
+  }
+
+  protected onSaved(message: string): void {
+    this.editing.set(null);
+    this.notice.set(message);
+    this.load();
+  }
+
+  private load(): void {
     this.service.vehicles().then(
       (vehicles) =>
         this.vehicles.set(

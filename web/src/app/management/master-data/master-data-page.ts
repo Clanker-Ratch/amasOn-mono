@@ -1,15 +1,8 @@
 import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { errorMessage } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
-import {
-  Field,
-  FormValues,
-  MasterDataKind,
-  emptyValues,
-  isShown,
-  recordValues,
-  toBody,
-} from './kinds';
+import { MasterDataForm } from './master-data-form';
+import { MasterDataKind } from './kinds';
 import { MasterDataService, MasterRecord, PAGE_SIZE } from './master-data.service';
 
 /**
@@ -19,6 +12,7 @@ import { MasterDataService, MasterRecord, PAGE_SIZE } from './master-data.servic
  */
 @Component({
   selector: 'app-master-data-page',
+  imports: [MasterDataForm],
   templateUrl: './master-data-page.html',
   styleUrl: './master-data-page.css',
 })
@@ -35,11 +29,8 @@ export class MasterDataPage implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
 
-  /** The record in the form: null when closed, `{ id: null }` for a new one. */
-  protected readonly editing = signal<{ id: number | null } | null>(null);
-  protected readonly values = signal<FormValues>({});
-  protected readonly saving = signal(false);
-  protected readonly formError = signal<string | null>(null);
+  /** The record in the form: null when closed, `{ record: null }` for a new one. */
+  protected readonly editing = signal<{ record: MasterRecord | null } | null>(null);
   /** The record whose deactivation waits for a second click. */
   protected readonly confirming = signal<number | null>(null);
 
@@ -50,9 +41,6 @@ export class MasterDataPage implements OnInit {
   /** Creating and switching on or off; only the administrator for pickup points. */
   protected readonly canControl = computed(() =>
     this.kind().adminControlsAvailability ? this.isAdmin() : this.canEdit(),
-  );
-  protected readonly shownFields = computed(() =>
-    this.kind().fields.filter((field) => isShown(field, this.values())),
   );
 
   ngOnInit(): void {
@@ -76,48 +64,22 @@ export class MasterDataPage implements OnInit {
 
   protected openNew(): void {
     this.notice.set(null);
-    this.formError.set(null);
-    this.values.set(emptyValues(this.kind()));
-    this.editing.set({ id: null });
+    this.editing.set({ record: null });
   }
 
   protected openEdit(record: MasterRecord): void {
     this.notice.set(null);
-    this.formError.set(null);
-    this.values.set(recordValues(this.kind(), record));
-    this.editing.set({ id: record.id });
+    this.editing.set({ record });
   }
 
   protected close(): void {
     this.editing.set(null);
   }
 
-  protected setValue(field: Field, value: string): void {
-    this.values.update((values) => ({ ...values, [field.key]: value }));
-  }
-
-  protected async save(): Promise<void> {
-    const editing = this.editing();
-    if (!editing || this.saving()) return;
-    const kind = this.kind();
-    const body = toBody(kind, this.values());
-    this.saving.set(true);
-    this.formError.set(null);
-    try {
-      if (editing.id === null) {
-        await this.service.create(kind.resource, body);
-        this.notice.set(`The ${kind.singular} was created.`);
-      } else {
-        await this.service.update(kind.resource, editing.id, body);
-        this.notice.set(`The ${kind.singular} was saved.`);
-      }
-      this.editing.set(null);
-      await this.load();
-    } catch (error) {
-      this.formError.set(errorMessage(error, `Could not save the ${kind.singular}. Try again.`));
-    } finally {
-      this.saving.set(false);
-    }
+  protected async onSaved(message: string): Promise<void> {
+    this.editing.set(null);
+    this.notice.set(message);
+    await this.load();
   }
 
   protected async deactivate(record: MasterRecord): Promise<void> {
