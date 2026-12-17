@@ -23,15 +23,15 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     assert_eq!(database, "amason_master_test");
     sqlx::raw_sql(
         "CREATE TABLE dev_app_user (id INT PRIMARY KEY,active TINYINT(1),type VARCHAR(20),department_id INT);
-         INSERT INTO dev_app_user VALUES (1,1,'admin',NULL),(2,1,'employee',20),(3,1,'employee',30),(4,1,'employee',40);
+         INSERT INTO dev_app_user VALUES (1,1,'admin',NULL),(2,1,'employee',20),(3,1,'employee',30),(4,1,'employee',40),(5,1,'employee',50);
          CREATE TABLE dev_role (id INT PRIMARY KEY,department_id INT);
-         INSERT INTO dev_role VALUES (2,20),(3,30),(4,40);
+         INSERT INTO dev_role VALUES (2,20),(3,30),(4,40),(5,50);
          CREATE TABLE dev_user_role (user_id INT,role_id INT,PRIMARY KEY(user_id,role_id));
-         INSERT INTO dev_user_role VALUES (2,2),(3,3),(4,4);
+         INSERT INTO dev_user_role VALUES (2,2),(3,3),(4,4),(5,5);
          CREATE TABLE dev_permission (id INT PRIMARY KEY,code VARCHAR(80),department_id INT);
-         INSERT INTO dev_permission VALUES (2,'customers.manage',20),(3,'fleet.manage',30),(4,'settings.manage',40);
+         INSERT INTO dev_permission VALUES (2,'customers.manage',20),(3,'fleet.manage',30),(4,'settings.manage',40),(5,'shipments.manage',50);
          CREATE TABLE dev_role_permission (role_id INT,permission_id INT,PRIMARY KEY(role_id,permission_id));
-         INSERT INTO dev_role_permission VALUES (2,2),(3,3),(4,4);
+         INSERT INTO dev_role_permission VALUES (2,2),(3,3),(4,4),(5,5);
          CREATE TABLE dev_province (code CHAR(2) PRIMARY KEY,name VARCHAR(80) NOT NULL UNIQUE);
          INSERT INTO dev_province VALUES ('28','Madrid'),('29','Málaga');
          CREATE TABLE dev_customer (id INT PRIMARY KEY AUTO_INCREMENT,type ENUM('individual','company') NOT NULL,
@@ -128,6 +128,45 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
         .await;
         assert_eq!(found[0]["id"], id);
     }
+    // Logistics (`shipments.manage`) only reads the active customers, with no sensitive fields.
+    let (status, listed) = call(&api, &state, 5, "GET", customers, None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(
+        listed,
+        json!([{"id": id, "active": true, "name": "Amasón Test"}])
+    );
+    // Its search cannot probe the tax id, and it cannot list the inactive ones.
+    assert_eq!(
+        call(&api, &state, 5, "GET", &format!("{customers}?q=B123"), None)
+            .await
+            .1,
+        json!([])
+    );
+    // Other departments and any write or single read stay forbidden.
+    assert_eq!(
+        call(&api, &state, 3, "GET", customers, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&api, &state, 5, "GET", &path, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&api, &state, 5, "POST", customers, Some(json!({"type":"company","name":"X","tax_id":"c1","billing_mode":"immediate","max_installments":1})))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&api, &state, 5, "PATCH", &path, Some(json!({"phone":"1"})))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&api, &state, 5, "DELETE", &path, None).await.0,
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(
         call(&api, &state, 2, "DELETE", &path, None).await.0,
         StatusCode::NO_CONTENT
@@ -148,6 +187,20 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
         .await
         .1[0]["active"],
         false
+    );
+
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            5,
+            "GET",
+            &format!("{customers}?include_inactive=true"),
+            None
+        )
+        .await
+        .1,
+        json!([])
     );
 
     let vehicles = "/api/v1/vehicles";
