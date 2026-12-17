@@ -13,7 +13,10 @@ export abstract class ShipmentsService {
   /** Active rates, configured from administration. */
   abstract rates(): Promise<Rate[]>;
 
-  /** Customer companies a shipment can belong to. Comes from MAE-01. */
+  /**
+   * Customer companies a shipment can belong to. Comes from MAE-01. Rejects
+   * with `CustomersNotAllowedError` if the user may not read them.
+   */
   abstract customers(): Promise<Customer[]>;
 
   /** Newest first; only the given status when there is one. */
@@ -102,6 +105,17 @@ export class ShipmentNotFoundError extends Error {
   constructor() {
     super('This shipment does not exist.');
     this.name = 'ShipmentNotFoundError';
+  }
+}
+
+/**
+ * The customer list asks for `customers.manage`, which belongs to another
+ * department than shipments, so a logistics user may not be able to read it.
+ */
+export class CustomersNotAllowedError extends Error {
+  constructor() {
+    super('You cannot see the customer list.');
+    this.name = 'CustomersNotAllowedError';
   }
 }
 

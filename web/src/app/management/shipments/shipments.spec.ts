@@ -5,7 +5,7 @@ import { routes } from '../../app.routes';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeShipmentsService } from './fake-shipments.service';
-import { ShipmentsService } from './shipments.service';
+import { CustomersNotAllowedError, ShipmentsService } from './shipments.service';
 
 describe('Shipment pages', () => {
   let harness: RouterTestingHarness;
@@ -82,6 +82,16 @@ describe('Shipment pages', () => {
     set(page, 'weight_kg', '50');
     await harness.fixture.whenStable();
     expect(price()).toContain('No rate takes');
+  });
+
+  it('says why the form cannot be used when the customers may not be read', async () => {
+    vi.spyOn(TestBed.inject(ShipmentsService), 'customers').mockRejectedValue(
+      new CustomersNotAllowedError(),
+    );
+
+    const page = await openAs('logistics@amason.com', '/app/shipments/new');
+
+    expect(page.textContent).toContain('You cannot see the customer list');
   });
 
   it('registers a shipment and opens it', async () => {

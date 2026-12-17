@@ -2,8 +2,10 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { errorMessage } from '../../../api/api-error';
 import {
   Customer,
+  CustomersNotAllowedError,
   formatPrice,
   Parcel,
   Rate,
@@ -61,7 +63,12 @@ export class NewShipmentPage {
         this.customers.set(customers);
         this.rates.set(rates);
       },
-      () => this.error.set('Could not load the customers and rates. Try again.'),
+      (error: unknown) =>
+        this.error.set(
+          error instanceof CustomersNotAllowedError
+            ? 'You cannot see the customer list, so you cannot register shipments yet. Ask an administrator.'
+            : 'Could not load the customers and rates. Try again.',
+        ),
     );
   }
 
@@ -88,8 +95,9 @@ export class NewShipmentPage {
       await this.router.navigate(['/app/shipments', created.id], {
         queryParams: { created: 1 },
       });
-    } catch {
-      this.error.set('Could not register the shipment. Try again.');
+    } catch (error) {
+      // A 422 explains which field the API refused.
+      this.error.set(errorMessage(error, 'Could not register the shipment. Try again.'));
     } finally {
       this.busy.set(false);
     }
