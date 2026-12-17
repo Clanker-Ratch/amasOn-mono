@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { AuthService } from '../auth/auth.service';
-import { FakeAuthService } from '../auth/fake-auth.service';
+import { FakeAdminAuthService, FakeAuthService } from '../auth/fake-auth.service';
 import { ManagementLayout } from './management-layout';
 
 describe('ManagementLayout', () => {
@@ -43,10 +43,22 @@ describe('ManagementLayout', () => {
     ]);
   });
 
-  it('shows the audit log only to a head of department', async () => {
+  it('hides the audit log from a head of department, who still sees users', async () => {
     const { element } = await render('administration@amason.com');
 
-    expect(menu(element)).toContain('Audit log');
+    expect(menu(element)).toContain('Users');
+    expect(menu(element)).not.toContain('Audit log');
+  });
+
+  it('shows the audit log to the administrator', async () => {
+    await TestBed.configureTestingModule({
+      imports: [ManagementLayout],
+      providers: [provideRouter([]), { provide: AuthService, useClass: FakeAdminAuthService }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(ManagementLayout);
+    await fixture.whenStable();
+
+    expect(menu(fixture.nativeElement)).toContain('Audit log');
   });
 
   it('logs out and goes to the login page', async () => {

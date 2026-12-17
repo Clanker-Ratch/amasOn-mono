@@ -50,7 +50,7 @@ On a phone, open the address in the browser and choose **Add to Home screen** (A
 | Collaborators | The logistics manager, with the `logistics.collaborators.approve` permission |
 | Delivery notes and invoices | Administration, with the `billing.issue` permission |
 | Sellers | Administration, with the `marketplace.agreements.manage` permission |
-| Audit log | Heads of department and the administrator |
+| Audit log | The administrator only |
 | Today's route | Drivers (at `/driver`) |
 
 The administrator passes every permission check, so they see every section. The only exception is mail: nobody, not even the administrator, reads other people's mail.
