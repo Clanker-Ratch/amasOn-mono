@@ -37,6 +37,10 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .merge(tracking::routes())
         .merge(login::routes())
+        .merge(auth_service::sessions::routes(
+            state.database.clone(),
+            state.jwt.clone(),
+        ))
         .merge(registration::routes())
         .merge(mail::routes())
         .merge(marketplace::routes())

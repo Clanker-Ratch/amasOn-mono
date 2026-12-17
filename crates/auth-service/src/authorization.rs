@@ -39,3 +39,34 @@ pub async fn employee_grant(
         permissions: rows.into_iter().filter_map(|(_, code)| code).collect(),
     }))
 }
+
+pub struct Profile {
+    pub id: i32,
+    pub email: String,
+    pub name: String,
+    pub department: Option<String>,
+    pub is_department_head: bool,
+    pub kind: String,
+}
+
+pub async fn profile(database: &MySqlPool, user_id: i32) -> Result<Option<Profile>, sqlx::Error> {
+    let profile = sqlx::query_as::<_, (i32, String, String, Option<String>, bool, String)>(&sql(
+        "SELECT u.id, u.email, u.name, d.name AS department, u.is_department_head, CAST(u.type AS CHAR) AS kind
+         FROM {prefix}app_user AS u
+         LEFT JOIN {prefix}department AS d ON d.id = u.department_id
+         WHERE u.id = ? AND u.active = 1 AND u.type IN ('employee', 'admin', 'customer', 'collaborator')",
+    ))
+    .bind(user_id)
+    .fetch_optional(database)
+    .await?;
+    Ok(profile.map(
+        |(id, email, name, department, is_department_head, kind)| Profile {
+            id,
+            email,
+            name,
+            department,
+            is_department_head,
+            kind,
+        },
+    ))
+}

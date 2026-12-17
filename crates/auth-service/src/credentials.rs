@@ -6,7 +6,7 @@ use argon2::{
     Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
     password_hash::{SaltString, rand_core::OsRng},
 };
-use sqlx::MySqlPool;
+use sqlx::{MySql, MySqlPool, Transaction};
 
 use domain::{jwt::AccountKind, tables::sql};
 
@@ -158,6 +158,28 @@ pub async fn hash_password(password: String) -> Result<String, sqlx::Error> {
     .await
     .map_err(|error| sqlx::Error::Protocol(format!("password hashing task failed: {error}")))?
     .map_err(|error| sqlx::Error::Protocol(format!("password hashing failed: {error}")))
+}
+
+pub async fn account_email(database: &MySqlPool, user_id: i32) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar(&sql("SELECT email FROM {prefix}app_user WHERE id = ?"))
+        .bind(user_id)
+        .fetch_one(database)
+        .await
+}
+
+pub async fn set_password(
+    transaction: &mut Transaction<'_, MySql>,
+    user_id: i32,
+    hash: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(&sql(
+        "UPDATE {prefix}app_user SET password_hash = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?",
+    ))
+    .bind(hash)
+    .bind(user_id)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }
 
 async fn verify_password(password: String, hash: Option<String>) -> Result<bool, sqlx::Error> {

@@ -1,8 +1,13 @@
-use auth_service::authorization::employee_grant;
+use auth_service::{
+    authorization::{Profile, employee_grant, profile},
+    sessions::{
+        LOCK_MINUTES, REFRESH_PATH, SessionError, Tokens, issue_access, no_store, refresh_cookie,
+    },
+};
 use axum::{
     Json, Router,
     extract::{State, rejection::JsonRejection},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -13,43 +18,18 @@ use crate::{
     AppState,
     auth::Account,
     credentials::{
-        acceptable_new_password, account_services, active_collaborator, active_customer,
-        active_employee, authenticate_account, hash_password,
+        acceptable_new_password, account_email, account_services, active_collaborator,
+        active_customer, active_employee, authenticate_account, hash_password, set_password,
     },
     error::AppError,
-    jwt::{ACCESS_SECONDS, AccessGrant, AccountKind, Purpose, REFRESH_SECONDS},
-    tables::sql,
+    jwt::{ACCESS_SECONDS, AccountKind, Purpose},
 };
-
-const LOCK_MINUTES: u16 = 15;
-const REFRESH_COOKIE: &str = "amason_refresh";
-const REFRESH_PATH: &str = "/api/v1/auth/refresh";
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/auth/login", post(login))
         .route(REFRESH_PATH, post(refresh))
-        .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/password", post(change_password))
-}
-
-/// The web and the driver PWA are the same browser application, so the
-/// cookie flow is the default; `mobile` is for clients that are not a browser.
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Client {
-    Mobile,
-    #[default]
-    Web,
-}
-
-#[derive(Deserialize)]
-struct LoginRequest {
-    email: String,
-    password: String,
-    #[serde(default)]
-    client: Client,
 }
 
 #[derive(Deserialize)]
@@ -77,70 +57,6 @@ struct Me {
     /// The views besides management and the customer area that the account
     /// may open: `driver`, `pickup_point` and `seller`.
     services: Vec<&'static str>,
-}
-
-#[derive(Serialize)]
-struct Tokens {
-    access_token: String,
-    expires_in: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    refresh_token: Option<String>,
-}
-
-async fn login(
-    State(state): State<AppState>,
-    request: Result<Json<LoginRequest>, JsonRejection>,
-) -> Result<Response, AppError> {
-    let Json(request) = request.map_err(|_| AppError::InvalidRequest("Invalid request".into()))?;
-    let email = request.email.trim();
-    let valid_email = email.split_once('@').is_some_and(|(local, domain)| {
-        !local.is_empty() && !domain.is_empty() && !domain.contains('@')
-    });
-    if email.len() > 150
-        || !valid_email
-        || email.chars().any(|c| c.is_whitespace() || c.is_control())
-        || request.password.is_empty()
-        || request.password.len() > 1024
-    {
-        return Err(AppError::InvalidRequest("Invalid request".into()));
-    }
-
-    let (user_id, account) =
-        authenticate_account(&state.database, email, request.password, LOCK_MINUTES)
-            .await
-            .map_err(|_| AppError::Internal("Account authentication failed".into()))?
-            .ok_or(AppError::Unauthenticated)?;
-
-    let access_token = issue_access(&state, user_id, account).await?;
-    let refresh_token = state
-        .jwt
-        .issue_for(user_id, Purpose::Refresh, account)
-        .map_err(|_| AppError::Internal("Refresh token issuance failed".into()))?;
-    let mut headers = no_store();
-    let refresh_token = match request.client {
-        Client::Mobile => Some(refresh_token),
-        Client::Web => {
-            let cookie = format!(
-                "{REFRESH_COOKIE}={refresh_token}; Path={REFRESH_PATH}; Max-Age={REFRESH_SECONDS}; HttpOnly; Secure; SameSite=Strict"
-            );
-            headers.insert(
-                header::SET_COOKIE,
-                HeaderValue::from_str(&cookie)
-                    .map_err(|_| AppError::Internal("Refresh cookie construction failed".into()))?,
-            );
-            None
-        }
-    };
-
-    Ok((
-        headers,
-        Json(Tokens {
-            access_token,
-            expires_in: ACCESS_SECONDS,
-            refresh_token,
-        }),
-    )
-        .into_response())
 }
 
 async fn refresh(
@@ -178,7 +94,13 @@ async fn refresh(
         return Err(AppError::Unauthenticated);
     }
 
-    let access_token = issue_access(&state, session.user_id, session.account).await?;
+    let access_token = issue_access(
+        &state.database,
+        &state.jwt,
+        session.user_id,
+        session.account,
+    )
+    .await?;
     Ok((
         no_store(),
         Json(Tokens {
@@ -190,56 +112,24 @@ async fn refresh(
         .into_response())
 }
 
-async fn issue_access(
-    state: &AppState,
-    user_id: i32,
-    account: AccountKind,
-) -> Result<String, AppError> {
-    let grant = if account == AccountKind::Employee {
-        employee_grant(&state.database, user_id)
-            .await
-            .map_err(|_| AppError::Internal("Employee permissions lookup failed".into()))?
-            .ok_or(AppError::Unauthenticated)?
-    } else {
-        AccessGrant::default()
-    };
-    state
-        .jwt
-        .issue_access(user_id, account, grant)
-        .map_err(|_| AppError::Internal("Access token issuance failed".into()))
-}
-
-/// Deletes the refresh cookie. The access token expires on its own.
-async fn logout() -> Result<Response, AppError> {
-    let mut headers = no_store();
-    headers.insert(
-        header::SET_COOKIE,
-        HeaderValue::from_str(&format!(
-            "{REFRESH_COOKIE}=; Path={REFRESH_PATH}; Max-Age=0; HttpOnly; Secure; SameSite=Strict"
-        ))
-        .map_err(|_| AppError::Internal("Refresh cookie construction failed".into()))?,
-    );
-    Ok((StatusCode::NO_CONTENT, headers).into_response())
-}
-
 /// The caller and the permission codes their roles grant, with the same
 /// department rules that `EmployeeAccess::allows` applies. An administrator
 /// gets every code, because they pass every check. A customer or a
 /// collaborator gets none: their views come from `services`.
 async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, AppError> {
     let lookup_failed = |_| AppError::Internal("Current user lookup failed".into());
-    let (id, email, name, department, is_department_head, kind) =
-        sqlx::query_as::<_, (i32, String, String, Option<String>, bool, String)>(&sql(
-            "SELECT u.id, u.email, u.name, d.name, u.is_department_head, CAST(u.type AS CHAR)
-             FROM {prefix}app_user AS u
-             LEFT JOIN {prefix}department AS d ON d.id = u.department_id
-             WHERE u.id = ? AND u.active = 1 AND u.type IN ('employee', 'admin', 'customer', 'collaborator')",
-        ))
-        .bind(caller.user_id())
-        .fetch_optional(&state.database)
+    let Profile {
+        id,
+        email,
+        name,
+        department,
+        is_department_head,
+        kind,
+    } = profile(&state.database, caller.user_id())
         .await
         .map_err(lookup_failed)?
         .ok_or(AppError::Unauthenticated)?;
+
     let permissions = if matches!(caller, Account::Employee(_)) {
         employee_grant(&state.database, id)
             .await
@@ -290,9 +180,7 @@ async fn change_password(
 
     let failed = |_| AppError::Internal("Password change failed".into());
     let user_id = caller.user_id();
-    let email: String = sqlx::query_scalar(&sql("SELECT email FROM {prefix}app_user WHERE id = ?"))
-        .bind(user_id)
-        .fetch_one(&state.database)
+    let email = account_email(&state.database, user_id)
         .await
         .map_err(failed)?;
     let verified = authenticate_account(
@@ -314,14 +202,9 @@ async fn change_password(
 
     let hash = hash_password(request.new_password).await.map_err(failed)?;
     let mut tx = state.database.begin().await.map_err(failed)?;
-    sqlx::query(&sql(
-        "UPDATE {prefix}app_user SET password_hash = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?",
-    ))
-    .bind(hash)
-    .bind(user_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(failed)?;
+    set_password(&mut tx, user_id, &hash)
+        .await
+        .map_err(failed)?;
     // The hash never goes to the audit log: only the fact that it changed.
     // The log records everyone except customers.
     if !matches!(caller, Account::Customer(_)) {
@@ -340,18 +223,12 @@ async fn change_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn refresh_cookie(headers: &HeaderMap) -> Option<&str> {
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .filter_map(|cookie| cookie.trim().split_once('='))
-        .find_map(|(name, token)| (name == REFRESH_COOKIE).then_some(token))
-}
-
-fn no_store() -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers
+impl From<SessionError> for AppError {
+    fn from(error: SessionError) -> Self {
+        match error {
+            SessionError::InvalidRequest => Self::InvalidRequest("Invalid request".into()),
+            SessionError::Unauthenticated => Self::Unauthenticated,
+            SessionError::Internal(detail) => Self::Internal(detail.into()),
+        }
+    }
 }
