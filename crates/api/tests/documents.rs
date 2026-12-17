@@ -31,12 +31,15 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
          CREATE TABLE dev_user_role (user_id INT,role_id INT,PRIMARY KEY (user_id,role_id));
          INSERT INTO dev_user_role VALUES (2,10),(3,11),(4,11);
          CREATE TABLE dev_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
-         INSERT INTO dev_permission VALUES (1,'billing.issue',20);
+         INSERT INTO dev_permission VALUES (1,'billing.issue',20),(2,'folders.manage',NULL);
          CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
-         INSERT INTO dev_role_permission VALUES (10,1),(11,1);
-         CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,created_at DATETIME);
-         CREATE TABLE dev_folder_permission (folder_id INT,role_id INT,access_level ENUM('view','edit'),PRIMARY KEY(folder_id,role_id));
-         CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME);
+         INSERT INTO dev_role_permission VALUES (10,1),(11,1),(10,2);
+         CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,created_at DATETIME,
+           UNIQUE(parent_folder_id,name), FOREIGN KEY(parent_folder_id) REFERENCES dev_folder(id) ON DELETE SET NULL);
+         CREATE TABLE dev_folder_permission (folder_id INT,role_id INT,access_level ENUM('view','edit'),PRIMARY KEY(folder_id,role_id),
+           FOREIGN KEY(folder_id) REFERENCES dev_folder(id) ON DELETE CASCADE);
+         CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,
+           FOREIGN KEY(folder_id) REFERENCES dev_folder(id));
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
     ).execute(&pool).await.unwrap();
     let root = std::env::temp_dir().join(format!("amason-documents-{}", Uuid::new_v4()));
@@ -78,19 +81,82 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         StatusCode::NO_CONTENT
     );
     let child = json!({"parent_id":folder_id,"name":"Subfolder","editor_role_id":10});
+    let child = call(
+        &client,
+        &state,
+        2,
+        "POST",
+        "/api/v1/folders",
+        "application/json",
+        child.to_string(),
+    )
+    .await;
+    assert_eq!(child.status(), StatusCode::CREATED);
+    let child_id = json_body(child).await["id"].as_i64().unwrap();
+    let request = |user, method, uri: String, data: Value| {
+        let (client, state) = (client.clone(), state.clone());
+        async move {
+            call(
+                &client,
+                &state,
+                user,
+                method,
+                &uri,
+                "application/json",
+                data.to_string(),
+            )
+            .await
+        }
+    };
     assert_eq!(
-        call(
-            &client,
-            &state,
-            2,
+        request(
+            4,
             "POST",
-            "/api/v1/folders",
-            "application/json",
-            child.to_string()
+            "/api/v1/folders".into(),
+            json!({"parent_id":folder_id,"name":"No access","editor_role_id":10})
         )
         .await
         .status(),
-        StatusCode::CREATED
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(
+            2,
+            "PUT",
+            format!("/api/v1/folders/{child_id}/permissions/11"),
+            json!({"access_level":"view"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(
+            4,
+            "PUT",
+            format!("/api/v1/folders/{child_id}/permissions/11"),
+            json!({"access_level":"edit"})
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(
+            2,
+            "PATCH",
+            format!("{path}/move"),
+            json!({"folder_id":child_id})
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        request(2, "DELETE", path.clone(), Value::Null)
+            .await
+            .status(),
+        StatusCode::CONFLICT
     );
     assert_eq!(
         json_body(
@@ -143,6 +209,20 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     assert_eq!(uploaded["name"], "invoice.txt");
     let doc_id = uploaded["id"].as_i64().unwrap();
     let url = format!("/api/v1/documents/{doc_id}/download");
+    let move_url = format!("/api/v1/documents/{doc_id}/move");
+    for (user, status) in [(4, StatusCode::FORBIDDEN), (2, StatusCode::NO_CONTENT)] {
+        assert_eq!(
+            request(
+                user,
+                "PATCH",
+                move_url.clone(),
+                json!({"folder_id":child_id})
+            )
+            .await
+            .status(),
+            status
+        );
+    }
     assert_eq!(
         call(&client, &state, 3, "GET", &url, "", String::new())
             .await
@@ -182,6 +262,7 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         entries,
         [
             (2, "create".into()),
+            (2, "update".into()),
             (4, "download".into()),
             (2, "delete".into())
         ]
@@ -251,6 +332,17 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         }
     };
     let shared = issued["folder_id"].clone();
+    assert_eq!(
+        request(
+            2,
+            "PUT",
+            format!("/api/v1/folders/{shared}/permissions/11"),
+            json!({"access_level":"edit"})
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
     let head_folders = folders(2).await;
     let billing = head_folders
         .as_array()
@@ -297,6 +389,50 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     assert_eq!(
         issued_entries,
         [(2, "invoice".into()), (1, "delivery_note".into())]
+    );
+    let empty = request(
+        2,
+        "POST",
+        "/api/v1/folders".into(),
+        json!({"parent_id":folder_id,"name":"Empty folder","editor_role_id":10}),
+    )
+    .await;
+    assert_eq!(empty.status(), StatusCode::CREATED);
+    let empty_id = json_body(empty).await["id"].as_i64().unwrap();
+    let empty_path = format!("/api/v1/folders/{empty_id}");
+    assert_eq!(
+        request(
+            2,
+            "PATCH",
+            format!("{empty_path}/move"),
+            json!({"folder_id":child_id})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(2, "DELETE", empty_path, Value::Null).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let folder_actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM dev_audit_log WHERE entity='folder' AND entity_id=? ORDER BY id",
+    )
+    .bind(empty_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(folder_actions, ["create", "update", "delete"]);
+    assert_eq!(
+        request(
+            2,
+            "DELETE",
+            format!("/api/v1/folders/{child_id}"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
     );
     if !ftp {
         tokio::fs::remove_dir_all(root).await.unwrap();
