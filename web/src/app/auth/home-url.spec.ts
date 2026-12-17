@@ -24,6 +24,10 @@ describe('homeUrl', () => {
     expect(homeUrl(user(['shipments.manage', 'routes.drive']))).toBe('/driver');
   });
 
+  it('opens the account area for a customer', () => {
+    expect(homeUrl(user([], 'customer'))).toBe('/account');
+  });
+
   it('opens the management web for any other employee', () => {
     expect(homeUrl(user([]))).toBe('/app');
     expect(homeUrl(user(['customers.manage']))).toBe('/app');

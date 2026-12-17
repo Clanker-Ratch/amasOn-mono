@@ -1,5 +1,5 @@
 import { Injectable, signal } from '@angular/core';
-import { AuthService, InvalidCredentialsError } from './auth.service';
+import { AuthService, CustomerRegistration, InvalidCredentialsError } from './auth.service';
 import { SessionUser } from './session-user';
 
 /**
@@ -48,6 +48,18 @@ export class FakeAuthService extends AuthService {
     }
     const user = sampleUser(name);
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+    this.current.set(user);
+    return user;
+  }
+
+  async register(details: CustomerRegistration): Promise<SessionUser> {
+    const user: SessionUser = {
+      email: details.email.trim().toLowerCase(),
+      department: null,
+      is_department_head: false,
+      type: 'customer',
+      permissions: [],
+    };
     this.current.set(user);
     return user;
   }

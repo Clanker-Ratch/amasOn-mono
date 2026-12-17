@@ -1,0 +1,46 @@
+<main class="page">
+  <h1>amaSón store</h1>
+  <p class="hint">Products from local sellers, delivered by amaSón.</p>
+
+  <form class="search" role="search" (ngSubmit)="search()">
+    <input
+      type="search"
+      name="q"
+      [(ngModel)]="text"
+      placeholder="Search products"
+      aria-label="Search products"
+    />
+    <button type="submit">Search</button>
+  </form>
+
+  @if (categories().length > 0) {
+    <nav aria-label="Categories">
+      <ul class="categories">
+        <li><a routerLink="/store/catalogue">All products</a></li>
+        @for (category of categories(); track category.id) {
+          <li>
+            <a routerLink="/store/catalogue" [queryParams]="{ category: category.id }">{{
+              category.name
+            }}</a>
+          </li>
+        }
+      </ul>
+    </nav>
+  }
+
+  <h2>Featured</h2>
+  @if (error(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  } @else if (featured(); as featured) {
+    @if (featured.length === 0) {
+      <p class="hint">There are no featured products yet.</p>
+    }
+    <ul class="products">
+      @for (product of featured; track product.id) {
+        <li><app-product-card [product]="product" /></li>
+      }
+    </ul>
+  } @else {
+    <p class="hint">Loading the products…</p>
+  }
+</main>

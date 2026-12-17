@@ -174,4 +174,37 @@ describe('ApiDocumentsService', () => {
 
     await saved;
   });
+
+  it("reads a document's own permissions", async () => {
+    const grants = documents.documentPermissions(9);
+
+    http
+      .expectOne({ method: 'GET', url: '/api/v1/documents/9/permissions' })
+      .flush([{ role_id: 7, access_level: 'view' }]);
+
+    expect(await grants).toEqual([{ role_id: 7, access_level: 'view' }]);
+  });
+
+  it("replaces a document's permissions with the whole list", async () => {
+    const saved = documents.setDocumentPermissions(9, [{ role_id: 7, access_level: 'edit' }]);
+
+    const request = http.expectOne({ method: 'PUT', url: '/api/v1/documents/9/permissions' });
+    expect(request.request.body).toEqual({ permissions: [{ role_id: 7, access_level: 'edit' }] });
+    request.flush(null, { status: 204, statusText: '' });
+
+    await saved;
+  });
+
+  it.each([
+    [403, NoPermissionError],
+    [404, DocumentNotFoundError],
+  ] as const)('turns a %i on document permissions into its error', async (status, type) => {
+    const grants = documents.documentPermissions(9);
+
+    http
+      .expectOne('/api/v1/documents/9/permissions')
+      .flush({ code: 'ERROR', message: 'No' }, { status, statusText: '' });
+
+    await expect(grants).rejects.toBeInstanceOf(type);
+  });
 });

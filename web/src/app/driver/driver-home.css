@@ -127,3 +127,51 @@ dialog p {
 .locked {
   opacity: 0.6;
 }
+
+/* Urgent cancellation (APP-04): the whole screen, so it cannot be missed. */
+dialog.alarm {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 2rem 1.5rem;
+  border: none;
+  border-radius: 0;
+  box-sizing: border-box;
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.5rem;
+  background: var(--danger);
+  color: #fff;
+  text-align: center;
+}
+
+dialog.alarm[open] {
+  display: flex;
+}
+
+dialog.alarm h2 {
+  margin: 0;
+  font-size: 2rem;
+}
+
+.alarm-instruction {
+  font-size: 1.3rem;
+  font-weight: bold;
+}
+
+.alarm-code {
+  font-family: monospace;
+  font-size: 1.2rem;
+}
+
+dialog.alarm button {
+  margin-top: 1.5rem;
+  min-height: 3.5rem;
+  background: #fff;
+  color: var(--danger);
+  border-color: #fff;
+  font-size: 1.1rem;
+}

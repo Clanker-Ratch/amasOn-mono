@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { ApiError, apiCall, hasStatus } from '../../api/api-error';
 import {
+  DocumentGrant,
   DocumentNotFoundError,
   DocumentSummary,
   DocumentsService,
@@ -91,6 +92,26 @@ export class ApiDocumentsService extends DocumentsService {
   async setPermission(folderId: number, roleId: number, access: FolderAccess): Promise<void> {
     const url = `${API_URL}/folders/${folderId}/permissions/${roleId}`;
     await withPermission(apiCall(this.http.put(url, { access_level: access })));
+  }
+
+  documentPermissions(documentId: number): Promise<DocumentGrant[]> {
+    const url = `${API_URL}/documents/${documentId}/permissions`;
+    return withDocument(apiCall(this.http.get<DocumentGrant[]>(url)));
+  }
+
+  async setDocumentPermissions(documentId: number, grants: DocumentGrant[]): Promise<void> {
+    const url = `${API_URL}/documents/${documentId}/permissions`;
+    await withDocument(apiCall(this.http.put(url, { permissions: grants })));
+  }
+}
+
+/** Like `withPermission`, and a 404 means the document is gone. */
+async function withDocument<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await withPermission(call);
+  } catch (error) {
+    if (hasStatus(error, 404)) throw new DocumentNotFoundError();
+    throw error;
   }
 }
 

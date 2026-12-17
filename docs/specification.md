@@ -271,7 +271,7 @@ Shipment states, as in the database: `registered → paid → in_warehouse → a
 
 ## REST API and WebSockets
 
-The API is REST with JSON under `/api/v1`, documented with OpenAPI at `/api/docs`. Every route requires a token except login, public tracking, active pickup points and the Redsys notification. Errors follow one format: `{"code": "PERMISSION_DENIED", "message": "…"}` ([ADR 0004](adr/0004-api-error-format.md)) with the matching HTTP status code (400, 401, 403, 404, 409, 422, 500). A request without a valid access token gets 401, and a valid token without the permission the route needs gets 403. How tokens are issued and renewed is in [Sessions and tokens](#sessions-and-tokens).
+The API is REST with JSON under `/api/v1`, documented with OpenAPI at `/api/docs`. Every route requires a token except login, public tracking, active pickup points, the store catalogue and the Redsys notification. Errors follow one format: `{"code": "PERMISSION_DENIED", "message": "…"}` ([ADR 0004](adr/0004-api-error-format.md)) with the matching HTTP status code (400, 401, 403, 404, 409, 422, 500). A request without a valid access token gets 401, and a valid token without the permission the route needs gets 403. How tokens are issued and renewed is in [Sessions and tokens](#sessions-and-tokens).
 
 ### Date format
 
@@ -289,6 +289,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET/PUT /documents/{id}/permissions                                                                                       | Permissions of a single document                                           | administrator or head of the department |
 | CRUD /customers, /vehicles, /pickup-points                                                                       | Master data; a vehicle is only available or not                            | per department              |
 | POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API draws its PDF and saves it in Documents. A delivery note can name the order it delivers (`order_id`, same customer tax ID), and an order has one at most | `billing.issue` (administration) |
+| GET/POST /agreements · GET /agreements/{id} · POST /agreements/{id}/proposals · POST /agreements/{id}/agree · POST /agreements/{id}/reject · POST /agreements/{id}/suspend · POST /agreements/{id}/terminate | Sales agreements with sellers and their negotiation history (see [Marketplace and collaborators](#marketplace-and-collaborators)) | `marketplace.agreements.manage` (administration) |
 | GET/POST /orders?customer_id=&status= · GET/PATCH/DELETE /orders/{id}                                                    | Orders with their lines; each line keeps the product's price and VAT of that day, and the amounts come from `v_customer_order`. Only a registered order without a delivery note changes, and DELETE cancels it | `orders.manage` (sales, administration) |
 | POST /invoices/{id}/payment-link                                                                                         | Payment link of an invoice                                                 | sales, administration       |
 | POST /shipments · GET /shipments/{id} · POST /shipments/{id}/cancel · POST /shipments/{id}/return                               | Shipment lifecycle                                                         | logistics or customer       |
@@ -298,6 +299,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET /driver/todays-route · POST /driver/todays-route/start (scanned QR codes)                                                | Today's route, and its start after the load check                          | driver                      |
 | POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop: scanning the QR code is the proof of delivery     | driver                      |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
+| GET /store/products?q= · GET /store/products/{id}                                                                          | Store catalogue: search by name or description (up to 100, by name) and one product. Only active products with a price whose seller is active and has an agreement in force; never the stock number or the commission | public                      |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
 | GET /alerts · GET /dashboard/today                                                                                             | Alerts and daily dashboard                                                 | per role                    |
 
@@ -395,6 +397,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `customers.manage` | Create, edit and deactivate customers | `/customers` |
 | `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
 | `folders.manage` | Create and delete folders, subject to folder access | `POST /folders`, `DELETE /folders/{id}` |
+| `marketplace.agreements.manage` | Negotiate, agree, reject, suspend and terminate the sales agreements of sellers (administration) | `/agreements` |
 | `orders.manage` | Register, edit and cancel orders (sales and administration) | `/orders` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments | `/shipments` |
@@ -461,6 +464,8 @@ The online store (amaSón store) is a **marketplace**: amaSón has no items of i
 | Both | The same collaborator | Both processes, each on its own | Each area for its part |
 
 **Selling.** Only a seller with an agreement in force can publish products. Each sale keeps the commission of the agreement in force at that moment. When an agreement is suspended or terminated, the seller's products stop being sold.
+
+**Agreement API.** `POST /agreements` opens a negotiation with amaSón's first proposal: `{"collaborator_id", "commission_pct", "payout_day", "start_date", "comment"}`, with the commission from 0 to 100 and at most two decimals, the payout day from 1 to 31 and the date as `YYYY-MM-DD`. `POST /agreements/{id}/proposals` adds a counter-proposal with the same terms and `"proposed_by": "amason"` or `"collaborator"`: administration records the seller's answers too. Proposals are only added, so `GET /agreements/{id}` returns the whole negotiation in `steps`. `POST /agreements/{id}/agree` takes `{"contract_document_id"}`, the signed contract already uploaded to Documents, and accepts the last proposal: its terms become those of the agreement. `reject` (while negotiating), `suspend` (an agreed one) and `terminate` (agreed or suspended, ending it today) take `{"reason"}`, which is required. A seller has at most one agreement in negotiation and one agreed or suspended: otherwise the API answers 409 `AGREEMENT_ALREADY_NEGOTIATING` or `AGREEMENT_ALREADY_IN_PLACE`, and an action the status does not allow gets 409 `AGREEMENT_STATUS`. Whether a seller can sell is decided by the database from the agreement in force (`v_sales_agreement.in_force`), so suspending or terminating an agreement stops its sales at once. Every change goes to the audit log as `sales_agreement`.
 
 **Payouts.** The seller receives the sale price minus the commission of its agreement. Administration sees the pending payouts and their history. There is no monthly volume threshold (PO, December 17, 2026).
 

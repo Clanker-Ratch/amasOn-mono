@@ -80,6 +80,94 @@
           </div>
         }
       }
+      @case ('document-permissions') {
+        @if (grantsDocument(); as document) {
+          <h2>Permissions of {{ document.name }}</h2>
+          @if (documentGrants(); as grants) {
+            @if (grants.length === 0) {
+              <p class="hint">
+                It uses the permissions of its folder. Add a role to give it permissions of its own.
+              </p>
+            } @else {
+              <p class="hint">
+                Only these roles see it, among those who can view its folder. Moving and deleting it
+                still depend on the folder.
+              </p>
+              <ul class="grant-list">
+                @for (grant of grants; track grant.role_id) {
+                  <li>
+                    <span>{{ roleName(grant.role_id) }}</span>
+                    <label>
+                      <span class="visually-hidden">Access of {{ roleName(grant.role_id) }}</span>
+                      <select
+                        [value]="grant.access_level"
+                        (change)="changeGrant(grant.role_id, $any($event.target).value)"
+                      >
+                        <option value="view">View</option>
+                        <option value="edit">Edit</option>
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      class="secondary"
+                      [attr.aria-label]="'Remove ' + roleName(grant.role_id)"
+                      (click)="removeGrant(grant.role_id)"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+            @if (rolesToAdd().length) {
+              <div class="panel-fields">
+                <label>
+                  Role
+                  <select #grantRole>
+                    @for (option of rolesToAdd(); track option.id) {
+                      <option [value]="option.id">{{ option.name }}</option>
+                    }
+                  </select>
+                </label>
+                <label>
+                  Access
+                  <select #grantAccess>
+                    <option value="view">View</option>
+                    <option value="edit">Edit</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  class="secondary"
+                  (click)="addGrant(grantRole.value, grantAccess.value)"
+                >
+                  Add role
+                </button>
+              </div>
+            }
+            <div class="row-actions">
+              <button
+                type="button"
+                [disabled]="working()"
+                (click)="saveDocumentPermissions(grants)"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                class="secondary"
+                [disabled]="working()"
+                (click)="saveDocumentPermissions([])"
+              >
+                Use folder permissions
+              </button>
+              <button type="button" class="secondary" (click)="panel.set(null)">Close</button>
+            </div>
+          } @else {
+            <p class="hint">Loading permissions…</p>
+          }
+        }
+      }
       @default {
         <h2>
           {{ newFolderParent() === null ? 'New folder' : 'New subfolder in ' + current()?.name }}
@@ -268,6 +356,16 @@
                             (click)="movingDocument.set(document.id)"
                           >
                             Move
+                          </button>
+                        }
+                        @if (canGrant()) {
+                          <button
+                            type="button"
+                            class="secondary"
+                            [attr.aria-label]="'Permissions of ' + document.name"
+                            (click)="openDocumentPermissions(document)"
+                          >
+                            Permissions
                           </button>
                         }
                         @if (folder.can_edit) {
