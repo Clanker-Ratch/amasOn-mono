@@ -26,10 +26,11 @@ export function permissionGuard(permission: string): CanActivateFn {
 
 /**
  * Where the root and unknown URLs go: the view of the logged-in account, or
- * the login page, which then opens that view. The installed PWA starts at the
- * root, so each account type lands on its own view (PWA-01).
+ * the public store for a visitor, since the catalogue needs no account. The
+ * installed PWA starts at the root, so each account type lands on its own view
+ * (PWA-01); employees open the login page directly.
  */
 export const homeRedirect: RedirectFunction = () => {
   const user = inject(AuthService).user();
-  return user ? homeUrl(user) : '/login';
+  return user ? homeUrl(user) : '/store';
 };
