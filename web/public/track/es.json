@@ -1,0 +1,30 @@
+{
+  "title": "Sigue tu paquete · amaSón",
+  "description": "Consulta dónde está tu paquete de amaSón con su código de seguimiento. No necesitas cuenta.",
+  "logo": "Tienda amaSón",
+  "languages": "Idioma",
+  "heading": "Sigue tu paquete",
+  "hint": "Escribe el código de seguimiento de tu recibo o del correo de confirmación. No necesitas cuenta.",
+  "label": "Código de seguimiento",
+  "button": "Buscar",
+  "invalid": "Escribe un código de seguimiento válido: letras, números y guiones, como AMS-000123.",
+  "notFound": "No encontramos ningún paquete con el código {code}. Revisa el código de tu recibo y vuelve a intentarlo.",
+  "error": "El seguimiento no está disponible ahora mismo. Vuelve a intentarlo en unos minutos.",
+  "searching": "Buscando…",
+  "parcel": "Paquete {code}",
+  "estimatedDelivery": "Entrega estimada",
+  "approximateLocation": "Ubicación aproximada",
+  "history": "Historial del envío, lo más reciente primero",
+  "updated": "Actualizado: {date}",
+  "statuses": {
+    "registered": "Registrado",
+    "paid": "Pagado",
+    "in_warehouse": "En el almacén",
+    "assigned": "Asignado a una furgoneta",
+    "out_for_delivery": "En reparto",
+    "delivered": "Entregado",
+    "at_pickup_point": "En un punto de recogida",
+    "cancelled": "Cancelado",
+    "incident": "Incidencia"
+  }
+}

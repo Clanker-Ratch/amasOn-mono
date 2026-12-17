@@ -8,6 +8,25 @@ import { DeliveryRoutesService } from './delivery-routes.service';
 import { FakeDeliveryRoutesService } from './fake-delivery-routes.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
+import { MasterDataResource, MasterDataService } from '../master-data/master-data.service';
+
+/** Writes down the vehicles created and edited from Routes › Vehicles. */
+class StubMasterData extends MasterDataService {
+  readonly calls: { method: string; resource: MasterDataResource; id?: number; body: unknown }[] =
+    [];
+  async list() {
+    return [];
+  }
+  async create(resource: MasterDataResource, body: Record<string, unknown>) {
+    this.calls.push({ method: 'create', resource, body });
+    return { id: 50, active: true, ...body };
+  }
+  async update(resource: MasterDataResource, id: number, body: Record<string, unknown>) {
+    this.calls.push({ method: 'update', resource, id, body });
+    return { id, active: true, ...body };
+  }
+  async deactivate() {}
+}
 
 describe('Routes section', () => {
   let harness: RouterTestingHarness;
@@ -20,6 +39,7 @@ describe('Routes section', () => {
         { provide: AuthService, useClass: FakeAuthService },
         { provide: AlertsService, useClass: FakeAlertsService },
         { provide: DeliveryRoutesService, useClass: FakeDeliveryRoutesService },
+        { provide: MasterDataService, useClass: StubMasterData },
       ],
     });
     harness = await RouterTestingHarness.create();
@@ -48,6 +68,12 @@ describe('Routes section', () => {
     page.querySelector<HTMLInputElement>('.scan-form input')!.value = code;
     await press(page, 'Find');
     await vi.waitFor(() => expect(page.querySelector('.scan-result, [role=alert]')).not.toBeNull());
+  }
+
+  function type(page: HTMLElement, name: string, value: string): void {
+    const input = page.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!;
+    input.value = value;
+    input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input'));
   }
 
   const text = (page: HTMLElement, selector: string) =>
@@ -188,6 +214,59 @@ describe('Routes section', () => {
         expect(text(page, '[role=alert]')).toBe('Could not change 1234-ABC. Try again.'),
       );
       expect(page.querySelectorAll('.data-table tbody tr')).toHaveLength(4);
+    });
+
+    it('creates a vehicle, available and with the mileage the product leaves out', async () => {
+      const page = await openAs('logistics@amason.com', '/app/routes/vehicles');
+      button(page, 'New vehicle')!.click();
+      await harness.fixture.whenStable();
+
+      type(page, 'plate_number', '9999-ZZZ');
+      type(page, 'type', 'van');
+      type(page, 'max_load_kg', '800.5');
+      button(page, 'Save')!.click();
+
+      const stub = TestBed.inject(MasterDataService) as StubMasterData;
+      await vi.waitFor(() => expect(text(page, '[role=status]')).toBe('The vehicle was created.'));
+      expect(stub.calls).toEqual([
+        {
+          method: 'create',
+          resource: 'vehicles',
+          body: {
+            mileage: 0,
+            status: 'active',
+            plate_number: '9999-ZZZ',
+            type: 'van',
+            make_model: null,
+            max_load_kg: 800.5,
+            max_volume_m3: null,
+          },
+        },
+      ]);
+    });
+
+    it('edits a vehicle with its current values', async () => {
+      const page = await openAs('logistics@amason.com', '/app/routes/vehicles');
+      const row = Array.from(
+        page.querySelectorAll<HTMLTableRowElement>('.data-table tbody tr'),
+      ).find((tr) => tr.textContent!.trim().startsWith('1234-ABC'))!;
+      Array.from(row.querySelectorAll('button'))
+        .find((candidate) => candidate.textContent!.trim() === 'Edit')!
+        .click();
+      await harness.fixture.whenStable();
+
+      expect(page.querySelector<HTMLInputElement>('[name="plate_number"]')!.value).toBe('1234-ABC');
+      type(page, 'max_load_kg', '1000');
+      button(page, 'Save')!.click();
+
+      const stub = TestBed.inject(MasterDataService) as StubMasterData;
+      await vi.waitFor(() => expect(text(page, '[role=status]')).toBe('The vehicle was saved.'));
+      expect(stub.calls[0]).toEqual(
+        expect.objectContaining({ method: 'update', resource: 'vehicles', id: 1 }),
+      );
+      expect(stub.calls[0].body).toEqual(
+        expect.objectContaining({ plate_number: '1234-ABC', max_load_kg: 1000 }),
+      );
     });
   });
 });

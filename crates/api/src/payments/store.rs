@@ -1,0 +1,171 @@
+//! Payment for a persisted marketplace order. The checkout creates the order
+//! before obtaining a Redsys link.
+
+use axum::{
+    Json,
+    extract::{Path, State, rejection::PathRejection},
+};
+use domain::events::DomainEvent;
+use sqlx::MySqlConnection;
+
+use super::{PaymentLink, PaymentTarget, configured, create_payment, database_error, redsys};
+use crate::{AppState, auth::CustomerAccess, error::AppError, tables::sql};
+
+pub(super) async fn payment_link(
+    State(state): State<AppState>,
+    customer: CustomerAccess,
+    path: Result<Path<i32>, PathRejection>,
+) -> Result<Json<PaymentLink>, AppError> {
+    let Path(id) = path?;
+    let config = configured(&state)?;
+    let mut transaction = state.database.begin().await.map_err(database_error)?;
+    let order = lock_order(&mut transaction, id).await?;
+    if order.customer_id != customer.customer_id || !order.web {
+        return Err(AppError::NotFound("Store order"));
+    }
+    if !order.registered {
+        return Err(not_payable("Only registered orders can be paid"));
+    }
+    let amount = i32::try_from(order_total(&mut transaction, id).await?)
+        .ok()
+        .filter(|amount| *amount > 0)
+        .ok_or_else(|| not_payable("The order has no payable total"))?;
+
+    let active: Option<(bool, i32, Option<String>)> = sqlx::query_as(&sql(
+        "SELECT status = 'pending', amount_cents, redsys_reference FROM {prefix}payment
+         WHERE order_id = ? AND active_key = 1 FOR UPDATE",
+    ))
+    .bind(id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(database_error)?;
+    let reference = match active {
+        Some((true, pending_amount, Some(reference)))
+            if pending_amount == amount && redsys::valid_reference(&reference) =>
+        {
+            reference
+        }
+        Some(_) => return Err(not_payable("The order already has an active payment")),
+        None => create_payment(&mut transaction, PaymentTarget::Order(id), amount, 1, None).await?,
+    };
+    transaction.commit().await.map_err(database_error)?;
+    Ok(Json(PaymentLink {
+        url: config.checkout_url(&reference),
+    }))
+}
+
+pub(super) struct Order {
+    id: i32,
+    customer_id: i32,
+    registered: bool,
+    web: bool,
+}
+
+pub(super) async fn order_id(state: &AppState, payment_id: i32) -> Result<i32, AppError> {
+    sqlx::query_scalar(&sql("SELECT order_id FROM {prefix}payment WHERE id = ?"))
+        .bind(payment_id)
+        .fetch_optional(&state.database)
+        .await
+        .map_err(database_error)?
+        .ok_or(AppError::NotFound("Redsys payment"))
+}
+
+pub(super) async fn lock_order(
+    transaction: &mut MySqlConnection,
+    id: i32,
+) -> Result<Order, AppError> {
+    // Checkout and the callback both lock the order before its payment.
+    let (customer_id, registered, web): (i32, bool, bool) = sqlx::query_as(&sql(
+        "SELECT customer_id, status = 'registered', channel = 'web' FROM {prefix}customer_order
+         WHERE id = ? FOR UPDATE",
+    ))
+    .bind(id)
+    .fetch_optional(transaction)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Store order"))?;
+    Ok(Order {
+        id,
+        customer_id,
+        registered,
+        web,
+    })
+}
+
+async fn order_total(transaction: &mut MySqlConnection, id: i32) -> Result<i64, AppError> {
+    sqlx::query_scalar(&sql(
+        "SELECT total_cents FROM {prefix}v_customer_order WHERE id = ?",
+    ))
+    .bind(id)
+    .fetch_one(transaction)
+    .await
+    .map_err(database_error)
+}
+
+pub(super) async fn confirm_order(
+    transaction: &mut MySqlConnection,
+    order: Order,
+    payment_id: i32,
+    amount_cents: i32,
+) -> Result<Option<DomainEvent>, AppError> {
+    // Keep an authorised payment on record even if the order was cancelled
+    // or changed while the customer was at the POS. It must not be fulfilled.
+    if !order.web
+        || !order.registered
+        || order_total(transaction, order.id).await? != i64::from(amount_cents)
+    {
+        return Ok(None);
+    }
+
+    sqlx::query(&sql(
+        "UPDATE {prefix}customer_order
+         SET status = 'in_logistics', row_version = row_version + 1 WHERE id = ?",
+    ))
+    .bind(order.id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(database_error)?;
+    let event = DomainEvent::PaymentConfirmed {
+        order_id: order.id,
+        payment_id,
+        amount_cents,
+    };
+    let envelope = serde_json::to_value(&event)
+        .map_err(|_| AppError::Internal("Could not encode payment event".into()))?;
+    // The order and its outbox event commit together. The same event is
+    // published to the in-process bus after commit for the monolith.
+    sqlx::query(&sql(
+        "INSERT INTO {prefix}event (type, data, actor, occurred_at, source)
+         VALUES (?, ?, NULL, UTC_TIMESTAMP(3), 'public-api')",
+    ))
+    .bind(envelope["type"].as_str())
+    .bind(envelope["data"].to_string())
+    .execute(transaction)
+    .await
+    .map_err(database_error)?;
+    Ok(Some(event))
+}
+
+pub(super) async fn check_checkout(state: &AppState, payment_id: i32) -> Result<(), AppError> {
+    let payable: bool = sqlx::query_scalar(&sql("SELECT EXISTS(SELECT 1 FROM {prefix}payment AS p
+         JOIN {prefix}v_customer_order AS o ON o.id = p.order_id
+         WHERE p.id = ? AND o.channel = 'web' AND o.status = 'registered'
+           AND o.total_cents = p.amount_cents)"))
+    .bind(payment_id)
+    .fetch_one(&state.database)
+    .await
+    .map_err(database_error)?;
+    if !payable {
+        return Err(not_payable(
+            "The order changed after the payment link was created",
+        ));
+    }
+    Ok(())
+}
+
+fn not_payable(message: &'static str) -> AppError {
+    AppError::Conflict {
+        code: "ORDER_NOT_PAYABLE",
+        message,
+    }
+}

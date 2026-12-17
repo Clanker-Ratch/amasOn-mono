@@ -1,10 +1,11 @@
 <main class="page">
-  <p><a routerLink="/store">← Store home</a></p>
+  <app-language-selector />
+  <p><a routerLink="/store" i18n>← Store home</a></p>
   <h1>
     @if (category(); as id) {
-      {{ categoryName(id) ?? 'Catalogue' }}
+      {{ categoryName(id) ?? catalogueTitle }}
     } @else {
-      Catalogue
+      {{ catalogueTitle }}
     }
   </h1>
 
@@ -14,19 +15,22 @@
       name="q"
       [(ngModel)]="text"
       placeholder="Search products"
+      i18n-placeholder
       aria-label="Search products"
+      i18n-aria-label
     />
-    <button type="submit">Search</button>
+    <button type="submit" i18n>Search</button>
   </form>
 
   @if (categories().length > 0) {
-    <nav aria-label="Categories">
+    <nav aria-label="Categories" i18n-aria-label>
       <ul class="categories">
         <li>
           <a
             routerLink="/store/catalogue"
             [queryParams]="{ q: q() || null }"
             [class.selected]="!category()"
+            i18n
             >All products</a
           >
         </li>
@@ -48,11 +52,11 @@
   @if (error(); as error) {
     <p class="error" role="alert">{{ error }}</p>
   } @else if (products(); as products) {
-    <p class="hint" role="status">
-      {{ products.length === 1 ? '1 product' : products.length + ' products' }}
+    <p class="hint" role="status" i18n>
+      {products.length, plural, =1 {1 product} other {{{ products.length }} products}}
     </p>
     @if (products.length === 0) {
-      <p class="hint">No products match your search.</p>
+      <p class="hint" i18n>No products match your search.</p>
     }
     <ul class="products">
       @for (product of products; track product.id) {
@@ -60,6 +64,6 @@
       }
     </ul>
   } @else {
-    <p class="hint">Loading the products…</p>
+    <p class="hint" i18n>Loading the products…</p>
   }
 </main>
