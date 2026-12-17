@@ -112,6 +112,10 @@ trait MasterData: Serialize + DeserializeOwned + Send + 'static {
     const SOURCE: &'static str = Self::TABLE;
     const ENTITY: &'static str;
     const PERMISSION: &'static str;
+    /// Permissions that may list the active records without `PERMISSION`.
+    const LIST_PERMISSIONS: &'static [&'static str] = &[];
+    /// Fields those callers get besides `id` and `active`.
+    const LIST_FIELDS: &'static [&'static str] = &[];
     const COLUMNS: &'static [&'static str];
     /// Fields of `SOURCE` the database works out, so nobody can write them.
     const READ_ONLY: &'static [&'static str] = &[];
@@ -162,8 +166,12 @@ async fn list<M: MasterData>(
     caller: EmployeeAccess,
     filters: Result<Query<Filters>, QueryRejection>,
 ) -> Result<Json<Vec<Record>>, AppError> {
-    authorize::<M>(&state, &caller, false).await?;
-    let Query(filters) = filters?;
+    let full_access = authorize_list::<M>(&state, &caller).await?;
+    let Query(mut filters) = filters?;
+    if !full_access {
+        // Read-only callers get a minimal view of the active records only.
+        filters.include_inactive = false;
+    }
     let limit = filters.limit.unwrap_or(50);
     let keyword = filters
         .q
@@ -189,7 +197,8 @@ async fn list<M: MasterData>(
             .push(" LIKE ")
             .push_bind(format!("%{literal}%"))
             .push(" ESCAPE '!'");
-        if let Some(column) = M::SEARCH_PREFIX {
+        // The prefix column holds a sensitive field such as the tax id.
+        if let Some(column) = M::SEARCH_PREFIX.filter(|_| full_access) {
             query
                 .push(" OR ")
                 .push(column)
@@ -211,11 +220,18 @@ async fn list<M: MasterData>(
         .fetch_all(&state.database)
         .await
         .map_err(database_error)?;
-    Ok(Json(
-        rows.into_iter()
-            .map(decode::<M>)
-            .collect::<Result<Vec<_>, _>>()?,
-    ))
+    let mut records = rows
+        .into_iter()
+        .map(decode::<M>)
+        .collect::<Result<Vec<_>, _>>()?;
+    if !full_access {
+        for record in &mut records {
+            record
+                .fields
+                .retain(|name, _| M::LIST_FIELDS.contains(&name.as_str()));
+        }
+    }
+    Ok(Json(records))
 }
 
 async fn get_one<M: MasterData>(
@@ -434,6 +450,24 @@ async fn authorize<M: MasterData>(
     .map_err(database_error)?;
     if admin || (!only_admin && caller.allows(&state.database, M::PERMISSION).await?) {
         return Ok(());
+    }
+    Err(AppError::Forbidden)
+}
+
+/// Whether the caller sees the full records (`true`) or only `LIST_FIELDS`.
+async fn authorize_list<M: MasterData>(
+    state: &AppState,
+    caller: &EmployeeAccess,
+) -> Result<bool, AppError> {
+    match authorize::<M>(state, caller, false).await {
+        Ok(()) => return Ok(true),
+        Err(AppError::Forbidden) => {}
+        Err(error) => return Err(error),
+    }
+    for permission in M::LIST_PERMISSIONS {
+        if caller.allows(&state.database, permission).await? {
+            return Ok(false);
+        }
     }
     Err(AppError::Forbidden)
 }

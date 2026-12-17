@@ -42,6 +42,9 @@ impl MasterData for Customer {
     const SOURCE: &'static str = "v_customer";
     const ENTITY: &'static str = "customer";
     const PERMISSION: &'static str = "customers.manage";
+    // Logistics picks the customer of a shipment from this list.
+    const LIST_PERMISSIONS: &'static [&'static str] = &["shipments.manage"];
+    const LIST_FIELDS: &'static [&'static str] = &["name"];
     const SEARCH: &'static str = "name";
     const SEARCH_PREFIX: Option<&'static str> = Some("tax_id");
     const UPDATED_AT: bool = true;
