@@ -18,7 +18,7 @@ use sqlx::MySqlExecutor;
 
 use super::{
     ShipmentStatus, current_user, database_error,
-    status::{StatusUpdate, move_to, publish_change},
+    status::{StatusUpdate, move_to},
     wire_time,
 };
 use crate::{
@@ -166,12 +166,19 @@ async fn handover(
     .ok_or(AppError::NotFound("Shipment"))?;
     let caller = current_user(&mut tx, user_id).await?;
     let delivered = ShipmentStatus::Delivered;
-    // `None` is a retry after a lost answer: it was already handed over.
-    let previous = move_to(&mut tx, &caller, id, &StatusUpdate::to(delivered)).await?;
+    // A retry after a lost answer stages no new events.
+    let events = move_to(
+        &mut tx,
+        &state.events,
+        &caller,
+        id,
+        &StatusUpdate::to(delivered),
+    )
+    .await?;
     tx.commit().await.map_err(database_error)?;
 
-    if let Some(previous) = previous {
-        publish_change(&state, &caller, id, previous, delivered);
+    for event in events {
+        state.events.dispatch(event);
     }
     Ok(Json(HandedOver {
         id,

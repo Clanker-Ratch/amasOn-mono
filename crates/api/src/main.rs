@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::{env, io, time::Duration};
 
 use api::alerts::spawn_alert_writer;
-use api::events::{InMemoryEventLog, spawn_recorder};
+use api::events::{InMemoryEventLog, JetStreamConfig, spawn_recorder};
 use api::mail::{ImapConfig, ImapInbox, IncomingMail, SmtpConfig, SmtpTransport, spawn_poller};
 use api::payments::RedsysConfig;
 use api::{
@@ -155,9 +155,24 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    // Kept in memory until the event table exists (EVT-02).
-    spawn_recorder(&state.events, Arc::new(InMemoryEventLog::default()));
-    spawn_alert_writer(&state.events, state.database.clone());
+    let mut state = state;
+    match JetStreamConfig::from_env(&table_prefix) {
+        Ok(Some(config)) => {
+            if let Err(message) = config.start(state.database.clone()).await {
+                eprintln!("{message}");
+                return ExitCode::FAILURE;
+            }
+            state.events = state.events.with_outbox();
+        }
+        Ok(None) => {
+            spawn_recorder(&state.events, Arc::new(InMemoryEventLog::default()));
+            spawn_alert_writer(&state.events, state.database.clone());
+        }
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    }
 
     match axum::serve(listener, app(state)).await {
         Ok(()) => ExitCode::SUCCESS,

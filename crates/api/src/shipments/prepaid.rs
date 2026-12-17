@@ -231,14 +231,19 @@ async fn prepay(
                "pickup_point_id":request.pickup_point_id,"status":"registered","amount_cents":rate.price_cents})),
     )
     .await?;
+    let event = state
+        .events
+        .stage(
+            &mut *tx,
+            Some(&owner.email),
+            DomainEvent::ShipmentRegistered {
+                shipment_id: id as u64,
+                tracking_code: tracking_code.clone(),
+            },
+        )
+        .await?;
     tx.commit().await.map_err(database_error)?;
-    state.events.publish(
-        Some(&owner.email),
-        DomainEvent::ShipmentRegistered {
-            shipment_id: id as u64,
-            tracking_code: tracking_code.clone(),
-        },
-    );
+    state.events.dispatch(event);
     Ok((
         StatusCode::CREATED,
         Json(json!({
@@ -338,16 +343,12 @@ pub(crate) async fn mark_paid(
     Ok(moved)
 }
 
-/// Tells the rest of the system about a payment that is already committed.
-pub(crate) fn publish_paid(state: &AppState, shipment_id: i32) {
-    state.events.publish(
-        None,
-        DomainEvent::ShipmentStatusChanged {
-            shipment_id: shipment_id as u64,
-            from: ShipmentStatus::Registered.value().into(),
-            to: ShipmentStatus::Paid.value().into(),
-        },
-    );
+pub(crate) fn paid_event(shipment_id: i32) -> DomainEvent {
+    DomainEvent::ShipmentStatusChanged {
+        shipment_id: shipment_id as u64,
+        from: ShipmentStatus::Registered.value().into(),
+        to: ShipmentStatus::Paid.value().into(),
+    }
 }
 
 type ReceiptRow = (

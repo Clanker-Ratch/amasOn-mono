@@ -367,16 +367,27 @@ async fn edit(
             .fetch_one(&mut *tx)
             .await
             .map_err(database_error)?;
+    let confirmed_event = if let Some((vehicle, driver)) = confirmed {
+        Some(
+            state
+                .events
+                .stage(
+                    &mut *tx,
+                    Some(&actor_email),
+                    DomainEvent::RouteConfirmed {
+                        route_id: id as u64,
+                        vehicle,
+                        driver,
+                    },
+                )
+                .await?,
+        )
+    } else {
+        None
+    };
     tx.commit().await.map_err(database_error)?;
-    if let Some((vehicle, driver)) = confirmed {
-        state.events.publish(
-            Some(&actor_email),
-            DomainEvent::RouteConfirmed {
-                route_id: id as u64,
-                vehicle,
-                driver,
-            },
-        );
+    if let Some(event) = confirmed_event {
+        state.events.dispatch(event);
     }
     Ok(Json(view))
 }

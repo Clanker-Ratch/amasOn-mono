@@ -14,7 +14,7 @@ use super::{
     NewShipment, RATE_COLUMNS, Rate, RateRow, ShipmentType, Tx, current_user, database_error,
     insert,
 };
-use crate::{AppState, audit, error::AppError, tables::sql};
+use crate::{audit, error::AppError, tables::sql};
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
 pub(crate) struct OrderShipment {
@@ -113,15 +113,11 @@ pub(crate) async fn register(
     })
 }
 
-/// Tells the rest of the system about a shipment that is already committed.
-pub(crate) fn publish(state: &AppState, email: Option<&str>, shipment: &OrderShipment) {
-    state.events.publish(
-        email,
-        DomainEvent::ShipmentRegistered {
-            shipment_id: shipment.id as u64,
-            tracking_code: shipment.tracking_code.clone(),
-        },
-    );
+pub(crate) fn registered_event(shipment: &OrderShipment) -> DomainEvent {
+    DomainEvent::ShipmentRegistered {
+        shipment_id: shipment.id as u64,
+        tracking_code: shipment.tracking_code.clone(),
+    }
 }
 
 /// The store ships from the first active warehouse.

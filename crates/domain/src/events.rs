@@ -31,6 +31,14 @@ impl EventEnvelope {
     }
 }
 
+/// Durable identity assigned by the database before the event is published.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredEvent {
+    pub id: u64,
+    #[serde(flatten)]
+    pub envelope: EventEnvelope,
+}
+
 /// The event catalog. Ids are the database ids of the records involved.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]

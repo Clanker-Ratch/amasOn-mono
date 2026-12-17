@@ -78,6 +78,19 @@ Bash (Git Bash on Windows):
 If a service needs a table it does not own, get the data from an event. If the
 table really moves, change its row in a new numbered script and point the job to it.
 
+## JetStream outbox
+
+Run `docker run --rm -p 127.0.0.1:4222:4222 nats:2.15-alpine -js`
+for a local broker. Set `NATS_URL=nats://127.0.0.1:4222` and `NATS_ENV=dev`
+to enable the API adapter. The database needs scripts 0004 and 0010.
+The integration test creates its own tables in an empty disposable database
+called `amason_events_test`. Set `EVENTS_TEST_DATABASE_URL` to that database
+and `EVENTS_TEST_NATS_URL` to a separate disposable JetStream instance, then run:
+
+```text
+cargo test -p api --locked --lib committed_outbox_survives_restart_and_a_repeated_delivery -- --ignored
+```
+
 ## Redsys sandbox
 
 Set `REDSYS_MERCHANT_CODE`, `REDSYS_TERMINAL`, `REDSYS_SIGNING_KEY` and

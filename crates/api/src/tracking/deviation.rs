@@ -14,7 +14,7 @@ use domain::time::madrid_date;
 use domain::tracking::{RouteDeviation, TrackingEvent, VehiclePosition};
 use sqlx::MySqlPool;
 
-use crate::tables::sql;
+use crate::{AppState, tables::sql};
 
 /// How long the route of a vehicle is kept before it is read again. Routes
 /// change a few times a day, and a position arrives every 5 seconds.
@@ -172,21 +172,27 @@ fn parse_geometry(text: &str) -> Option<Vec<Point>> {
 
 /// What the API does when the alarm is raised: tell the panel and publish
 /// the domain event, so alerts and the audit log can follow it.
-pub fn announce(
-    tracking: &tokio::sync::broadcast::Sender<TrackingEvent>,
-    events: &crate::events::EventBus,
-    deviation: RouteDeviation,
-) {
-    events.publish(
-        None,
-        DomainEvent::VehicleDeviated {
-            vehicle: deviation.vehicle.clone(),
-            route_id: deviation.route_id,
-            distance_m: deviation.distance_m,
-        },
-    );
+pub async fn announce(state: &AppState, deviation: RouteDeviation) {
+    let event = state
+        .events
+        .stage(
+            &state.database,
+            None,
+            DomainEvent::VehicleDeviated {
+                vehicle: deviation.vehicle.clone(),
+                route_id: deviation.route_id,
+                distance_m: deviation.distance_m,
+            },
+        )
+        .await;
+    match event {
+        Ok(event) => {
+            state.events.dispatch(event);
+        }
+        Err(_) => eprintln!("Could not store a route deviation event"),
+    }
     // Send only fails when no panel is connected, which is fine.
-    drop(tracking.send(TrackingEvent::Deviation(deviation)));
+    drop(state.tracking.send(TrackingEvent::Deviation(deviation)));
 }
 
 #[cfg(test)]
