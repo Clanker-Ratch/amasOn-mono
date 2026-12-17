@@ -1,9 +1,9 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { toApiError } from '../api/api-error';
+import { apiCall, toApiError } from '../api/api-error';
 import { AUTH_URL, ApiSession } from './api-session';
-import { AuthService, InvalidCredentialsError } from './auth.service';
+import { AuthService, CustomerRegistration, InvalidCredentialsError } from './auth.service';
 import { SessionUser } from './session-user';
 
 /** Login against the API (`/api/v1/auth`), as "Sessions and tokens" in the specification. */
@@ -34,6 +34,11 @@ export class ApiAuthService extends AuthService {
       throw toApiError(error);
     }
     return this.loadUser();
+  }
+
+  async register(details: CustomerRegistration): Promise<SessionUser> {
+    await apiCall(this.http.post(`${AUTH_URL}/register`, details));
+    return this.login(details.email, details.password);
   }
 
   /**

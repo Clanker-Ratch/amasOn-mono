@@ -1,14 +1,15 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../api/api-error';
 import { BrandLogo } from '../../brand/brand-logo';
 import { AuthService, InvalidCredentialsError } from '../auth.service';
 import { homeUrl } from '../home-url';
+import { safeReturnUrl } from '../safe-return-url';
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule, BrandLogo],
+  imports: [ReactiveFormsModule, RouterLink, BrandLogo],
   templateUrl: './login.html',
   styleUrl: './login.css',
 })
@@ -47,12 +48,4 @@ export class Login {
       this.busy.set(false);
     }
   }
-}
-
-/**
- * Only management pages or the driver app: the query parameter must not send
- * users elsewhere. Anything else is ignored and the user's home area opens.
- */
-function safeReturnUrl(url: string | undefined): string | undefined {
-  return url && /^\/(app|driver)(\/|$|\?)/.test(url) ? url : undefined;
 }

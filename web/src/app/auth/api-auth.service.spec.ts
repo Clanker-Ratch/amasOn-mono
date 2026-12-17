@@ -61,6 +61,58 @@ describe('ApiAuthService', () => {
     expect(auth.allows({ permission: 'tracking.view' })).toBe(true);
   });
 
+  it('registers a customer, then logs them in', async () => {
+    const details = {
+      email: 'ana@example.com',
+      password: 'a-long-password',
+      name: 'Ana',
+      tax_id: 'B12345678',
+      type: 'individual',
+    } as const;
+    const registered = auth.register(details);
+
+    const register = http.expectOne('/api/v1/auth/register');
+    expect(register.request.body).toEqual(details);
+    register.flush(
+      { user_id: 1, customer_id: 1, email: details.email },
+      { status: 201, statusText: 'Created' },
+    );
+    await flushMicrotasks();
+    const login = http.expectOne('/api/v1/auth/login');
+    expect(login.request.body).toEqual({
+      email: details.email,
+      password: details.password,
+      client: 'web',
+    });
+    login.flush({ access_token: 'access-1', expires_in: 900 });
+    await flushMicrotasks();
+    http
+      .expectOne('/api/v1/auth/me')
+      .flush({ ...ME, email: details.email, type: 'customer', permissions: [] });
+
+    expect((await registered).type).toBe('customer');
+  });
+
+  it('reports a repeated account as an API error', async () => {
+    const registered = auth.register({
+      email: 'a@b.c',
+      password: 'a-long-password',
+      name: 'A',
+      tax_id: 'X1',
+      type: 'company',
+    });
+    const failure = registered.catch((error: unknown) => error);
+
+    http
+      .expectOne('/api/v1/auth/register')
+      .flush(
+        { code: 'ACCOUNT_ALREADY_EXISTS', message: 'An account with these details already exists' },
+        { status: 409, statusText: 'Conflict' },
+      );
+
+    expect(await failure).toBeInstanceOf(ApiError);
+  });
+
   it('keeps the access token out of the browser storage', async () => {
     const login = auth.login('logistics@amason.com', 'secret');
     http.expectOne('/api/v1/auth/login').flush({ access_token: 'access-1', expires_in: 900 });
