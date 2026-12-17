@@ -1,6 +1,6 @@
 # Data model
 
-The database of amasOn: 61 tables, 17 views and 26 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amasOn: 62 tables, 17 views and 26 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 **The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. Every table, view and trigger was checked on December 17, 2026 against an export of the database, kept in [`0000_baseline.sql`](database/0000_baseline.sql). The numbered scripts merged after it are described here too, also before the database team runs them.
 
@@ -93,6 +93,7 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`folder`](#folder) | 8 | `app_user`, `customer`, `department`, `folder` |
 | [`folder_permission`](#folder_permission) | 3 | `folder`, `role` |
 | [`document`](#document) | 12 | `app_user`, `customer_order`, `folder`, `shipment` |
+| [`document_permission`](#document_permission) | 3 | `document`, `role` |
 | [`complaint`](#complaint) | 12 | `app_user`, `customer`, `customer_order`, `document`, `shipment` |
 | [`alert`](#alert) | 9 | `app_user`, `department` |
 | [`collaborator`](#collaborator) | 16 | `app_user` |
@@ -1221,6 +1222,21 @@ the permission to no role by default.
 - Index `fk_document_order_id` (`order_id`).
 - Index `fk_document_owner_id` (`owner_id`).
 - Index `fk_document_shipment_id` (`shipment_id`).
+
+### `document_permission`
+
+The permissions of a single document. Without rows here, the document uses those of its folder in `folder_permission`. A role named here cannot be deleted: losing the last row would return the document to the permissions of its folder.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `document_id` | `INT` | Yes |  | [`document`](#document)`.id` |
+| PK, FK | `role_id` | `INT` | Yes |  | [`role`](#role)`.id` |
+|  | `access_level` | `ENUM('view', 'edit')` | Yes | `'view'` |  |
+
+- Primary key over (`document_id`, `role_id`).
+- Foreign key `fk_document_permission_document_id`: (`document_id`) → `document` (`id`), on delete: cascade.
+- Foreign key `fk_document_permission_role_id`: (`role_id`) → `role` (`id`).
+- Index `fk_document_permission_role_id` (`role_id`).
 
 ### `complaint`
 

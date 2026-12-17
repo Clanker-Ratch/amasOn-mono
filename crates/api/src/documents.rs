@@ -19,7 +19,9 @@ use uuid::Uuid;
 
 mod billing;
 mod organization;
+mod permissions;
 use files_service::{DocumentStorage, MAX_FILE_BYTES};
+use permissions::DOCUMENT_VISIBLE;
 
 use crate::{
     AppState, audit,
@@ -84,6 +86,7 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route("/api/v1/documents/{id}/download", get(download))
         .merge(organization::routes())
+        .merge(permissions::routes())
         .merge(billing::routes())
 }
 
@@ -105,7 +108,7 @@ struct NewFolder {
     editor_role_id: i32,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Grant {
     View,
@@ -268,18 +271,7 @@ async fn set_permission(
     let Json(input) = body.map_err(|_| invalid("Invalid permission request"))?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let department = lock_folder(&mut tx, id).await?;
-    let allowed: bool = sqlx::query_scalar(&sql("SELECT type='admin' OR
-         (is_department_head=1 AND department_id IS NOT NULL AND department_id <=> ?)
-         FROM {prefix}app_user WHERE id=? AND active=1 FOR UPDATE"))
-    .bind(department)
-    .bind(caller.user_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(database_error)?
-    .unwrap_or(false);
-    if !allowed {
-        return Err(AppError::Forbidden);
-    }
+    require_folder_manager(&mut tx, caller.user_id, department).await?;
     check_role(&mut tx, role_id, department).await?;
     save_permission(&mut tx, caller.user_id, id, role_id, input.access_level).await?;
     tx.commit().await.map_err(database_error)?;
@@ -297,10 +289,11 @@ async fn list_documents(
     require_folder(&mut tx, caller.user_id, id, false).await?;
     let query = sql(&format!(
         "SELECT {DOCUMENT_COLUMNS} FROM {{prefix}}document d
-        WHERE d.folder_id=? AND d.active=1 ORDER BY d.name,d.id"
+        WHERE d.folder_id=? AND d.active=1 AND {DOCUMENT_VISIBLE} ORDER BY d.name,d.id"
     ));
     let rows = sqlx::query_as::<_, DocumentRow>(&query)
         .bind(id)
+        .bind(caller.user_id)
         .fetch_all(&mut *tx)
         .await
         .map_err(database_error)?;
@@ -417,6 +410,7 @@ async fn download(
     let (document, key) = load_document(&mut tx, id).await?;
     lock_folder(&mut tx, document.folder_id).await?;
     require_folder(&mut tx, caller.user_id, document.folder_id, false).await?;
+    permissions::require_visible(&mut tx, caller.user_id, id).await?;
     let key = Uuid::parse_str(&key)
         .map_err(|_| AppError::Internal("Invalid stored document key".into()))?;
     let expected = usize::try_from(document.size)
@@ -523,6 +517,28 @@ async fn is_admin(tx: &mut Tx<'_>, user: i32) -> Result<bool, AppError> {
     .await
     .map_err(database_error)?
     .ok_or(AppError::Unauthenticated)
+}
+
+/// The administrator, or the head of the folder's department.
+async fn require_folder_manager(
+    tx: &mut Tx<'_>,
+    user: i32,
+    department: Option<i32>,
+) -> Result<(), AppError> {
+    let allowed: bool = sqlx::query_scalar(&sql("SELECT type='admin' OR
+         (is_department_head=1 AND department_id IS NOT NULL AND department_id <=> ?)
+         FROM {prefix}app_user WHERE id=? AND active=1 FOR UPDATE"))
+    .bind(department)
+    .bind(user)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .unwrap_or(false);
+    if allowed {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden)
+    }
 }
 
 async fn check_role(tx: &mut Tx<'_>, role: i32, department: Option<i32>) -> Result<(), AppError> {
