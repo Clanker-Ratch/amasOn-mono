@@ -32,7 +32,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        image: [api, simulator, web, deploy]
+        image: [api, simulator, mail-service, files-service, web, deploy]
         arch: [amd64, arm64]
     steps:
       - name: Check out the repository
@@ -47,7 +47,7 @@ jobs:
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.image }}" >> "$GITHUB_ENV"
           echo "ARCH_TAG=src-$(.github/scripts/image-source-hash.sh ${{ matrix.image }})-${{ matrix.arch }}" >> "$GITHUB_ENV"
           case "${{ matrix.image }}" in
-            api | simulator) echo "CONTEXT=." >> "$GITHUB_ENV"; echo "FILE=crates/Dockerfile" >> "$GITHUB_ENV"; echo "BUILD_ARGS=BINARY=${{ matrix.image }}" >> "$GITHUB_ENV" ;;
+            api | simulator | mail-service | files-service) echo "CONTEXT=." >> "$GITHUB_ENV"; echo "FILE=crates/Dockerfile" >> "$GITHUB_ENV"; echo "BUILD_ARGS=BINARY=${{ matrix.image }}" >> "$GITHUB_ENV" ;;
             web) echo "CONTEXT=web" >> "$GITHUB_ENV"; echo "FILE=web/Dockerfile" >> "$GITHUB_ENV"; echo "BUILD_ARGS=" >> "$GITHUB_ENV" ;;
             deploy) echo "CONTEXT=infra/deploy" >> "$GITHUB_ENV"; echo "FILE=infra/deploy/Dockerfile" >> "$GITHUB_ENV"; echo "BUILD_ARGS=" >> "$GITHUB_ENV" ;;
           esac
@@ -119,7 +119,7 @@ jobs:
         # digest, so the servers do not restart it.
         run: |
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
-          for image in api simulator web deploy; do
+          for image in api simulator mail-service files-service web deploy; do
             source_tag="src-$(.github/scripts/image-source-hash.sh "$image")"
             docker buildx imagetools create --tag "$prefix/$image:$source_tag-multi" \
               "$prefix/$image:$source_tag-amd64" "$prefix/$image:$source_tag-arm64"

@@ -18,12 +18,10 @@ use sqlx::{MySql, Transaction};
 use uuid::Uuid;
 
 mod billing;
-pub(crate) mod storage;
-use storage::DocumentStorage;
+use files_service::{DocumentStorage, MAX_FILE_BYTES};
 
 use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
 
-const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 type Tx<'a> = Transaction<'a, MySql>;
 type FolderRow = (i32, Option<i32>, String, Option<i32>, i32);
 type DocumentRow = (i32, i32, String, String, i64, String, String, String);

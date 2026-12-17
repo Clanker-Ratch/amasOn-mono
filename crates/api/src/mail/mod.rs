@@ -7,22 +7,16 @@
 
 mod external;
 mod handlers;
-mod imap;
-mod inbound;
 mod repo;
 mod routes;
 mod service;
-mod transport;
 
 pub use external::is_collaborator;
-pub use imap::ImapInbox;
-pub use inbound::{
-    Delivery, ImapConfig, InboundMail, Inbox, InboxError, MailSink, PollReport, mailbox_for,
-    poll_once, spawn_poller,
+pub use mail_service::{
+    Delivery, ImapConfig, ImapInbox, InboundMail, Inbox, InboxError, MailSink, MailTransport,
+    OutgoingMail, PollReport, RecordingTransport, SmtpConfig, SmtpTransport, TransportError,
+    mailbox_for, poll_once, spawn_poller,
 };
 pub use repo::{InMemoryMessages, MessageRepo, Recipient, StoredMessage};
 pub use routes::routes;
 pub use service::{IncomingMail, MailService};
-pub use transport::{
-    MailTransport, OutgoingMail, RecordingTransport, SmtpConfig, SmtpTransport, TransportError,
-};
