@@ -4,13 +4,14 @@ import { AuthService } from '../../../auth/auth.service';
 import { formatSentAt } from '../../mail/mail.service';
 import {
   CREATE_SHIPMENTS_PERMISSION,
-  ShipmentStatus,
+  FILTER_LABELS,
+  ShipmentFilter,
   ShipmentsService,
   ShipmentSummary,
   STATUS_LABELS,
 } from '../shipments.service';
 
-/** Shipments, newest first, filtered by status (WEB-06). */
+/** Shipments, newest first, filtered by status (WEB-06) or awaiting drop-off (ENV-06). */
 @Component({
   selector: 'app-shipment-list',
   imports: [RouterLink],
@@ -24,7 +25,7 @@ export class ShipmentList {
   /** From the `status` query parameter, so a filtered list can be reloaded or shared. */
   readonly status = input<string | undefined>();
 
-  protected readonly statuses = Object.entries(STATUS_LABELS) as [ShipmentStatus, string][];
+  protected readonly filters = Object.entries(FILTER_LABELS) as [ShipmentFilter, string][];
   protected readonly labels = STATUS_LABELS;
   protected readonly shipments = signal<ShipmentSummary[] | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -35,7 +36,7 @@ export class ShipmentList {
     effect(() => {
       const status = this.status();
       // An unknown status in the URL shows every shipment instead of none.
-      const filter = status && status in STATUS_LABELS ? (status as ShipmentStatus) : undefined;
+      const filter = status && status in FILTER_LABELS ? (status as ShipmentFilter) : undefined;
       this.shipments.set(null);
       this.service.list(filter).then(
         (shipments) => this.shipments.set(shipments),

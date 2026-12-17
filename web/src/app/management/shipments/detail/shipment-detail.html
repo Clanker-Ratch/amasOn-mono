@@ -18,11 +18,30 @@
       <h2>Shipment</h2>
       <dl class="facts">
         <dt>Status</dt>
-        <dd>{{ labels[shipment.status] }}</dd>
+        <dd>
+          {{ labels[shipment.status] }}
+          @if (isAwaitingDropOff(shipment)) {
+            · {{ awaitingLabel }}
+          }
+        </dd>
         <dt>Customer</dt>
         <dd>{{ shipment.customer.name }}</dd>
         <dt>Rate</dt>
         <dd>{{ shipment.rate.name }} · {{ formatPrice(shipment.amount_cents) }}</dd>
+        @if (shipment.payment; as payment) {
+          <dt>Payment</dt>
+          <dd>
+            {{ paymentLabels[payment.status] }}
+            @if (payment.paid_at) {
+              ·
+              <time [attr.datetime]="payment.paid_at">{{ formatDate(payment.paid_at) }}</time>
+            }
+          </dd>
+        }
+        @if (shipment.pickup_point; as point) {
+          <dt>Pickup point</dt>
+          <dd>{{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}</dd>
+        }
         <dt>Weight and size</dt>
         <dd>
           {{ shipment.weight_grams / 1000 }} kg · {{ shipment.length_cm }} ×

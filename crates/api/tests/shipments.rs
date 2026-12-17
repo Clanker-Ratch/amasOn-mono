@@ -60,6 +60,10 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
              SELECT MAX(x.sequence) FROM dev_shipment_status_history x WHERE x.shipment_id=s.id);
          CREATE TABLE dev_pickup_point (id INT PRIMARY KEY,city VARCHAR(80),name VARCHAR(150),address VARCHAR(200),
            postal_code CHAR(5),phone VARCHAR(20));
+         CREATE TABLE dev_payment (id INT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NULL,amount_cents INT NOT NULL,
+           method ENUM('cash','card','redsys','bank_transfer') NOT NULL,installment_number TINYINT NOT NULL DEFAULT 1,
+           status ENUM('pending','collected','failed','refunded') NOT NULL DEFAULT 'pending',paid_at DATETIME NULL,
+           active_key TINYINT AS (IF(status IN ('pending','collected'),1,NULL)) VIRTUAL);
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
          CREATE TABLE dev_driver (id INT PRIMARY KEY,user_id INT);
@@ -361,6 +365,71 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
 
     driver_checks_the_load_and_starts_the_route(&api, &state).await;
     driver_closes_the_stops_in_order(&api, &state).await;
+    lists_prepaid_shipments_awaiting_drop_off(&api, &state).await;
+}
+
+/// Prepaid shipments (ENV-06): 910 is paid and waits for the drop-off at its
+/// pickup point, 911 is still waiting for the payment and 912 is paid but has
+/// no pickup point. Uses its own ids, apart from the shipments above.
+async fn lists_prepaid_shipments_awaiting_drop_off(api: &Router, state: &AppState) {
+    sqlx::raw_sql(
+        "INSERT INTO dev_pickup_point VALUES (910,'Málaga','Kiosk Centro','Calle Larios 1','29005','952000910');
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,customer_id,rate_id,recipient_name,recipient_city,
+             pickup_point_id,created_at) VALUES
+           (910,'P-910','QR-910',7,1,'Marta','Málaga',910,'2026-12-15 09:00:00'),
+           (911,'P-911','QR-911',7,1,'Pedro','Málaga',910,'2026-12-15 10:00:00'),
+           (912,'P-912','QR-912',7,1,'Rosa','Málaga',NULL,'2026-12-15 11:00:00');
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
+           (910,1,'registered','2026-12-15 09:00:00'),(910,2,'paid','2026-12-15 09:03:00'),
+           (911,1,'registered','2026-12-15 10:00:00'),
+           (912,1,'registered','2026-12-15 11:00:00'),(912,2,'paid','2026-12-15 11:01:00');
+         INSERT INTO dev_payment (shipment_id,amount_cents,method,status,paid_at) VALUES
+           (910,290,'redsys','collected','2026-12-15 09:03:00'),(910,290,'redsys','failed',NULL),
+           (911,290,'redsys','pending',NULL);",
+    )
+    .execute(&state.database)
+    .await
+    .unwrap();
+    let shipments = "/api/v1/shipments";
+    let list = |status: &str| format!("{shipments}?status={status}");
+    let item = |id: i32| format!("{shipments}/{id}");
+
+    let (status, awaiting) =
+        call(api, state, Some(1), "GET", &list("awaiting_drop_off"), None).await;
+    assert_eq!(status, StatusCode::OK, "{awaiting}");
+    let ids: Vec<i64> = awaiting
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|shipment| shipment["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, [910]);
+    assert_eq!(awaiting[0]["status"], "paid");
+    let (status, paid) = call(api, state, Some(1), "GET", &list("paid"), None).await;
+    assert_eq!(status, StatusCode::OK, "{paid}");
+    assert_eq!(paid.as_array().unwrap().len(), 2);
+    let (status, _) = call(api, state, Some(1), "GET", &list("lost"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, detail) = call(api, state, Some(1), "GET", &item(910), None).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(
+        detail["pickup_point"],
+        json!({"id":910,"name":"Kiosk Centro","address":"Calle Larios 1","postal_code":"29005","city":"Málaga"})
+    );
+    // The collected payment wins over the newer failed attempt.
+    assert_eq!(
+        detail["payment"],
+        json!({"status":"collected","method":"redsys","paid_at":"2026-12-15T10:03:00+01:00"})
+    );
+    let (_, pending) = call(api, state, Some(1), "GET", &item(911), None).await;
+    assert_eq!(
+        pending["payment"],
+        json!({"status":"pending","method":"redsys","paid_at":null})
+    );
+    let (_, plain) = call(api, state, Some(1), "GET", &item(912), None).await;
+    assert_eq!(plain["pickup_point"], Value::Null);
+    assert_eq!(plain["payment"], Value::Null);
 }
 
 /// The driver 5 has a route for today (APP-02) with four parcels to load and a

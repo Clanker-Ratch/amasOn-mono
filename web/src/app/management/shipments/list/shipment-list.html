@@ -9,7 +9,7 @@
   Status
   <select (change)="filter($any($event.target).value)">
     <option value="" [selected]="!status()">All statuses</option>
-    @for (option of statuses; track option[0]) {
+    @for (option of filters; track option[0]) {
       <option [value]="option[0]" [selected]="status() === option[0]">{{ option[1] }}</option>
     }
   </select>

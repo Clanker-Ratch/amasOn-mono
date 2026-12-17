@@ -2,7 +2,10 @@ import { Component, inject, input, numberAttribute, OnInit, signal } from '@angu
 import { RouterLink } from '@angular/router';
 import { formatSentAt } from '../../mail/mail.service';
 import {
+  FILTER_LABELS,
   formatPrice,
+  isAwaitingDropOff,
+  PAYMENT_STATUS_LABELS,
   Shipment,
   ShipmentNotFoundError,
   ShipmentsService,
@@ -26,6 +29,9 @@ export class ShipmentDetail implements OnInit {
   protected readonly shipment = signal<Shipment | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly labels = STATUS_LABELS;
+  protected readonly awaitingLabel = FILTER_LABELS.awaiting_drop_off;
+  protected readonly paymentLabels = PAYMENT_STATUS_LABELS;
+  protected readonly isAwaitingDropOff = isAwaitingDropOff;
   protected readonly formatDate = formatSentAt;
   protected readonly formatPrice = formatPrice;
 

@@ -29,7 +29,7 @@ use super::{
 use crate::{AppState, audit, auth::CustomerAccess, error::AppError, payments, tables::sql};
 
 /// Status shown to the customer while the point has not received the parcel.
-const AWAITING_DROP_OFF: &str = "awaiting_drop_off";
+pub(super) const AWAITING_DROP_OFF: &str = "awaiting_drop_off";
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()

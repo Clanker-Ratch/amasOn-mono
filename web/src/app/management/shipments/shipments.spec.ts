@@ -53,7 +53,14 @@ describe('Shipment pages', () => {
 
   it('lists the shipments newest first and filters them by status', async () => {
     let page = await openAs('logistics@amason.com', '/app/shipments');
-    expect(codes(page)).toEqual(['AMS-100004', 'AMS-100003', 'AMS-100002', 'AMS-100001']);
+    expect(codes(page)).toEqual([
+      'AMS-100006',
+      'AMS-100005',
+      'AMS-100004',
+      'AMS-100003',
+      'AMS-100002',
+      'AMS-100001',
+    ]);
 
     const select = page.querySelector<HTMLSelectElement>('.status-filter select')!;
     select.value = 'incident';
@@ -64,6 +71,36 @@ describe('Shipment pages', () => {
     );
     page = await settle();
     expect(codes(page)).toEqual(['AMS-100003']);
+  });
+
+  it('filters the prepaid shipments awaiting drop-off and shows where and how they were paid', async () => {
+    let page = await openAs('logistics@amason.com', '/app/shipments');
+    const select = page.querySelector<HTMLSelectElement>('.status-filter select')!;
+    select.value = 'awaiting_drop_off';
+    select.dispatchEvent(new Event('change'));
+
+    await vi.waitFor(() =>
+      expect(TestBed.inject(Router).url).toBe('/app/shipments?status=awaiting_drop_off'),
+    );
+    page = await settle();
+    expect(codes(page)).toEqual(['AMS-100005']);
+
+    page.querySelector<HTMLAnchorElement>('.shipment-table a')!.click();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/shipments/5'));
+    const detail = await settle();
+    const facts = detail.querySelector('.facts')!.textContent!;
+    expect(facts).toContain('Awaiting drop-off');
+    expect(facts).toContain('amaSón Málaga Centro, Calle Larios 10, 29005 Málaga');
+    expect(facts).toMatch(/Payment\s+Paid/);
+  });
+
+  it('shows a pending payment without the awaiting drop-off note', async () => {
+    const page = await openAs('logistics@amason.com', '/app/shipments/6');
+    const facts = page.querySelector('.facts')!.textContent!;
+
+    expect(facts).toMatch(/Payment\s+Pending/);
+    expect(facts).toContain('amaSón Málaga Centro');
+    expect(facts).not.toContain('Awaiting drop-off');
   });
 
   it('shows the price from the rate while the form is filled in', async () => {
@@ -117,9 +154,9 @@ describe('Shipment pages', () => {
     }
     page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
 
-    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/shipments/5?created=1'));
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/shipments/7?created=1'));
     const detail = await settle();
-    expect(detail.querySelector('h1')!.textContent).toContain('AMS-100005');
+    expect(detail.querySelector('h1')!.textContent).toContain('AMS-100007');
     expect(detail.textContent).toContain('Bodegas Jerez');
     expect(detail.textContent).toContain('Shipment registered');
   });

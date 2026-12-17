@@ -4,6 +4,7 @@ import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeShipmentsService } from './fake-shipments.service';
 import {
   formatPrice,
+  isAwaitingDropOff,
   NewShipment,
   Rate,
   rateFor,
@@ -82,6 +83,20 @@ describe('formatPrice', () => {
   });
 });
 
+describe('isAwaitingDropOff', () => {
+  const point = { id: 1, name: 'Kiosk', address: 'Calle 1', postal_code: '29005', city: 'Málaga' };
+
+  it('is true for a paid shipment with a pickup point', () => {
+    expect(isAwaitingDropOff({ status: 'paid', pickup_point: point })).toBe(true);
+  });
+
+  it('is false before the payment, after the drop-off and without a pickup point', () => {
+    expect(isAwaitingDropOff({ status: 'registered', pickup_point: point })).toBe(false);
+    expect(isAwaitingDropOff({ status: 'in_warehouse', pickup_point: point })).toBe(false);
+    expect(isAwaitingDropOff({ status: 'paid', pickup_point: null })).toBe(false);
+  });
+});
+
 describe('FakeShipmentsService', () => {
   let auth: AuthService;
   let shipments: FakeShipmentsService;
@@ -113,15 +128,29 @@ describe('FakeShipmentsService', () => {
     const delivered = await shipments.list('delivered');
 
     expect(delivered.map((shipment) => shipment.tracking_code)).toEqual(['AMS-100001']);
-    expect(await shipments.list()).toHaveLength(4);
+    expect(await shipments.list()).toHaveLength(6);
+  });
+
+  it('filters the prepaid shipments awaiting drop-off', async () => {
+    const awaiting = await shipments.list('awaiting_drop_off');
+
+    expect(awaiting.map((shipment) => shipment.tracking_code)).toEqual(['AMS-100005']);
+  });
+
+  it('gives the pickup point and the payment of a prepaid shipment', async () => {
+    expect(await shipments.shipment(5)).toMatchObject({
+      pickup_point: { name: 'amaSón Málaga Centro', city: 'Málaga' },
+      payment: { status: 'collected', method: 'redsys', paid_at: '2026-12-15T10:03:00+01:00' },
+    });
+    expect(await shipments.shipment(4)).toMatchObject({ pickup_point: null, payment: null });
   });
 
   it('registers a shipment with its rate, code and first status', async () => {
     const created = await shipments.create(newShipment);
 
     expect(created).toMatchObject({
-      tracking_code: 'AMS-100005',
-      qr_code: 'AMS-100005',
+      tracking_code: 'AMS-100007',
+      qr_code: 'AMS-100007',
       customer: { id: 2, name: 'Bodegas Jerez' },
       status: 'registered',
       amount_cents: 490,

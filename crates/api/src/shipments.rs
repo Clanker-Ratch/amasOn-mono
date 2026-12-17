@@ -63,6 +63,8 @@ type HistoryRow = (
     Option<f64>,
 );
 type LabelRow = (String, String, String, String, String, String);
+type PickupPointRow = (i32, String, String, String, String);
+type PaymentRow = (String, String, Option<String>);
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -112,6 +114,11 @@ impl ShipmentStatus {
     fn from_database(status: String) -> Result<Self, AppError> {
         serde_json::from_value(Value::String(status))
             .map_err(|_| AppError::Internal("Invalid stored shipment status".into()))
+    }
+
+    fn from_query(status: &str) -> Result<Self, AppError> {
+        serde_json::from_value(Value::String(status.to_owned()))
+            .map_err(|_| AppError::InvalidRequest("Invalid shipment status".into()))
     }
 
     fn value(self) -> &'static str {
@@ -246,7 +253,8 @@ impl Rate {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ListQuery {
-    status: Option<ShipmentStatus>,
+    /// A stored status, or `awaiting_drop_off` (see `list`).
+    status: Option<String>,
     limit: Option<u16>,
     offset: Option<u32>,
 }
@@ -274,14 +282,24 @@ async fn list(
     if limit == 0 || limit > 100 {
         return Err(AppError::InvalidRequest("Invalid shipment limit".into()));
     }
-    let status = query.status.map(ShipmentStatus::value);
+    // Awaiting drop-off is not a stored status: a prepaid shipment that is
+    // `paid` and has a pickup point waits there until the point receives it
+    // (ENV-06), the same rule as the prepaid receipt.
+    let (status, awaiting_drop_off) = match query.status.as_deref() {
+        None => (None, false),
+        Some(prepaid::AWAITING_DROP_OFF) => (Some(ShipmentStatus::Paid), true),
+        Some(value) => (Some(ShipmentStatus::from_query(value)?), false),
+    };
+    let status = status.map(ShipmentStatus::value);
     let rows: Vec<String> = sqlx::query_scalar(&sql(&format!(
         "SELECT JSON_OBJECT({SUMMARY_FIELDS}) FROM {{prefix}}v_shipment s
         JOIN {{prefix}}customer c ON c.id=s.customer_id WHERE s.status IS NOT NULL AND (? IS NULL OR s.status=?)
+        AND (?=0 OR s.pickup_point_id IS NOT NULL)
         ORDER BY s.created_at DESC,s.id DESC LIMIT ? OFFSET ?"
     )))
     .bind(status)
     .bind(status)
+    .bind(awaiting_drop_off)
     .bind(u32::from(limit))
     .bind(query.offset.unwrap_or_default())
     .fetch_all(&state.database)
@@ -468,6 +486,36 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
         let location = lat.zip(lon).map(|(latitude, longitude)| format!("{latitude:.6}, {longitude:.6}"));
         Ok(json!({"status":status,"changed_at":wire_time(&at)?,"changed_by":user,"comment":comment,"location":location}))
     }).collect::<Result<Vec<_>, AppError>>()?);
+    let point = sqlx::query_as::<_, PickupPointRow>(&sql(
+        "SELECT p.id,p.name,p.address,p.postal_code,p.city FROM {prefix}shipment s
+         JOIN {prefix}pickup_point p ON p.id=s.pickup_point_id WHERE s.id=?",
+    ))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    detail["pickup_point"] = match point {
+        Some((point_id, name, address, postal_code, city)) => {
+            json!({"id":point_id,"name":name,"address":address,"postal_code":postal_code,"city":city})
+        }
+        None => Value::Null,
+    };
+    // The active payment (pending or collected) comes first; without one, the latest.
+    let payment = sqlx::query_as::<_, PaymentRow>(&sql(
+        "SELECT CAST(status AS CHAR),CAST(method AS CHAR),CAST(paid_at AS CHAR) FROM {prefix}payment
+         WHERE shipment_id=? ORDER BY active_key IS NULL,id DESC LIMIT 1",
+    ))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    detail["payment"] = match payment {
+        Some((status, method, paid_at)) => {
+            let paid_at = paid_at.as_deref().map(wire_time).transpose()?;
+            json!({"status":status,"method":method,"paid_at":paid_at})
+        }
+        None => Value::Null,
+    };
     Ok(detail)
 }
 
