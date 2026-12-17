@@ -205,13 +205,13 @@ A permission with a department only works for the employees of that department. 
 
 ### `audit_log`
 
-Rows are only inserted. The account of the API must not have `UPDATE` or `DELETE` here (see [Database account](deployment.md#database-account)). The actions `started`, `abandoned` and `failed` (script [`0001_extend_audit_log_actions.sql`](database/0001_extend_audit_log_actions.sql)) record processes: the block goes in `entity` and the process and its detail in `data_after`.
+Rows are only inserted. The account of the API must not have `UPDATE` or `DELETE` here (see [Database account](deployment.md#database-account)).
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
-|  | `action` | `ENUM('create', 'update', 'delete', 'read', 'login', 'login_failed', 'download', 'started', 'abandoned', 'failed')` | Yes |  |  |
+|  | `action` | `ENUM('create', 'update', 'delete', 'read', 'login', 'login_failed', 'download')` | Yes |  |  |
 |  | `entity` | `VARCHAR(50)` | Yes |  |  |
 |  | `entity_id` | `BIGINT` | No |  |  |
 |  | `ip` | `VARCHAR(45)` | No |  |  |
