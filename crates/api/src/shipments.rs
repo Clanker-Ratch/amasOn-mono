@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod driver_route;
+mod pickup_point;
 pub(crate) mod prepaid;
 mod public_tracking;
 mod returns;
@@ -76,6 +77,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(returns::routes())
         .merge(prepaid::routes())
         .merge(driver_route::routes())
+        .merge(pickup_point::routes())
         .merge(warehouse::routes())
         .route("/api/v1/shipments/{id}/label", get(label))
 }

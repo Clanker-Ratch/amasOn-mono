@@ -3,5 +3,5 @@
  * Anything else is ignored and the user's home area opens.
  */
 export function safeReturnUrl(url: string | undefined): string | undefined {
-  return url && /^\/(app|driver|send|account)(\/|$|\?)/.test(url) ? url : undefined;
+  return url && /^\/(app|driver|send|account|customer)(\/|$|\?)/.test(url) ? url : undefined;
 }

@@ -2,6 +2,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::{env, io, time::Duration};
 
+use api::alerts::spawn_alert_writer;
 use api::events::{InMemoryEventLog, spawn_recorder};
 use api::mail::{ImapConfig, ImapInbox, IncomingMail, SmtpConfig, SmtpTransport, spawn_poller};
 use api::payments::RedsysConfig;
@@ -156,6 +157,7 @@ async fn main() -> ExitCode {
     }
     // Kept in memory until the event table exists (EVT-02).
     spawn_recorder(&state.events, Arc::new(InMemoryEventLog::default()));
+    spawn_alert_writer(&state.events, state.database.clone());
 
     match axum::serve(listener, app(state)).await {
         Ok(()) => ExitCode::SUCCESS,
