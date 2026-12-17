@@ -12,7 +12,7 @@ Closes #
 
 ## Time spent
 
-<!-- Required before merging. Worked minutes from picking up the issue until this PR is ready for review. Copy the same number to the "Actual (min)" field of the issue on the board. -->
+<!-- Required before merging. Worked minutes from picking up the issue until this PR is ready for review. Keep "Closes #N" above: when the PR is merged, a workflow copies this number to the issue as "Actual (min)" and to its card on the board. Do not edit them by hand. -->
 
 Time spent: min
 
@@ -26,6 +26,8 @@ Time spent: min
 - [ ] It has tests, or I explain why they are not needed.
 - [ ] If it changes the database schema, it includes the SQL script in `docs/database/` and updates `docs/data-model.md`.
 - [ ] No secrets, keys or personal data in the code or the logs.
+- [ ] The issue was assigned to me when I started, and I did not touch other people's issues or code.
+- [ ] No AI attribution in the commits or in this description (no `Co-authored-by`, no "Generated with" footer).
 - [ ] The PR is small (under about 400 lines). If not, I explain why it could not be split.
 
 ## Notes for the reviewer
