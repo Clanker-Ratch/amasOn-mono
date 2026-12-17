@@ -42,6 +42,14 @@ export const SECTIONS: readonly Section[] = [
     loadChildren: () => import('./shipments/shipments.routes').then((m) => m.shipmentRoutes),
   },
   {
+    // Warehouse scan, today's routes and vehicles (RUT-04), for logistics.
+    path: 'routes',
+    label: 'Routes',
+    access: { permission: 'shipments.manage' },
+    loadChildren: () =>
+      import('./delivery-routes/delivery-routes.routes').then((m) => m.deliveryRoutes),
+  },
+  {
     path: 'documents',
     label: 'Documents',
     access: {},
