@@ -217,8 +217,18 @@ pub(super) async fn place(
         .fetch_one(&mut *tx)
         .await
         .map_err(database_error)?;
+    // Staged in the same transaction as the order, as the store checkout does,
+    // so the event is only sent if the order is saved.
+    let event = state
+        .events
+        .stage(
+            &mut *tx,
+            Some(&sender),
+            store_order::registered_event(&shipment),
+        )
+        .await?;
     let document = billing::store_order_invoice(&state, tx, invoice).await?;
-    store_order::publish(&state, Some(&sender), &shipment);
+    state.events.dispatch(event);
 
     let invoice_emailed = match email.filter(|email| !email.trim().is_empty()) {
         Some(to) => state
