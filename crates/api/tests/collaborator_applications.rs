@@ -1,0 +1,521 @@
+//! Collaborator applications (MKT-01), against MariaDB with the generated key
+//! and checks of the real `logistics_application` table.
+
+use api::{
+    AppState, app,
+    jwt::{AccountKind, Jwt, Purpose},
+};
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+};
+use domain::events::DomainEvent;
+use serde_json::{Value, json};
+use sqlx::mysql::MySqlPoolOptions;
+use tower::ServiceExt;
+
+const MANAGER: i32 = 2;
+const CLERK: i32 = 3;
+const CUSTOMER: i32 = 7;
+const OTHER_CUSTOMER: i32 = 8;
+
+#[tokio::test]
+#[ignore = "requires an empty disposable MariaDB database named amason_applications_test"]
+async fn customers_apply_and_logistics_decides() {
+    let url = std::env::var("APPLICATIONS_TEST_DATABASE_URL").unwrap();
+    let pool = MySqlPoolOptions::new().connect(&url).await.unwrap();
+    let name: String = sqlx::query_scalar("SELECT DATABASE()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(name, "amason_applications_test");
+    // `collaborator` and `logistics_application` are copied from
+    // docs/database/0000_baseline.sql; the rest is the minimum around them.
+    sqlx::raw_sql(
+        "CREATE TABLE dev_app_user (id INT PRIMARY KEY, email VARCHAR(150) NOT NULL, active TINYINT(1) NOT NULL,
+           type VARCHAR(20) NOT NULL, department_id INT);
+         INSERT INTO dev_app_user VALUES (2,'manager@amason.com',1,'employee',10),(3,'clerk@amason.com',1,'employee',10),
+           (7,'shop@example.com',1,'customer',NULL),(8,'other@example.com',1,'customer',NULL);
+         CREATE TABLE dev_customer (id INT PRIMARY KEY, user_id INT, active TINYINT(1) NOT NULL);
+         INSERT INTO dev_customer VALUES (70,7,1),(80,8,1);
+         CREATE TABLE dev_role (id INT PRIMARY KEY, department_id INT);
+         INSERT INTO dev_role VALUES (1,10);
+         CREATE TABLE dev_user_role (user_id INT, role_id INT, PRIMARY KEY (user_id, role_id));
+         INSERT INTO dev_user_role VALUES (2,1);
+         CREATE TABLE dev_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
+         INSERT INTO dev_permission VALUES (1,'logistics.collaborators.approve',10);
+         CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
+         INSERT INTO dev_role_permission VALUES (1,1);
+         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT, action VARCHAR(20), entity VARCHAR(50),
+           entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3));
+         CREATE TABLE dev_collaborator (
+           id int(11) NOT NULL AUTO_INCREMENT,
+           type enum('individual','company') NOT NULL,
+           tax_id varchar(15) NOT NULL,
+           legal_name varchar(150) NOT NULL,
+           trade_name varchar(150) DEFAULT NULL,
+           email varchar(150) DEFAULT NULL,
+           phone varchar(20) DEFAULT NULL,
+           address varchar(200) DEFAULT NULL,
+           postal_code char(5) DEFAULT NULL,
+           city varchar(80) DEFAULT NULL,
+           iban varchar(34) DEFAULT NULL,
+           user_id int(11) DEFAULT NULL,
+           active tinyint(1) NOT NULL DEFAULT 1,
+           created_at datetime NOT NULL DEFAULT current_timestamp(),
+           updated_at datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+           row_version int(11) NOT NULL DEFAULT 0,
+           PRIMARY KEY (id),
+           UNIQUE KEY dev_uq_collaborator_tax_id (tax_id),
+           UNIQUE KEY dev_uq_collaborator_user_id (user_id),
+           CONSTRAINT dev_fk_collaborator_user_id FOREIGN KEY (user_id) REFERENCES dev_app_user (id) ON DELETE SET NULL,
+           CONSTRAINT dev_collaborator_chk1 CHECK (iban is null or char_length(iban) between 15 and 34));
+         CREATE TABLE dev_logistics_application (
+           id int(11) NOT NULL AUTO_INCREMENT,
+           collaborator_id int(11) NOT NULL,
+           service enum('driver','pickup_point') NOT NULL,
+           status enum('pending','approved','rejected','revoked') NOT NULL DEFAULT 'pending',
+           requested_at datetime NOT NULL DEFAULT current_timestamp(),
+           reviewed_by int(11) DEFAULT NULL,
+           reviewed_at datetime DEFAULT NULL,
+           reason varchar(255) DEFAULT NULL,
+           open_key tinyint(4) GENERATED ALWAYS AS (if(status in ('pending','approved'),1,NULL)) VIRTUAL,
+           row_version int(11) NOT NULL DEFAULT 0,
+           PRIMARY KEY (id),
+           UNIQUE KEY dev_uq_logistics_application_open (collaborator_id,service,open_key),
+           CONSTRAINT dev_fk_logistics_application_collaborator_id FOREIGN KEY (collaborator_id) REFERENCES dev_collaborator (id),
+           CONSTRAINT dev_fk_logistics_application_reviewed_by FOREIGN KEY (reviewed_by) REFERENCES dev_app_user (id),
+           CONSTRAINT dev_logistics_application_chk1 CHECK (status = 'pending' = (reviewed_by is null) and status = 'pending' = (reviewed_at is null)),
+           CONSTRAINT dev_logistics_application_chk2 CHECK (status not in ('rejected','revoked') or reason is not null));",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+    let client = app(state.clone());
+    let mut events = state.events.subscribe();
+    let shop = json!({"type":"company","tax_id":"b-12345678","legal_name":"Bar Pepe SL",
+                      "trade_name":"Bar Pepe","postal_code":"28001","city":"Madrid"});
+
+    // A customer who never applied has no applications, and the first
+    // application needs the collaborator's details.
+    let (status, body) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "GET",
+        "/api/v1/collaborator-applications/mine",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!((status, body), (StatusCode::OK, json!([])));
+    let (status, _) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"driver"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"seller","collaborator":shop}),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "sellers have no application yet"
+    );
+    let (status, _) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"driver","collaborator":shop}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "only customers apply");
+
+    // Apply: the customer becomes a collaborator and logistics is told.
+    let (status, body) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"pickup_point","collaborator":shop}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["status"], "pending");
+    assert_eq!(body["collaborator_name"], "Bar Pepe");
+    let pickup = body["id"].as_i64().unwrap();
+    let collaborator = body["collaborator_id"].as_i64().unwrap();
+    let (tax_id, user): (String, i32) =
+        sqlx::query_as("SELECT tax_id, user_id FROM dev_collaborator WHERE id = ?")
+            .bind(collaborator)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((tax_id.as_str(), user), ("B12345678", CUSTOMER));
+    let envelope = events.try_recv().unwrap();
+    assert_eq!(envelope.actor.as_deref(), Some("shop@example.com"));
+    assert_eq!(
+        envelope.event,
+        DomainEvent::LogisticsApplicationSubmitted {
+            application_id: pickup as u64,
+            collaborator_id: collaborator as u64,
+            service: "pickup_point".into(),
+        }
+    );
+
+    // One open application per service; the details are only sent once; a
+    // tax ID belongs to one collaborator.
+    let (status, body) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"pickup_point"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "APPLICATION_ALREADY_OPEN");
+    let (status, _) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"driver","collaborator":shop}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, body) = customer(
+        &client,
+        &state,
+        OTHER_CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"driver","collaborator":shop}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "TAX_ID_TAKEN");
+    let (status, body) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"driver"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let driver = body["id"].as_i64().unwrap();
+
+    // Only logistics with the permission reviews; the queue shows pending first.
+    let (status, _) = employee(
+        &client,
+        &state,
+        CLERK,
+        "GET",
+        "/api/v1/collaborator-applications",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "POST",
+        &format!("/api/v1/collaborator-applications/{pickup}/approve"),
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "GET",
+        "/api/v1/collaborator-applications?status=pending&service=driver",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert_eq!(body[0]["id"], driver);
+    let (status, _) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "GET",
+        "/api/v1/collaborator-applications?status=open",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // pending -> approved
+    let (status, body) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "POST",
+        &format!("/api/v1/collaborator-applications/{pickup}/approve"),
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "approved");
+    assert_eq!(body["reviewed_by"], MANAGER);
+    let (status, body) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "POST",
+        &format!("/api/v1/collaborator-applications/{pickup}/approve"),
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "APPLICATION_STATUS");
+
+    // pending -> rejected, with a reason
+    let (status, _) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "POST",
+        &format!("/api/v1/collaborator-applications/{driver}/reject"),
+        &json!({"reason":"  "}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "POST",
+        &format!("/api/v1/collaborator-applications/{driver}/revoke"),
+        &json!({"reason":"x"}),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "only an approved application is revoked"
+    );
+    let (status, body) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "POST",
+        &format!("/api/v1/collaborator-applications/{driver}/reject"),
+        &json!({"reason":"No driving licence"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (body["status"].clone(), body["reason"].clone()),
+        (json!("rejected"), json!("No driving licence"))
+    );
+    let (status, _) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "POST",
+        &format!("/api/v1/collaborator-applications/{driver}/approve"),
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "a rejected application is closed"
+    );
+
+    // approved -> revoked; the service can then be applied for again.
+    let (status, body) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "POST",
+        &format!("/api/v1/collaborator-applications/{pickup}/revoke"),
+        &json!({"reason":"Lost parcels"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], "revoked");
+    let (status, _) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"pickup_point"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "POST",
+        "/api/v1/collaborator-applications/999/approve",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The applicant sees only their own, newest first.
+    let (status, body) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "GET",
+        "/api/v1/collaborator-applications/mine",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let statuses: Vec<&str> = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(statuses, ["pending", "rejected", "revoked"]);
+    let (_, body) = customer(
+        &client,
+        &state,
+        OTHER_CUSTOMER,
+        "GET",
+        "/api/v1/collaborator-applications/mine",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(body, json!([]));
+
+    // Every decision is in the audit log, and only the decisions.
+    let audit: Vec<(i32, String, i64, String)> = sqlx::query_as(
+        "SELECT user_id, entity, entity_id, JSON_VALUE(data_after, '$.status') FROM dev_audit_log ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        audit,
+        [
+            (
+                MANAGER,
+                "logistics_application".into(),
+                pickup,
+                "approved".into()
+            ),
+            (
+                MANAGER,
+                "logistics_application".into(),
+                driver,
+                "rejected".into()
+            ),
+            (
+                MANAGER,
+                "logistics_application".into(),
+                pickup,
+                "revoked".into()
+            ),
+        ]
+    );
+
+    // A deactivated collaborator cannot apply.
+    sqlx::query("UPDATE dev_collaborator SET active = 0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, body) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"driver"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "COLLABORATOR_INACTIVE");
+}
+
+async fn customer(
+    client: &Router,
+    state: &AppState,
+    user: i32,
+    method: &str,
+    path: &str,
+    body: &Value,
+) -> (StatusCode, Value) {
+    let token = state
+        .jwt
+        .issue_for(user, Purpose::Access, AccountKind::Customer)
+        .unwrap();
+    call(client, &token, method, path, body).await
+}
+
+async fn employee(
+    client: &Router,
+    state: &AppState,
+    user: i32,
+    method: &str,
+    path: &str,
+    body: &Value,
+) -> (StatusCode, Value) {
+    let token = state.jwt.issue(user, Purpose::Access).unwrap();
+    call(client, &token, method, path, body).await
+}
+
+async fn call(
+    client: &Router,
+    token: &str,
+    method: &str,
+    path: &str,
+    body: &Value,
+) -> (StatusCode, Value) {
+    let body = if body.is_null() {
+        Body::empty()
+    } else {
+        Body::from(body.to_string())
+    };
+    let response = client
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(body)
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1 << 16).await.unwrap();
+    let value = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    (status, value)
+}
