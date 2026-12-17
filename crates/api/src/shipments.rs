@@ -363,7 +363,7 @@ async fn register(
             message: "No active rate fits this shipment".into(),
         })?;
 
-    let (id, tracking_code) = insert(&mut tx, Some(caller.id), input, &rate, original_id).await?;
+    let (id, tracking_code) = insert(&mut tx, caller.id, input, &rate, original_id).await?;
     sqlx::query(
         &sql("INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
                  VALUES (?,1,'registered',?,UTC_TIMESTAMP())"),
@@ -389,7 +389,7 @@ async fn register(
 
 async fn insert(
     tx: &mut Tx<'_>,
-    actor: Option<i32>,
+    actor: i32,
     input: &NewShipment,
     rate: &Rate,
     original_id: Option<i32>,
@@ -430,15 +430,20 @@ async fn insert(
     ))
 }
 
-/// Audit entry of an action that has no logged-in user (a guest prepayment
-/// or a payment confirmation), so `user_id` stays empty.
-async fn audit_guest(tx: &mut Tx<'_>, action: &str, id: i32, after: Value) -> Result<(), AppError> {
+/// Audit entry of an action with no logged-in user, such as a payment
+/// confirmed by the Redsys notification, so `user_id` stays empty.
+async fn audit_system(
+    tx: &mut sqlx::MySqlConnection,
+    action: &str,
+    id: i32,
+    after: Value,
+) -> Result<(), AppError> {
     sqlx::query(&sql("INSERT INTO {prefix}audit_log (user_id, action, entity, entity_id, data_before, data_after, occurred_at)
                  VALUES (NULL, ?, 'shipment', ?, NULL, ?, UTC_TIMESTAMP(3))"))
         .bind(action)
         .bind(i64::from(id))
         .bind(after.to_string())
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await
         .map_err(database_error)?;
     Ok(())
@@ -522,7 +527,7 @@ fn wire_time(value: &str) -> Result<String, AppError> {
     Ok(domain::time::to_madrid_string(&instant))
 }
 
-async fn current_user(tx: &mut Tx<'_>, id: i32) -> Result<CurrentUser, AppError> {
+pub(super) async fn current_user(tx: &mut Tx<'_>, id: i32) -> Result<CurrentUser, AppError> {
     let email = sqlx::query_scalar(&sql(
         "SELECT email FROM {prefix}app_user WHERE id=? AND active=1",
     ))

@@ -20,7 +20,6 @@ mod users;
 
 use axum::Router;
 
-pub use shipments::prepaid::confirm_payment;
 pub use state::AppState;
 
 /// Builds the router with every module's routes. Each feature module adds
@@ -35,5 +34,6 @@ pub fn app(state: AppState) -> Router {
         .merge(users::routes())
         .merge(audit::routes())
         .merge(documents::routes())
+        .merge(payments::routes())
         .with_state(state)
 }

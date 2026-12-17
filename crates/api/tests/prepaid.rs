@@ -1,31 +1,30 @@
-use std::{collections::BTreeMap, sync::Arc};
-
 use api::{
-    AppState, app, confirm_payment,
-    jwt::Jwt,
-    payments::{FakeGateway, PaymentError, PaymentGateway, PaymentRequest, PaymentStart},
+    AppState, app,
+    jwt::{Jwt, Purpose},
+    payments::RedsysConfig,
 };
 use axum::{
     Router,
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
+use cbc::cipher::{BlockEncryptMut, KeyIvInit, block_padding::ZeroPadding};
+use des::TdesEde3;
 use domain::events::DomainEvent;
+use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
+use sha2::Sha256;
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tower::ServiceExt;
 
-/// Sends the customer to a POS and keeps the payment pending, like Redsys.
-struct RedirectGateway;
-
-impl PaymentGateway for RedirectGateway {
-    fn start(&self, request: &PaymentRequest<'_>) -> Result<PaymentStart, PaymentError> {
-        Ok(PaymentStart::Redirect {
-            url: "https://pos.example.test/pay".into(),
-            fields: BTreeMap::from([("Ds_Order".into(), request.reference.into())]),
-        })
-    }
-}
+const KEY: [u8; 24] = [7; 24];
+const CALLBACK: &str = "/api/v1/payments/redsys/notification";
+const QUOTE: &str = "/api/v1/shipments/prepaid/quote";
+const PREPAID: &str = "/api/v1/shipments/prepaid";
 
 async fn setup() -> MySqlPool {
     let url = std::env::var("PREPAID_TEST_DATABASE_URL").unwrap();
@@ -36,11 +35,11 @@ async fn setup() -> MySqlPool {
         .unwrap();
     assert_eq!(database, "amason_prepaid_test");
     sqlx::raw_sql(
-        "CREATE TABLE dev_customer (id INT PRIMARY KEY AUTO_INCREMENT,type ENUM('individual','company') NOT NULL,
-           tax_id VARCHAR(15) NOT NULL UNIQUE,name VARCHAR(150) NOT NULL,email VARCHAR(150),phone VARCHAR(20),
-           active TINYINT(1) NOT NULL DEFAULT 1);
-         INSERT INTO dev_customer (type,tax_id,name,active) VALUES ('company','B12345678','Existing company',1),
-           ('individual','X0000001','Blocked person',0);
+        "CREATE TABLE dev_app_user (id INT PRIMARY KEY,email VARCHAR(150),active TINYINT(1),type VARCHAR(20));
+         INSERT INTO dev_app_user VALUES (1,'ana@customer.test',1,'customer'),(2,'bea@customer.test',1,'customer'),
+           (3,'staff@amason.test',1,'employee'),(4,'gone@customer.test',0,'customer');
+         CREATE TABLE dev_customer (id INT PRIMARY KEY,user_id INT NULL,name VARCHAR(150),active TINYINT(1));
+         INSERT INTO dev_customer VALUES (10,1,'Ana',1),(20,2,'Bea',1),(40,4,'Gone',1);
          CREATE TABLE dev_rate (id INT PRIMARY KEY,type ENUM('letter','parcel'),name VARCHAR(80),max_weight_g INT,
            max_length_cm SMALLINT,max_width_cm SMALLINT,max_height_cm SMALLINT,price_cents INT,active TINYINT(1));
          INSERT INTO dev_rate VALUES (1,'parcel','Small',1000,25,15,10,290,1),(2,'parcel','Large',3000,70,50,35,590,1),
@@ -78,17 +77,22 @@ async fn setup() -> MySqlPool {
 
 async fn call(
     api: &Router,
+    token: Option<&str>,
     method: &str,
     path: &str,
     payload: Option<Value>,
 ) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json");
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
     let response = api
         .clone()
         .oneshot(
-            Request::builder()
-                .method(method)
-                .uri(path)
-                .header("content-type", "application/json")
+            request
                 .body(payload.map_or_else(Body::empty, |value| Body::from(value.to_string())))
                 .unwrap(),
         )
@@ -99,12 +103,56 @@ async fn call(
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
 }
 
-fn request(point: i32, tax_id: &str) -> Value {
+/// What Redsys posts to the notification URL, signed with the order key.
+async fn notify(
+    api: &Router,
+    reference: &str,
+    amount: i32,
+    response: &str,
+    tampered: bool,
+) -> StatusCode {
+    let params = URL_SAFE_NO_PAD.encode(
+        json!({
+            "Ds_Order": reference, "Ds_Amount": amount.to_string(), "Ds_Response": response,
+            "Ds_MerchantCode": "999123456", "Ds_Terminal": "001", "Ds_Currency": "978",
+            "Ds_TransactionType": "0"
+        })
+        .to_string(),
+    );
+    let mut buffer = [0; 16];
+    buffer[..reference.len()].copy_from_slice(reference.as_bytes());
+    let derived_key = cbc::Encryptor::<TdesEde3>::new(&KEY.into(), &[0; 8].into())
+        .encrypt_padded_mut::<ZeroPadding>(&mut buffer, reference.len())
+        .unwrap();
+    let mut hmac = Hmac::<Sha256>::new_from_slice(derived_key).unwrap();
+    hmac.update(params.as_bytes());
+    let mut signature = hmac.finalize().into_bytes();
+    if tampered {
+        signature[0] ^= 1;
+    }
+    let body = format!(
+        "Ds_SignatureVersion=HMAC_SHA256_V1&Ds_MerchantParameters={params}&Ds_Signature={}",
+        URL_SAFE_NO_PAD.encode(signature)
+    );
+    api.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(CALLBACK)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status()
+}
+
+fn request(point: i32) -> Value {
     json!({"type":"parcel","weight_grams":500,"length_cm":10,"width_cm":20,"height_cm":14,
         "sender_name":"Sender","sender_address":"Origin street 1","recipient_name":"Recipient",
         "recipient_address":"Destination street 2","recipient_postal_code":"29001","recipient_city":"Málaga",
-        "recipient_email":"  recipient@amason.test ","pickup_point_id":point,
-        "payer":{"name":"  Guest Payer ","email":"guest@amason.test","tax_id":tax_id,"phone":"  "}})
+        "recipient_email":"  recipient@amason.test ","pickup_point_id":point})
 }
 
 async fn count(pool: &MySqlPool, table: &str) -> i64 {
@@ -114,136 +162,163 @@ async fn count(pool: &MySqlPool, table: &str) -> i64 {
         .unwrap()
 }
 
+async fn status_of(pool: &MySqlPool, code: &str) -> String {
+    sqlx::query_scalar("SELECT CAST(status AS CHAR) FROM dev_v_shipment WHERE tracking_code=?")
+        .bind(code)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn reference_of(pool: &MySqlPool, code: &str) -> String {
+    sqlx::query_scalar(
+        "SELECT p.redsys_reference FROM dev_payment p JOIN dev_shipment s ON s.id=p.shipment_id WHERE s.tracking_code=?",
+    )
+    .bind(code)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 #[ignore = "requires an empty disposable MariaDB database named amason_prepaid_test"]
-async fn quotes_prepays_and_gives_a_receipt_without_an_account() {
+async fn a_customer_quotes_prepays_and_gets_a_receipt() {
     let pool = setup().await;
     let jwt = Jwt::new(&[1; 32]).unwrap();
-    let state = AppState::new(jwt, pool.clone());
-    let quote = "/api/v1/public/shipments/quote";
-    let shipments = "/api/v1/public/shipments";
+    let token = |user| jwt.issue(user, Purpose::Access).unwrap();
+    let (ana, bea) = (token(1), token(2));
+    let state = AppState::new(jwt.clone(), pool.clone());
+    let api = app(state.clone());
+
+    // Sending a parcel needs a customer account.
+    for other in [None, Some(token(3)), Some(token(4))] {
+        let (status, _) = call(&api, other.as_deref(), "POST", QUOTE, Some(json!({}))).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) = call(&api, other.as_deref(), "POST", PREPAID, Some(request(1))).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
 
     // Quote by weight and volume: the cheapest active rate that fits.
-    let api = app(state.clone());
     let parcel = |weight: i32, side: i32| json!({"type":"parcel","weight_grams":weight,"length_cm":side,"width_cm":10,"height_cm":10});
-    let (status, small) = call(&api, "POST", quote, Some(parcel(900, 20))).await;
+    let (status, small) = call(&api, Some(&ana), "POST", QUOTE, Some(parcel(900, 20))).await;
     assert_eq!(
         (status, &small["price_cents"], &small["rate"]["name"]),
         (StatusCode::OK, &json!(290), &json!("Small"))
     );
     // Light but too long for Small, so the volume decides the rate.
-    let (_, long) = call(&api, "POST", quote, Some(parcel(900, 60))).await;
+    let (_, long) = call(&api, Some(&ana), "POST", QUOTE, Some(parcel(900, 60))).await;
     assert_eq!(long["rate"]["name"], "Large");
-    let (status, _) = call(&api, "POST", quote, Some(parcel(9000, 20))).await;
+    let (status, _) = call(&api, Some(&ana), "POST", QUOTE, Some(parcel(9000, 20))).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let (status, _) = call(&api, "POST", quote, Some(parcel(0, 20))).await;
+    let (status, _) = call(&api, Some(&ana), "POST", QUOTE, Some(parcel(0, 20))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    // Without a configured gateway nothing is created.
-    let (status, body) = call(&api, "POST", shipments, Some(request(1, "Y1234567"))).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
-    assert_eq!(body["code"], "PAYMENT_UNAVAILABLE");
+    // Without the Redsys sandbox configured nothing is created.
+    let (status, body) = call(&api, Some(&ana), "POST", PREPAID, Some(request(1))).await;
+    assert_eq!(
+        (status, &body["code"]),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            &json!("REDSYS_UNAVAILABLE")
+        )
+    );
     assert_eq!(count(&pool, "dev_shipment").await, 0);
     assert_eq!(count(&pool, "dev_payment").await, 0);
-    assert_eq!(count(&pool, "dev_customer").await, 2);
 
-    // The POS flow: pending until the confirmation arrives.
-    let state = state.with_payment_gateway(Arc::new(RedirectGateway));
+    let config = RedsysConfig::new(
+        "999123456",
+        "1",
+        &STANDARD.encode(KEY),
+        "https://example.test",
+    )
+    .unwrap();
+    let state = state.with_redsys(Some(config));
     let mut events = state.events.subscribe();
-    let api = app(state.clone());
-    for (point, tax_id, expected) in [
-        (2, "Y1234567", StatusCode::UNPROCESSABLE_ENTITY),
-        (99, "Y1234567", StatusCode::UNPROCESSABLE_ENTITY),
-        (1, "X0000001", StatusCode::UNPROCESSABLE_ENTITY),
-        (1, "no", StatusCode::BAD_REQUEST),
-    ] {
-        let (status, body) = call(&api, "POST", shipments, Some(request(point, tax_id))).await;
-        assert_eq!(status, expected, "{point} {tax_id}: {body}");
+    let api = app(state);
+    for point in [2, 99] {
+        let (status, _) = call(&api, Some(&ana), "POST", PREPAID, Some(request(point))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{point}");
     }
-    let mut unknown = request(1, "Y1234567");
-    unknown["surprise"] = json!(1);
-    let (status, _) = call(&api, "POST", shipments, Some(unknown)).await;
+    let mut unknown = request(1);
+    unknown["customer_id"] = json!(20);
+    let (status, _) = call(&api, Some(&ana), "POST", PREPAID, Some(unknown)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(count(&pool, "dev_shipment").await, 0);
-    assert_eq!(count(&pool, "dev_customer").await, 2);
 
-    let (status, created) = call(&api, "POST", shipments, Some(request(1, "y1234567"))).await;
+    let (status, created) = call(&api, Some(&ana), "POST", PREPAID, Some(request(1))).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let code = created["tracking_code"].as_str().unwrap().to_owned();
     assert_eq!(created["amount_cents"], 290);
-    assert_eq!(created["payment"]["status"], "pending");
-    assert_eq!(
-        created["payment"]["redirect"]["url"],
-        "https://pos.example.test/pay"
+    let reference = reference_of(&pool, &code).await;
+    assert!(
+        created["payment_url"]
+            .as_str()
+            .unwrap()
+            .contains(&reference)
     );
-    let reference = created["payment"]["redirect"]["fields"]["Ds_Order"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(reference.len(), 12);
-    let (customer, tax_id, name, email, phone): (i32, String, String, String, Option<String>) =
-        sqlx::query_as(
-            "SELECT id,tax_id,name,email,phone FROM dev_customer WHERE tax_id='Y1234567'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        (tax_id.as_str(), name.as_str(), email.as_str(), phone),
-        ("Y1234567", "Guest Payer", "guest@amason.test", None)
-    );
-    let (status, point, owner, recipient_email): (String, Option<i32>, i32, Option<String>) = sqlx::query_as(
-        "SELECT CAST(status AS CHAR),pickup_point_id,customer_id,recipient_email FROM dev_v_shipment WHERE tracking_code=?",
+    let (owner, point, by, recipient_email): (i32, Option<i32>, Option<i32>, Option<String>) = sqlx::query_as(
+        "SELECT customer_id,pickup_point_id,created_by,recipient_email FROM dev_shipment WHERE tracking_code=?",
     )
     .bind(&code)
     .fetch_one(&pool)
     .await
     .unwrap();
     assert_eq!(
-        (status.as_str(), point, owner, recipient_email.as_deref()),
-        (
-            "registered",
-            Some(1),
-            customer,
-            Some("recipient@amason.test")
-        )
+        (owner, point, by, recipient_email.as_deref()),
+        (10, Some(1), Some(1), Some("recipient@amason.test"))
     );
+    let payment: (i32, String) = sqlx::query_as(
+        "SELECT amount_cents,CAST(status AS CHAR) FROM dev_payment WHERE redsys_reference=?",
+    )
+    .bind(&reference)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(payment, (290, "pending".to_owned()));
+    assert_eq!(status_of(&pool, &code).await, "registered");
     assert!(matches!(
         events.recv().await.unwrap().event,
         DomainEvent::ShipmentRegistered { .. }
     ));
 
-    let receipt = format!("{shipments}/{code}/receipt");
-    let (status, body) = call(&api, "GET", &receipt, None).await;
+    // No receipt until the payment is confirmed, and only for its owner.
+    let receipt = format!("{PREPAID}/{code}/receipt");
+    let (status, body) = call(&api, Some(&ana), "GET", &receipt, None).await;
     assert_eq!(
         (status, &body["code"]),
         (StatusCode::CONFLICT, &json!("PAYMENT_PENDING"))
     );
-    let (status, _) = call(
-        &api,
-        "GET",
-        &format!("{shipments}/AMS-UNKNOWN/receipt"),
-        None,
-    )
-    .await;
+    let (status, _) = call(&api, Some(&bea), "GET", &receipt, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&api, None, "GET", &receipt, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    confirm_payment(&state, &reference).await.unwrap();
-    confirm_payment(&state, &reference).await.unwrap();
+    // Only a correctly signed notification collects the payment.
+    assert_ne!(
+        notify(&api, &reference, 290, "0000", true).await,
+        StatusCode::OK
+    );
+    assert_eq!(status_of(&pool, &code).await, "registered");
+    assert_eq!(
+        notify(&api, &reference, 290, "0000", false).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        notify(&api, &reference, 290, "0000", false).await,
+        StatusCode::OK
+    );
+    assert_eq!(status_of(&pool, &code).await, "paid");
     assert!(matches!(
         events.recv().await.unwrap().event,
         DomainEvent::ShipmentStatusChanged { ref from, ref to, .. } if from == "registered" && to == "paid"
     ));
     assert!(
         events.try_recv().is_err(),
-        "a repeated confirmation must not publish again"
+        "a repeated notification must not publish again"
     );
-    let history: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_shipment_status_history")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(history, 2);
-    let (status, body) = call(&api, "GET", &receipt, None).await;
+    assert_eq!(count(&pool, "dev_shipment_status_history").await, 2);
+
+    let (status, body) = call(&api, Some(&ana), "GET", &receipt, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["status"], "awaiting_drop_off");
     assert_eq!(body["drop_off_code"], code.as_str());
@@ -251,65 +326,51 @@ async fn quotes_prepays_and_gives_a_receipt_without_an_account() {
     assert_eq!(body["pickup_point"]["name"], "Kiosk Centro");
     assert!(body["paid_at"].as_str().unwrap().contains("+0"), "{body}");
     assert!(body.get("sender_name").is_none());
-    assert_eq!(
-        confirm_payment(&state, "999999999999")
-            .await
-            .unwrap_err()
-            .to_string(),
-        "Payment not found"
-    );
 
-    // The same tax ID reuses the customer instead of creating another one.
-    let (status, _) = call(&api, "POST", shipments, Some(request(1, "Y1234567"))).await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(count(&pool, "dev_customer").await, 3);
+    // A refused card leaves the shipment waiting for payment.
+    let (_, declined) = call(&api, Some(&bea), "POST", PREPAID, Some(request(1))).await;
+    let declined_code = declined["tracking_code"].as_str().unwrap();
+    assert_eq!(
+        notify(
+            &api,
+            &reference_of(&pool, declined_code).await,
+            290,
+            "0190",
+            false
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(status_of(&pool, declined_code).await, "registered");
 
     // Paid after a cancellation: the payment is recorded, the status stays.
-    let (_, third) = call(&api, "POST", shipments, Some(request(1, "B12345678"))).await;
-    let third_reference = third["payment"]["redirect"]["fields"]["Ds_Order"]
-        .as_str()
-        .unwrap();
+    let (_, late) = call(&api, Some(&ana), "POST", PREPAID, Some(request(1))).await;
+    let late_code = late["tracking_code"].as_str().unwrap();
     sqlx::query(
         "INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at)
-        SELECT id,2,'cancelled',UTC_TIMESTAMP() FROM dev_shipment WHERE tracking_code=?",
+         SELECT id,2,'cancelled',UTC_TIMESTAMP() FROM dev_shipment WHERE tracking_code=?",
     )
-    .bind(third["tracking_code"].as_str().unwrap())
+    .bind(late_code)
     .execute(&pool)
     .await
     .unwrap();
-    confirm_payment(&state, third_reference).await.unwrap();
-    let last: String =
-        sqlx::query_scalar("SELECT CAST(status AS CHAR) FROM dev_v_shipment WHERE tracking_code=?")
-            .bind(third["tracking_code"].as_str().unwrap())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(last, "cancelled");
+    assert_eq!(
+        notify(
+            &api,
+            &reference_of(&pool, late_code).await,
+            290,
+            "0000",
+            false
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(status_of(&pool, late_code).await, "cancelled");
     let audited: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM dev_audit_log WHERE user_id IS NULL AND entity='shipment'",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(audited, 5);
-
-    // A gateway that collects at once (development): the receipt is ready.
-    let api = app(state.clone().with_payment_gateway(Arc::new(FakeGateway)));
-    let (status, paid) = call(&api, "POST", shipments, Some(request(1, "Z7654321"))).await;
-    assert_eq!(status, StatusCode::CREATED, "{paid}");
-    assert_eq!(paid["payment"]["status"], "collected");
-    let (status, body) = call(
-        &api,
-        "GET",
-        &format!(
-            "{shipments}/{}/receipt",
-            paid["tracking_code"].as_str().unwrap()
-        ),
-        None,
-    )
-    .await;
-    assert_eq!(
-        (status, &body["status"]),
-        (StatusCode::OK, &json!("awaiting_drop_off"))
-    );
+    assert_eq!(audited, 2);
 }

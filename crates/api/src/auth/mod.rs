@@ -5,8 +5,10 @@ use axum::http::{HeaderMap, header, request::Parts};
 
 use crate::{AppState, error::AppError, jwt::Purpose, tables::sql};
 
+mod customer;
 mod permissions;
 
+pub use customer::CustomerAccess;
 pub use permissions::{EmployeeAccess, RequirePermission, RoutePermission};
 
 /// Identity plus the current email for HTTP services that display it.

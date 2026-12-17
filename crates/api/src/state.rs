@@ -11,7 +11,7 @@ use tokio::sync::broadcast;
 use crate::events::EventBus;
 use crate::jwt::Jwt;
 use crate::mail::{InMemoryMessages, MailService, MailTransport};
-use crate::payments::{PaymentGateway, UnavailableGateway};
+use crate::payments::RedsysConfig;
 use crate::tracking::DeviationWatch;
 
 /// Events kept for a panel that falls behind. At one position per van every
@@ -33,8 +33,7 @@ pub struct AppState {
     pub events: EventBus,
     /// Private storage for uploaded documents.
     pub document_storage: Storage,
-    /// Starts the payment of a prepaid shipment (ENV-05).
-    pub payments: Arc<dyn PaymentGateway>,
+    pub(crate) redsys: Option<Arc<RedsysConfig>>,
 }
 
 impl AppState {
@@ -51,7 +50,7 @@ impl AppState {
             jwt,
             events: EventBus::new(),
             document_storage: Storage::local_default(),
-            payments: Arc::new(UnavailableGateway),
+            redsys: None,
         }
     }
 
@@ -64,11 +63,6 @@ impl AppState {
         self
     }
 
-    pub fn with_payment_gateway(mut self, gateway: Arc<dyn PaymentGateway>) -> Self {
-        self.payments = gateway;
-        self
-    }
-
     pub fn with_document_root(mut self, root: PathBuf) -> Self {
         self.document_storage = Storage::local(root);
         self
@@ -77,5 +71,10 @@ impl AppState {
     pub fn with_configured_document_storage(mut self) -> Result<Self, &'static str> {
         self.document_storage = Storage::from_env()?;
         Ok(self)
+    }
+
+    pub fn with_redsys(mut self, config: Option<RedsysConfig>) -> Self {
+        self.redsys = config.map(Arc::new);
+        self
     }
 }

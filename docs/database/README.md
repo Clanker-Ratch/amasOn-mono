@@ -29,4 +29,6 @@ A CI job comments, and labels the PR `needs-data-model`, if a script changes wit
 
 ## Baseline
 
-`0000_baseline.sql` is still empty. It must hold the structure of the 60 tables, the views and the triggers as they are today, to rebuild the database from nothing. The database team makes it with `mysqldump --no-data --routines --triggers` (or `SHOW CREATE TABLE`). The same export closes the pending items of the data model.
+`0000_baseline.sql` holds the structure of the shared database on December 17, 2026, before the numbered scripts: 60 tables, 17 views and 26 triggers, without rows. It rebuilds the database from nothing: run it in an empty database and then the numbered scripts in order. It is never run on the shared database, which already has all of it.
+
+It is the output of `mysqldump --no-data --routines --triggers --skip-add-drop-table`, without the `DEFINER` clauses, the `AUTO_INCREMENT` counters and the names of the server and the database. Do not edit it when the schema changes: write a numbered script.

@@ -1,8 +1,10 @@
-//! Prepaid shipments without an account (ENV-05): quote, prepayment with a
-//! pickup point and receipt. The customer is a guest identified by tax ID.
+//! Prepaid shipments of a logged-in customer (ENV-05): quote, prepayment
+//! with a pickup point and receipt. Sending a parcel needs a customer
+//! account (PO, December 17); the shipment belongs to that customer.
 //!
 //! Status flow: `registered` (waiting for the payment) then `paid` once the
-//! gateway confirms it. A shipment that is `paid` and has a pickup point is
+//! Redsys notification confirms it (`payments::notification` calls
+//! [`mark_paid`]). A shipment that is `paid` and has a pickup point is
 //! *awaiting drop-off* until the point receives it (ENV-06).
 
 use axum::{
@@ -17,27 +19,23 @@ use axum::{
 use domain::events::DomainEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sqlx::MySqlConnection;
 use uuid::Uuid;
 
 use super::{
-    NewShipment, RATE_COLUMNS, Rate, RateRow, ShipmentStatus, ShipmentType, Tx, database_error,
-    insert, wire_time,
+    NewShipment, RATE_COLUMNS, Rate, RateRow, ShipmentStatus, ShipmentType, Tx, audit_system,
+    current_user, database_error, insert, wire_time,
 };
-use crate::{
-    AppState,
-    error::AppError,
-    payments::{PaymentError, PaymentRequest, PaymentStart},
-    tables::sql,
-};
+use crate::{AppState, audit, auth::CustomerAccess, error::AppError, payments, tables::sql};
 
 /// Status shown to the customer while the point has not received the parcel.
 const AWAITING_DROP_OFF: &str = "awaiting_drop_off";
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/public/shipments/quote", post(quote))
-        .route("/api/v1/public/shipments", post(prepay))
-        .route("/api/v1/public/shipments/{code}/receipt", get(receipt))
+        .route("/api/v1/shipments/prepaid/quote", post(quote))
+        .route("/api/v1/shipments/prepaid", post(prepay))
+        .route("/api/v1/shipments/prepaid/{code}/receipt", get(receipt))
 }
 
 #[derive(Deserialize)]
@@ -91,6 +89,7 @@ async fn applicable_rate(
 
 async fn quote(
     State(state): State<AppState>,
+    _: CustomerAccess,
     body: Result<Json<QuoteRequest>, JsonRejection>,
 ) -> Result<Json<Value>, AppError> {
     let Json(request) =
@@ -98,15 +97,6 @@ async fn quote(
     request.validate()?;
     let rate = applicable_rate(&state.database, &request).await?;
     Ok(Json(json!({"price_cents": rate.price_cents, "rate": rate})))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Payer {
-    name: String,
-    email: String,
-    tax_id: String,
-    phone: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -127,51 +117,6 @@ struct PrepaidRequest {
     recipient_postal_code: String,
     recipient_city: String,
     pickup_point_id: i32,
-    payer: Payer,
-}
-
-fn text_ok(value: &str, max: usize) -> bool {
-    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
-}
-
-fn email_ok(value: &str) -> bool {
-    text_ok(value, 150)
-        && !value.chars().any(char::is_whitespace)
-        && value.split_once('@').is_some_and(|(local, host)| {
-            !local.is_empty() && !host.is_empty() && !host.contains('@')
-        })
-}
-
-impl Payer {
-    /// Trims the contact data and checks it. The tax ID is stored in upper case.
-    fn normalized(self) -> Result<Self, AppError> {
-        let phone = self
-            .phone
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty());
-        let payer = Self {
-            name: self.name.trim().to_owned(),
-            email: self.email.trim().to_owned(),
-            tax_id: self.tax_id.trim().to_ascii_uppercase(),
-            phone,
-        };
-        let tax_id_ok = (5..=15).contains(&payer.tax_id.len())
-            && payer
-                .tax_id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric());
-        if !text_ok(&payer.name, 150)
-            || !email_ok(&payer.email)
-            || !tax_id_ok
-            || payer
-                .phone
-                .as_deref()
-                .is_some_and(|value| !text_ok(value, 20))
-        {
-            return Err(AppError::InvalidRequest("Invalid payer details".into()));
-        }
-        Ok(payer)
-    }
 }
 
 /// Twelve digits, as Redsys accepts for an order number.
@@ -179,46 +124,13 @@ fn new_reference() -> String {
     format!("{:012}", Uuid::new_v4().as_u128() % 1_000_000_000_000)
 }
 
-/// The guest as a customer: an existing one with the same tax ID is reused
-/// and left untouched, so a guest cannot change somebody else's data.
-async fn guest_customer(tx: &mut Tx<'_>, payer: &Payer) -> Result<i32, AppError> {
-    let existing: Option<(i32, i8)> = sqlx::query_as(&sql(
-        "SELECT id,active FROM {prefix}customer WHERE tax_id=? FOR UPDATE",
-    ))
-    .bind(&payer.tax_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(database_error)?;
-    match existing {
-        Some((id, 1)) => Ok(id),
-        Some(_) => Err(AppError::Unprocessable {
-            code: "CUSTOMER_INACTIVE",
-            message: "This customer cannot send parcels".into(),
-        }),
-        None => {
-            let result = sqlx::query(&sql(
-                "INSERT INTO {prefix}customer (type,tax_id,name,email,phone) VALUES ('individual',?,?,?,?)",
-            ))
-            .bind(&payer.tax_id)
-            .bind(&payer.name)
-            .bind(&payer.email)
-            .bind(&payer.phone)
-            .execute(&mut **tx)
-            .await
-            .map_err(database_error)?;
-            i32::try_from(result.last_insert_id())
-                .map_err(|_| AppError::Internal("Invalid customer ID".into()))
-        }
-    }
-}
-
 async fn prepay(
     State(state): State<AppState>,
+    customer: CustomerAccess,
     body: Result<Json<PrepaidRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), AppError> {
     let Json(request) =
         body.map_err(|_| AppError::InvalidRequest("Invalid shipment request".into()))?;
-    let payer = request.payer.normalized()?;
     let parcel = QuoteRequest {
         kind: request.kind,
         weight_grams: request.weight_grams,
@@ -228,30 +140,13 @@ async fn prepay(
     };
     parcel.validate()?;
 
-    let mut tx = state.database.begin().await.map_err(database_error)?;
-    let point: Option<i32> = sqlx::query_scalar(&sql(
-        "SELECT id FROM {prefix}pickup_point WHERE id=? AND active=1",
-    ))
-    .bind(request.pickup_point_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(database_error)?;
-    if point.is_none() {
-        return Err(AppError::Unprocessable {
-            code: "PICKUP_POINT_UNAVAILABLE",
-            message: "The pickup point does not exist or is not active".into(),
-        });
-    }
-    let rate = applicable_rate(&mut *tx, &parcel).await?;
-    let customer_id = guest_customer(&mut tx, &payer).await?;
-
     let mut input = NewShipment {
         kind: request.kind,
         weight_grams: request.weight_grams,
         length_cm: request.length_cm,
         width_cm: request.width_cm,
         height_cm: request.height_cm,
-        customer_id,
+        customer_id: customer.customer_id,
         sender_name: request.sender_name,
         sender_address: request.sender_address,
         recipient_name: request.recipient_name,
@@ -269,7 +164,24 @@ async fn prepay(
     }
     input.validate()?;
 
-    let (id, tracking_code) = insert(&mut tx, None, &input, &rate, None).await?;
+    let mut tx = state.database.begin().await.map_err(database_error)?;
+    let point: Option<i32> = sqlx::query_scalar(&sql(
+        "SELECT id FROM {prefix}pickup_point WHERE id=? AND active=1",
+    ))
+    .bind(request.pickup_point_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    if point.is_none() {
+        return Err(AppError::Unprocessable {
+            code: "PICKUP_POINT_UNAVAILABLE",
+            message: "The pickup point does not exist or is not active".into(),
+        });
+    }
+    let rate = applicable_rate(&mut *tx, &parcel).await?;
+    let owner = current_user(&mut tx, customer.user_id).await?;
+
+    let (id, tracking_code) = insert(&mut tx, owner.id, &input, &rate, None).await?;
     sqlx::query(&sql(
         "UPDATE {prefix}shipment SET pickup_point_id=? WHERE id=?",
     ))
@@ -280,111 +192,86 @@ async fn prepay(
     .map_err(database_error)?;
     sqlx::query(&sql(
         "INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
-         VALUES (?,1,'registered',NULL,UTC_TIMESTAMP())",
+         VALUES (?,1,'registered',?,UTC_TIMESTAMP())",
     ))
     .bind(id)
+    .bind(owner.id)
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
-    let reference = new_reference();
-    sqlx::query(&sql(
-        "INSERT INTO {prefix}payment (shipment_id,amount_cents,method,status,redsys_reference)
-         VALUES (?,?,'redsys','pending',?)",
-    ))
-    .bind(id)
-    .bind(rate.price_cents)
-    .bind(&reference)
-    .execute(&mut *tx)
-    .await
-    .map_err(database_error)?;
-    // Starting the payment builds the request only; nothing leaves the server,
-    // so a failure here still rolls back the whole shipment.
-    let start = state
-        .payments
-        .start(&PaymentRequest {
-            reference: &reference,
-            amount_cents: rate.price_cents,
-            description: "Prepaid shipment",
-        })
-        .map_err(|error| match error {
-            PaymentError::Unavailable => AppError::Unavailable {
-                code: "PAYMENT_UNAVAILABLE",
-                message: "Payments are not available right now",
-            },
-            PaymentError::Failed => AppError::Unavailable {
-                code: "PAYMENT_FAILED",
-                message: "The payment could not be started",
-            },
-        })?;
-    super::audit_guest(
+    let reference = insert_payment(&mut tx, id, rate.price_cents).await?;
+    // Checked after the inserts only to build the link; a missing Redsys
+    // configuration rolls everything back.
+    let checkout_url = payments::checkout_url(&state, &reference)?;
+    audit::record(
         &mut tx,
+        owner.id,
         "create",
+        "shipment",
         id,
-        json!({"tracking_code":tracking_code,"customer_id":customer_id,"rate_id":rate.id,
-               "pickup_point_id":request.pickup_point_id,"status":"registered","amount_cents":rate.price_cents}),
+        None,
+        Some(json!({"tracking_code":tracking_code,"customer_id":customer.customer_id,"rate_id":rate.id,
+               "pickup_point_id":request.pickup_point_id,"status":"registered","amount_cents":rate.price_cents})),
     )
     .await?;
     tx.commit().await.map_err(database_error)?;
     state.events.publish(
-        None,
+        Some(&owner.email),
         DomainEvent::ShipmentRegistered {
             shipment_id: id as u64,
             tracking_code: tracking_code.clone(),
         },
     );
-
-    let payment = match start {
-        PaymentStart::Collected => {
-            confirm_payment(&state, &reference).await?;
-            json!({"status": "collected"})
-        }
-        PaymentStart::Redirect { url, fields } => {
-            json!({"status": "pending", "redirect": {"url": url, "method": "POST", "fields": fields}})
-        }
-    };
     Ok((
         StatusCode::CREATED,
         Json(json!({
             "tracking_code": tracking_code,
             "amount_cents": rate.price_cents,
             "pickup_point_id": request.pickup_point_id,
-            "payment": payment,
+            "payment_url": checkout_url,
         })),
     ))
 }
 
-/// Marks the payment as collected and the shipment as `paid`. The Redsys
-/// notification (#53) calls this once it has verified the signature. Calling
-/// it again for a collected payment does nothing.
-pub async fn confirm_payment(state: &AppState, reference: &str) -> Result<(), AppError> {
-    let mut tx = state.database.begin().await.map_err(database_error)?;
-    let payment: Option<(i32, i32, String)> = sqlx::query_as(&sql(
-        "SELECT id,shipment_id,CAST(status AS CHAR) FROM {prefix}payment
-         WHERE redsys_reference=? AND shipment_id IS NOT NULL FOR UPDATE",
-    ))
-    .bind(reference)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(database_error)?;
-    let (payment_id, shipment_id, status) = payment.ok_or(AppError::NotFound("Payment"))?;
-    match status.as_str() {
-        "collected" => return Ok(()),
-        "pending" => {}
-        _ => {
-            return Err(AppError::Conflict {
-                code: "PAYMENT_NOT_PENDING",
-                message: "The payment is not waiting for confirmation",
-            });
+/// Pending Redsys payment of the shipment, with a unique 12-digit order number.
+async fn insert_payment(
+    tx: &mut Tx<'_>,
+    shipment_id: i32,
+    amount: i32,
+) -> Result<String, AppError> {
+    for _ in 0..3 {
+        let reference = new_reference();
+        let result = sqlx::query(&sql(
+            "INSERT INTO {prefix}payment (shipment_id,amount_cents,method,status,redsys_reference)
+             VALUES (?,?,'redsys','pending',?)",
+        ))
+        .bind(shipment_id)
+        .bind(amount)
+        .bind(&reference)
+        .execute(&mut **tx)
+        .await;
+        match result {
+            Ok(_) => return Ok(reference),
+            Err(error)
+                if error
+                    .as_database_error()
+                    .is_some_and(|error| error.is_unique_violation()) => {}
+            Err(error) => return Err(database_error(error)),
         }
     }
-    sqlx::query(&sql(
-        "UPDATE {prefix}payment SET status='collected',paid_at=UTC_TIMESTAMP() WHERE id=?",
+    Err(AppError::Internal(
+        "Could not allocate a payment reference".into(),
     ))
-    .bind(payment_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(database_error)?;
+}
 
+/// Moves a `registered` shipment to `paid`. Called inside the transaction of
+/// the verified Redsys notification. Returns whether the status changed: a
+/// shipment cancelled while the customer was paying keeps its status, and the
+/// collected payment stays on record for a refund.
+pub(crate) async fn mark_paid(
+    tx: &mut MySqlConnection,
+    shipment_id: i32,
+) -> Result<bool, AppError> {
     // The shipment row serializes the writers before they pick the next sequence.
     let _: i32 = sqlx::query_scalar(&sql(
         "SELECT id FROM {prefix}shipment WHERE id=? FOR UPDATE",
@@ -401,8 +288,6 @@ pub async fn confirm_payment(state: &AppState, reference: &str) -> Result<(), Ap
     .fetch_one(&mut *tx)
     .await
     .map_err(database_error)?;
-    // A shipment cancelled while the customer was paying keeps its status;
-    // the collected payment stays on record for a refund.
     let moved = ShipmentStatus::from_database(current)? == ShipmentStatus::Registered;
     if moved {
         sqlx::query(&sql(
@@ -422,25 +307,26 @@ pub async fn confirm_payment(state: &AppState, reference: &str) -> Result<(), Ap
         .await
         .map_err(database_error)?;
     }
-    super::audit_guest(
-        &mut tx,
+    audit_system(
+        tx,
         "update",
         shipment_id,
-        json!({"payment_id":payment_id,"payment":"collected","status": if moved {"paid"} else {"unchanged"}}),
+        json!({"payment":"collected","status": if moved {"paid"} else {"unchanged"}}),
     )
     .await?;
-    tx.commit().await.map_err(database_error)?;
-    if moved {
-        state.events.publish(
-            None,
-            DomainEvent::ShipmentStatusChanged {
-                shipment_id: shipment_id as u64,
-                from: ShipmentStatus::Registered.value().into(),
-                to: ShipmentStatus::Paid.value().into(),
-            },
-        );
-    }
-    Ok(())
+    Ok(moved)
+}
+
+/// Tells the rest of the system about a payment that is already committed.
+pub(crate) fn publish_paid(state: &AppState, shipment_id: i32) {
+    state.events.publish(
+        None,
+        DomainEvent::ShipmentStatusChanged {
+            shipment_id: shipment_id as u64,
+            from: ShipmentStatus::Registered.value().into(),
+            to: ShipmentStatus::Paid.value().into(),
+        },
+    );
 }
 
 type ReceiptRow = (
@@ -470,6 +356,7 @@ struct Receipt {
 
 async fn receipt(
     State(state): State<AppState>,
+    customer: CustomerAccess,
     code: Result<Path<String>, PathRejection>,
 ) -> Result<([(header::HeaderName, &'static str); 1], Json<Receipt>), AppError> {
     let Path(code) = code.map_err(|_| AppError::NotFound("Shipment"))?;
@@ -482,7 +369,7 @@ async fn receipt(
     {
         return Err(AppError::NotFound("Shipment"));
     }
-    // Only prepaid shipments have a pickup point and a payment.
+    // Only the customer's own prepaid shipments have a pickup point and a payment.
     let row = sqlx::query_as::<_, ReceiptRow>(&sql(
         "SELECT s.tracking_code,s.qr_code,CAST(s.status AS CHAR) AS status,s.amount_cents,s.recipient_city,
                 CAST(p.paid_at AS CHAR) AS paid_at,
@@ -490,9 +377,10 @@ async fn receipt(
          FROM {prefix}v_shipment s
          JOIN {prefix}pickup_point pp ON pp.id=s.pickup_point_id
          JOIN {prefix}payment p ON p.shipment_id=s.id AND p.active_key=1
-         WHERE s.tracking_code=? AND s.status IS NOT NULL",
+         WHERE s.tracking_code=? AND s.customer_id=? AND s.status IS NOT NULL",
     ))
     .bind(code)
+    .bind(customer.customer_id)
     .fetch_optional(&state.database)
     .await
     .map_err(database_error)?

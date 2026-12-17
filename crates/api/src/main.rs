@@ -4,6 +4,7 @@ use std::{env, io, time::Duration};
 
 use api::events::{InMemoryEventLog, spawn_recorder};
 use api::mail::{ImapConfig, ImapInbox, IncomingMail, SmtpConfig, SmtpTransport, spawn_poller};
+use api::payments::RedsysConfig;
 use api::{
     AppState, app,
     credentials::active_simulator,
@@ -99,15 +100,18 @@ async fn main() -> ExitCode {
     };
     println!("API listening on {addr}");
 
-    let state = match AppState::new(jwt, database).with_configured_document_storage() {
-        Ok(state) => state,
+    let redsys = match RedsysConfig::from_env() {
+        Ok(redsys) => redsys,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::FAILURE;
         }
     };
-    let state = match api::payments::from_env(env::var("PAYMENT_GATEWAY").ok().as_deref()) {
-        Ok(gateway) => state.with_payment_gateway(gateway),
+    let state = match AppState::new(jwt, database)
+        .with_redsys(redsys)
+        .with_configured_document_storage()
+    {
+        Ok(state) => state,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::FAILURE;
