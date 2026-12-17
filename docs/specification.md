@@ -86,7 +86,7 @@ Runs the company. The administrator sees and can do everything (see [Security, p
 | Users and permissions | List users (employees and collaborators, with filters), create and edit a user, permissions per department, activate or deactivate an account |
 | Sellers | Pending applications (validate or reject), negotiation of the agreement (proposals, commission, payout day, signed contract), list of sellers with the status of their agreement, suspend or terminate an agreement |
 | Marketplace supervision | Published products (search, and see them by seller), withdraw a product, withdraw a collaborator's permissions |
-| Seller payouts | Pending payouts (sale minus commission), payout history |
+| Seller payouts | Pending payouts per seller (sales, commission and net amount, sale minus commission), mark a payout as paid with its bank transfer reference, payout history with filters by seller and date |
 | Delivery notes and invoices | New delivery note (PDF), new invoice (PDF), list of both (kept in Documents) |
 | Log (administrator only) | Completed actions, processes started and abandoned, failed procedures, filters by person, block and date, export to PDF. It records everyone except customers |
 
