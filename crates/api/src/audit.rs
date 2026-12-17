@@ -26,7 +26,7 @@ pub(crate) async fn record(
     actor: i32,
     action: &str,
     entity: &str,
-    id: i32,
+    id: impl Into<i64>,
     before: Option<Value>,
     after: Option<Value>,
 ) -> Result<(), AppError> {
@@ -35,7 +35,7 @@ pub(crate) async fn record(
         .bind(actor)
         .bind(action)
         .bind(entity)
-        .bind(i64::from(id))
+        .bind(id.into())
         .bind(before.map(|value| value.to_string()))
         .bind(after.map(|value| value.to_string()))
         .execute(&mut **tx)

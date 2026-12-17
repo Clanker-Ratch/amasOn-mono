@@ -22,6 +22,8 @@ pub struct InboundMail {
     pub recipients: Vec<String>,
     pub subject: String,
     pub body: String,
+    /// Every attached file as it came. The API applies the limits of COM-09.
+    pub attachments: Vec<crate::MailFile>,
     /// Whether the receiving server vouched for `from` (DMARC, or SPF or DKIM
     /// aligned with its domain). `From` alone is trivially forged, so mail
     /// that is not authenticated is still delivered, but never under a
@@ -229,6 +231,7 @@ mod tests {
             recipients: to.iter().map(|to| (*to).to_owned()).collect(),
             subject: "Re: Offer".to_owned(),
             body: "Thanks".to_owned(),
+            attachments: Vec::new(),
             authenticated: true,
             checks: "mx.google.com: dmarc=pass".to_owned(),
         }
