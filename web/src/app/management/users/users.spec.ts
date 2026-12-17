@@ -16,6 +16,8 @@ import {
   UsersService,
   UserWithRoles,
 } from './users.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 /** A logged-in session the test sets directly. */
 class StubAuth extends AuthService {
@@ -133,6 +135,7 @@ describe('Users page', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useValue: auth },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: UsersService, useValue: stub },
       ],
     });

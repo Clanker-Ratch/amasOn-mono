@@ -6,6 +6,8 @@ import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { DocumentNotFoundError, DocumentsService, NoPermissionError } from './documents.service';
 import { FakeDocumentsService } from './fake-documents.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 describe('Documents page', () => {
   let harness: RouterTestingHarness;
@@ -16,6 +18,7 @@ describe('Documents page', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: DocumentsService, useClass: FakeDocumentsService },
       ],
     });
