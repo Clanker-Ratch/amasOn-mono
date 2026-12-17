@@ -380,4 +380,218 @@ async fn a_customer_quotes_prepays_and_gets_a_receipt() {
     .await
     .unwrap();
     assert_eq!(audited, 2);
+
+    pickup_point_receives_prepaid_parcels(&api, &pool, &jwt, &ana).await;
+}
+
+/// Creates a prepaid shipment of the given declared weight at point 1 and
+/// pays it, as the customer does before going to the point.
+async fn paid_parcel(
+    api: &Router,
+    pool: &MySqlPool,
+    customer: &str,
+    weight: i32,
+    pay: bool,
+) -> String {
+    let mut body = request(1);
+    body["weight_grams"] = json!(weight);
+    let (status, created) = call(api, Some(customer), "POST", PREPAID, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let code = created["tracking_code"].as_str().unwrap().to_owned();
+    if pay {
+        let amount = created["amount_cents"].as_i64().unwrap() as i32;
+        let reference = reference_of(pool, &code).await;
+        assert_eq!(
+            notify(api, &reference, amount, "0000", false).await,
+            StatusCode::OK
+        );
+    }
+    code
+}
+
+/// PTO-02. User 6 runs point 1 and user 7 runs point 3; `matching` is the
+/// parcel of the first part of the test, already paid at point 1.
+async fn pickup_point_receives_prepaid_parcels(
+    api: &Router,
+    pool: &MySqlPool,
+    jwt: &Jwt,
+    customer: &str,
+) {
+    const RECEIVE: &str = "/api/v1/pickup-point/receive";
+    sqlx::raw_sql(
+        "ALTER TABLE dev_pickup_point ADD COLUMN user_id INT NULL,ADD COLUMN collaborator_id INT NULL;
+         CREATE TABLE dev_v_collaborator (id INT PRIMARY KEY,user_id INT,active TINYINT(1),is_pickup_point INT);
+         INSERT INTO dev_app_user VALUES (6,'point@amason.test',1,'employee'),(7,'other@amason.test',1,'employee');
+         INSERT INTO dev_pickup_point (id,name,address,postal_code,city,active) VALUES (3,'Other kiosk','Calle Sur 3','29003','Málaga',1);
+         UPDATE dev_pickup_point SET user_id=6 WHERE id=1;
+         UPDATE dev_pickup_point SET user_id=7 WHERE id=3;",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let point = jwt.issue(6, Purpose::Access).unwrap();
+    let other = jwt.issue(7, Purpose::Access).unwrap();
+    let staff = jwt.issue(3, Purpose::Access).unwrap();
+    let measured = |code: &str, weight: i32| json!({"drop_off_code":code,"weight_grams":weight,"length_cm":10,"width_cm":20,"height_cm":14});
+
+    // Only the user of a point, never a customer or other staff.
+    let probe = measured("X", 500);
+    for token in [None, Some(customer), Some(staff.as_str())] {
+        let (status, _) = call(api, token, "POST", RECEIVE, Some(probe.clone())).await;
+        assert!(
+            matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN),
+            "{status}"
+        );
+    }
+    let (status, _) = call(api, Some(&point), "POST", RECEIVE, Some(measured("X", 0))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        api,
+        Some(&point),
+        "POST",
+        RECEIVE,
+        Some(measured("NOPE", 500)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Not paid yet, or at another point: it cannot be received.
+    let unpaid = paid_parcel(api, pool, customer, 500, false).await;
+    let (status, body) = call(
+        api,
+        Some(&point),
+        "POST",
+        RECEIVE,
+        Some(measured(&unpaid, 500)),
+    )
+    .await;
+    assert_eq!(
+        (status, &body["code"]),
+        (StatusCode::CONFLICT, &json!("PAYMENT_PENDING"))
+    );
+    let same = paid_parcel(api, pool, customer, 500, true).await;
+    let (status, _) = call(
+        api,
+        Some(&other),
+        "POST",
+        RECEIVE,
+        Some(measured(&same, 500)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // What the point measures matches the quote: received, with its label.
+    let (status, done) = call(
+        api,
+        Some(&point),
+        "POST",
+        RECEIVE,
+        Some(measured(&same, 500)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["result"], "received");
+    assert_eq!(done["extra_payment_cents"], 0);
+    assert_eq!(done["payment_url"], Value::Null);
+    assert_eq!(done["label"]["recipient_name"], "Recipient");
+    assert_eq!(done["label"]["pickup_point"], "Kiosk Centro");
+    assert_eq!(status_of(pool, &same).await, "in_warehouse");
+    let (status, body) = call(
+        api,
+        Some(&point),
+        "POST",
+        RECEIVE,
+        Some(measured(&same, 500)),
+    )
+    .await;
+    assert_eq!(
+        (status, &body["code"]),
+        (StatusCode::CONFLICT, &json!("NOT_AWAITING_DROP_OFF"))
+    );
+
+    // A heavier parcel changes the price: nothing is stored until the
+    // customer answers, a refusal keeps it waiting and an agreement charges
+    // the difference with a second payment.
+    let heavy = paid_parcel(api, pool, customer, 500, true).await;
+    let (status, asked) = call(
+        api,
+        Some(&point),
+        "POST",
+        RECEIVE,
+        Some(measured(&heavy, 1500)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{asked}");
+    assert_eq!(
+        (
+            &asked["result"],
+            &asked["quoted_cents"],
+            &asked["real_cents"],
+            &asked["difference_cents"]
+        ),
+        (
+            &json!("price_changed"),
+            &json!(290),
+            &json!(590),
+            &json!(300)
+        )
+    );
+    let mut refused = measured(&heavy, 1500);
+    refused["customer_agrees"] = json!(false);
+    let (_, body) = call(api, Some(&point), "POST", RECEIVE, Some(refused)).await;
+    assert_eq!(body["result"], "declined");
+    assert_eq!(status_of(pool, &heavy).await, "paid");
+    let waiting: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_payment p JOIN dev_shipment s ON s.id=p.shipment_id WHERE s.tracking_code=? AND p.installment_number=2")
+        .bind(&heavy).fetch_one(pool).await.unwrap();
+    assert_eq!(waiting, 0);
+    let mut agreed = measured(&heavy, 1500);
+    agreed["customer_agrees"] = json!(true);
+    let (status, done) = call(api, Some(&point), "POST", RECEIVE, Some(agreed)).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(
+        (&done["extra_payment_cents"], &done["amount_cents"]),
+        (&json!(300), &json!(590))
+    );
+    assert_eq!(status_of(pool, &heavy).await, "in_warehouse");
+    let (reference, amount, state): (String, i32, String) = sqlx::query_as("SELECT p.redsys_reference,p.amount_cents,CAST(p.status AS CHAR) FROM dev_payment p JOIN dev_shipment s ON s.id=p.shipment_id WHERE s.tracking_code=? AND p.installment_number=2")
+        .bind(&heavy).fetch_one(pool).await.unwrap();
+    assert_eq!((amount, state.as_str()), (300, "pending"));
+    assert!(done["payment_url"].as_str().unwrap().contains(&reference));
+    let stored: (i32, i32) =
+        sqlx::query_as("SELECT weight_g,amount_cents FROM dev_shipment WHERE tracking_code=?")
+            .bind(&heavy)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, (1500, 590));
+    // Paying the difference does not move the shipment again.
+    assert_eq!(
+        notify(api, &reference, 300, "0000", false).await,
+        StatusCode::OK
+    );
+    assert_eq!(status_of(pool, &heavy).await, "in_warehouse");
+
+    // A lighter parcel is cheaper: no payment, and the refund is reported.
+    let light = paid_parcel(api, pool, customer, 2000, true).await;
+    let mut agreed = measured(&light, 800);
+    agreed["customer_agrees"] = json!(true);
+    let (status, done) = call(api, Some(&point), "POST", RECEIVE, Some(agreed)).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(
+        (&done["refund_cents"], &done["extra_payment_cents"]),
+        (&json!(300), &json!(0))
+    );
+
+    // No rate fits what was measured.
+    let big = paid_parcel(api, pool, customer, 500, true).await;
+    let (status, _) = call(
+        api,
+        Some(&point),
+        "POST",
+        RECEIVE,
+        Some(measured(&big, 9000)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(status_of(pool, &big).await, "paid");
 }
