@@ -19,10 +19,40 @@
 	}
 }
 
+# One area of the application per hostname. {args[0]} is where the area's
+# root path leads. Every area keeps /api and /ws on its own origin, so no
+# CORS is needed, and each host has its own session cookies.
+(area) {
+	redir / {args[0]} 302
+	import app
+}
+
 # Hostnames: the DuckDNS name and the sslip.io name, each with a normal Let's
 # Encrypt certificate. The deploy script lists them without repeating any.
+# This is the base host of the environment: the marketplace store, which does
+# not exist yet. Its root answers a placeholder; /app, /driver and /track stay
+# reachable by path so the old links and the IP address keep working.
 {$SITE_ADDRESSES} {
+	handle / {
+		respond "amasOn marketplace: coming soon" 200
+	}
 	import app
+}
+
+# The other areas hang from the base host (AREA_BASE, the name of
+# SITE_ADDRESS). *.duckdns.org and *.sslip.io resolve any sub-subdomain to
+# the same IP, and Caddy requests one certificate per name.
+gestion.{$AREA_BASE:localhost} {
+	import area /app/
+}
+logistica.{$AREA_BASE:localhost} {
+	import area /app/tracking
+}
+conductor.{$AREA_BASE:localhost} {
+	import area /driver
+}
+seguimiento.{$AREA_BASE:localhost} {
+	import area /track/
 }
 
 # The bare public IP. Let's Encrypt only issues IP certificates under its
