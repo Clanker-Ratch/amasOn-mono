@@ -15,6 +15,8 @@ mod redsys;
 pub use redsys::RedsysConfig;
 use redsys::{ORDER_URL, SignedForm};
 
+const REFERENCE_ATTEMPTS: u8 = 3;
+
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/invoices/{id}/payment-link", post(invoice_link))
@@ -37,6 +39,8 @@ async fn invoice_link(
     path: Result<Path<i32>, axum::extract::rejection::PathRejection>,
 ) -> Result<Json<PaymentLink>, AppError> {
     let Path(id) = path?;
+    // The specification grants links to Sales and Administration. The
+    // billing.issue permission covers issuing documents in Administration.
     let allowed: bool = sqlx::query_scalar(&sql(
         "SELECT EXISTS(SELECT 1 FROM {prefix}app_user u
          LEFT JOIN {prefix}department d ON u.department_id = d.id
@@ -65,8 +69,8 @@ async fn prepare_invoice(
     id: i32,
     employee_id: i32,
 ) -> Result<String, AppError> {
-    let (total, voided): (i32, bool) = sqlx::query_as(&sql(
-        "SELECT total_cents, voided FROM {prefix}invoice WHERE id = ? FOR UPDATE",
+    let (total, voided, installments): (i32, bool, i8) = sqlx::query_as(&sql(
+        "SELECT total_cents, voided, installments FROM {prefix}invoice WHERE id = ? FOR UPDATE",
     ))
     .bind(id)
     .fetch_optional(&mut *transaction)
@@ -107,24 +111,38 @@ async fn prepare_invoice(
         return Ok(reference.clone());
     }
 
-    let installment = (1_i8..=3)
+    let installment = (1..=installments)
         .find(|installment| payments.iter().all(|payment| payment.0 != *installment))
         .ok_or_else(|| invoice_conflict("The invoice has no free payment instalment"))?;
-    // The test terminal accepts 12 characters with four initial digits.
-    let reference = (100_000_000_000 + Uuid::new_v4().as_u128() % 900_000_000_000).to_string();
-    sqlx::query(&sql("INSERT INTO {prefix}payment
+    let insert = sql("INSERT INTO {prefix}payment
          (invoice_id, amount_cents, method, installment_number, redsys_reference, recorded_by)
-         VALUES (?, ?, 'redsys', ?, ?, ?)"))
-    .bind(id)
-    .bind(remaining)
-    .bind(installment)
-    .bind(&reference)
-    .bind(employee_id)
-    .execute(transaction)
-    .await
-    .map_err(database_error)?;
+         VALUES (?, ?, 'redsys', ?, ?, ?)");
+    for _ in 0..REFERENCE_ATTEMPTS {
+        // The test terminal accepts 12 characters with four initial digits.
+        let reference = (100_000_000_000 + Uuid::new_v4().as_u128() % 900_000_000_000).to_string();
+        let result = sqlx::query(&insert)
+            .bind(id)
+            .bind(remaining)
+            .bind(installment)
+            .bind(&reference)
+            .bind(employee_id)
+            .execute(&mut *transaction)
+            .await;
+        match result {
+            Ok(_) => return Ok(reference),
+            Err(error)
+                if error.as_database_error().is_some_and(|error| {
+                    error.is_unique_violation()
+                        && error.message().contains("uq_payment_redsys_reference")
+                }) => {}
+            Err(error) => return Err(database_error(error)),
+        }
+    }
 
-    Ok(reference)
+    Err(AppError::Unavailable {
+        code: "REDSYS_REFERENCE_UNAVAILABLE",
+        message: "Could not allocate a Redsys reference. Try again",
+    })
 }
 
 #[derive(Deserialize)]

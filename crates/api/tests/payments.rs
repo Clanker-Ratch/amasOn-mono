@@ -41,16 +41,18 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
     assert_eq!(name, "amason_payments_test");
     sqlx::raw_sql(
         "CREATE TABLE dev_department (id INT PRIMARY KEY, name VARCHAR(40));
-         INSERT INTO dev_department VALUES (10,'Comercial'),(20,'Logística');
+         INSERT INTO dev_department VALUES (10,'Comercial'),(20,'Logística'),(30,'Administración');
          CREATE TABLE dev_app_user (id INT PRIMARY KEY, active TINYINT(1), type VARCHAR(20), department_id INT);
-         INSERT INTO dev_app_user VALUES (1,1,'employee',10),(2,1,'employee',20);
-         CREATE TABLE dev_invoice (id INT PRIMARY KEY, total_cents INT, voided TINYINT(1));
-         INSERT INTO dev_invoice VALUES (1,100,0);
+         INSERT INTO dev_app_user VALUES (1,1,'employee',10),(2,1,'employee',20),(3,1,'employee',30);
+         CREATE TABLE dev_invoice (id INT PRIMARY KEY, total_cents INT, voided TINYINT(1),
+             installments TINYINT NOT NULL DEFAULT 1);
+         INSERT INTO dev_invoice (id,total_cents,voided) VALUES (1,100,0);
          CREATE TABLE dev_payment (
              id INT PRIMARY KEY AUTO_INCREMENT, invoice_id INT, amount_cents INT,
              method VARCHAR(14), installment_number TINYINT, status VARCHAR(10) DEFAULT 'pending',
-             redsys_reference VARCHAR(40) UNIQUE, paid_at DATETIME, recorded_by INT,
+             redsys_reference VARCHAR(40), paid_at DATETIME, recorded_by INT,
              active_key TINYINT GENERATED ALWAYS AS (if(status in ('pending','collected'),1,NULL)),
+             UNIQUE KEY dev_uq_payment_redsys_reference (redsys_reference),
              UNIQUE (invoice_id, installment_number, active_key)
          );"
     ).execute(&pool).await.unwrap();
@@ -58,6 +60,7 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
     let jwt = Jwt::new(&[1; 32]).unwrap();
     let sales = jwt.issue(1, Purpose::Access).unwrap();
     let logistics = jwt.issue(2, Purpose::Access).unwrap();
+    let accounting = jwt.issue(3, Purpose::Access).unwrap();
     let config = RedsysConfig::new(
         "999123456",
         "1",
@@ -177,6 +180,76 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
         call(&router, "GET", &path, None, "").await.status(),
         StatusCode::NOT_FOUND
     );
+
+    sqlx::raw_sql(
+        "INSERT INTO dev_invoice VALUES (2,100,0,1),(3,100,0,2),(4,100,0,1);
+         INSERT INTO dev_payment (invoice_id,amount_cents,method,installment_number,status,paid_at)
+         VALUES (2,40,'cash',1,'collected',UTC_TIMESTAMP()),(3,40,'cash',1,'collected',UTC_TIMESTAMP());
+         INSERT INTO dev_payment (invoice_id,amount_cents,method,installment_number,status,redsys_reference)
+         VALUES (1,100,'redsys',1,'failed','111111111111');
+         CREATE TRIGGER check_fixture_payment BEFORE INSERT ON dev_payment
+         FOR EACH ROW BEGIN
+           IF NEW.installment_number > (SELECT installments FROM dev_invoice WHERE id=NEW.invoice_id) THEN
+             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='The invoice does not have that instalment';
+           END IF;
+           IF NEW.invoice_id=4 AND @invoice_reference_collision IS NULL THEN
+             SET @invoice_reference_collision=1;
+             SET NEW.redsys_reference='111111111111';
+           END IF;
+         END;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        call(
+            &router,
+            "POST",
+            "/api/v1/invoices/2/payment-link",
+            Some(&sales),
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        call(
+            &router,
+            "POST",
+            "/api/v1/invoices/3/payment-link",
+            Some(&sales),
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    let pending: (i32, i8) = sqlx::query_as(
+        "SELECT amount_cents, installment_number FROM dev_payment WHERE invoice_id=3 AND status='pending'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pending, (60, 2));
+    let link = payment_link(
+        call(
+            &router,
+            "POST",
+            "/api/v1/invoices/4/payment-link",
+            Some(&accounting),
+            "",
+        )
+        .await,
+    )
+    .await;
+    let reference: String =
+        sqlx::query_scalar("SELECT redsys_reference FROM dev_payment WHERE invoice_id=4")
+            .fetch_one(&pool)
+            .await
+            .expect("the retry should save the payment");
+    assert_ne!(reference, "111111111111");
+    assert!(link.contains(&reference));
 }
 
 fn signed_response(reference: &str, amount: i32, response: &str, tampered: bool) -> String {
