@@ -31,6 +31,6 @@
 ## Consequences
 
 - `dev` costs trial credit, not money, until the credit ends. Moving it back to Oracle is adding it to `vm_environments` in `infra/terraform`.
-- The API and the database still use the uppercase `DEV_` names. Moving to `dev_` and to unprefixed `prod` tables needs a configurable prefix in the API and the tables renamed by the database team, in their own issue. Until then `prod` cannot start.
+- The API reads the prefix from `DB_TABLE_PREFIX` (#166). The database team renames the tables to `dev_` and creates the unprefixed `prod` tables; until `prod` has its own tables it reads the `dev_` ones (`infra/deploy/prod.env`).
 - Gmail limits sending to about 500 messages a day, enough for a demo.
 - The FTP server needs its control and passive ports open in the firewall of each environment. Whether it uses FTPS (FTP over TLS) or plain FTP is still to decide. Until it is built, documents stay in a Docker volume (`DOCUMENT_STORAGE_DIR`).
