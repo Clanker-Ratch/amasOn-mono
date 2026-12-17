@@ -3,6 +3,8 @@ import {
   TRACKING_CONFIG,
   TrackingService,
   VehiclePosition,
+  RouteDeviation,
+  parseDeviation,
   parsePosition,
 } from './tracking.service';
 
@@ -39,6 +41,18 @@ const POSITION: VehiclePosition = {
   speed: 32.5,
   timestamp: '2026-12-11T11:46:00+01:00',
 };
+
+const DEVIATION: RouteDeviation = {
+  vehicle: 'van-1',
+  route_id: 7,
+  distance_m: 2350,
+  threshold_m: 2000,
+  timestamp: '2026-12-11T11:48:00+01:00',
+};
+
+function deviationEvent(deviation: object): string {
+  return JSON.stringify({ type: 'deviation', ...deviation });
+}
 
 function event(position: object): string {
   return JSON.stringify({ type: 'position', ...position });
@@ -90,6 +104,25 @@ describe('TrackingService', () => {
 
     expect(service.positions().size).toBe(2);
     expect(service.positions().get('van-1')!.lat).toBe(36.73);
+  });
+
+  it('keeps the deviation alarms newest first without taking them for positions', () => {
+    const { service, socket } = connect();
+    socket.onmessage!({ data: deviationEvent(DEVIATION) });
+    socket.onmessage!({ data: deviationEvent({ ...DEVIATION, vehicle: 'van-2' }) });
+
+    expect(service.positions().size).toBe(0);
+    expect(service.deviations().map((d) => d.vehicle)).toEqual(['van-2', 'van-1']);
+  });
+
+  it('keeps at most 50 deviation alarms', () => {
+    const { service, socket } = connect();
+    for (let i = 0; i < 60; i++) {
+      socket.onmessage!({ data: deviationEvent({ ...DEVIATION, distance_m: 2000 + i }) });
+    }
+
+    expect(service.deviations()).toHaveLength(50);
+    expect(service.deviations()[0].distance_m).toBe(2059);
   });
 
   it('reconnects with a growing delay after the connection drops', () => {
@@ -161,5 +194,23 @@ describe('parsePosition', () => {
     ['a binary message', new ArrayBuffer(4)],
   ])('ignores %s', (_case, data) => {
     expect(parsePosition(data)).toBeNull();
+  });
+});
+
+describe('parseDeviation', () => {
+  it('reads a deviation alarm', () => {
+    expect(parseDeviation(deviationEvent(DEVIATION))).toEqual(DEVIATION);
+  });
+
+  it.each([
+    ['not JSON', 'nope'],
+    ['a position', event(POSITION)],
+    ['an empty vehicle', deviationEvent({ ...DEVIATION, vehicle: '' })],
+    ['a route id that is not a whole number', deviationEvent({ ...DEVIATION, route_id: 1.5 })],
+    ['a negative distance', deviationEvent({ ...DEVIATION, distance_m: -1 })],
+    ['a missing threshold', deviationEvent({ ...DEVIATION, threshold_m: undefined })],
+    ['a bad timestamp', deviationEvent({ ...DEVIATION, timestamp: 'yesterday' })],
+  ])('ignores %s', (_, data) => {
+    expect(parseDeviation(data)).toBeNull();
   });
 });
