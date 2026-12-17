@@ -1,12 +1,15 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { apiCall, hasStatus } from '../../api/api-error';
+import { ApiError, apiCall, hasStatus } from '../../api/api-error';
 import {
   DocumentNotFoundError,
   DocumentSummary,
   DocumentsService,
   Folder,
+  FolderAccess,
+  FolderNotEmptyError,
   NoPermissionError,
+  Role,
 } from './documents.service';
 
 const API_URL = '/api/v1';
@@ -53,5 +56,50 @@ export class ApiDocumentsService extends DocumentsService {
       if (hasStatus(error, 404)) throw new DocumentNotFoundError();
       throw error;
     }
+  }
+
+  createFolder(parentId: number | null, name: string, editorRoleId: number): Promise<Folder> {
+    const body = { parent_id: parentId, name, editor_role_id: editorRoleId };
+    return withPermission(apiCall(this.http.post<Folder>(`${API_URL}/folders`, body)));
+  }
+
+  async deleteFolder(folderId: number): Promise<void> {
+    try {
+      await withPermission(apiCall(this.http.delete(`${API_URL}/folders/${folderId}`)));
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'FOLDER_NOT_EMPTY') {
+        throw new FolderNotEmptyError();
+      }
+      throw error;
+    }
+  }
+
+  async moveDocument(documentId: number, folderId: number): Promise<void> {
+    const body = { folder_id: folderId };
+    await withPermission(apiCall(this.http.patch(`${API_URL}/documents/${documentId}/move`, body)));
+  }
+
+  async moveFolder(folderId: number, targetId: number): Promise<void> {
+    const body = { folder_id: targetId };
+    await withPermission(apiCall(this.http.patch(`${API_URL}/folders/${folderId}/move`, body)));
+  }
+
+  roles(): Promise<Role[]> {
+    return withPermission(apiCall(this.http.get<Role[]>(`${API_URL}/roles`)));
+  }
+
+  async setPermission(folderId: number, roleId: number, access: FolderAccess): Promise<void> {
+    const url = `${API_URL}/folders/${folderId}/permissions/${roleId}`;
+    await withPermission(apiCall(this.http.put(url, { access_level: access })));
+  }
+}
+
+/** A 403 becomes `NoPermissionError`; the other errors keep the API's message. */
+async function withPermission<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await call;
+  } catch (error) {
+    if (hasStatus(error, 403)) throw new NoPermissionError();
+    throw error;
   }
 }
