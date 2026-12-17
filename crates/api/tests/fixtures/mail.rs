@@ -25,12 +25,22 @@ struct MailFixture {
 }
 
 impl MailFixture {
-    fn fresh(&self, state: &AppState) -> Self {
+    /// A new router over an empty mailbox: every check starts from no mail.
+    async fn fresh(&self, state: &AppState) -> Self {
+        clear(state).await;
         Self {
             router: app(AppState::new(state.jwt.clone(), state.database.clone())),
             tokens: self.tokens.clone(),
         }
     }
+}
+
+/// Mail is stored in MariaDB (COM-08), so it outlives each router.
+async fn clear(state: &AppState) {
+    sqlx::query("DELETE FROM dev_message")
+        .execute(&state.database)
+        .await
+        .unwrap();
 }
 
 pub(super) async fn check(state: &AppState, password_hash: &str) {
@@ -68,16 +78,17 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
         tokens.insert(email, body["access_token"].as_str().unwrap().to_owned());
     }
     let fixture = MailFixture { router, tokens };
-    sends_a_message_to_several_colleagues(fixture.fresh(state)).await;
-    inbox_and_sent_folders_hold_the_right_messages(fixture.fresh(state)).await;
-    folders_list_the_newest_message_first(fixture.fresh(state)).await;
-    a_recipient_marks_a_message_as_read_and_unread(fixture.fresh(state)).await;
-    opening_a_message_does_not_mark_it_read(fixture.fresh(state)).await;
-    an_employee_never_sees_other_peoples_messages(fixture.fresh(state)).await;
-    only_a_recipient_can_mark_a_message_read(fixture.fresh(state)).await;
-    rejects_callers_who_are_not_known_employees(fixture.fresh(state)).await;
-    rejects_invalid_messages_with_the_common_error_format(fixture.fresh(state)).await;
-    checks_token_purpose_and_keeps_mail_with_its_account(state, fixture.fresh(state)).await;
+    sends_a_message_to_several_colleagues(fixture.fresh(state).await).await;
+    inbox_and_sent_folders_hold_the_right_messages(fixture.fresh(state).await).await;
+    folders_list_the_newest_message_first(fixture.fresh(state).await).await;
+    a_recipient_marks_a_message_as_read_and_unread(fixture.fresh(state).await).await;
+    opening_a_message_does_not_mark_it_read(fixture.fresh(state).await).await;
+    an_employee_never_sees_other_peoples_messages(fixture.fresh(state).await).await;
+    only_a_recipient_can_mark_a_message_read(fixture.fresh(state).await).await;
+    rejects_callers_who_are_not_known_employees(fixture.fresh(state).await).await;
+    rejects_invalid_messages_with_the_common_error_format(fixture.fresh(state).await).await;
+    mail_survives_a_restart_of_the_api(state, fixture.fresh(state).await).await;
+    checks_token_purpose_and_keeps_mail_with_its_account(state, fixture.fresh(state).await).await;
     external_mail_goes_only_to_active_collaborators(state, &fixture).await;
     incoming_mail_reaches_the_mailbox_in_its_plus_part(state, &fixture).await;
 }
@@ -99,6 +110,7 @@ async fn external_mail_goes_only_to_active_collaborators(state: &AppState, base:
         .await
         .unwrap();
     }
+    clear(state).await;
     let transport = Arc::new(RecordingTransport::default());
     let router = MailFixture {
         router: app(AppState::new(state.jwt.clone(), state.database.clone())
@@ -142,7 +154,7 @@ async fn external_mail_goes_only_to_active_collaborators(state: &AppState, base:
 
     // Without SMTP settings the API refuses instead of pretending to send.
     let (status, error) = call(
-        &base.fresh(state),
+        &base.fresh(state).await,
         Method::POST,
         "/api/v1/messages",
         Some(SALES),
@@ -153,6 +165,7 @@ async fn external_mail_goes_only_to_active_collaborators(state: &AppState, base:
     assert_eq!(error["code"], "EXTERNAL_MAIL_UNAVAILABLE");
 
     // A failed delivery leaves nothing in the sent folder.
+    clear(state).await;
     let failing = MailFixture {
         router: app(AppState::new(state.jwt.clone(), state.database.clone())
             .with_mail_transport(Arc::new(RecordingTransport::failing()))),
@@ -390,6 +403,51 @@ async fn an_employee_never_sees_other_peoples_messages(router: MailFixture) {
     assert_eq!(get_body, missing_body);
 }
 
+/// COM-08: messages and read state live in MariaDB, not in the process.
+async fn mail_survives_a_restart_of_the_api(state: &AppState, router: MailFixture) {
+    let message = send(&router, SALES, &[LOGISTICS, ACCOUNTING], "Kept").await;
+    let uri = format!("/api/v1/messages/{}", message["id"]);
+    call(
+        &router,
+        Method::PATCH,
+        &uri,
+        Some(LOGISTICS),
+        Some(json!({ "read": true })),
+    )
+    .await;
+
+    let restarted = MailFixture {
+        router: app(AppState::new(state.jwt.clone(), state.database.clone())),
+        tokens: router.tokens.clone(),
+    };
+    let (status, kept) = call(&restarted, Method::GET, &uri, Some(LOGISTICS), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(kept["subject"], "Kept");
+    assert_eq!(kept["from"], SALES);
+    assert_eq!(kept["to"], json!([LOGISTICS, ACCOUNTING]));
+    assert_eq!(kept["sent_at"], message["sent_at"]);
+    assert_eq!(kept["read"], true);
+    let (_, inbox) = call(
+        &restarted,
+        Method::GET,
+        "/api/v1/messages",
+        Some(ACCOUNTING),
+        None,
+    )
+    .await;
+    assert_eq!(inbox[0]["id"], message["id"]);
+    assert_eq!(inbox[0]["read"], false);
+    let (_, sent) = call(
+        &restarted,
+        Method::GET,
+        "/api/v1/messages?folder=sent",
+        Some(SALES),
+        None,
+    )
+    .await;
+    assert_eq!(sent.as_array().unwrap().len(), 1);
+}
+
 async fn only_a_recipient_can_mark_a_message_read(router: MailFixture) {
     let message = send(&router, SALES, &[LOGISTICS], "Mine to read").await;
     let uri = format!("/api/v1/messages/{}", message["id"]);
@@ -532,6 +590,7 @@ async fn checks_token_purpose_and_keeps_mail_with_its_account(
 /// COM-04: what the IMAP reader hands over is delivered with the real lookups.
 async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, base: &MailFixture) {
     // Runs after the COM-03 check, which registered PARTNER as a collaborator.
+    clear(state).await;
     let transport = Arc::new(RecordingTransport::default());
     let shared = AppState::new(state.jwt.clone(), state.database.clone())
         .with_mail_transport(transport.clone());
@@ -615,6 +674,21 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
         .await;
         assert_eq!(sent.as_array().unwrap().len(), expected, "{user}: {sent:?}");
     }
+    // COM-08: a sender without an account keeps only the address it wrote.
+    let rows: Vec<(Option<i32>, Option<String>)> =
+        sqlx::query_as("SELECT sender_id, sender_email FROM dev_message ORDER BY id")
+            .fetch_all(&state.database)
+            .await
+            .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (Some(13), None),
+            (None, Some("stranger@example.com".to_owned())),
+            (None, Some(PURCHASING.to_owned())),
+            (Some(16), None),
+        ]
+    );
     // Only its recipient can open it, not the user the forged From names.
     for from in ["stranger@example.com", PURCHASING] {
         let id = inbox.iter().find(|m| m["from"] == from).unwrap()["id"].clone();
