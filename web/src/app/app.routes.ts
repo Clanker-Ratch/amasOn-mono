@@ -30,6 +30,24 @@ export const routes: Routes = [
       import('./public/pickup-points/pickup-points-map').then((m) => m.PickupPointsMap),
   },
   {
+    // Send a parcel (PUB-08): needs a customer account (PO, December 17).
+    path: 'send',
+    canActivate: [authGuard],
+    children: [
+      {
+        path: '',
+        title: 'Send a parcel · amaSón',
+        loadComponent: () => import('./public/send-parcel/send-parcel').then((m) => m.SendParcel),
+      },
+      {
+        path: ':code',
+        title: 'Receipt · amaSón',
+        loadComponent: () =>
+          import('./public/send-parcel/parcel-receipt').then((m) => m.ParcelReceipt),
+      },
+    ],
+  },
+  {
     // Client preview (WEB-00): public sample pages.
     path: 'preview',
     loadChildren: () => import('./preview/preview.routes').then((m) => m.previewRoutes),
