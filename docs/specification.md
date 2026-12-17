@@ -1,6 +1,19 @@
 # Technical specification – amaSón management software
 
-Version 3 · December 15, 2026 · Tore
+Version 4 · December 17, 2026 · Tore
+
+## Changes from the December 15 version
+
+This version aligns the specification with the feature schema the PO approved on December 16, 2026: three blocks (Administration, Logistics and Marketplace) and a common base, all in one installable web app. The new [Functional scope](#functional-scope) section describes it.
+
+- **One PWA for everyone:** the whole web is a PWA, installable on phones and desktops. The driver and the pickup point are views inside it, chosen by the account type, not a separate app.
+- **Three blocks:** Administration (users, sellers, marketplace supervision, seller payouts, delivery notes and invoices, log), Logistics (shipments, routes, live map, drivers and pickup points) and Marketplace (store, shipments, customer account, collaborator applications and seller panel). There is no purchasing department, and accounting lives inside Administration.
+- **No own items:** amaSón sells nothing of its own. Everything in the store comes from sellers, so supplier and item management, stock and the minimum-stock alert leave the scope.
+- **Send a parcel:** a customer can quote, prepay and drop a parcel at a pickup point from the public web (see [Send a parcel](#send-a-parcel)).
+- **Lighter logistics:** fleet maintenance and MOT, the daily vehicle assignment by driving licence, the "I'm stranded" button and the automatic rescue leave the scope. Vehicles are a simple list of available or not.
+- **Simpler driver flow:** load check, start of the route, delivery by scanning the QR code and the urgent cancellation alert, which the PO confirmed on December 17. Scanning the QR code is the whole proof of delivery: the signature, the ID check and the PIN for high-value shipments leave the scope (PO, December 17).
+- **Log:** the log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers, and only the administrator reads it (the "super administrator" of the schema is the administrator, not a new role: PO, December 17).
+- **Accounts:** the store and the shipments section work without logging in, and a guest can buy and send a parcel without an account. Customers and collaborators have an account for their own area, and one login sends each account to its view.
 
 ## Changes from the December 11 version
 
@@ -41,10 +54,10 @@ With about 50 internal users and 200–300 customers a month, the load is small:
 | API (backend)       | Rust: Axum 0.8 + Tokio + SQLx                            | A single binary, low resource use, native WebSockets                                  |
 | Van simulator       | Rust (shares types with the API)                         | Many simulated vans with little resource use                                          |
 | Database            | MariaDB on a shared server, built by another team        | The database team delivers it; SQLx reaches it through its MySQL driver               |
-| Management web      | TypeScript + Angular                                     | A framework the team already knows, with built-in forms, routing and HTTP client      |
-| Public customer web | TypeScript + Angular (same project, another entry point) | Shares components and the API client                                                  |
+| Web (all blocks)    | TypeScript + Angular, installable as a PWA               | A framework the team already knows, with built-in forms, routing and HTTP client      |
+| Marketplace (public) | TypeScript + Angular (same app, public part)             | Shares components and the API client                                                  |
 | Public tracking page | Plain HTML, CSS and JavaScript in `web/public/track/`     | No build step; it only reads `GET /api/v1/public/tracking/{code}`                     |
-| Driver app          | Angular PWA (same project, another entry point)          | Browser GPS, camera for QR codes and touch signature, with no second codebase         |
+| Driver and pickup point views | Views of the same Angular PWA, chosen by account type | Browser GPS and camera for QR codes, with no second codebase                    |
 
 The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembly), but the ecosystem of components and maps is much smaller and brings no noticeable efficiency to users. [ADR 0002](adr/0002-record-the-application-stack.md) records why the driver app is a PWA and not a native Kotlin app.
 
@@ -52,12 +65,89 @@ The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembl
 
 A single Rust backend holds the logic, the permissions and the database access. Every other part only talks to it:
 
-- Management web (administration, purchasing, sales, accounting, logistics): REST and the tracking WebSocket.
-- Public web (customers): REST for tracking without an account, pickup points, the customer area and the online store with its marketplace.
-- Driver PWA (drivers' phones): REST for the route and deliveries, WebSocket to send positions and receive alerts.
+- The web, one Angular PWA for every user, split into the blocks of [Functional scope](#functional-scope):
+  - Administration and Logistics: REST and the tracking WebSocket.
+  - Marketplace (public): REST for the store, tracking without an account, sending a parcel, pickup points, the customer account, collaborator applications and the seller panel.
+  - Driver and pickup point views: REST for the route, deliveries and parcels at the point; the driver view also uses the WebSocket to send positions and receive alerts.
 - Van simulator: sends positions through the same WebSocket as the app.
 - MariaDB database on a shared server, built by the database team; only the backend connects to it.
 - External services: the project's Gmail account for external mail (SMTP to send, IMAP to receive; Mailpit in local development), an FTP server for documents, Redsys in sandbox, OSRM for route times and OpenStreetMap tiles for the maps.
+
+## Functional scope
+
+The web is made of three blocks, Administration, Logistics and Marketplace, on a common base. The whole web is one PWA: it installs on phones and desktops, and each account sees what its type allows. The PO approved this scope on December 16, 2026.
+
+### Administration
+
+Runs the company. The administrator sees and can do everything (see [Security, permissions and audit](#security-permissions-and-audit)).
+
+| Section | What it does |
+|---|---|
+| Users and permissions | List users (employees and collaborators, with filters), create and edit a user, permissions per department, activate or deactivate an account |
+| Sellers | Pending applications (validate or reject), negotiation of the agreement (proposals, commission, payout day, signed contract), list of sellers with the status of their agreement, suspend or terminate an agreement |
+| Marketplace supervision | Published products (search, and see them by seller), withdraw a product, withdraw a collaborator's permissions |
+| Seller payouts | Pending payouts (sale minus commission), payout history |
+| Delivery notes and invoices | New delivery note (PDF), new invoice (PDF), list of both (kept in Documents) |
+| Log (administrator only) | Completed actions, processes started and abandoned, failed procedures, filters by person, block and date, export to PDF. It records everyone except customers |
+
+### Logistics
+
+The system proposes and the manager confirms.
+
+| Section | What it does |
+|---|---|
+| Shipments | List filtered by status, shipment detail (status history and where it is), cancel a shipment, prepaid shipments waiting to reach the pickup point |
+| Routes | Warehouse scan (QR code, proposed vehicle, accept or change it), today's routes (stops in order, confirm), vehicles (a list: available or not) |
+| Live map | Map with every driver, deviation alerts, urgent cancellations received |
+| Drivers and pickup points | Drivers (own and collaborators), pickup points (address, opening hours, capacity), pending applications (approve or reject), revoke a collaborator |
+
+**Driver and pickup point views.** Inside the same PWA, the account type decides which view opens.
+
+- **Driver view:** load check (scan every QR code at the start of the day), today's route (start it on leaving, stops and map), delivery (at the address, scanning the QR code) and urgent cancellation (a full-screen alert with a sound when one of its parcels is cancelled, and that QR code is blocked).
+- **Pickup point view:** parcels waiting to be collected (a list), hand over a parcel (scanning its QR code) and receive a prepaid shipment (check weight and volume, recalculate the price if they do not match, put the label on).
+
+### Marketplace
+
+The public web. amaSón has no items of its own: collaborators sell everything (see [Marketplace and collaborators](#marketplace-and-collaborators)).
+
+| Section | What it does |
+|---|---|
+| Store (no login) | Home and featured products, catalogue (search and categories), product page, cart, payment with Redsys |
+| Shipments (no login) | Tracking with the tracking code, send a parcel (parcel details, quote, prepayment and pickup point), receipt with the code to take to the point |
+| My account | My orders, my shipments, my details and addresses |
+| Become a collaborator | Apply to be a seller, a driver or a pickup point, and see the status of my applications |
+| Seller panel | My products (publish and edit), my sales, my payouts, my agreement |
+
+A guest can buy in the store and send a parcel without an account, leaving an email and their details at payment (PO, December 17, 2026). My account is optional.
+
+### Common base
+
+- **One PWA:** the whole web installs on phones and desktops, one app for everyone.
+- **Single login:** it sends each account to its view by role. The store and the shipments section do not need it.
+- **Internal and external mail:** inbox, sent, compose and reply.
+- **Documents:** folders per department, upload and download files.
+- **Notifications:** a bell with the alerts of the user's role.
+
+### How the blocks connect
+
+| From | To | What happens |
+|---|---|---|
+| Marketplace | Logistics | Each order creates a shipment through the API |
+| Send a parcel | Pickup point | The customer drops the prepaid parcel |
+| Logistics | Driver (and back) | Routes and alerts go down, positions come up |
+| Become a collaborator | Logistics | Logistics approves drivers and pickup points |
+| Become a collaborator | Administration | Administration validates sellers and negotiates with them |
+| Administrator | All three blocks | Supervises them through the log: actions, abandoned processes and errors |
+
+### Send a parcel
+
+1. **Parcel details** (Marketplace): weight, size, origin and destination.
+2. **Quote** (Marketplace): the price is calculated by weight and volume with the rates.
+3. **Prepayment** (Marketplace): the customer pays with Redsys and picks a pickup point, and gets a receipt with the code.
+4. **At the point** (pickup point view): the point checks weight and volume and puts the label on.
+5. **Delivery** (Logistics and driver): the parcel enters the routes like any other shipment and is followed with its tracking code.
+
+If the weight or the volume at the point does not match the quote, the real price is calculated, and the shipment goes on only if the customer agrees to it (PO, December 16, 2026).
 
 ## Technology stack
 
@@ -84,7 +174,7 @@ The backend uses stable Rust (2024 edition) with Tokio as the async runtime and 
 | API documentation     | utoipa + utoipa-swagger-ui            | OpenAPI generated from the code, used by the web and the app                        |
 | Configuration         | dotenvy                               | Environment variables per environment                                               |
 
-On the web client: Angular with its router and HTTP client, Leaflet with OpenStreetMap for maps, and a TypeScript client generated from the OpenAPI. For the driver PWA: Angular's service worker and web app manifest to install it, the browser's Geolocation API for GPS, the camera through `getUserMedia` with a QR decoding library, and an HTML canvas for the signature.
+On the web client: Angular with its router and HTTP client, Leaflet with OpenStreetMap for maps, and a TypeScript client generated from the OpenAPI. For the driver PWA: Angular's service worker and web app manifest to install it, the browser's Geolocation API for GPS, and the camera through `getUserMedia` with a QR decoding library.
 
 Shared tools: Git and GitHub (backlog and PRs), Docker Compose for local services and for the deployed environments, `cargo fmt` and `cargo clippy` required before every PR, GitHub Actions to build and run tests.
 
@@ -131,7 +221,7 @@ The shared Axum state (`AppState`) holds the connection pool, the configuration,
 
 ## Data model
 
-The database is described in [`data-model.md`](data-model.md): 61 tables and 17 views, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Most primary keys are auto-increment integers. Dates with a time are `DATETIME`, and the tables that need them have `created_at` and `updated_at`. Data that other data gives is not stored: a view (`v_shipment`, `v_invoice`…) exposes it. Soft delete (`active = 0`) is used instead of deleting rows in the tables that have the column, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
+The database is described in [`data-model.md`](data-model.md): 60 tables and 17 views, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Most primary keys are auto-increment integers. Dates with a time are `DATETIME`, and the tables that need them have `created_at` and `updated_at`. Data that other data gives is not stored: a view (`v_shipment`, `v_invoice`…) exposes it. Soft delete (`active = 0`) is used instead of deleting rows in the tables that have the column, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
 
 **Table prefix.** Both environments share one database, so the tables of each environment need a different name: the tables of `dev` carry the lowercase `dev_` prefix (`dev_shipment`) and the tables of `prod` have no prefix (`shipment`) ([ADR 0007](adr/0007-environments-mail-and-documents.md)). The API takes the prefix from `DB_TABLE_PREFIX` (`dev_` in `dev`, empty in `prod`) and does not start if it is missing.
 
@@ -144,7 +234,6 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 | | `role` | name, department, created by | created by the administrator |
 | | `permission` | code (`shipments.create`, `invoices.read`…), department | role N–N permission (`role_permission`); user N–N role (`user_role`, with who assigned it) |
 | | `audit_log` | user, action, target table and record, IP, date, old and new data (JSON) | inserts only, never modified |
-| | `activity_log` | user, kind (`started`, `abandoned`, `failed`), block, process, detail, date | superadmin log; inserts only, never customers |
 | | `event` | type, data (JSON), actor, date | log of domain events; the API does not write it yet |
 | | `setting` | key, value | thresholds, default terms, opening hours |
 | Mail | `message` | sender, subject, body, status (`draft`, `sent`, `error`); internal or external in `v_message` | N recipients (`message_recipient`, `to` or `cc`) and N attachments (`message_attachment`) |
@@ -193,24 +282,20 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /auth/login · POST /auth/refresh · POST /auth/logout                                                                 | Log in with the corporate email, renew the access token, log out           | public                      |
 | GET /auth/me · POST /auth/password                                                                                        | The logged-in user with their permissions; change their own password       | employee                    |
 | GET/POST/PATCH /users, /roles, /permissions                                                                               | Manual management of users and permissions                                 | admin or head of department |
-| GET /audit-log?user=&entity=&from=&before= · GET /audit-log/export?format=csv\|pdf                                   | Activity log; the same filters exported as one CSV or PDF file (up to 5,000 entries) | head of department          |
-| GET /superadmin/activity-log?user=&block=&kind=&from=&before= · GET /superadmin/activity-log/export · POST /activity-log/events | Superadmin log of processes started and abandoned and of failures, with PDF export (up to 5,000 entries); employees report what they start and abandon | `superadmin.log` (the administrator does not pass it); the report, any employee |
+| GET /audit-log?user=&entity=&action=&from=&before= · GET /audit-log/export?format=pdf · POST /audit-log/processes | Log; the same filters exported as one PDF file (up to 5,000 entries); the web and the app report processes started, abandoned or failed | administrator reads; any employee reports |
 | GET/POST /messages · GET /messages/{id}                                                                                   | Inbox and sending of internal and external mail                            | employee                    |
 | GET/POST /folders · POST /documents (multipart) · GET /documents/{id}/download · DELETE /documents/{id}                | Document management                                                        | per folder permission       |
-| CRUD /customers, /suppliers, /items, /vehicles, /pickup-points                                                    | Master data                                                                | per department              |
+| CRUD /customers, /vehicles, /pickup-points                                                                       | Master data; a vehicle is only available or not                            | per department              |
 | POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API draws its PDF and saves it in Documents | `billing.issue` (administration) |
 | CRUD /orders · POST /invoices/{id}/payment-link                                                                          | Orders and payment link of an invoice                                      | sales, administration       |
 | POST /shipments · GET /shipments/{id} · POST /shipments/{id}/cancel · POST /shipments/{id}/return                               | Shipment lifecycle                                                         | logistics or customer       |
 | POST /warehouse/scan (QR code)                                                                                           | Returns the shipment and the proposed vehicle                              | logistics                   |
 | POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder)                                                      | Routes proposed and confirmed by the manager                               | logistics manager           |
 | GET /driver/todays-route · POST /driver/todays-route/start (scanned QR codes)                                                | Today's route, and its start after the load check                          | driver                      |
-| POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop, without proof of delivery until APP-03            | driver                      |
-| POST /deliveries                                                                                                            | Delivery with signature, ID and PIN                                        | driver                      |
+| POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop: scanning the QR code is the proof of delivery     | driver                      |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
 | GET /alerts · GET /dashboard/today                                                                                             | Alerts and daily dashboard                                                 | per role                    |
-| GET/POST /fleet/vehicles/{id}/maintenance · POST /fleet/assignments/propose?date= · PATCH /fleet/assignments/{id} | Maintenance, MOT and daily vehicle assignment                              | logistics manager           |
-| POST /incidents · PATCH /incidents/{id}/rescue                                                                       | Breakdown report from the app and adjustment or cancellation of the rescue | driver · logistics manager  |
 
 ### Real time over WebSocket
 
@@ -253,9 +338,7 @@ Every event has this shape, with the date format above:
 | `shipment.cancelled`      | `shipment_id`, `during_delivery`                                                                     | shipments (ENV-02)              | event log, routes (remove the stop), driver PWA (`/ws/driver`, APP-04)      |
 | `route.confirmed`         | `route_id`, `vehicle`, `driver`                                                                      | routes (RUT-02)                 | event log, driver PWA                                                       |
 | `vehicle.deviated`        | `vehicle`, `route_id`, `distance_m`                                                                  | tracking (TRK-02)               | event log, logistics panel                                                  |
-| `vehicle.broke_down`      | `vehicle`, `route_id`, `lat`, `lon`, `origin` (`app_button`, `automatic_detection` or `manager`)     | fleet incidents (FLT-03)        | event log, automatic rescue (FLT-04), logistics panel                       |
-| `route.rescued`           | `route_id`, `rescue_route_id`, `rescue_vehicle`, `stops_moved`                                       | automatic rescue (FLT-04)       | event log, logistics panel, the rescue driver's PWA                         |
-| `delivery.completed`      | `shipment_id`                                                                                        | deliveries (APP-03)             | event log, shipments (status to `delivered`)                                |
+| `delivery.completed`      | `shipment_id`                                                                                        | driver stops (stop closed)      | event log, shipments (status to `delivered`)                                |
 
 A new event is added to this table and to `domain::events` in the same PR.
 
@@ -266,18 +349,15 @@ Permissions are always checked in the backend, never only in the interface. Ever
 - **Authentication.** Passwords with Argon2id. A 15-minute JWT access token and an 8-hour refresh token (one working day). The details are in [Sessions and tokens](#sessions-and-tokens).
 - **Permissions.** User → roles → permissions model, with the codes in the [permission catalogue](#permission-catalogue). No permission is granted automatically: the administrator creates the roles and each head of department assigns the roles of their department. The backend prevents a head from granting permissions over another department's data.
 - **Department rule.** Billing belongs to administration (also called management), which does the accounting: only it issues and reads delivery notes and invoices (`billing.issue`), and sales cannot access them. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
-- **Collaborators.** A collaborator only acts in the areas it was admitted to (see [Marketplace and collaborators](#marketplace-and-collaborators)). A pickup point can only receive shipments, register returns, charge for them and print labels. A seller can only manage its own products and sales.
-- **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). Heads of department can query their department's activity, and the administrator all of it. They can export what they query as CSV or PDF, and the export itself is recorded in the log.
-- **Superadmin log.** Above the administrator there is the superadmin, a role that holds `superadmin.log`; being an administrator is not enough. The activity log (`activity_log`) records, for every employee and administrator but never for customers, the processes they start and abandon (reported by the web and the app through `POST /activity-log/events`) and the failed procedures (every request that ends in a server error is recorded with the person and the block of the API it belongs to). Only the superadmin reads it, filtered by person, block, event and date, and exports it as PDF; the export is recorded in `audit_log`. Like `audit_log`, the table only accepts inserts.
+- **Collaborators.** A collaborator only acts in the areas it was admitted to (see [Marketplace and collaborators](#marketplace-and-collaborators)). A pickup point only sees its own parcels: it receives prepaid shipments (checking weight and volume and labelling them) and hands parcels over by scanning their QR code. A seller can only manage its own products and sales.
+- **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). The log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers. Only the administrator reads it (heads of department no longer do), filtered by person, block and date, and exports what it queries as PDF; the export itself is recorded in the log. The `entity` of those entries is the block (the part of the application, such as `shipments`) and `action` is `started`, `abandoned` or `failed`; the web and the app report the first two through `POST /audit-log/processes`, and every request that ends in a server error is recorded as failed under its user.
 - **Database.** Only the backend has the database credentials, which live in environment variables and never in the code or the repository. In the deployed environments, every secret (database URL, JWT secret, simulator token, DuckDNS token, mail credentials) is kept in the cloud's secret store and written to the server's environment file when the app starts.
 - **Documents.** Files have UUID names. Local development uses a private directory. Deployed environments can use the document FTP server with explicit FTPS. Downloads go through the API, which checks the folder permission and logs the access.
-- **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. ID numbers and signatures only visible to logistics and administration. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
-- **ID validation.** The letter of the Spanish ID (DNI, also NIE) is checked with the modulo 23 algorithm. If it does not match, an alert is created and the delivery is not closed.
-- **High-value shipments.** Above a configurable threshold, the shipment has a 6-digit PIN that is emailed to the recipient. The driver enters it in the app to close the delivery.
+- **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
 
 ### Sessions and tokens
 
-Only users of type `employee` and `admin` log in. Customers and collaborators do not have an account yet: customers follow their shipment with its tracking code (see [Requirements pending PO approval](#requirements-pending-po-approval)).
+There is one login for every account, and it opens the view of the account's type (see [Functional scope](#functional-scope)). Employees and administrators use Administration and Logistics, drivers and pickup points their views, customers My account and sellers their panel. The store and the shipments section (tracking and sending a parcel) need no login. Today only users of type `employee` and `admin` can log in: customer and collaborator accounts are still to build.
 
 **Login.** `POST /api/v1/auth/login` receives `{"email", "password", "client"}`. The email is trimmed and checked to look like an address; the password must not be empty and is at most 1024 bytes. The answer is `{"access_token", "expires_in", "refresh_token"}` with `Cache-Control: no-store`. A wrong email, a wrong password, an inactive user and a locked account all get the same 401, and the API checks a password hash even when the email does not exist, so the answer does not tell which emails exist.
 
@@ -309,7 +389,6 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `customers.manage` | Create, edit and deactivate customers | `/customers` |
 | `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
-| `superadmin.log` | Read and export the superadmin activity log; the administrator does not pass it, a role must grant it | `/superadmin/activity-log` |
 | `shipments.manage` | Register, cancel and return shipments | `/shipments` |
 | `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
 | `routes.drive` | See the driver's own route of today, start it, close its stops and see its return pickups | `/driver/todays-route`, `GET /driver/returns` |
@@ -318,7 +397,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 
 A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service.
 
-Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the audit log is for heads of department, and user and role management is for the administrator and the heads of department. The administrator passes every check except `superadmin.log`, so `GET /auth/me` lists every code for them but that one.
+Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the log is for the administrator, and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
 
 ## Integrations
 
@@ -342,7 +421,7 @@ The system proposes and a person confirms. This meets both what logistics asked 
 
 **Assignment in the warehouse.** When a QR code is scanned, the backend picks the proposed vehicle with these rules, in this order:
 
-1.  Discards vehicles in service and unavailable drivers.
+1.  Discards vehicles marked as not available and unavailable drivers.
 2.  Discards vehicles whose remaining load or volume cannot take the parcel (a motorbike cannot carry 50 kg).
 3.  Of the rest, picks the one whose existing stops are closest to the destination (distance calculated in the backend).
 4.  The screen shows the proposed vehicle in large type. The operator accepts it or picks another.
@@ -357,17 +436,11 @@ The system proposes and a person confirms. This meets both what logistics asked 
 
 **Simulator.** The `simulator` binary of the workspace. It reads the day's confirmed routes from the API and, for each vehicle, moves along the OSRM geometry at a realistic speed, sending its position to `/ws/positions` every 5 seconds, just like the real app, authenticated with `SIMULATOR_TOKEN`. Options: `--vehicles 10`, `--speed 10` to speed up time and `--deviation van-3` to force a deviation and show the alarm. It is the first thing logistics wants to see, so it is built from sprint 1, with fixed routes while route calculation does not exist.
 
-**Fleet and breakdowns.** The system keeps each vehicle's record (mileage, MOT and next service) and its maintenance history. A vehicle in the workshop or broken down cannot be assigned, and the manager is alerted a few days before each service or MOT.
-
-- **Daily assignment.** Every morning the system proposes a vehicle for each available driver, based on their driving licence (A motorbike, B van, C truck) and the expected load. The manager confirms or changes it, and everything is kept in the assignment history.
-- **Stranded driver.** Detected in two ways: the driver presses "I'm stranded" in the app, or the vehicle has been stopped for more than X minutes away from a stop (X configurable) and the app asks the driver. The vehicle becomes broken down, shows in red on the dashboard map and the manager receives an alert.
-- **Automatic rescue.** The system picks the nearest available vehicle with capacity, hands it the pending stops, recalculates its route and the estimated times customers see, and alerts the rescue driver in the PWA. The broken-down vehicle stays out of service until the manager returns it to service. The manager sees everything on the dashboard and can change or undo it.
-
-The rescue is the only exception to the rule "the system proposes, the person confirms": with parcels stuck in the street, waiting for a confirmation would delay every delivery on that route.
+**Vehicles.** A vehicle is a plate with its load and volume, and it is either available or not. Fleet maintenance and MOT, the daily vehicle assignment by driving licence, the "I'm stranded" button and the automatic rescue are out of scope (PO, December 16, 2026). The fleet tables of the database stay as they are, but the product does not use them beyond the vehicle and its status.
 
 ## Marketplace and collaborators
 
-The online store (amaSón store) is also a **marketplace**: besides the company's own items, outside sellers publish and sell their products on it. Logistics and the marketplace are separate areas. Following the modular design principle, each area has its own tables and backend module, so either one can be removed without touching the other. The Product Owner approved this section on December 15, 2026.
+The online store (amaSón store) is a **marketplace**: amaSón has no items of its own, and every product in it is published and sold by an outside seller (PO, December 16, 2026). Logistics and the marketplace are separate areas. Following the modular design principle, each area has its own tables and backend module, so either one can be removed without touching the other. The Product Owner approved this section on December 15, 2026.
 
 **Collaborators.** A collaborator is an outside person or company that works with amaSón in logistics, in sales or in both. Any customer can apply to become one. Each area has its own admission process, and the two run separately: being admitted to one does not admit the collaborator to the other.
 
@@ -379,7 +452,9 @@ The online store (amaSón store) is also a **marketplace**: besides the company'
 
 **Selling.** Only a seller with an agreement in force can publish products. Each sale keeps the commission of the agreement in force at that moment. When an agreement is suspended or terminated, the seller's products stop being sold.
 
-**Payouts.** The seller receives the sale price minus the commission, and when depends only on its sales volume. A seller with occasional sales is paid for each sale as soon as the end customer confirms receipt. A seller above a monthly volume threshold, kept in `setting`, is paid once a month on the payout day of its agreement.
+**Payouts.** The seller receives the sale price minus the commission of its agreement. Administration sees the pending payouts and their history. There is no monthly volume threshold (PO, December 17, 2026).
+
+**Seller panel.** An admitted seller has a panel in the Marketplace block to publish and edit its products and to see its sales, its payouts and its agreement.
 
 **Delivery.** amaSón Logistics delivers the marketplace orders. The marketplace talks to logistics only through the API, as any other client would, so the two areas stay separate.
 
@@ -404,21 +479,17 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 
 | Area | Requirement | Proposed priority | Status |
 |---|---|---|---|
-| Users | A super administrator role above the administrator. Only a super administrator can create or change another super administrator. | must | Pending PO approval |
 | Users | Administration can reset a user's password; the user must change it at the next login. Both actions go to the audit log. | must | Pending PO approval |
 | Documents | Heads of department can read the documents of every department, and edit only those of their own. | must | Pending PO approval |
 | Documents | A document can be linked to a customer, an order or an employee, and found by name, type or linked record. | should | Pending PO approval |
 | Documents | Deleting a document sends it to a trash, where it can be restored for one week before it is removed for good. | should | Pending PO approval |
 | Mail | Incoming external mail goes through a basic rule-based spam check (blocked words, links, repeated sender). | must | Pending PO approval |
 | Master data | Employee records: first name, last name, email, ID number, address, phone, photo, department and status (active or inactive), linked to the user account when there is one. Deactivating an employee deactivates the account. Personal data needs the administration permission. | must | Pending PO approval |
-| Master data | Create, search, edit and deactivate suppliers and items. An item has a name, description, size, weight, price, manufacturer, supplier, stock and minimum stock. Only purchasing and administration edit them. | must | Pending PO approval |
-| Master data | Lists of customers, suppliers, items and employees with search, combinable filters (for items, price and stock), sorting and pagination. | must | Pending PO approval |
+| Master data | Lists of customers and employees with search, combinable filters, sorting and pagination. | must | Pending PO approval |
 | Master data | The customer record also has first name, last name and photo. | must | Pending PO approval |
 | Orders and billing | An order has several items and can leave in several packages; phone orders are registered the same way. Order states: in preparation, prepared, shipped, out for delivery, received, problem. | should | Pending PO approval |
 | Orders and billing | Delivery notes and invoices are filled in by hand (number, dates, customer, lines, VAT and notes). The API draws a one-page PDF and keeps it in the shared "Delivery notes" or "Invoices" folder of Documents, which holders of `billing.issue` can read, and writes it to the audit log. The administration department issues them with `billing.issue`, and the administrator too. | should | Approved by the PO (2026-12-16) |
 | Orders and billing | Claims, refunds and cancellations linked to a shipment or an order. A refund is the price minus the shipping cost. | should | Pending PO approval |
-| Warehouse | Stock is calculated from entry and exit movements. Scanning a QR code at the warehouse entry records the entry. | should | Pending PO approval |
-| Warehouse | Alert to purchasing when an item goes below its minimum stock, configurable per item. | should | Pending PO approval |
 | Warehouse | A lost or damaged parcel is recorded as an incident on its shipment. | should | Pending PO approval |
 | Customers | Without an account, using only the tracking code, a customer can cancel a shipment that is not delivered yet and request a return of a delivered one. Cancelling a shipment out for delivery alerts the driver. | must | Pending PO approval |
 | Customers | The public tracking page shows the van on a map when fewer than 7 stops remain before the customer's stop, and hides it once delivered. Only the van is shown, never other stops or addresses. | should | Pending PO approval |
@@ -426,13 +497,12 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 | Dashboard | The management dashboard shows delivery effectiveness (delivered against failed). | should | Pending PO approval |
 | Routes | Administration can add, remove or move stops on a confirmed route. If a new stop is far off the route, the system warns without blocking, recalculates the estimated times and alerts the driver. | should | Pending PO approval |
 | Routes | Return pickups go on the same route as deliveries. | should | Pending PO approval |
-| Fleet | Vehicle maintenance and breakdowns (already in [Fleet and breakdowns](#routes-assignment-and-simulator)) are part of this delivery. | must | Pending PO approval |
 | Driver PWA | Recipient absent: the driver records the attempt and the recipient is notified. After 2 attempts the parcel goes back to the warehouse. | should | Pending PO approval |
-| Driver PWA | Another person can receive the parcel if authorised, with their ID number typed or scanned. Without a signature the delivery is not closed. | should | Pending PO approval |
 | Driver PWA | Messages to the driver from the management web, not only cancellation alerts. | should | Pending PO approval |
-| Pickup points | Each point has a maximum capacity and opening hours. A parcel left more than 3 days at a point goes back to the warehouse. | must | Pending PO approval |
-| Pickup points | A screen for the shop: see only its own parcels, receive them by scanning the QR code and hand them over with ID number and signature. | should | Pending PO approval |
+| Pickup points | A parcel left more than 3 days at a point goes back to the warehouse. (Each point's capacity and opening hours are in [Functional scope](#functional-scope).) | must | Pending PO approval |
 | Returns | The customer requests the return with a reason (does not work, wrong item, broken, found it cheaper). The return shipping is paid before pickup; until then, the driver PWA and the pickup point cannot accept it. | must | Pending PO approval |
+
+**Out of scope** (PO, December 16, 2026): supplier and item management, stock movements and the minimum-stock alert, because amaSón has no items of its own; purchasing; the signature, ID check and PIN at delivery (PO, December 17), since scanning the QR code closes it; fleet maintenance and MOT, the daily vehicle assignment by licence, the "I'm stranded" button and the automatic rescue.
 
 ### To confirm with the PO
 
@@ -441,8 +511,7 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Topic | Question |
 |---|---|
 | Staff management | Does anything of schedules, holidays, contracts or payroll go in? If it does, a calendar per employee and contracts stored as documents would be the minimum. |
-| Purchasing | Purchase orders to suppliers and own stock: do they go in? |
-| Accounting | Income, expenses, budgets and taxes: do they go in? If they do, issued and received invoices and a VAT summary would be the minimum. |
+| Accounting | Accounting lives inside Administration, not in a department of its own. Income, expenses, budgets and taxes: do they go in? If they do, issued and received invoices and a VAT summary would be the minimum. |
 | Invoices | Manual (decided 2026-12-16). Linking them to orders and payments stays open. |
 | Payments | Cash, card, instalments and an accumulated monthly charge, and Redsys for every payment? |
 | Customer history | A full history per customer in the first version? |
@@ -452,15 +521,10 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Route deviation | The client mentioned about 50 km; this document says 2 km by default and 10 km at most. At least allow configuring it up to 50 km. |
 | Long stops | A stop timer the driver starts, instead of detecting a stopped vehicle automatically? |
 | Estimated time | Estimated by distance, as the client described, instead of OSRM times? |
-| Fleet | The client has 10 vans of 500 kg and 15 drivers. Keep motorbikes, trucks and licence types? |
-| Automatic rescue | Was it asked for by the client? If not, it moves to the product backlog. |
 | Parcel reception | "Register parcel reception" in the driver app: is it the load check before leaving, or something else? |
 | Driver and customer chat | Is it needed? |
 | Order management panel | What does an "automated order management panel" mean for the client? |
 | Backups | Daily backups of the database: who runs them? |
-| Customer login | Do customers log in (customer account area, PUB-03), or do they only follow their shipment with the tracking code? Until the PO decides, only employees and administrators log in. The marketplace needs customers to apply as collaborators and collaborators to log in, so it depends on this answer. |
-| Collaborator screens | What does each collaborator see: a seller panel for products, sales and payouts, the pickup point screen, the driver PWA for outside drivers? |
-| Seller payout threshold | What monthly sales volume moves a seller from a payout per sale to a monthly payout, and is it measured in sales or in euros? |
 | Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `app_user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
 
 ## Deployment, environments and performance
@@ -502,9 +566,9 @@ Three two-day sprints, 5 people, with the final delivery on December 18, 2026. P
 |--------|--------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 1      | December 11 and 14 | Foundation: Cargo workspace, Docker Compose, MariaDB connection, login, roles and permissions, and test data. An employee logs in on the web with their role, uses internal mail, and the dashboard shows the simulated vans on the map. |
 | 2      | December 15 and 16 | Logistics creates a shipment with its QR code, the customer tracks it on the public web without an account, and external mail, documents and the audit log work. |
-| 3      | December 17 and 18 | Final demo deployed: confirmed routes, delivery with signature and ID in the driver PWA, and fleet breakdowns with automatic rescue. |
+| 3      | December 17 and 18 | Final demo deployed: confirmed routes and delivery in the driver view. |
 
-Payments with Redsys, invoicing, commissions, reports, vehicle maintenance, alerts and everything marked *could* wait in the product backlog: they come back only if a sprint finishes early.
+Payments with Redsys, invoicing, commissions, reports, alerts and everything marked *could* wait in the product backlog: they come back only if a sprint finishes early.
 
 | Risk                                                                    | Effect                                                  | Mitigation                                                                                                               |
 |-------------------------------------------------------------------------|---------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|

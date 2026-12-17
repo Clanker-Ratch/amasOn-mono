@@ -40,7 +40,6 @@ with `-- --ignored`:
 |---|---|---|
 | `credentials` (login, refresh, internal mail, simulator grant) | `AUTH_TEST_DATABASE_URL` | `amason_auth_test` |
 | `tracking` (socket authentication and permissions) | `AUTH_TEST_DATABASE_URL` | `amason_auth_test` |
-| `activity` (superadmin activity log) | `AUTH_TEST_DATABASE_URL` | `amason_auth_test` |
 | `permissions` | `PERMISSIONS_TEST_DATABASE_URL` | `amason_permissions_test` |
 | `user_management` | `USERS_TEST_DATABASE_URL` | `amason_users_test` |
 | `master_data` | `MASTER_TEST_DATABASE_URL` | `amason_master_test` |

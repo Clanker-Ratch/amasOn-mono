@@ -23,7 +23,6 @@ const MAX_ENTRIES: u32 = 5_000;
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 enum Format {
-    Csv,
     Pdf,
 }
 
@@ -33,6 +32,7 @@ pub(super) struct ExportFilters {
     format: Format,
     user: Option<i32>,
     entity: Option<String>,
+    action: Option<String>,
     from: Option<String>,
     before: Option<String>,
 }
@@ -46,12 +46,13 @@ pub(super) async fn export(
     let criteria = Criteria::new(
         filters.user,
         filters.entity,
+        filters.action,
         filters.from.as_deref(),
         filters.before.as_deref(),
     )?;
     let reader = reader(&state, &caller).await?;
     // One more than the cap tells a full file from a cut one.
-    let entries = search(&state, &reader, &criteria, MAX_ENTRIES + 1, 0).await?;
+    let entries = search(&state, &criteria, MAX_ENTRIES + 1, 0).await?;
     if entries.len() > MAX_ENTRIES as usize {
         return Err(AppError::Unprocessable {
             code: "EXPORT_TOO_LARGE",
@@ -63,7 +64,6 @@ pub(super) async fn export(
 
     let now = Utc::now();
     let (file, mime, extension) = match filters.format {
-        Format::Csv => (csv(&entries).into_bytes(), "text/csv; charset=utf-8", "csv"),
         Format::Pdf => (
             pdf(&entries, &criteria, &reader, now),
             "application/pdf",
@@ -84,6 +84,7 @@ pub(super) async fn export(
             "filters": {
                 "user": criteria.user,
                 "entity": criteria.entity,
+                "action": criteria.action,
                 "from": criteria.from.as_ref().map(to_madrid_string),
                 "before": criteria.before.as_ref().map(to_madrid_string),
             },
@@ -110,48 +111,6 @@ pub(super) async fn export(
         .map_err(|_| AppError::Internal("Audit export response could not be built".into()))
 }
 
-const COLUMNS: [&str; 7] = [
-    "id",
-    "occurred_at",
-    "user_id",
-    "user_email",
-    "action",
-    "entity",
-    "entity_id",
-];
-
-/// RFC 4180 with a UTF-8 byte order mark, so spreadsheets read accents right.
-fn csv(entries: &[Entry]) -> String {
-    let mut out = String::from("\u{FEFF}");
-    out.push_str(&COLUMNS.join(","));
-    out.push_str("\r\n");
-    for entry in entries {
-        let cells = [
-            entry.id.to_string(),
-            to_madrid_string(&entry.occurred_at),
-            entry.user_id.to_string(),
-            cell(&entry.user_email),
-            cell(&entry.action),
-            cell(&entry.entity),
-            entry.entity_id.map(|id| id.to_string()).unwrap_or_default(),
-        ];
-        out.push_str(&cells.join(","));
-        out.push_str("\r\n");
-    }
-    out
-}
-
-/// Quotes a text cell. A cell that a spreadsheet would run as a formula gets
-/// a leading apostrophe, because user emails and entities come from users.
-fn cell(value: &str) -> String {
-    let value = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
-        format!("'{value}")
-    } else {
-        value.to_owned()
-    };
-    format!("\"{}\"", value.replace('"', "\"\""))
-}
-
 const LEFT: f32 = 40.0;
 const RIGHT: f32 = 555.0;
 const TOP: f32 = 800.0;
@@ -160,10 +119,10 @@ const ROW: f32 = 15.0;
 /// Where each column starts, and how wide it may be.
 const TABLE: [(&str, f32, f32); 5] = [
     ("Date (Madrid)", LEFT, 105.0),
-    ("User", 150.0, 195.0),
-    ("Action", 350.0, 70.0),
-    ("Entity", 425.0, 85.0),
-    ("Record", RIGHT, 40.0),
+    ("User", 145.0, 150.0),
+    ("Action", 295.0, 60.0),
+    ("Entity", 355.0, 80.0),
+    ("Record", RIGHT, 120.0),
 ];
 
 /// "2026-12-16T12:25:03+01:00" → "2026-12-16 12:25:03".
@@ -179,17 +138,16 @@ fn pdf(entries: &[Entry], criteria: &Criteria, reader: &Reader, now: DateTime<Ut
     if let Some(entity) = &criteria.entity {
         filters.push(format!("entity {entity}"));
     }
+    if let Some(action) = &criteria.action {
+        filters.push(format!("action {action}"));
+    }
     if let Some(from) = &criteria.from {
         filters.push(format!("from {}", local(from)));
     }
     if let Some(before) = &criteria.before {
         filters.push(format!("before {}", local(before)));
     }
-    let scope = if reader.department.is_some() {
-        "Activity of your department"
-    } else {
-        "Activity of every department"
-    };
+    let scope = "Activity of everyone except customers";
     let filters = if filters.is_empty() {
         "no filters".to_owned()
     } else {
@@ -259,9 +217,11 @@ fn pdf(entries: &[Entry], criteria: &Criteria, reader: &Reader, now: DateTime<Ut
         }
         while y > BOTTOM + ROW {
             let Some(entry) = rows.next() else { break };
+            // A record id, or the process for started, abandoned and failed ones.
             let record = entry
                 .entity_id
                 .map(|id| id.to_string())
+                .or_else(|| entry.process.clone())
                 .unwrap_or("—".into());
             let cells = [
                 local(&entry.occurred_at),
@@ -272,7 +232,13 @@ fn pdf(entries: &[Entry], criteria: &Criteria, reader: &Reader, now: DateTime<Ut
             for ((_, x, width), text) in TABLE.iter().zip(&cells) {
                 page.text(REGULAR, 9.0, x + 4.0, y, &fit(text, 9.0, width - 8.0));
             }
-            page.right(REGULAR, 9.0, RIGHT - 4.0, y, &record);
+            page.right(
+                REGULAR,
+                9.0,
+                RIGHT - 4.0,
+                y,
+                &fit(&record, 9.0, 120.0 - 8.0),
+            );
             y -= ROW;
         }
         pages.push(page);
@@ -309,6 +275,7 @@ mod tests {
             action: "download".into(),
             entity: "document".into(),
             entity_id: Some(41),
+            process: None,
             occurred_at: Utc.with_ymd_and_hms(2026, 12, 16, 11, 25, 3).unwrap(),
         }
     }
@@ -316,35 +283,12 @@ mod tests {
     fn reader() -> Reader {
         Reader {
             email: "admin@amason.com".into(),
-            department: None,
         }
     }
 
     #[test]
-    fn writes_a_csv_row_per_entry_in_madrid_time() {
-        let text = csv(&[entry(7, "ana@amason.com")]);
-        let lines: Vec<&str> = text.split("\r\n").collect();
-        assert_eq!(
-            lines[0],
-            "\u{FEFF}id,occurred_at,user_id,user_email,action,entity,entity_id"
-        );
-        assert_eq!(
-            lines[1],
-            "7,2026-12-16T12:25:03+01:00,3,\"ana@amason.com\",\"download\",\"document\",41"
-        );
-        assert_eq!(lines[2], "");
-    }
-
-    #[test]
-    fn csv_cells_cannot_become_formulas() {
-        assert_eq!(cell("=HYPERLINK(\"x\")"), "\"'=HYPERLINK(\"\"x\"\")\"");
-        assert_eq!(cell("-1"), "\"'-1\"");
-        assert_eq!(cell("plain"), "\"plain\"");
-    }
-
-    #[test]
     fn spreads_the_pdf_over_numbered_pages() {
-        let criteria = Criteria::new(Some(3), Some("document".into()), None, None).unwrap();
+        let criteria = Criteria::new(Some(3), Some("document".into()), None, None, None).unwrap();
         let entries: Vec<Entry> = (0..120).map(|id| entry(id, "ana@amason.com")).collect();
         let bytes = pdf(&entries, &criteria, &reader(), Utc::now());
         assert!(bytes.starts_with(b"%PDF-"));
@@ -354,7 +298,7 @@ mod tests {
 
     #[test]
     fn an_empty_export_is_one_page() {
-        let criteria = Criteria::new(None, None, None, None).unwrap();
+        let criteria = Criteria::new(None, None, None, None, None).unwrap();
         let bytes = pdf(&[], &criteria, &reader(), Utc::now());
         assert!(bytes.windows(8).any(|w| w == b"/Count 1"));
     }

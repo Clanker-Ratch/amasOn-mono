@@ -218,7 +218,7 @@ async fn me(State(state): State<AppState>, caller: EmployeeAccess) -> Result<Res
              AND (p.department_id IS NULL OR p.department_id = employee.department_id)
          UNION
          SELECT p.code FROM {prefix}permission AS p
-         WHERE ? = 'admin' AND p.code <> 'superadmin.log'
+         WHERE ? = 'admin'
          ORDER BY code",
     ))
     .bind(id)

@@ -183,11 +183,19 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     .execute(&pool)
     .await
     .unwrap();
+    // Only the administrator reads the log, and sees every department.
+    sqlx::query(
+        "INSERT INTO dev_app_user (id, email, password_hash, name, type, created_at, updated_at)
+         VALUES (99,'admin@amason.test','unused','Admin','admin',UTC_TIMESTAMP(),UTC_TIMESTAMP())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = call(
         &state,
-        1,
+        99,
         Method::GET,
-        "/api/v1/audit-log?entity=user&from=2000-01-01T00:00:00Z&limit=2",
+        "/api/v1/audit-log?user=1&entity=user&from=2000-01-01T00:00:00Z&limit=2",
         None,
     )
     .await;
@@ -200,28 +208,21 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     assert!(records.iter().all(|record| record["user_id"] == 1
         && record["user_email"] == "manager@amason.test"
         && record.get("data_after").is_none()));
-    let other_department = call(&state, 1, Method::GET, "/api/v1/audit-log?user=3", None).await;
-    assert_eq!(body(other_department).await, json!([]));
-    // The administrator reads the activity of every department.
-    sqlx::query(
-        "INSERT INTO dev_app_user (id, email, password_hash, name, type, created_at, updated_at)
-         VALUES (99,'admin@amason.test','unused','Admin','admin',UTC_TIMESTAMP(),UTC_TIMESTAMP())",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
     let everyone = call(&state, 99, Method::GET, "/api/v1/audit-log?user=3", None).await;
     assert_eq!(body(everyone).await.as_array().unwrap().len(), 1);
-    assert_eq!(
-        call(&state, 2, Method::GET, "/api/v1/audit-log", None)
-            .await
-            .status(),
-        StatusCode::FORBIDDEN
-    );
+    // A head of department or an employee no longer reads it.
+    for caller in [1, 2] {
+        assert_eq!(
+            call(&state, caller, Method::GET, "/api/v1/audit-log", None)
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
     assert_eq!(
         call(
             &state,
-            1,
+            99,
             Method::GET,
             "/api/v1/audit-log?from=2026-12-14",
             None
@@ -231,32 +232,59 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         StatusCode::BAD_REQUEST
     );
 
-    // The export answers the same rule and filters, and is audited itself.
-    let csv = call(
+    // Processes started and abandoned are reported by employees, and read by
+    // the administrator filtered by block and action.
+    for (outcome, block) in [
+        ("started", "shipments"),
+        ("abandoned", "shipments"),
+        ("started", "mail"),
+    ] {
+        let report = json!({"outcome": outcome, "block": block, "process": "Register shipment"});
+        assert_eq!(
+            call(
+                &state,
+                2,
+                Method::POST,
+                "/api/v1/audit-log/processes",
+                Some(report)
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+    }
+    let bad = json!({"outcome": "started", "block": "Bad Block", "process": "x"});
+    assert_eq!(
+        call(
+            &state,
+            2,
+            Method::POST,
+            "/api/v1/audit-log/processes",
+            Some(bad)
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let abandoned = call(
         &state,
-        1,
+        99,
         Method::GET,
-        "/api/v1/audit-log/export?format=csv&entity=user",
+        "/api/v1/audit-log?entity=shipments&action=abandoned",
         None,
     )
     .await;
-    assert_eq!(csv.status(), StatusCode::OK);
-    assert_eq!(
-        csv.headers()[header::CONTENT_TYPE],
-        "text/csv; charset=utf-8"
-    );
-    let text =
-        String::from_utf8(to_bytes(csv.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
-    assert!(
-        text.starts_with("\u{FEFF}id,occurred_at,user_id,user_email,action,entity,entity_id\r\n")
-    );
-    assert!(text.contains("\"manager@amason.test\""));
-    assert!(!text.contains("other@amason.test"));
+    let abandoned = body(abandoned).await;
+    assert_eq!(abandoned.as_array().unwrap().len(), 1);
+    assert_eq!(abandoned[0]["process"], "Register shipment");
+    assert_eq!(abandoned[0]["user_id"], 2);
+
+    // The export answers the same rule and filters, and is audited itself.
     let pdf = call(
         &state,
         99,
         Method::GET,
-        "/api/v1/audit-log/export?format=pdf",
+        "/api/v1/audit-log/export?format=pdf&action=abandoned",
         None,
     )
     .await;
@@ -274,11 +302,12 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(exports, vec![(1, None), (99, None)]);
+    assert_eq!(exports, vec![(99, None)]);
     for (caller, query, status) in [
-        (2, "format=csv", StatusCode::FORBIDDEN),
-        (1, "format=xlsx", StatusCode::BAD_REQUEST),
-        (1, "format=csv&limit=5", StatusCode::BAD_REQUEST),
+        (1, "format=pdf", StatusCode::FORBIDDEN),
+        (2, "format=pdf", StatusCode::FORBIDDEN),
+        (99, "format=csv", StatusCode::BAD_REQUEST),
+        (99, "format=pdf&limit=5", StatusCode::BAD_REQUEST),
     ] {
         let path = format!("/api/v1/audit-log/export?{query}");
         assert_eq!(
@@ -310,6 +339,14 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         .status(),
         StatusCode::INTERNAL_SERVER_ERROR
     );
+    // The failed request is recorded as a failed procedure of its user.
+    let failed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_audit_log WHERE action = 'failed' AND user_id = 1 AND entity = 'users'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(failed, 1);
     let current = body(call(&state, 1, Method::GET, &path, None).await).await;
     assert_eq!(current["name"], "Edited");
     assert_eq!(current["active"], false);
