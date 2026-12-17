@@ -100,6 +100,10 @@ struct Changes {
 struct Filters {
     customer_id: Option<i32>,
     status: Option<String>,
+    /// First order date included, `YYYY-MM-DD`.
+    from: Option<String>,
+    /// Order date it stops at, not included, `YYYY-MM-DD`.
+    before: Option<String>,
     limit: Option<u16>,
     offset: Option<u32>,
 }
@@ -231,8 +235,20 @@ async fn list(
     {
         return Err(invalid("Unknown order status"));
     }
+    let from = filters.from.as_deref().map(day).transpose()?;
+    let before = filters.before.as_deref().map(day).transpose()?;
     let mut query = QueryBuilder::<MySql>::new(sql(SUMMARY));
     query.push(" WHERE 1=1");
+    if let Some(from) = from {
+        query
+            .push(" AND o.order_date>=")
+            .push_bind(from.to_string());
+    }
+    if let Some(before) = before {
+        query
+            .push(" AND o.order_date<")
+            .push_bind(before.to_string());
+    }
     if let Some(customer) = filters.customer_id {
         query.push(" AND o.customer_id=").push_bind(customer);
     }

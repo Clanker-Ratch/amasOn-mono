@@ -106,6 +106,13 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./payouts/payouts').then((m) => m.Payouts),
   },
   {
+    // Orders report (INF-04): the same permission as the orders API.
+    path: 'reports',
+    label: 'Reports',
+    access: { permission: 'orders.manage' },
+    loadComponent: () => import('./reports/reports').then((m) => m.Reports),
+  },
+  {
     // Only the administrator reads the log (PO decision, AUD-05).
     path: 'audit-log',
     label: 'Audit log',

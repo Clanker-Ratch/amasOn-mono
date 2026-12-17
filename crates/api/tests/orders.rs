@@ -193,6 +193,33 @@ async fn orders_add_up_their_lines_and_get_one_delivery_note() {
             .0,
         StatusCode::BAD_REQUEST
     );
+    // Dates: `from` is included and `before` is not (P-1 is of the 17th, P-2 of the 16th).
+    let numbers_between = |query: &'static str| async move {
+        let (_, listed) = send(2, "GET", format!("/api/v1/orders?{query}"), Value::Null).await;
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|order| order["number"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(numbers_between("from=2026-12-17").await, ["P-1"]);
+    assert_eq!(numbers_between("before=2026-12-17").await, ["P-2"]);
+    assert_eq!(
+        numbers_between("customer_id=1&from=2026-12-16&before=2026-12-18").await,
+        ["P-1", "P-2"]
+    );
+    assert_eq!(
+        send(
+            2,
+            "GET",
+            "/api/v1/orders?from=17-12-2026".into(),
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
     for _ in 0..2 {
         assert_eq!(
             send(2, "DELETE", second_path.clone(), Value::Null).await.0,

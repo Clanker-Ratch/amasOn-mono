@@ -1,0 +1,28 @@
+.report-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.report-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.report-list th,
+.report-list td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.report-list .amount {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.load-more {
+  margin-top: 1rem;
+}
