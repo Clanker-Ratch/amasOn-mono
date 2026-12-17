@@ -30,7 +30,7 @@ export const SAMPLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   delivery: ['routes.drive'],
 };
 
-/** The sample head of department, who can read the audit log. */
+/** The sample head of department. */
 const SAMPLE_HEAD = 'administration';
 
 const STORAGE_KEY = 'amason.fake-session';
@@ -75,6 +75,21 @@ export class FakeAuthService extends AuthService {
     sessionStorage.removeItem(STORAGE_KEY);
     this.current.set(null);
   }
+}
+
+/**
+ * The fake login already opened by the administrator (type `admin`), who has
+ * no department and so is not one of the sample employees. Used by the tests.
+ */
+@Injectable()
+export class FakeAdminAuthService extends FakeAuthService {
+  override readonly user = signal<SessionUser | null>({
+    email: 'admin@amason.com',
+    department: null,
+    is_department_head: false,
+    type: 'admin',
+    permissions: [],
+  }).asReadonly();
 }
 
 function restore(): SessionUser | null {

@@ -1,19 +1,29 @@
 name: Deploy
 
-# Builds the images (amd64 and arm64) whose sources changed in a push to dev
-# or main and points the environment's tag at them: "dev" for dev, "prod" for
-# main after approval in the "prod" environment. The servers pull their tag
-# on their own (infra/deploy/update.sh), so this workflow holds no key to
-# reach them.
+# Builds the images (amd64 and arm64) whose sources changed in dev or main
+# and points the environment's tag at them: "dev" for dev, "prod" for main
+# after approval in the "prod" environment. The servers pull their tag on
+# their own (infra/deploy/update.sh), so this workflow holds no key to reach
+# them.
+#
+# dev deploys only after CI passed on the same commit: a red CI must not reach
+# the dev server. workflow_run starts once CI finishes on a push to dev (it
+# reads this file from dev, the default branch). main still deploys on push,
+# behind the approval of the "prod" environment, because CI does not run on
+# pushes to main and dev was already tested before the sprint merge.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [dev]
   push:
-    branches: [dev, main]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# The team merges many PRs in a row: a newer push cancels the running Deploy
+# The team merges many PRs in a row: a newer run cancels the running Deploy
 # of the same branch. Nothing is lost, because images are tagged by the hash
 # of their sources and the next run builds whatever is still missing.
 concurrency:
@@ -23,6 +33,11 @@ concurrency:
 jobs:
   build:
     name: Build ${{ matrix.image }} (${{ matrix.arch }})
+    # A CI run on dev that failed, was cancelled or came from a pull request
+    # deploys nothing.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     # Native runners for each architecture (free for public repositories):
     # arm64 for Oracle A1 VMs, amd64 for x86 servers. Emulating the other one
     # to compile Rust would take far longer.
@@ -38,6 +53,9 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          # On workflow_run, github.sha is the latest dev commit, which may be
+          # newer than the one CI tested: build exactly the tested commit.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
       - name: Name the image
@@ -96,10 +114,14 @@ jobs:
       packages: write
     env:
       TARGET: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      RELEASED_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          # On workflow_run, github.sha is the latest dev commit, which may be
+          # newer than the one CI tested: build exactly the tested commit.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
       - name: Log in to GHCR
@@ -125,4 +147,4 @@ jobs:
               "$prefix/$image:$source_tag-amd64" "$prefix/$image:$source_tag-arm64"
             docker buildx imagetools create --tag "$prefix/$image:$TARGET" "$prefix/$image:$source_tag-multi"
           done
-          echo "Released $GITHUB_SHA as $TARGET. The VM picks it up within 2 minutes." >> "$GITHUB_STEP_SUMMARY"
+          echo "Released $RELEASED_SHA as $TARGET. The VM picks it up within 2 minutes." >> "$GITHUB_STEP_SUMMARY"
