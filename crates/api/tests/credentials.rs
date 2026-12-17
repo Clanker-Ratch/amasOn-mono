@@ -105,6 +105,24 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
             id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
             entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT,
             occurred_at DATETIME(3) NOT NULL
+         );
+         CREATE TABLE dev_message (
+            id BIGINT PRIMARY KEY AUTO_INCREMENT, sender_id INT NULL, sender_email VARCHAR(254) NULL,
+            reply_to_id BIGINT NULL, subject VARCHAR(200) NOT NULL, body MEDIUMTEXT NOT NULL,
+            status ENUM('draft','sent','error') NOT NULL DEFAULT 'draft', sent_at DATETIME NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (sender_id) REFERENCES dev_app_user (id),
+            FOREIGN KEY (reply_to_id) REFERENCES dev_message (id) ON DELETE SET NULL,
+            CONSTRAINT dev_message_chk2 CHECK (status = 'sent' = (sent_at IS NOT NULL)),
+            CONSTRAINT dev_message_chk3 CHECK ((sender_id IS NULL) <> (sender_email IS NULL))
+         );
+         CREATE TABLE dev_message_recipient (
+            id BIGINT PRIMARY KEY AUTO_INCREMENT, message_id BIGINT NOT NULL, user_id INT NOT NULL,
+            type ENUM('to','cc') NOT NULL DEFAULT 'to', read_at DATETIME NULL,
+            archived TINYINT(1) NOT NULL DEFAULT 0,
+            UNIQUE KEY uq_message_recipient_user (message_id, user_id),
+            FOREIGN KEY (message_id) REFERENCES dev_message (id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES dev_app_user (id)
          );",
     )
     .execute(&pool)
