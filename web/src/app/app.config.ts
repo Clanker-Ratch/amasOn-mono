@@ -18,7 +18,7 @@ import { ApiAuditLogService } from './management/audit-log/api-audit-log.service
 import { AuditLogService } from './management/audit-log/audit-log.service';
 import { ApiBillingService } from './management/billing/api-billing.service';
 import { BillingService } from './management/billing/billing.service';
-import { FakeShipmentsService } from './management/shipments/fake-shipments.service';
+import { ApiShipmentsService } from './management/shipments/api-shipments.service';
 import { ShipmentsService } from './management/shipments/shipments.service';
 import { ApiDeliveryRoutesService } from './management/delivery-routes/api-delivery-routes.service';
 import { DeliveryRoutesService } from './management/delivery-routes/delivery-routes.service';
@@ -38,8 +38,7 @@ export const appConfig: ApplicationConfig = {
     // Before the first page opens, so a reload keeps the employee logged in.
     provideAppInitializer(() => inject(ApiAuthService).restore()),
     { provide: MailService, useClass: ApiMailService },
-    // TODO(#32, #33): switch to the API implementation when the shipments API exists.
-    { provide: ShipmentsService, useClass: FakeShipmentsService },
+    { provide: ShipmentsService, useClass: ApiShipmentsService },
     { provide: DeliveryRoutesService, useClass: ApiDeliveryRoutesService },
     { provide: DocumentsService, useClass: ApiDocumentsService },
     { provide: AuditLogService, useClass: ApiAuditLogService },
