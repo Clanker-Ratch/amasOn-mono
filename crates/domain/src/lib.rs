@@ -1,6 +1,8 @@
 //! Shared business types and rules for the amasOn API and simulator.
 
+pub mod assignment;
 pub mod events;
+pub mod geo;
 pub mod mail;
 pub mod time;
 pub mod tracking;
