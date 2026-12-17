@@ -1,0 +1,221 @@
+<h1>Seller payouts</h1>
+<p class="hint">What each seller is owed (sale minus commission) and the payouts already made.</p>
+
+<nav class="tabs" role="tablist">
+  <button
+    type="button"
+    role="tab"
+    [attr.aria-selected]="tab() === 'pending'"
+    [class.secondary]="tab() !== 'pending'"
+    (click)="show('pending')"
+  >
+    Pending
+  </button>
+  <button
+    type="button"
+    role="tab"
+    [attr.aria-selected]="tab() === 'history'"
+    [class.secondary]="tab() !== 'history'"
+    (click)="show('history')"
+  >
+    History
+  </button>
+</nav>
+
+@if (tab() === 'pending') {
+  @if (notice(); as notice) {
+    <p class="card success" role="status">{{ notice }}</p>
+  }
+  @if (pendingError(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+
+  @if (paying(); as payout) {
+    <form
+      class="card confirm"
+      role="dialog"
+      aria-labelledby="confirm-title"
+      (submit)="$event.preventDefault(); confirmPaid()"
+    >
+      <h2 id="confirm-title">Mark as paid</h2>
+      <p>
+        <strong>{{ formatPrice(payout.amount_cents) }}</strong> to {{ payout.trade_name }} ({{
+          payout.tax_id
+        }}), for {{ payout.sales_count }} sales from {{ payout.first_sale_date }} to
+        {{ payout.last_sale_date }}.
+      </p>
+      <label>
+        Transfer reference
+        <input
+          name="reference"
+          aria-required="true"
+          [attr.maxlength]="referenceMax"
+          [value]="reference()"
+          [attr.aria-invalid]="referenceError() !== null"
+          (input)="reference.set($any($event.target).value)"
+        />
+      </label>
+      @if (referenceError(); as error) {
+        <p class="error" role="alert">{{ error }}</p>
+      }
+      <div class="actions">
+        <button type="submit" [disabled]="saving()">
+          {{ saving() ? 'Saving…' : 'Confirm payout' }}
+        </button>
+        <button type="button" class="secondary" [disabled]="saving()" (click)="cancelPaying()">
+          Cancel
+        </button>
+      </div>
+    </form>
+  }
+
+  <section class="card" aria-live="polite">
+    @if (pending(); as rows) {
+      @if (rows.length === 0) {
+        @if (!pendingError()) {
+          <p class="hint">No seller is owed anything.</p>
+        }
+      } @else {
+        <table class="payout-list pending">
+          <thead>
+            <tr>
+              <th scope="col">Seller</th>
+              <th scope="col">Sales</th>
+              <th scope="col" class="amount">Sales total</th>
+              <th scope="col" class="amount">Commission</th>
+              <th scope="col" class="amount">To pay</th>
+              <th scope="col">Payout day</th>
+              <th scope="col">IBAN</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows; track row.collaborator_id) {
+              <tr>
+                <td>
+                  <strong>{{ row.trade_name }}</strong>
+                  <br /><small>{{ row.legal_name }} · {{ row.tax_id }}</small>
+                </td>
+                <td>
+                  {{ row.sales_count }}
+                  <br /><small>{{ row.first_sale_date }} – {{ row.last_sale_date }}</small>
+                </td>
+                <td class="amount">{{ formatPrice(row.sales_cents) }}</td>
+                <td class="amount">{{ formatPrice(row.commission_cents) }}</td>
+                <td class="amount">
+                  <strong>{{ formatPrice(row.amount_cents) }}</strong>
+                </td>
+                <td>{{ row.payout_day ?? '—' }}</td>
+                <td>{{ row.iban_last4 ? '•••• ' + row.iban_last4 : '—' }}</td>
+                <td>
+                  <button type="button" [disabled]="paying() !== null" (click)="startPaying(row)">
+                    Mark as paid
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    } @else {
+      <p class="hint">Loading pending payouts…</p>
+    }
+  </section>
+} @else {
+  <form class="card payout-filters" (submit)="$event.preventDefault(); search()">
+    <label>
+      From
+      <input
+        name="from"
+        type="date"
+        [value]="from()"
+        (input)="from.set($any($event.target).value)"
+      />
+    </label>
+    <label>
+      To
+      <input name="to" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
+    </label>
+    <button type="submit">Search</button>
+    <button type="button" class="secondary" (click)="clearFilters()">Clear</button>
+  </form>
+
+  @if (seller(); as seller) {
+    <p class="active-filter">
+      Only <strong>{{ seller.name }}</strong>
+      <button type="button" class="secondary" (click)="clearSeller()">Show every seller</button>
+    </p>
+  }
+
+  @if (historyError(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+
+  <section class="card" aria-live="polite">
+    @if (history(); as payouts) {
+      @if (payouts.length === 0) {
+        @if (!historyError()) {
+          <p class="hint">No payout matches these filters.</p>
+        }
+      } @else {
+        <table class="payout-list history">
+          <thead>
+            <tr>
+              <th scope="col">Paid</th>
+              <th scope="col">Seller</th>
+              <th scope="col">Sales</th>
+              <th scope="col" class="amount">Sales total</th>
+              <th scope="col" class="amount">Commission</th>
+              <th scope="col" class="amount">Paid amount</th>
+              <th scope="col">Reference</th>
+              <th scope="col">Recorded by</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (payout of payouts; track payout.id) {
+              <tr>
+                <td>
+                  <time [attr.datetime]="payout.paid_at">{{ formatDate(payout.paid_at) }}</time>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    class="link"
+                    title="Show only this seller"
+                    (click)="filterBySeller(payout)"
+                  >
+                    {{ payout.trade_name }}
+                  </button>
+                  <br /><small>{{ payout.tax_id }}</small>
+                </td>
+                <td>
+                  {{ payout.sales_count }}
+                  <br /><small>{{ payout.first_sale_date }} – {{ payout.last_sale_date }}</small>
+                </td>
+                <td class="amount">{{ formatPrice(payout.sales_cents) }}</td>
+                <td class="amount">{{ formatPrice(payout.commission_cents) }}</td>
+                <td class="amount">
+                  <strong>{{ formatPrice(payout.amount_cents) }}</strong>
+                </td>
+                <td>{{ payout.transfer_reference }}</td>
+                <td>{{ payout.recorded_by_email }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        @if (hasMore()) {
+          <button
+            type="button"
+            class="secondary load-more"
+            [disabled]="loadingMore()"
+            (click)="loadMore()"
+          >
+            {{ loadingMore() ? 'Loading…' : 'Load more' }}
+          </button>
+        }
+      }
+    } @else {
+      <p class="hint">Loading payout history…</p>
+    }
+  </section>
+}

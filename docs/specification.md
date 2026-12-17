@@ -86,7 +86,7 @@ Runs the company. The administrator sees and can do everything (see [Security, p
 | Users and permissions | List users (employees and collaborators, with filters), create and edit a user, permissions per department, activate or deactivate an account |
 | Sellers | Pending applications (validate or reject), negotiation of the agreement (proposals, commission, payout day, signed contract), list of sellers with the status of their agreement, suspend or terminate an agreement |
 | Marketplace supervision | Published products (search, and see them by seller), withdraw a product, withdraw a collaborator's permissions |
-| Seller payouts | Pending payouts (sale minus commission), payout history |
+| Seller payouts | Pending payouts per seller (sales, commission and net amount, sale minus commission), mark a payout as paid with its bank transfer reference, payout history with filters by seller and date |
 | Delivery notes and invoices | New delivery note (PDF), new invoice (PDF), list of both (kept in Documents) |
 | Log (administrator only) | Completed actions, processes started and abandoned, failed procedures, filters by person, block and date, export to PDF. It records everyone except customers |
 
@@ -299,6 +299,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder)                                                      | Routes proposed and confirmed by the manager                               | logistics manager           |
 | GET /driver/todays-route · POST /driver/todays-route/start (scanned QR codes)                                                | Today's route, and its start after the load check                          | driver                      |
 | POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop: scanning the QR code is the proof of delivery     | driver                      |
+| GET /pickup-point/parcels · POST /pickup-point/handover (QR code)                                                       | Parcels waiting at the caller's own point; the handover moves the shipment to `delivered` | user of an active pickup point |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | GET /store/products?q= · GET /store/products/{id}                                                                          | Store catalogue: search by name or description (up to 100, by name) and one product. Only active products with a price whose seller is active and has an agreement in force; never the stock number or the commission | public                      |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
