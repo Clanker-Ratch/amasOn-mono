@@ -1,4 +1,4 @@
-import { ShipmentStatus } from '../../preview/shipment-store';
+import { ShipmentStatus, STATUS_LABELS } from '../../preview/shipment-store';
 
 export { STATUS_LABELS } from '../../preview/shipment-store';
 export type { ShipmentStatus } from '../../preview/shipment-store';
@@ -16,8 +16,8 @@ export abstract class ShipmentsService {
   /** Customer companies a shipment can belong to. Comes from MAE-01. */
   abstract customers(): Promise<Customer[]>;
 
-  /** Newest first; only the given status when there is one. */
-  abstract list(status?: ShipmentStatus): Promise<ShipmentSummary[]>;
+  /** Newest first; only the shipments that match the filter when there is one. */
+  abstract list(filter?: ShipmentFilter): Promise<ShipmentSummary[]>;
 
   /** Rejects with `ShipmentNotFoundError` if it does not exist. */
   abstract shipment(id: number): Promise<Shipment>;
@@ -27,6 +27,25 @@ export abstract class ShipmentsService {
    * price again; the web only shows them in advance.
    */
   abstract create(shipment: NewShipment): Promise<Shipment>;
+}
+
+/**
+ * A prepaid shipment that is `paid` and has a pickup point is awaiting drop-off
+ * until the point receives it (ENV-06). It is not a stored status: the list
+ * takes it as a filter, `?status=awaiting_drop_off` (#326).
+ */
+export const AWAITING_DROP_OFF = 'awaiting_drop_off';
+
+export type ShipmentFilter = ShipmentStatus | typeof AWAITING_DROP_OFF;
+
+/** The options of the list filter: every status, then awaiting drop-off. */
+export const FILTER_LABELS: Readonly<Record<ShipmentFilter, string>> = {
+  ...STATUS_LABELS,
+  [AWAITING_DROP_OFF]: 'Awaiting drop-off',
+};
+
+export function isAwaitingDropOff(shipment: Pick<Shipment, 'status' | 'pickup_point'>): boolean {
+  return shipment.status === 'paid' && Boolean(shipment.pickup_point);
 }
 
 export type ShipmentType = 'letter' | 'parcel';
@@ -84,8 +103,37 @@ export interface Shipment
   readonly qr_code: string;
   readonly rate: Rate;
   readonly amount_cents: number;
+  /** Where the customer drops a prepaid shipment; null for the others. */
+  readonly pickup_point: ShipmentPickupPoint | null;
+  /** The active payment, or else the latest one; null when there is none. */
+  readonly payment: ShipmentPayment | null;
   /** Oldest first. */
   readonly history: readonly StatusChange[];
+}
+
+export interface ShipmentPickupPoint {
+  readonly id: number;
+  readonly name: string;
+  readonly address: string;
+  readonly postal_code: string;
+  readonly city: string;
+}
+
+/** Values of `payment.status` in `docs/data-model.md`. */
+export type PaymentStatus = 'pending' | 'collected' | 'failed' | 'refunded';
+
+export const PAYMENT_STATUS_LABELS: Readonly<Record<PaymentStatus, string>> = {
+  pending: 'Pending',
+  collected: 'Paid',
+  failed: 'Failed',
+  refunded: 'Refunded',
+};
+
+export interface ShipmentPayment {
+  readonly status: PaymentStatus;
+  readonly method: 'cash' | 'card' | 'redsys' | 'bank_transfer';
+  /** ISO 8601 with the Madrid offset; null until it is collected. */
+  readonly paid_at: string | null;
 }
 
 export interface StatusChange {

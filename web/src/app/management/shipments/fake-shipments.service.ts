@@ -1,12 +1,17 @@
 import { Injectable, inject } from '@angular/core';
 import { AuthService } from '../../auth/auth.service';
 import {
+  AWAITING_DROP_OFF,
   Customer,
+  isAwaitingDropOff,
   NewShipment,
   Rate,
   rateFor,
   Shipment,
+  ShipmentFilter,
   ShipmentNotFoundError,
+  ShipmentPayment,
+  ShipmentPickupPoint,
   ShipmentStatus,
   ShipmentsService,
   ShipmentSummary,
@@ -52,14 +57,24 @@ function rate(
   };
 }
 
+const PICKUP_POINT: ShipmentPickupPoint = {
+  id: 1,
+  name: 'amaSón Málaga Centro',
+  address: 'Calle Larios 10',
+  postal_code: '29005',
+  city: 'Málaga',
+};
+
 function sample(
   id: number,
   customer: Customer,
   recipient_name: string,
   recipient_city: string,
   history: Shipment['history'],
+  prepaid: { pickup_point: ShipmentPickupPoint; payment: ShipmentPayment } | null = null,
 ): Shipment {
   const tracking_code = `AMS-${100000 + id}`;
+  const paid = history.find((change) => change.status === 'paid');
   return {
     id,
     tracking_code,
@@ -82,6 +97,10 @@ function sample(
     recipient_address: 'Avenida de Andalucía 5',
     recipient_postal_code: '41001',
     recipient_city,
+    pickup_point: prepaid?.pickup_point ?? null,
+    payment:
+      prepaid?.payment ??
+      (paid ? { status: 'collected', method: 'card', paid_at: paid.changed_at } : null),
     history,
   };
 }
@@ -114,6 +133,30 @@ const SAMPLE_SHIPMENTS: readonly Shipment[] = [
   sample(4, CUSTOMERS[0], 'Jorge Martín', 'Sevilla', [
     step('registered', '2026-12-14T08:45:00+01:00', 'logistics@amason.com', 'Central warehouse'),
   ]),
+  // Prepaid by the customer and not yet dropped at the point (ENV-05, ENV-06).
+  sample(
+    5,
+    CUSTOMERS[2],
+    'Marta Ruiz',
+    'Málaga',
+    [
+      step('registered', '2026-12-15T10:00:00+01:00', 'customer@example.com', 'Online'),
+      step('paid', '2026-12-15T10:03:00+01:00', 'customer@example.com', 'Online'),
+    ],
+    {
+      pickup_point: PICKUP_POINT,
+      payment: { status: 'collected', method: 'redsys', paid_at: '2026-12-15T10:03:00+01:00' },
+    },
+  ),
+  // Prepaid, but the customer has not finished paying yet.
+  sample(
+    6,
+    CUSTOMERS[1],
+    'Pedro Gil',
+    'Málaga',
+    [step('registered', '2026-12-16T17:20:00+01:00', 'customer@example.com', 'Online')],
+    { pickup_point: PICKUP_POINT, payment: { status: 'pending', method: 'redsys', paid_at: null } },
+  ),
 ];
 
 function step(
@@ -142,9 +185,13 @@ export class FakeShipmentsService extends ShipmentsService {
     return [...CUSTOMERS];
   }
 
-  async list(status?: ShipmentStatus): Promise<ShipmentSummary[]> {
+  async list(filter?: ShipmentFilter): Promise<ShipmentSummary[]> {
     return load()
-      .filter((shipment) => !status || shipment.status === status)
+      .filter((shipment) =>
+        filter === AWAITING_DROP_OFF
+          ? isAwaitingDropOff(shipment)
+          : !filter || shipment.status === filter,
+      )
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
       .map(
         ({ id, tracking_code, customer, recipient_name, recipient_city, status, created_at }) => ({
@@ -189,6 +236,8 @@ export class FakeShipmentsService extends ShipmentsService {
       customer,
       rate: chosen,
       amount_cents: chosen.price_cents,
+      pickup_point: null,
+      payment: null,
       status: 'registered',
       created_at: now,
       history: [step('registered', now, this.auth.user()!.email, 'Central warehouse')],
