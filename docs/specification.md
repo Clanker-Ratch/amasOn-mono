@@ -289,6 +289,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET/PUT /documents/{id}/permissions                                                                                       | Permissions of a single document                                           | administrator or head of the department |
 | CRUD /customers, /vehicles, /pickup-points                                                                       | Master data; a vehicle is only available or not                            | per department              |
 | POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API draws its PDF and saves it in Documents | `billing.issue` (administration) |
+| GET/POST /agreements · GET /agreements/{id} · POST /agreements/{id}/proposals · POST /agreements/{id}/agree · POST /agreements/{id}/reject · POST /agreements/{id}/suspend · POST /agreements/{id}/terminate | Sales agreements with sellers and their negotiation history (see [Marketplace and collaborators](#marketplace-and-collaborators)) | `marketplace.agreements.manage` (administration) |
 | CRUD /orders · POST /invoices/{id}/payment-link                                                                          | Orders and payment link of an invoice                                      | sales, administration       |
 | POST /shipments · GET /shipments/{id} · POST /shipments/{id}/cancel · POST /shipments/{id}/return                               | Shipment lifecycle                                                         | logistics or customer       |
 | POST /warehouse/scan (QR code)                                                                                           | Returns the shipment and the proposed vehicle                              | logistics                   |
@@ -394,6 +395,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `customers.manage` | Create, edit and deactivate customers | `/customers` |
 | `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
 | `folders.manage` | Create and delete folders, subject to folder access | `POST /folders`, `DELETE /folders/{id}` |
+| `marketplace.agreements.manage` | Negotiate, agree, reject, suspend and terminate the sales agreements of sellers (administration) | `/agreements` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments | `/shipments` |
 | `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
@@ -459,6 +461,8 @@ The online store (amaSón store) is a **marketplace**: amaSón has no items of i
 | Both | The same collaborator | Both processes, each on its own | Each area for its part |
 
 **Selling.** Only a seller with an agreement in force can publish products. Each sale keeps the commission of the agreement in force at that moment. When an agreement is suspended or terminated, the seller's products stop being sold.
+
+**Agreement API.** `POST /agreements` opens a negotiation with amaSón's first proposal: `{"collaborator_id", "commission_pct", "payout_day", "start_date", "comment"}`, with the commission from 0 to 100 and at most two decimals, the payout day from 1 to 31 and the date as `YYYY-MM-DD`. `POST /agreements/{id}/proposals` adds a counter-proposal with the same terms and `"proposed_by": "amason"` or `"collaborator"`: administration records the seller's answers too. Proposals are only added, so `GET /agreements/{id}` returns the whole negotiation in `steps`. `POST /agreements/{id}/agree` takes `{"contract_document_id"}`, the signed contract already uploaded to Documents, and accepts the last proposal: its terms become those of the agreement. `reject` (while negotiating), `suspend` (an agreed one) and `terminate` (agreed or suspended, ending it today) take `{"reason"}`, which is required. A seller has at most one agreement in negotiation and one agreed or suspended: otherwise the API answers 409 `AGREEMENT_ALREADY_NEGOTIATING` or `AGREEMENT_ALREADY_IN_PLACE`, and an action the status does not allow gets 409 `AGREEMENT_STATUS`. Whether a seller can sell is decided by the database from the agreement in force (`v_sales_agreement.in_force`), so suspending or terminating an agreement stops its sales at once. Every change goes to the audit log as `sales_agreement`.
 
 **Payouts.** The seller receives the sale price minus the commission of its agreement. Administration sees the pending payouts and their history. There is no monthly volume threshold (PO, December 17, 2026).
 
