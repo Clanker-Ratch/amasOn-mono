@@ -1,0 +1,21 @@
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 0;
+}
+
+.tabs a {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.tabs a.active {
+  font-weight: 600;
+  border-color: currentColor;
+}

@@ -49,7 +49,25 @@ export const routes: Routes = [
     path: 'seller',
     title: 'Seller panel · amaSón',
     canActivate: [authGuard],
-    loadComponent: () => import('./seller/seller-products').then((m) => m.SellerProducts),
+    loadComponent: () => import('./seller/seller-layout').then((m) => m.SellerLayout),
+    children: [
+      {
+        path: '',
+        loadComponent: () => import('./seller/seller-products').then((m) => m.SellerProducts),
+      },
+      {
+        path: 'sales',
+        loadComponent: () => import('./seller/seller-sales').then((m) => m.SellerSales),
+      },
+      {
+        path: 'payouts',
+        loadComponent: () => import('./seller/seller-payouts').then((m) => m.SellerPayouts),
+      },
+      {
+        path: 'agreement',
+        loadComponent: () => import('./seller/seller-agreement').then((m) => m.SellerAgreement),
+      },
+    ],
   },
   // Customer area of ADR 0009: the account page (PUB-03) already is it.
   { path: 'customer', redirectTo: 'account' },

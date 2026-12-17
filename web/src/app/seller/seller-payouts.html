@@ -1,0 +1,92 @@
+<main class="page">
+  <h1>My payouts</h1>
+  <p class="hint">You receive the sale minus the commission of your agreement, by bank transfer.</p>
+
+  @if (pending(); as owed) {
+    <section class="card summary" aria-label="Owed to you">
+      <div>
+        <small>Owed to you</small>
+        <strong>{{ formatPrice(owed.amount_cents) }}</strong>
+        <small>{{ owed.sales_count }} delivered sales not paid yet</small>
+      </div>
+      <div>
+        <small>Sales</small>
+        <strong>{{ formatPrice(owed.sales_cents) }}</strong>
+        <small>Commission {{ formatPrice(owed.commission_cents) }}</small>
+      </div>
+      <div>
+        <small>Next payout</small>
+        <strong>{{ owed.next_payout_date ?? '—' }}</strong>
+        @if (owed.payout_day) {
+          <small>Payout day: {{ owed.payout_day }}</small>
+        }
+      </div>
+    </section>
+  }
+
+  <h2>Payouts made</h2>
+  <form class="card filters" (submit)="$event.preventDefault(); search()">
+    <label>
+      From
+      <input
+        name="from"
+        type="date"
+        [value]="from()"
+        (input)="from.set($any($event.target).value)"
+      />
+    </label>
+    <label>
+      To
+      <input name="to" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
+    </label>
+    <button type="submit">Search</button>
+    <button type="button" class="secondary" (click)="clear()">Clear</button>
+  </form>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (payouts(); as rows) {
+    @if (rows.length === 0) {
+      <p class="hint">No payouts found.</p>
+    } @else {
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Paid</th>
+            <th scope="col">Transfer</th>
+            <th scope="col">Sales</th>
+            <th scope="col" class="amount">Sale</th>
+            <th scope="col" class="amount">Commission</th>
+            <th scope="col" class="amount">Received</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (payout of rows; track payout.id) {
+            <tr>
+              <td>{{ formatPaidAt(payout.paid_at) }}</td>
+              <td>{{ payout.transfer_reference }}</td>
+              <td>
+                {{ payout.sales_count }}
+                <br /><small>{{ payout.first_sale_date }} – {{ payout.last_sale_date }}</small>
+              </td>
+              <td class="amount">{{ formatPrice(payout.sales_cents) }}</td>
+              <td class="amount">{{ formatPrice(payout.commission_cents) }}</td>
+              <td class="amount">
+                <strong>{{ formatPrice(payout.amount_cents) }}</strong>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (hasMore()) {
+        <button type="button" class="secondary" [disabled]="loadingMore()" (click)="loadMore()">
+          Load more
+        </button>
+      }
+    }
+  } @else {
+    <p class="hint">Loading your payouts…</p>
+  }
+</main>
