@@ -138,6 +138,92 @@ describe('Mail pages', () => {
     );
   });
 
+  it('sends attachments and lets the recipient download them', async () => {
+    const page = await openAs('sales@amason.com', '/app/mail/new');
+    pickColleague(page, 'logistics@amason.com');
+    await attach(page, [
+      new File(['%PDF'], 'label.pdf', { type: 'application/pdf' }),
+      new File(['a,b'], 'stock.csv', { type: 'text/csv' }),
+    ]);
+    page.querySelector<HTMLButtonElement>('button[aria-label="Remove stock.csv"]')!.click();
+    await harness.fixture.whenStable();
+    expect(page.querySelector('.attachments ul')!.textContent).not.toContain('stock.csv');
+    type(page, 'input[formControlName=subject]', 'Label');
+    type(page, 'textarea', 'Attached.');
+    page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/mail?sent=1'));
+
+    const logistics = await openAs('logistics@amason.com', '/app/mail');
+    inboxLink(logistics, 'Label').click();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toMatch(/^\/app\/mail\/\d+$/));
+    const message = await settle();
+    expect(message.querySelector('.attachments')!.textContent).toContain('label.pdf (4 bytes)');
+
+    const saved = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved(this.download);
+    });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:label');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const download = vi.spyOn(TestBed.inject(MailService), 'downloadAttachment');
+    message.querySelector<HTMLButtonElement>('button[aria-label="Download label.pdf"]')!.click();
+
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledWith('label.pdf'));
+    expect(await (await download.mock.results[0].value).text()).toBe('%PDF');
+  });
+
+  it('does not send files over the size limit and says why', async () => {
+    const send = vi.spyOn(TestBed.inject(MailService), 'send');
+    const page = await openAs('sales@amason.com', '/app/mail/new');
+    pickColleague(page, 'logistics@amason.com');
+    const huge = new File(['x'], 'scan.pdf', { type: 'application/pdf' });
+    Object.defineProperty(huge, 'size', { value: 11 * 1024 * 1024 });
+    await attach(page, [huge]);
+
+    expect(page.querySelector('.attachments [role=alert]')!.textContent).toContain(
+      'scan.pdf is larger than 10 MB',
+    );
+    type(page, 'input[formControlName=subject]', 'Scan');
+    type(page, 'textarea', 'Too big.');
+    page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    await harness.fixture.whenStable();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('shows the reason the API gives when it refuses an attachment', async () => {
+    vi.spyOn(TestBed.inject(MailService), 'send').mockRejectedValue(
+      new ApiError(413, 'ATTACHMENTS_TOO_LARGE', 'The attachments add up to more than 15 MiB'),
+    );
+    const page = await openAs('sales@amason.com', '/app/mail/new');
+    pickColleague(page, 'logistics@amason.com');
+    await attach(page, [new File(['hi'], 'note.txt', { type: 'text/plain' })]);
+    type(page, 'input[formControlName=subject]', 'Note');
+    type(page, 'textarea', 'Hi');
+    page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+
+    await vi.waitFor(() =>
+      expect(page.querySelector('.actions')!.previousElementSibling!.textContent).toContain(
+        'more than 15 MiB',
+      ),
+    );
+  });
+
+  function pickColleague(page: HTMLElement, address: string): void {
+    Array.from(page.querySelectorAll('.colleagues label'))
+      .find((label) => label.textContent!.trim() === address)!
+      .querySelector('input')!
+      .click();
+  }
+
+  async function attach(page: HTMLElement, files: File[]): Promise<void> {
+    const input = page.querySelector<HTMLInputElement>('input[type=file]')!;
+    Object.defineProperty(input, 'files', { value: files, configurable: true });
+    input.dispatchEvent(new Event('change'));
+    await harness.fixture.whenStable();
+  }
+
   it("does not open another person's message", async () => {
     const page = await openAs('sales@amason.com', '/app/mail/2');
 

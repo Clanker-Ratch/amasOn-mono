@@ -41,6 +41,8 @@
     <textarea formControlName="body" rows="8"></textarea>
   </label>
 
+  <app-attachment-picker [(files)]="files" />
+
   @if (error(); as error) {
     <p class="error" role="alert">{{ error }}</p>
   }
