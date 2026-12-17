@@ -18,9 +18,21 @@ use sqlx::{MySql, Transaction};
 use uuid::Uuid;
 
 mod billing;
+mod organization;
 use files_service::{DocumentStorage, MAX_FILE_BYTES};
 
-use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
+use crate::{
+    AppState, audit,
+    auth::{EmployeeAccess, RequirePermission, RoutePermission},
+    error::AppError,
+    tables::sql,
+};
+
+struct ManageFolders;
+
+impl RoutePermission for ManageFolders {
+    const CODE: &'static str = "folders.manage";
+}
 
 type Tx<'a> = Transaction<'a, MySql>;
 type FolderRow = (i32, Option<i32>, String, Option<i32>, i32);
@@ -71,6 +83,7 @@ pub(crate) fn routes() -> Router<AppState> {
             axum::routing::delete(delete_document),
         )
         .route("/api/v1/documents/{id}/download", get(download))
+        .merge(organization::routes())
         .merge(billing::routes())
 }
 
@@ -171,9 +184,10 @@ async fn list_folders(
 
 async fn create_folder(
     State(state): State<AppState>,
-    caller: EmployeeAccess,
+    access: RequirePermission<ManageFolders>,
     body: Result<Json<NewFolder>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Folder>), AppError> {
+    let caller = access.employee;
     let Json(input) = body.map_err(|_| invalid("Invalid folder request"))?;
     let name = input.name.trim();
     if name.is_empty()
@@ -253,10 +267,19 @@ async fn set_permission(
     let Path((id, role_id)) = path?;
     let Json(input) = body.map_err(|_| invalid("Invalid permission request"))?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    if !is_admin(&mut tx, caller.user_id).await? {
+    let department = lock_folder(&mut tx, id).await?;
+    let allowed: bool = sqlx::query_scalar(&sql("SELECT type='admin' OR
+         (is_department_head=1 AND department_id IS NOT NULL AND department_id <=> ?)
+         FROM {prefix}app_user WHERE id=? AND active=1 FOR UPDATE"))
+    .bind(department)
+    .bind(caller.user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?
+    .unwrap_or(false);
+    if !allowed {
         return Err(AppError::Forbidden);
     }
-    let department = lock_folder(&mut tx, id).await?;
     check_role(&mut tx, role_id, department).await?;
     save_permission(&mut tx, caller.user_id, id, role_id, input.access_level).await?;
     tx.commit().await.map_err(database_error)?;
