@@ -23,7 +23,7 @@ their tables are told apart by the prefix of ADR 0007.
 ## How a release reaches a VM
 
 1. A push to `dev` or `main` runs **Deploy**. A newer push to the same branch cancels the running one.
-2. Each image (`api`, `simulator`, `web`, `deploy`) is built for AMD64 and ARM64 and tagged `src-<hash of its sources>` (`.github/scripts/image-source-hash.sh`). It is only built when that tag does not exist yet, so a web-only change does not rebuild the Rust images, and a change from a cancelled run is built by the next one.
+2. Each image (`api`, `simulator`, `mail-service`, `files-service`, `web`, `deploy`) is built for AMD64 and ARM64 and tagged `src-<hash of its sources>` (`.github/scripts/image-source-hash.sh`). It is only built when that tag does not exist yet, so a web-only change does not rebuild the Rust images, and a change from a cancelled run is built by the next one.
 3. The release job moves the `dev` tag (or `prod`, after the Scrum Master's approval) to the `src-` images of that commit.
 4. Every 2 minutes, each VM pulls `deploy:<its environment>`, reads its secrets (Secret Manager on Google Cloud, OCI Vault on Oracle) and runs `docker compose pull && up -d`. GitHub never connects to the VMs.
 
@@ -143,6 +143,18 @@ three addresses, all served by the edge Caddy (`infra/deploy/Caddyfile`):
   the sslip.io name when `duckdns_subdomains` has no entry for the environment). If the DuckDNS domain is
   lost, set its entry of `duckdns_subdomains` to `""` and the FTP server follows the sslip.io
   certificate; FileZilla then connects to `<ip-with-dashes>.sslip.io`.
+
+## Mail and file services
+
+`mail-service` and `files-service` are the second step of
+[ADR 0009](adr/0009-event-driven-service-split.md). Each has its own crate,
+image and Compose service, no published port and no Caddy route; they sit in
+the `services` profile, so a normal deploy does not start them. They read the
+same `api.env` as the API (`MAIL_SMTP_*`, `MAIL_IMAP_*`, `DOCUMENT_*`) and
+refuse to start on a wrong value. Until the NATS consumer of #281 exists they
+only wait: the API links both crates and keeps sending mail and storing
+documents in process. Start them with `docker compose --profile services up -d`
+once the packages `mail-service` and `files-service` are public in GHCR.
 
 ## Document FTP server
 
