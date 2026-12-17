@@ -42,6 +42,12 @@ export const SECTIONS: readonly Section[] = [
     loadChildren: () => import('./shipments/shipments.routes').then((m) => m.shipmentRoutes),
   },
   {
+    path: 'routes',
+    label: 'Routes',
+    access: { permission: 'shipments.manage' },
+    loadComponent: () => import('./route-planning/route-planning').then((m) => m.RoutePlanning),
+  },
+  {
     path: 'documents',
     label: 'Documents',
     access: {},

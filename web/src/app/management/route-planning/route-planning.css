@@ -1,0 +1,52 @@
+.route-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.route {
+  margin-bottom: 1rem;
+}
+
+.route header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.route h2 {
+  margin: 0;
+}
+
+.route .confirm {
+  margin-left: auto;
+}
+
+.status[data-status='confirmed'] {
+  font-weight: 600;
+}
+
+.stops {
+  padding-left: 1.5rem;
+}
+
+.stops li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.stop-name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.reorder {
+  display: flex;
+  gap: 0.25rem;
+}
