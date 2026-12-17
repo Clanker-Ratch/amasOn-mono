@@ -30,6 +30,27 @@ export const routes: Routes = [
       import('./public/pickup-points/pickup-points-map').then((m) => m.PickupPointsMap),
   },
   {
+    // Store home, catalogue and product page (PUB-05): no account needed.
+    path: 'store',
+    children: [
+      {
+        path: '',
+        title: 'Store · amaSón',
+        loadComponent: () => import('./public/store/store-home').then((m) => m.StoreHome),
+      },
+      {
+        path: 'catalogue',
+        title: 'Catalogue · amaSón',
+        loadComponent: () => import('./public/store/store-catalogue').then((m) => m.StoreCatalogue),
+      },
+      {
+        path: 'products/:id',
+        title: 'Product · amaSón',
+        loadComponent: () => import('./public/store/product-page').then((m) => m.ProductPage),
+      },
+    ],
+  },
+  {
     // Send a parcel (PUB-08): needs a customer account (PO, December 17).
     path: 'send',
     canActivate: [authGuard],
