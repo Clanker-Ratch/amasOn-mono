@@ -18,11 +18,10 @@ use sqlx::{Executor, MySql};
 
 use super::{
     ShipmentStatus, Tx, current_user, database_error,
-    returns::DriveRoutes,
     status::{StatusUpdate, move_to, publish_change},
     wire_time,
 };
-use crate::{AppState, audit, auth::RequirePermission, error::AppError, tables::sql};
+use crate::{AppState, audit, auth::DriverAccess, error::AppError, tables::sql};
 
 const PENDING: &str = "pending";
 /// A stop where the driver collects a return: the customer still has it.
@@ -95,9 +94,9 @@ impl Stop {
 /// Answers `null` when the driver has no route yet, which is not an error.
 async fn todays_route(
     State(state): State<AppState>,
-    access: RequirePermission<DriveRoutes>,
+    access: DriverAccess,
 ) -> Result<Json<Option<Route>>, AppError> {
-    find(&state, access.employee.user_id).await.map(Json)
+    find(&state, access.user_id).await.map(Json)
 }
 
 #[derive(Deserialize)]
@@ -111,12 +110,12 @@ struct LoadCheck {
 /// The app checks it too, but a rule is never enforced only in the client.
 async fn start(
     State(state): State<AppState>,
-    access: RequirePermission<DriveRoutes>,
+    access: DriverAccess,
     body: Result<Json<LoadCheck>, JsonRejection>,
 ) -> Result<Json<Route>, AppError> {
     let Json(check) =
         body.map_err(|_| AppError::InvalidRequest("Invalid load check request".into()))?;
-    let user_id = access.employee.user_id;
+    let user_id = access.user_id;
     let route = find(&state, user_id)
         .await?
         .ok_or(AppError::NotFound("Route"))?;
@@ -217,14 +216,14 @@ impl FailureReason {
 /// the vehicle, and what happens to it next is not decided here.
 async fn close_stop(
     State(state): State<AppState>,
-    access: RequirePermission<DriveRoutes>,
+    access: DriverAccess,
     path: Result<Path<i32>, PathRejection>,
     body: Result<Json<StopClosing>, JsonRejection>,
 ) -> Result<Json<Route>, AppError> {
     let Path(stop_id) = path?;
     let Json(closing) =
         body.map_err(|_| AppError::InvalidRequest("Invalid stop closing request".into()))?;
-    let user_id = access.employee.user_id;
+    let user_id = access.user_id;
     let route = find(&state, user_id)
         .await?
         .ok_or(AppError::NotFound("Route"))?;

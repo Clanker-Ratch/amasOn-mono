@@ -3,7 +3,7 @@
 use std::env;
 use std::time::{Duration, Instant};
 
-use api::jwt::{Jwt, Purpose};
+use api::jwt::{AccountKind, Jwt, Purpose};
 use api::{AppState, app};
 use chrono::{SubsecRound, Utc};
 use domain::events::DomainEvent;
@@ -27,6 +27,9 @@ const MAX_DELAY: Duration = Duration::from_secs(2);
 const VIEWER: i32 = 1;
 const DRIVER: i32 = 2;
 const NO_PERMISSION: i32 = 3;
+/// Collaborators: one approved as a driver and one that is not.
+const OUTSIDE_DRIVER: i32 = 4;
+const OTHER_COLLABORATOR: i32 = 5;
 
 async fn start_server() -> (String, AppState) {
     // Short wait, so a check that reaches the missing database fails fast.
@@ -55,7 +58,10 @@ async fn start_server_with_employees() -> (String, AppState) {
          CREATE TEMPORARY TABLE dev_user_role (user_id INT, role_id INT);
          CREATE TEMPORARY TABLE dev_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
          CREATE TEMPORARY TABLE dev_role_permission (role_id INT, permission_id INT);
-         INSERT INTO dev_app_user VALUES (1, 'employee', 1, NULL), (2, 'employee', 1, NULL), (3, 'employee', 1, NULL);
+         CREATE TEMPORARY TABLE dev_v_collaborator (id INT PRIMARY KEY, user_id INT, active TINYINT(1), is_driver INT);
+         INSERT INTO dev_app_user VALUES (1, 'employee', 1, NULL), (2, 'employee', 1, NULL), (3, 'employee', 1, NULL),
+           (4, 'collaborator', 1, NULL), (5, 'collaborator', 1, NULL);
+         INSERT INTO dev_v_collaborator VALUES (1, 4, 1, 1), (2, 5, 1, 0);
          INSERT INTO dev_role VALUES (1, NULL), (2, NULL);
          INSERT INTO dev_user_role VALUES (1, 1), (2, 2);
          INSERT INTO dev_permission VALUES (1, 'tracking.view', NULL), (2, 'tracking.positions.send', NULL),
@@ -272,6 +278,50 @@ async fn wrong_token_closes_every_socket() {
         }
     }
     assert_eq!(state.tracking.receiver_count(), 0);
+}
+
+/// An outside driver, a collaborator approved as a driver, uses the driver
+/// app's sockets with no role; another collaborator and the panel's socket are
+/// closed on it.
+#[tokio::test]
+#[ignore = "requires the disposable MariaDB database in AUTH_TEST_DATABASE_URL"]
+async fn outside_driver_uses_the_driver_sockets() {
+    let (base, state) = start_server_with_employees().await;
+    let token = |user| {
+        state
+            .jwt
+            .issue_for(user, Purpose::Access, AccountKind::Collaborator)
+            .unwrap()
+    };
+
+    let viewer = state.jwt.issue(VIEWER, Purpose::Access).unwrap();
+    let mut panel = connect(&base, "/ws/tracking", &viewer).await;
+    wait_for_panels(&state, 1).await;
+    let mut van = connect(&base, "/ws/positions", &token(OUTSIDE_DRIVER)).await;
+    let sent = position("van-9", 36.7213);
+    send_position(&mut van, &sent).await;
+    let received = next_message(&mut panel).await;
+    let event: TrackingEvent = serde_json::from_str(received.to_text().unwrap()).unwrap();
+    assert_eq!(event, TrackingEvent::Position(sent));
+
+    for (user, path) in [
+        (OUTSIDE_DRIVER, "/ws/tracking"),
+        (OTHER_COLLABORATOR, "/ws/positions"),
+        (OTHER_COLLABORATOR, "/ws/driver"),
+    ] {
+        let mut socket = connect(&base, path, &token(user)).await;
+        match next_message(&mut socket).await {
+            Message::Close(Some(frame)) => assert_eq!(frame.code, CloseCode::Policy),
+            other => panic!("expected a close frame for {user} on {path}, got {other:?}"),
+        }
+    }
+    let mut alerts = connect(&base, "/ws/driver", &token(OUTSIDE_DRIVER)).await;
+    assert!(
+        timeout(Duration::from_millis(300), alerts.next())
+            .await
+            .is_err(),
+        "an outside driver keeps its alert socket open"
+    );
 }
 
 #[tokio::test]
