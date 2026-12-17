@@ -43,6 +43,7 @@ function entry(id: number, user_id = 1): AuditEntry {
     action: 'download',
     entity: 'document',
     entity_id: 40 + id,
+    process: null,
     occurred_at: '2026-12-15T09:30:00+01:00',
   };
 }
@@ -90,8 +91,66 @@ describe('Audit log page', () => {
     const cells = Array.from(rows(page)[0].querySelectorAll('td')).map((td) =>
       td.textContent?.trim(),
     );
-    expect(cells.slice(1)).toEqual(['administration@amason.com', 'download', 'document', '41']);
+    expect(cells.slice(1)).toEqual([
+      'administration@amason.com',
+      'download',
+      'document',
+      '41',
+      '—',
+    ]);
     expect(page.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-15T09:30:00+01:00');
+  });
+
+  it('shows abandoned processes and failed procedures with their block', async () => {
+    stub.all = [
+      {
+        ...entry(1),
+        action: 'abandoned',
+        entity: 'shipments',
+        entity_id: null,
+        process: 'Send a parcel',
+      },
+      {
+        ...entry(2),
+        action: 'failed',
+        entity: 'billing',
+        entity_id: null,
+        process: 'POST billing',
+      },
+    ];
+
+    const page = await open();
+
+    const cells = (row: Element) =>
+      Array.from(row.querySelectorAll('td')).map((td) => td.textContent?.trim());
+    expect(cells(rows(page)[0]).slice(2)).toEqual(['abandoned', 'shipments', '—', 'Send a parcel']);
+    expect(cells(rows(page)[1]).slice(2)).toEqual(['failed', 'billing', '—', 'POST billing']);
+    expect(rows(page)[1].querySelector('.badge.failed')).not.toBeNull();
+  });
+
+  it('filters by action and block', async () => {
+    const page = await open();
+    const select = page.querySelector<HTMLSelectElement>('select[name=action]')!;
+    select.value = 'abandoned';
+    select.dispatchEvent(new Event('change'));
+    const block = page.querySelector<HTMLInputElement>('input[name=entity]')!;
+    block.value = 'shipments';
+    block.dispatchEvent(new Event('input'));
+
+    page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    await settle();
+
+    expect(stub.requests.at(-1)).toMatchObject({ action: 'abandoned', entity: 'shipments' });
+
+    const calls = stub.requests.length;
+    Array.from(page.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent?.trim() === 'Clear')!
+      .click();
+    await vi.waitFor(() => expect(stub.requests.length).toBe(calls + 1));
+    await settle();
+
+    expect(stub.requests.at(-1)?.action).toBeUndefined();
+    expect(select.value).toBe('');
   });
 
   it('says so when nothing matches', async () => {
@@ -176,6 +235,7 @@ describe('Audit log page', () => {
 
     await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
     expect(stub.exports).toEqual([['pdf', expect.objectContaining({ user: 2 })]]);
+    expect(page.querySelector('button[data-format=csv]')).toBeNull();
     expect(stub.exports[0][1]).not.toHaveProperty('limit');
     await vi.waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:test'));
     vi.unstubAllGlobals();
@@ -185,7 +245,7 @@ describe('Audit log page', () => {
     stub.exportError = new ApiError(422, 'EXPORT_TOO_LARGE', 'Narrow the filters to export them.');
     const page = await open();
 
-    page.querySelector<HTMLButtonElement>('button[data-format=csv]')!.click();
+    page.querySelector<HTMLButtonElement>('button[data-format=pdf]')!.click();
 
     await vi.waitFor(() =>
       expect(page.querySelector('[role=alert]')?.textContent).toContain('Narrow the filters'),

@@ -15,7 +15,7 @@ amaSón is a single web application. It works in any modern browser on a compute
 2. [Every employee: mail and documents](#2-every-employee-mail-and-documents)
 3. [Logistics: shipments and the live map](#3-logistics-shipments-and-the-live-map)
 4. [Administration: delivery notes and invoices](#4-administration-delivery-notes-and-invoices)
-5. [Heads of department and the administrator: audit log](#5-heads-of-department-and-the-administrator-audit-log)
+5. [The administrator: audit log](#5-the-administrator-audit-log)
 6. [Drivers: today's route](#6-drivers-todays-route)
 7. [Public pages](#7-public-pages)
 8. [Not available yet](#8-not-available-yet)
@@ -138,14 +138,14 @@ Open **Delivery notes and invoices**. Only the administration department and the
 
 The PDF downloads to your computer and is saved in **Documents**, in the **Invoices** or **Delivery notes** folder. Heads of department can read those folders, but only administration creates the documents. If you need the file again, press **Download again** or open the folder in Documents.
 
-## 5. Heads of department and the administrator: audit log
+## 5. The administrator: audit log
 
-Open **Audit log**. It lists what was done in the application, newest first: date, user, action, entity (such as `document` or `user`) and the record affected. A head of department sees the activity of their department; the administrator sees every department.
+Open **Audit log**. It lists, newest first, the completed actions (create, update, delete, download, login...), the processes started and abandoned, and the failed procedures of every block: date, user, action, block or entity (such as `shipments` or `document`), the record affected and, for processes and errors, the name of the process. Failed procedures are highlighted. Only the administrator reads it.
 
-- **Filter** by entity and by a range of dates, and press **Search**. **Clear** removes the filters.
-- Press a user's email to see only that user's activity, and **Show everyone** to go back.
+- **Filter** by block or entity, by action and by a range of dates, and press **Search**. **Clear** removes the filters.
+- Press a user's email to see only that person's activity, and **Show everyone** to go back.
 - **Load more** shows older entries.
-- **Export** the entries that match the filters as CSV or PDF with the **Export CSV** and **Export PDF** buttons.
+- **Export PDF** downloads the entries that match the filters (up to 5,000; narrow the filters if there are more).
 
 ## 6. Drivers: today's route
 

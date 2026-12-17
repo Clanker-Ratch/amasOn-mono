@@ -3,10 +3,13 @@ import { errorMessage } from '../../api/api-error';
 import { formatSentAt } from '../mail/mail.service';
 import {
   AUDIT_PAGE_SIZE,
+  AuditAction,
   AuditCriteria,
   AuditEntry,
   AuditExportFormat,
   AuditLogService,
+  PROCESS_ACTIONS,
+  RECORD_ACTIONS,
   startOfDay,
 } from './audit-log.service';
 
@@ -17,9 +20,9 @@ interface UserFilter {
 }
 
 /**
- * The activity log of the user's department (AUD-02): who did what to which
- * record and when, newest first. Only heads of department open it; the API
- * checks it again and only returns their department's activity.
+ * The log the administrator supervises the company with (AUD-02, AUD-04):
+ * completed actions, processes started and abandoned, and failed procedures,
+ * newest first. Only the administrator reads it; the API checks it.
  */
 @Component({
   selector: 'app-audit-log',
@@ -38,10 +41,13 @@ export class AuditLog {
   protected readonly hasMore = signal(false);
   protected readonly user = signal<UserFilter | null>(null);
   protected readonly entity = signal('');
+  protected readonly action = signal<AuditAction | ''>('');
   protected readonly from = signal('');
   protected readonly to = signal('');
   protected readonly formatDate = formatSentAt;
-  protected readonly exportFormats: readonly AuditExportFormat[] = ['csv', 'pdf'];
+  protected readonly exportFormats: readonly AuditExportFormat[] = ['pdf'];
+  protected readonly recordActions = RECORD_ACTIONS;
+  protected readonly processActions = PROCESS_ACTIONS;
 
   constructor() {
     void this.search();
@@ -74,6 +80,7 @@ export class AuditLog {
   protected clearFilters(): void {
     this.user.set(null);
     this.entity.set('');
+    this.action.set('');
     this.from.set('');
     this.to.set('');
     void this.search();
@@ -114,6 +121,7 @@ export class AuditLog {
     return {
       user: this.user()?.id,
       entity: this.entity().trim() || undefined,
+      action: this.action() || undefined,
       from: this.from() ? startOfDay(this.from()) : undefined,
       // The end date is inclusive in the form and exclusive in the API.
       before: this.to() ? startOfDay(this.to(), 1) : undefined,
