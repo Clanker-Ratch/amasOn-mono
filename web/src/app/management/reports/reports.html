@@ -1,0 +1,99 @@
+<h1>Orders report</h1>
+<p class="hint">
+  History of orders by customer and dates. Cancelled and returned orders are listed but not added to
+  the totals.
+</p>
+
+<form class="card report-filters" (submit)="$event.preventDefault(); search()">
+  @if (customers().length > 0) {
+    <label>
+      Customer
+      <select name="customer" (change)="customerId.set($any($event.target).value)">
+        <option value="" [selected]="customerId() === ''">Every customer</option>
+        @for (customer of customers(); track customer.id) {
+          <option [value]="customer.id" [selected]="customerId() === '' + customer.id">
+            {{ customer.name }}
+          </option>
+        }
+      </select>
+    </label>
+  }
+  <label>
+    From
+    <input name="from" type="date" [value]="from()" (input)="from.set($any($event.target).value)" />
+  </label>
+  <label>
+    To
+    <input name="to" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
+  </label>
+  <button type="submit">Search</button>
+  <button type="button" class="secondary" (click)="clear()">Clear</button>
+  <button type="button" class="secondary" [disabled]="exporting()" (click)="exportCsv()">
+    {{ exporting() ? 'Exporting…' : 'Export CSV' }}
+  </button>
+</form>
+
+@if (error(); as message) {
+  <p class="error" role="alert">{{ message }}</p>
+}
+
+<section class="card" aria-live="polite">
+  @if (orders(); as rows) {
+    @if (rows.length === 0) {
+      @if (!error()) {
+        <p class="hint">No order matches these filters.</p>
+      }
+    } @else {
+      <table class="report-list">
+        <thead>
+          <tr>
+            <th scope="col">Number</th>
+            <th scope="col">Date</th>
+            <th scope="col">Customer</th>
+            <th scope="col">Channel</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="amount">Base</th>
+            <th scope="col" class="amount">VAT</th>
+            <th scope="col" class="amount">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (order of rows; track order.id) {
+            <tr>
+              <td>{{ order.number }}</td>
+              <td>{{ order.order_date }}</td>
+              <td>{{ order.customer.name }}</td>
+              <td>{{ order.channel }}</td>
+              <td>{{ order.status }}</td>
+              <td class="amount">{{ formatPrice(order.base_cents) }}</td>
+              <td class="amount">{{ formatPrice(order.tax_cents) }}</td>
+              <td class="amount">{{ formatPrice(order.total_cents) }}</td>
+            </tr>
+          }
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" colspan="5">Total of the {{ rows.length }} orders shown</th>
+            <td class="amount">{{ formatPrice(total('base_cents')) }}</td>
+            <td class="amount">{{ formatPrice(total('tax_cents')) }}</td>
+            <td class="amount">
+              <strong>{{ formatPrice(total('total_cents')) }}</strong>
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+      @if (hasMore()) {
+        <button
+          type="button"
+          class="secondary load-more"
+          [disabled]="loadingMore()"
+          (click)="loadMore()"
+        >
+          {{ loadingMore() ? 'Loading…' : 'Load more' }}
+        </button>
+      }
+    }
+  } @else {
+    <p class="hint">Loading orders…</p>
+  }
+</section>
