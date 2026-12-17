@@ -2,6 +2,9 @@
   <app-language-selector />
   <h1 i18n>amaSón store</h1>
   <p class="hint" i18n>Products from local sellers, delivered by amaSón.</p>
+  <p>
+    <a routerLink="/store/cart" i18n>Cart ({{ cart.count() }})</a>
+  </p>
 
   <form class="search" role="search" (ngSubmit)="search()">
     <input

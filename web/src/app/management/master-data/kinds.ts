@@ -1,0 +1,279 @@
+import { MasterDataResource, MasterRecord } from './master-data.service';
+
+/** What the form holds while typing: every input as text. */
+export type FormValues = Readonly<Record<string, string>>;
+
+export interface Option {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** One input of the create and edit form, named as the API field. */
+export interface Field {
+  readonly key: string;
+  readonly label: string;
+  readonly input: 'text' | 'email' | 'number' | 'select';
+  readonly required?: boolean;
+  readonly maxlength?: number;
+  readonly min?: number;
+  readonly max?: number;
+  readonly step?: string;
+  readonly placeholder?: string;
+  readonly options?: readonly Option[];
+  /** Selects whose values are numbers. */
+  readonly numeric?: boolean;
+  /** Shown only when this holds; otherwise the API gets null. */
+  readonly when?: (values: FormValues) => boolean;
+}
+
+export interface Column {
+  readonly label: string;
+  readonly value: (record: MasterRecord) => string;
+}
+
+/** One kind of master data and how its page shows it. */
+export interface MasterDataKind {
+  readonly resource: MasterDataResource;
+  readonly title: string;
+  /** "customer", for the buttons and messages. */
+  readonly singular: string;
+  /** The code of the catalogue that lets an employee change it. */
+  readonly permission: string;
+  readonly searchLabel: string;
+  readonly columns: readonly Column[];
+  readonly fields: readonly Field[];
+  /** Sent on create only: required by the API but not asked in the form. */
+  readonly createDefaults?: Readonly<Record<string, unknown>>;
+  /** Only the administrator creates, activates and deactivates (MAE-01). */
+  readonly adminControlsAvailability?: boolean;
+  readonly deactivateLabel: string;
+  readonly inactiveLabel: string;
+}
+
+function text(field: string): (record: MasterRecord) => string {
+  return (record) => {
+    const value = record[field];
+    return value === null || value === undefined ? '' : String(value);
+  };
+}
+
+function labelled(options: readonly Option[], field: string): (record: MasterRecord) => string {
+  return (record) => options.find((option) => option.value === record[field])?.label ?? '';
+}
+
+const CUSTOMER_TYPES: readonly Option[] = [
+  { value: 'individual', label: 'Individual' },
+  { value: 'company', label: 'Company' },
+];
+
+const BILLING_MODES: readonly Option[] = [
+  { value: 'immediate', label: 'Pay at once' },
+  { value: 'fixed_date', label: 'Fixed day of the month' },
+];
+
+const PICKUP_TYPES: readonly Option[] = [
+  { value: 'own', label: 'Own' },
+  { value: 'external', label: 'External' },
+];
+
+const contact: readonly Field[] = [
+  { key: 'email', label: 'Email', input: 'email', maxlength: 150 },
+  { key: 'phone', label: 'Phone', input: 'text', maxlength: 20 },
+];
+
+const coordinates = (required: boolean): readonly Field[] => [
+  { key: 'latitude', label: 'Latitude', input: 'number', required, min: -90, max: 90, step: 'any' },
+  {
+    key: 'longitude',
+    label: 'Longitude',
+    input: 'number',
+    required,
+    min: -180,
+    max: 180,
+    step: 'any',
+  },
+];
+
+export const CUSTOMERS: MasterDataKind = {
+  resource: 'customers',
+  title: 'Customers',
+  singular: 'customer',
+  permission: 'customers.manage',
+  searchLabel: 'Name or tax ID',
+  columns: [
+    { label: 'Name', value: text('name') },
+    { label: 'Tax ID', value: text('tax_id') },
+    { label: 'Type', value: labelled(CUSTOMER_TYPES, 'type') },
+    { label: 'City', value: text('city') },
+    { label: 'Email', value: text('email') },
+  ],
+  fields: [
+    { key: 'type', label: 'Type', input: 'select', required: true, options: CUSTOMER_TYPES },
+    { key: 'name', label: 'Name', input: 'text', required: true, maxlength: 150 },
+    { key: 'tax_id', label: 'Tax ID', input: 'text', required: true, maxlength: 15 },
+    ...contact,
+    { key: 'address', label: 'Address', input: 'text', maxlength: 200 },
+    { key: 'postal_code', label: 'Postal code', input: 'text', maxlength: 5, placeholder: '28001' },
+    { key: 'city', label: 'City', input: 'text', maxlength: 80 },
+    ...coordinates(false),
+    {
+      key: 'billing_mode',
+      label: 'Payment',
+      input: 'select',
+      required: true,
+      options: BILLING_MODES,
+    },
+    {
+      key: 'billing_day',
+      label: 'Payment day',
+      input: 'number',
+      required: true,
+      min: 1,
+      max: 31,
+      step: '1',
+      when: (values) => values['billing_mode'] === 'fixed_date',
+    },
+    {
+      key: 'max_installments',
+      label: 'Maximum instalments',
+      input: 'select',
+      required: true,
+      numeric: true,
+      options: ['1', '2', '3'].map((value) => ({ value, label: value })),
+    },
+  ],
+  deactivateLabel: 'Deactivate',
+  inactiveLabel: 'Inactive',
+};
+
+const VEHICLE_TYPES: readonly Option[] = [
+  { value: 'motorbike', label: 'Motorbike' },
+  { value: 'van', label: 'Van' },
+  { value: 'truck', label: 'Truck' },
+];
+
+/**
+ * A vehicle is a plate with its load and volume, available or not
+ * (specification, Vehicles). It lives in Routes › Vehicles, which switches
+ * its availability, so the form only has the vehicle itself.
+ */
+export const VEHICLES: MasterDataKind = {
+  resource: 'vehicles',
+  title: 'Vehicles',
+  singular: 'vehicle',
+  permission: 'fleet.manage',
+  searchLabel: 'Plate',
+  columns: [],
+  fields: [
+    { key: 'plate_number', label: 'Plate', input: 'text', required: true, maxlength: 10 },
+    { key: 'type', label: 'Type', input: 'select', required: true, options: VEHICLE_TYPES },
+    { key: 'make_model', label: 'Make and model', input: 'text', maxlength: 80 },
+    {
+      key: 'max_load_kg',
+      label: 'Maximum load (kg)',
+      input: 'number',
+      required: true,
+      min: 0,
+      max: 99999.99,
+      step: '0.01',
+    },
+    {
+      key: 'max_volume_m3',
+      label: 'Volume (m³)',
+      input: 'number',
+      min: 0,
+      max: 9999.99,
+      step: '0.01',
+    },
+  ],
+  // Mileage is out of scope (specification, Vehicles); a new vehicle is available.
+  createDefaults: { mileage: 0, status: 'active' },
+  deactivateLabel: 'Retire',
+  inactiveLabel: 'Retired',
+};
+
+export const PICKUP_POINTS: MasterDataKind = {
+  resource: 'pickup-points',
+  title: 'Pickup points',
+  singular: 'pickup point',
+  permission: 'settings.manage',
+  searchLabel: 'Name',
+  columns: [
+    { label: 'Name', value: text('name') },
+    { label: 'Type', value: labelled(PICKUP_TYPES, 'type') },
+    { label: 'Address', value: text('address') },
+    { label: 'City', value: text('city') },
+    { label: 'Opening hours', value: text('opening_hours') },
+  ],
+  fields: [
+    { key: 'name', label: 'Name', input: 'text', required: true, maxlength: 150 },
+    { key: 'type', label: 'Type', input: 'select', required: true, options: PICKUP_TYPES },
+    { key: 'tax_id', label: 'Tax ID', input: 'text', maxlength: 15 },
+    ...contact,
+    { key: 'address', label: 'Address', input: 'text', required: true, maxlength: 200 },
+    {
+      key: 'postal_code',
+      label: 'Postal code',
+      input: 'text',
+      required: true,
+      maxlength: 5,
+      placeholder: '28001',
+    },
+    { key: 'city', label: 'City', input: 'text', required: true, maxlength: 80 },
+    ...coordinates(true),
+    {
+      key: 'opening_hours',
+      label: 'Opening hours',
+      input: 'text',
+      placeholder: 'Mon-Fri 9:00-20:00, Sat 10:00-14:00',
+    },
+    {
+      key: 'commission_pct',
+      label: 'Commission %',
+      input: 'number',
+      required: true,
+      min: 0,
+      max: 100,
+      step: '0.01',
+    },
+  ],
+  adminControlsAvailability: true,
+  deactivateLabel: 'Disable',
+  inactiveLabel: 'Disabled',
+};
+
+/** The form of a new record: the first choice of each select, the rest empty. */
+export function emptyValues(kind: MasterDataKind): FormValues {
+  return Object.fromEntries(
+    kind.fields.map((field) => [field.key, field.options?.[0]?.value ?? '']),
+  );
+}
+
+/** The form of a record being edited. */
+export function recordValues(kind: MasterDataKind, record: MasterRecord): FormValues {
+  return Object.fromEntries(
+    kind.fields.map((field) => {
+      const value = record[field.key];
+      return [field.key, value === null || value === undefined ? '' : String(value)];
+    }),
+  );
+}
+
+export function isShown(field: Field, values: FormValues): boolean {
+  return !field.when || field.when(values);
+}
+
+/**
+ * The body for the API: empty and hidden inputs are null, numbers are
+ * numbers. The API validates every field again.
+ */
+export function toBody(kind: MasterDataKind, values: FormValues): Record<string, unknown> {
+  return Object.fromEntries(
+    kind.fields.map((field) => {
+      const value = (values[field.key] ?? '').trim();
+      if (!value || !isShown(field, values)) return [field.key, null];
+      const numeric = field.input === 'number' || field.numeric;
+      return [field.key, numeric ? Number(value.replace(',', '.')) : value];
+    }),
+  );
+}

@@ -19,6 +19,12 @@
         <p class="hint" i18n>VAT included ({{ product.vat_rate }}%)</p>
         @if (product.in_stock) {
           <p i18n>In stock</p>
+          <button type="button" (click)="addToCart(product)" i18n>Add to cart</button>
+          @if (added()) {
+            <p role="status" i18n>
+              Added. <a routerLink="/store/cart">See the cart ({{ cart.count() }})</a>
+            </p>
+          }
         } @else {
           <p i18n>Out of stock</p>
         }

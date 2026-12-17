@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { CatalogueProduct, CatalogueService, Category } from './catalogue.service';
 import { ProductCard } from './product-card';
+import { CartService } from './cart.service';
 
 /** Store home (PUB-05): search, the categories and the featured products, without login. */
 @Component({
@@ -15,6 +16,7 @@ import { ProductCard } from './product-card';
 })
 export class StoreHome {
   private readonly router = inject(Router);
+  protected readonly cart = inject(CartService);
 
   protected readonly featured = signal<CatalogueProduct[] | null>(null);
   protected readonly categories = signal<Category[]>([]);

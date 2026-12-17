@@ -1,8 +1,26 @@
-<h1>Vehicles</h1>
+<div class="page-header">
+  <h1>Vehicles</h1>
+  @if (canManage() && !editing()) {
+    <button type="button" (click)="openNew()">New vehicle</button>
+  }
+</div>
 
+@if (editing(); as editing) {
+  <app-master-data-form
+    [kind]="kind"
+    [record]="editing.record"
+    (saved)="onSaved($event)"
+    (cancelled)="close()"
+  />
+}
+
+@if (notice(); as notice) {
+  <p class="success-text" role="status">{{ notice }}</p>
+}
 @if (error(); as error) {
   <p class="error" role="alert">{{ error }}</p>
-} @else if (vehicles(); as vehicles) {
+}
+@if (vehicles(); as vehicles) {
   @if (vehicles.length === 0) {
     <p class="hint">There are no vehicles.</p>
   } @else {
@@ -13,6 +31,9 @@
           <th scope="col">Type</th>
           <th scope="col">Maximum load</th>
           <th scope="col">Status</th>
+          @if (canManage()) {
+            <th scope="col">Action</th>
+          }
         </tr>
       </thead>
       <tbody>
@@ -29,11 +50,25 @@
                 >{{ labels[vehicle.status] }}</span
               >
             </td>
+            @if (canManage()) {
+              <td class="row-actions">
+                @if (vehicle.status === 'active') {
+                  <button type="button" [disabled]="busy()" (click)="setAvailable(vehicle, false)">
+                    Mark not available
+                  </button>
+                } @else {
+                  <button type="button" [disabled]="busy()" (click)="setAvailable(vehicle, true)">
+                    Mark available
+                  </button>
+                }
+                <button type="button" class="secondary" (click)="openEdit(vehicle)">Edit</button>
+              </td>
+            }
           </tr>
         }
       </tbody>
     </table>
   }
-} @else {
+} @else if (!error()) {
   <p class="hint">Loading vehicles…</p>
 }

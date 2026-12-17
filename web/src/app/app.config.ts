@@ -12,12 +12,16 @@ import { routes } from './app.routes';
 import { apiAuthInterceptor } from './auth/api-auth.interceptor';
 import { ApiAuthService } from './auth/api-auth.service';
 import { AuthService } from './auth/auth.service';
+import { ApiAlertsService } from './management/alerts/api-alerts.service';
+import { AlertsService } from './management/alerts/alerts.service';
 import { ApiMailService } from './management/mail/api-mail.service';
 import { MailService } from './management/mail/mail.service';
 import { ApiAuditLogService } from './management/audit-log/api-audit-log.service';
 import { AuditLogService } from './management/audit-log/audit-log.service';
 import { ApiBillingService } from './management/billing/api-billing.service';
 import { BillingService } from './management/billing/billing.service';
+import { ApiMasterDataService } from './management/master-data/api-master-data.service';
+import { MasterDataService } from './management/master-data/master-data.service';
 import { ApiSellersService } from './management/sellers/api-sellers.service';
 import { SellersService } from './management/sellers/sellers.service';
 import { ApiMarketplaceService } from './management/marketplace/api-marketplace.service';
@@ -42,6 +46,8 @@ import { ApiMyApplicationsService } from './public/collaborate/api-my-applicatio
 import { MyApplicationsService } from './public/collaborate/my-applications.service';
 import { CatalogueService } from './public/store/catalogue.service';
 import { ApiCatalogueService } from './public/store/api-catalogue.service';
+import { StoreOrdersService } from './public/store/store-orders.service';
+import { ApiStoreOrdersService } from './public/store/api-store-orders.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -51,12 +57,14 @@ export const appConfig: ApplicationConfig = {
     { provide: AuthService, useExisting: ApiAuthService },
     // Before the first page opens, so a reload keeps the employee logged in.
     provideAppInitializer(() => inject(ApiAuthService).restore()),
+    { provide: AlertsService, useClass: ApiAlertsService },
     { provide: MailService, useClass: ApiMailService },
     { provide: ShipmentsService, useClass: ApiShipmentsService },
     { provide: DeliveryRoutesService, useClass: ApiDeliveryRoutesService },
     { provide: DocumentsService, useClass: ApiDocumentsService },
     { provide: AuditLogService, useClass: ApiAuditLogService },
     { provide: BillingService, useClass: ApiBillingService },
+    { provide: MasterDataService, useClass: ApiMasterDataService },
     { provide: CollaboratorApplicationsService, useClass: ApiCollaboratorApplicationsService },
     { provide: SellersService, useClass: ApiSellersService },
     { provide: MarketplaceService, useClass: ApiMarketplaceService },
@@ -68,6 +76,7 @@ export const appConfig: ApplicationConfig = {
     { provide: MyApplicationsService, useClass: ApiMyApplicationsService },
     // TODO: switch to the API implementation once the public catalogue endpoints exist (#237).
     { provide: CatalogueService, useClass: ApiCatalogueService },
+    { provide: StoreOrdersService, useClass: ApiStoreOrdersService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,
     // so the dev server always serves fresh files instead of a cached copy.
     provideServiceWorker('ngsw-worker.js', {
