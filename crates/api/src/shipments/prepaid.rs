@@ -71,16 +71,33 @@ async fn applicable_rate(
     executor: impl sqlx::MySqlExecutor<'_>,
     request: &QuoteRequest,
 ) -> Result<Rate, AppError> {
+    rate_for(
+        executor,
+        request.kind.value(),
+        request.weight_grams,
+        request.sides(),
+    )
+    .await
+}
+
+/// Same as [`applicable_rate`] for a parcel measured at the pickup point,
+/// whose type is the one stored with its rate.
+pub(super) async fn rate_for(
+    executor: impl sqlx::MySqlExecutor<'_>,
+    kind: &str,
+    weight_grams: i32,
+    sides: [i16; 3],
+) -> Result<Rate, AppError> {
     let rows = sqlx::query_as::<_, RateRow>(&sql(&format!(
         "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 AND type=? ORDER BY price_cents,id"
     )))
-    .bind(request.kind.value())
+    .bind(kind)
     .fetch_all(executor)
     .await
     .map_err(database_error)?;
     rows.into_iter()
         .map(Rate::from)
-        .find(|rate| rate.fits(request.weight_grams, request.sides()))
+        .find(|rate| rate.fits(weight_grams, sides))
         .ok_or(AppError::Unprocessable {
             code: "NO_APPLICABLE_RATE",
             message: "No active rate fits this shipment".into(),
@@ -199,7 +216,7 @@ async fn prepay(
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
-    let reference = insert_payment(&mut tx, id, rate.price_cents).await?;
+    let reference = insert_payment(&mut tx, id, rate.price_cents, 1).await?;
     // Checked after the inserts only to build the link; a missing Redsys
     // configuration rolls everything back.
     let checkout_url = payments::checkout_url(&state, &reference)?;
@@ -234,19 +251,23 @@ async fn prepay(
 }
 
 /// Pending Redsys payment of the shipment, with a unique 12-digit order number.
-async fn insert_payment(
+/// The first instalment is the prepayment; a second one asks for the price
+/// difference found when the pickup point weighs the parcel.
+pub(super) async fn insert_payment(
     tx: &mut Tx<'_>,
     shipment_id: i32,
     amount: i32,
+    installment: i8,
 ) -> Result<String, AppError> {
     for _ in 0..3 {
         let reference = new_reference();
         let result = sqlx::query(&sql(
-            "INSERT INTO {prefix}payment (shipment_id,amount_cents,method,status,redsys_reference)
-             VALUES (?,?,'redsys','pending',?)",
+            "INSERT INTO {prefix}payment (shipment_id,amount_cents,method,installment_number,status,redsys_reference)
+             VALUES (?,?,'redsys',?,'pending',?)",
         ))
         .bind(shipment_id)
         .bind(amount)
+        .bind(installment)
         .bind(&reference)
         .execute(&mut **tx)
         .await;
