@@ -45,6 +45,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/orders", get(list).post(create))
         .route("/api/v1/orders/manual", post(manual::place))
+        .route("/api/v1/orders/customers", get(manual::customers))
         .route(
             "/api/v1/orders/{id}",
             get(get_one).patch(edit).delete(cancel),

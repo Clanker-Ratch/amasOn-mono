@@ -16,7 +16,10 @@
 
 use axum::{
     Json,
-    extract::{State, rejection::JsonRejection},
+    extract::{
+        Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
     http::StatusCode,
 };
 use chrono::{Datelike, Months, NaiveDate, Utc};
@@ -33,6 +36,7 @@ use crate::{
     error::AppError,
     mail::{MailFile, OutgoingMail},
     shipments::store_order::{self, OrderShipment},
+    store::escape_like,
     tables::sql,
 };
 
@@ -247,6 +251,62 @@ pub(super) async fn place(
             },
             invoice_emailed,
         }),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CustomerSearch {
+    q: Option<String>,
+}
+
+/// A customer to place an order for. Whoever places orders picks the
+/// customer here, without needing `customers.manage`.
+#[derive(Serialize)]
+pub(super) struct CustomerChoice {
+    id: i32,
+    name: String,
+    tax_id: String,
+    email: Option<String>,
+    /// Without address, postal code and city the order cannot ship.
+    can_ship: bool,
+}
+
+const CUSTOMER_RESULTS: u32 = 20;
+
+/// Active customers by name, or by tax ID from its start.
+pub(super) async fn customers(
+    State(state): State<AppState>,
+    _access: Access,
+    search: Result<Query<CustomerSearch>, QueryRejection>,
+) -> Result<Json<Vec<CustomerChoice>>, AppError> {
+    let Query(search) = search?;
+    let text = search.q.as_deref().map(str::trim).unwrap_or_default();
+    if text.chars().count() > 100 {
+        return Err(invalid("The search has at most 100 characters"));
+    }
+    let escaped = escape_like(text);
+    let rows: Vec<(i32, String, String, Option<String>, bool)> =
+        sqlx::query_as(&sql("SELECT id,name,tax_id,email,
+           COALESCE(TRIM(address)<>'' AND postal_code IS NOT NULL AND TRIM(city)<>'',0)
+         FROM {prefix}customer WHERE active=1 AND (name LIKE ? OR tax_id LIKE ?)
+         ORDER BY name,id LIMIT ?"))
+        .bind(format!("%{escaped}%"))
+        .bind(format!("{escaped}%"))
+        .bind(CUSTOMER_RESULTS)
+        .fetch_all(&state.database)
+        .await
+        .map_err(database_error)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(id, name, tax_id, email, can_ship)| CustomerChoice {
+                id,
+                name,
+                tax_id,
+                email,
+                can_ship,
+            })
+            .collect(),
     ))
 }
 

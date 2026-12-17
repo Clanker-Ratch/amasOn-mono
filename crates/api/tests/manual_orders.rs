@@ -102,6 +102,22 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
         async move { post(&client, &state, user, body).await }
     };
 
+    // The customers to choose from: active ones, by name or tax ID.
+    let (status, found) = get(&client, &state, 2, "/api/v1/orders/customers?q=b2").await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert_eq!(
+        found,
+        json!([{"id": 3, "name": "No address", "tax_id": "B22222222", "email": null, "can_ship": false}])
+    );
+    let (_, found) = get(&client, &state, 2, "/api/v1/orders/customers?q=nunez").await;
+    assert_eq!(found[0]["can_ship"], true);
+    let (_, closed) = get(&client, &state, 2, "/api/v1/orders/customers?q=closed").await;
+    assert_eq!(closed, json!([]));
+    assert_eq!(
+        get(&client, &state, 4, "/api/v1/orders/customers").await.0,
+        StatusCode::FORBIDDEN
+    );
+
     let order = json!({
         "customer_id": 1, "channel": "phone", "notes": "Called at 10:00",
         "lines": [{"product_id": 1, "quantity": 2}, {"product_id": 2, "quantity": 1}]
@@ -206,19 +222,42 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
     assert_eq!(orders, 2);
 }
 
+async fn get(client: &Router, state: &AppState, user: i32, uri: &str) -> (StatusCode, Value) {
+    send(client, state, user, "GET", uri, Body::empty()).await
+}
+
 async fn post(client: &Router, state: &AppState, user: i32, body: Value) -> (StatusCode, Value) {
+    send(
+        client,
+        state,
+        user,
+        "POST",
+        MANUAL,
+        Body::from(body.to_string()),
+    )
+    .await
+}
+
+async fn send(
+    client: &Router,
+    state: &AppState,
+    user: i32,
+    method: &str,
+    uri: &str,
+    body: Body,
+) -> (StatusCode, Value) {
     let response = client
         .clone()
         .oneshot(
             Request::builder()
-                .method("POST")
-                .uri(MANUAL)
+                .method(method)
+                .uri(uri)
                 .header(
                     "authorization",
                     format!("Bearer {}", state.jwt.issue(user, Purpose::Access).unwrap()),
                 )
                 .header("content-type", "application/json")
-                .body(Body::from(body.to_string()))
+                .body(body)
                 .unwrap(),
         )
         .await
