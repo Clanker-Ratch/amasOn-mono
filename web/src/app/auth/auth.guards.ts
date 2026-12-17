@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateFn, RedirectFunction, Router } from '@angular/router';
 import { Access, AuthService } from './auth.service';
+import { homeUrl } from './home-url';
 
 /** Sends a visitor without a session to the login page, then back. */
 export const authGuard: CanActivateFn = (_route, state) => {
@@ -22,3 +23,13 @@ export function accessGuard(access: Access): CanActivateFn {
 export function permissionGuard(permission: string): CanActivateFn {
   return accessGuard({ permission });
 }
+
+/**
+ * Where the root and unknown URLs go: the view of the logged-in account, or
+ * the login page, which then opens that view. The installed PWA starts at the
+ * root, so each account type lands on its own view (PWA-01).
+ */
+export const homeRedirect: RedirectFunction = () => {
+  const user = inject(AuthService).user();
+  return user ? homeUrl(user) : '/login';
+};

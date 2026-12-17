@@ -1,7 +1,7 @@
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 
-use super::{EmployeeAccess, access_session};
+use super::{CollaboratorAccess, EmployeeAccess, access_session};
 use crate::{AppState, credentials::active_customer, error::AppError, jwt::AccountKind};
 
 /// An active customer identified by an access JWT. Routes of the customer
@@ -37,6 +37,7 @@ impl FromRequestParts<AppState> for CustomerAccess {
 pub enum Account {
     Employee(EmployeeAccess),
     Customer(CustomerAccess),
+    Collaborator(CollaboratorAccess),
 }
 
 impl Account {
@@ -44,6 +45,7 @@ impl Account {
         match self {
             Self::Employee(employee) => employee.user_id,
             Self::Customer(customer) => customer.user_id,
+            Self::Collaborator(collaborator) => collaborator.user_id,
         }
     }
 }
@@ -56,6 +58,9 @@ impl FromRequestParts<AppState> for Account {
             AccountKind::Customer => CustomerAccess::from_request_parts(parts, state)
                 .await
                 .map(Self::Customer),
+            AccountKind::Collaborator => CollaboratorAccess::from_request_parts(parts, state)
+                .await
+                .map(Self::Collaborator),
             AccountKind::Employee => EmployeeAccess::from_request_parts(parts, state)
                 .await
                 .map(Self::Employee),

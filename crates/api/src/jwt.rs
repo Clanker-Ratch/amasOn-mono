@@ -1,4 +1,4 @@
-//! Signed credentials for employees and the position simulator.
+//! Signed credentials for every kind of account and the position simulator.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -28,6 +28,8 @@ pub enum AccountKind {
     #[default]
     Employee,
     Customer,
+    /// An outside driver, pickup point or seller (see `v_collaborator`).
+    Collaborator,
 }
 
 impl Purpose {

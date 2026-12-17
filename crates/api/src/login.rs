@@ -12,8 +12,8 @@ use crate::{
     AppState,
     auth::Account,
     credentials::{
-        acceptable_new_password, active_customer, active_employee, authenticate_account,
-        hash_password,
+        acceptable_new_password, account_services, active_collaborator, active_customer,
+        active_employee, authenticate_account, hash_password,
     },
     error::AppError,
     jwt::{ACCESS_SECONDS, AccountKind, Purpose, REFRESH_SECONDS},
@@ -73,6 +73,9 @@ struct Me {
     #[serde(rename = "type")]
     kind: String,
     permissions: Vec<String>,
+    /// The views besides management and the customer area that the account
+    /// may open: `driver`, `pickup_point` and `seller`.
+    services: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -169,6 +172,9 @@ async fn refresh(
             .await
             .map_err(lookup_failed)?
             .is_some(),
+        AccountKind::Collaborator => active_collaborator(&state.database, session.user_id)
+            .await
+            .map_err(lookup_failed)?,
     };
     if !active {
         return Err(AppError::Unauthenticated);
@@ -204,7 +210,8 @@ async fn logout() -> Result<Response, AppError> {
 
 /// The caller and the permission codes their roles grant, with the same
 /// department rules that `EmployeeAccess::allows` applies. An administrator
-/// gets every code, because they pass every check. A customer gets none.
+/// gets every code, because they pass every check. A customer or a
+/// collaborator gets none: their views come from `services`.
 async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, AppError> {
     let lookup_failed = |_| AppError::Internal("Current user lookup failed".into());
     let (id, email, name, department, is_department_head, kind) =
@@ -212,14 +219,14 @@ async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, 
             "SELECT u.id, u.email, u.name, d.name, u.is_department_head, CAST(u.type AS CHAR)
              FROM {prefix}app_user AS u
              LEFT JOIN {prefix}department AS d ON d.id = u.department_id
-             WHERE u.id = ? AND u.active = 1 AND u.type IN ('employee', 'admin', 'customer')",
+             WHERE u.id = ? AND u.active = 1 AND u.type IN ('employee', 'admin', 'customer', 'collaborator')",
         ))
         .bind(caller.user_id())
         .fetch_optional(&state.database)
         .await
         .map_err(lookup_failed)?
         .ok_or(AppError::Unauthenticated)?;
-    let permissions = if matches!(caller, Account::Customer(_)) {
+    let permissions = if !matches!(caller, Account::Employee(_)) {
         Vec::new()
     } else {
         sqlx::query_scalar(&sql(
@@ -242,6 +249,9 @@ async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, 
         .await
         .map_err(lookup_failed)?
     };
+    let services = account_services(&state.database, id)
+        .await
+        .map_err(lookup_failed)?;
 
     Ok((
         no_store(),
@@ -253,6 +263,7 @@ async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, 
             is_department_head,
             kind,
             permissions,
+            services,
         }),
     )
         .into_response())
@@ -312,7 +323,7 @@ async fn change_password(
     .map_err(failed)?;
     // The hash never goes to the audit log: only the fact that it changed.
     // The log records everyone except customers.
-    if matches!(caller, Account::Employee(_)) {
+    if !matches!(caller, Account::Customer(_)) {
         crate::audit::record(
             &mut tx,
             user_id,

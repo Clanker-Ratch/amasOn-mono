@@ -106,9 +106,22 @@ async fn registration_rejects_bad_input_before_reaching_the_database() {
         let response = send(&state, "GET", path, Some(&customer), None).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
     }
-    // And the customer area refuses an employee token.
+    // Collaborator tokens are refused there too.
+    let collaborator = state
+        .jwt
+        .issue_for(8, Purpose::Access, AccountKind::Collaborator)
+        .unwrap();
+    for path in ["/api/v1/customers", "/api/v1/users", "/api/v1/shipments"] {
+        let response = send(&state, "GET", path, Some(&collaborator), None).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+    // And the customer area refuses an employee or a collaborator token.
     let employee = state.jwt.issue(1, Purpose::Access).unwrap();
     assert_eq!(area_status(&state, &employee).await, StatusCode::FORBIDDEN);
+    assert_eq!(
+        area_status(&state, &collaborator).await,
+        StatusCode::FORBIDDEN
+    );
 }
 
 #[tokio::test]
@@ -137,7 +150,14 @@ async fn customers_register_log_in_and_stay_out_of_employee_routes() {
             phone VARCHAR(20), user_id INT UNIQUE NULL, active TINYINT(1) NOT NULL DEFAULT 1,
             created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
             FOREIGN KEY (user_id) REFERENCES dev_app_user(id));
-         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL);",
+         CREATE TABLE dev_audit_log (
+            id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
+            entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT,
+            occurred_at DATETIME(3) NOT NULL);
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY, user_id INT NULL, active TINYINT(1) NOT NULL);
+         CREATE TABLE dev_v_collaborator (
+            id INT PRIMARY KEY, user_id INT NULL, active TINYINT(1) NOT NULL,
+            is_driver INT NOT NULL, is_pickup_point INT NOT NULL, is_seller INT NOT NULL);",
     )
     .execute(&pool)
     .await
@@ -227,7 +247,8 @@ async fn customers_register_log_in_and_stay_out_of_employee_routes() {
     assert_eq!(
         json_body(me).await,
         json!({"id": user_id, "email": "ana@amason.test", "name": "Ana", "department": null,
-            "is_department_head": false, "type": "customer", "permissions": []})
+            "is_department_head": false, "type": "customer", "permissions": [],
+            "services": []})
     );
 
     // Employee routes reject the customer; the customer area accepts them.
@@ -314,7 +335,7 @@ async fn customers_register_log_in_and_stay_out_of_employee_routes() {
         "INSERT INTO dev_app_user (email, password_hash, name, type, created_at, updated_at)
          VALUES ('staff@amason.test', ?, 'Staff', 'employee', UTC_TIMESTAMP(), UTC_TIMESTAMP())",
     )
-    .bind(employee_hash)
+    .bind(&employee_hash)
     .execute(&pool)
     .await
     .unwrap();
@@ -329,6 +350,127 @@ async fn customers_register_log_in_and_stay_out_of_employee_routes() {
         area_status(&state, staff_token).await,
         StatusCode::FORBIDDEN
     );
+
+    // A customer whose collaborator record sells in the marketplace also
+    // opens the seller panel; an inactive collaborator opens nothing more.
+    sqlx::query("INSERT INTO dev_v_collaborator VALUES (20, ?, 0, 0, 0, 0)")
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let services = |token: String| {
+        let state = state.clone();
+        async move {
+            let me = send(&state, "GET", "/api/v1/auth/me", Some(&token), None).await;
+            assert_eq!(me.status(), StatusCode::OK);
+            json_body(me).await["services"].clone()
+        }
+    };
+    assert_eq!(services(access.to_owned()).await, json!([]));
+    sqlx::query("UPDATE dev_v_collaborator SET active = 1, is_seller = 1 WHERE id = 20")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(services(access.to_owned()).await, json!(["seller"]));
+
+    // A collaborator account logs in through the same endpoint, sees its
+    // services, and stays out of both the employee routes and the customer area.
+    sqlx::query(
+        "INSERT INTO dev_app_user (email, password_hash, name, type, created_at, updated_at)
+         VALUES ('point@amason.test', ?, 'Point', 'collaborator', UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+    )
+    .bind(&employee_hash)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let partner_id: i32 =
+        sqlx::query_scalar("SELECT id FROM dev_app_user WHERE email = 'point@amason.test'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO dev_v_collaborator VALUES (21, ?, 1, 1, 1, 0)")
+        .bind(partner_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let partner =
+        json_body(login("point@amason.test", "another long password", "mobile").await).await;
+    let partner_token = partner["access_token"].as_str().unwrap().to_owned();
+    let partner_refresh = partner["refresh_token"].as_str().unwrap().to_owned();
+    assert_eq!(
+        state.jwt.verify(&partner_token).unwrap().account,
+        AccountKind::Collaborator
+    );
+    let me = send(&state, "GET", "/api/v1/auth/me", Some(&partner_token), None).await;
+    assert_eq!(
+        json_body(me).await,
+        json!({"id": partner_id, "email": "point@amason.test", "name": "Point",
+            "department": null, "is_department_head": false, "type": "collaborator",
+            "permissions": [], "services": ["driver", "pickup_point"]})
+    );
+    assert_eq!(
+        send(
+            &state,
+            "GET",
+            "/api/v1/customers",
+            Some(&partner_token),
+            None
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        area_status(&state, &partner_token).await,
+        StatusCode::FORBIDDEN
+    );
+    let renewed = send(
+        &state,
+        "POST",
+        "/api/v1/auth/refresh",
+        None,
+        Some(json!({"refresh_token": partner_refresh})),
+    )
+    .await;
+    assert_eq!(renewed.status(), StatusCode::OK);
+    // Unlike a customer, a collaborator's password change is audited.
+    let changed = send(
+        &state,
+        "POST",
+        "/api/v1/auth/password",
+        Some(&partner_token),
+        Some(json!({"current_password": "another long password",
+            "new_password": "a third long password"})),
+    )
+    .await;
+    assert_eq!(changed.status(), StatusCode::NO_CONTENT);
+    let audited: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_audit_log WHERE user_id = ?")
+        .bind(partner_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(audited, 1);
+    // A deactivated collaborator account loses its access and its refresh.
+    sqlx::query("UPDATE dev_app_user SET active = 0 WHERE id = ?")
+        .bind(partner_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        send(&state, "GET", "/api/v1/auth/me", Some(&partner_token), None)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let refused = send(
+        &state,
+        "POST",
+        "/api/v1/auth/refresh",
+        None,
+        Some(json!({"refresh_token": partner_refresh})),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
 
     // Deactivating the customer ends their access and their refresh.
     sqlx::query("UPDATE dev_customer SET active = 0 WHERE id = ?")

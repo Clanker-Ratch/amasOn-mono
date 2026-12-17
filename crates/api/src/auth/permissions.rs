@@ -18,8 +18,9 @@ impl FromRequestParts<AppState> for EmployeeAccess {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let session = access_session(&parts.headers, state)?;
-        // A customer is who they say they are but has no business here.
-        if session.account == AccountKind::Customer {
+        // A customer or a collaborator is who they say they are but has no
+        // business here.
+        if session.account != AccountKind::Employee {
             return Err(AppError::Forbidden);
         }
         let user_id = session.user_id;

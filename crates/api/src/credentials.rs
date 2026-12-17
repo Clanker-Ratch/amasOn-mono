@@ -35,8 +35,9 @@ pub async fn authenticate_employee(
     Ok(account.map(|(id, _)| id))
 }
 
-/// Like [`authenticate_employee`], but customers can log in too. There is one
-/// login for every account, so the kind tells the caller which one it was.
+/// Like [`authenticate_employee`], but customers and collaborators can log in
+/// too. There is one login for every account, so the kind tells the caller
+/// which one it was.
 pub async fn authenticate_account(
     database: &MySqlPool,
     email: &str,
@@ -52,23 +53,24 @@ async fn authenticate(
     email: &str,
     password: String,
     lock_minutes: u16,
-    customers: bool,
+    outside_accounts: bool,
 ) -> Result<Option<(i32, AccountKind)>, sqlx::Error> {
     let mut transaction = database.begin().await?;
-    let record = sqlx::query_as::<_, (i32, String, i8, bool, bool, bool)>(&sql(
+    let record = sqlx::query_as::<_, (i32, String, i8, bool, bool, String)>(&sql(
         "SELECT id, password_hash, failed_attempts, locked_until IS NOT NULL,
-                COALESCE(locked_until > UTC_TIMESTAMP(), 0), type = 'customer'
+                COALESCE(locked_until > UTC_TIMESTAMP(), 0), CAST(type AS CHAR)
          FROM {prefix}app_user
          WHERE email = ? AND active = 1
-             AND (type IN ('employee', 'admin') OR (? AND type = 'customer'))
+             AND (type IN ('employee', 'admin')
+                 OR (? AND type IN ('customer', 'collaborator')))
          FOR UPDATE",
     ))
     .bind(email)
-    .bind(customers)
+    .bind(outside_accounts)
     .fetch_optional(&mut *transaction)
     .await?;
 
-    let Some((id, hash, failures, had_lock, false, is_customer)) = record else {
+    let Some((id, hash, failures, had_lock, false, kind)) = record else {
         transaction.rollback().await?;
         // Use the same verifier for rejected accounts without holding a row lock.
         verify_password(password, None).await?;
@@ -97,10 +99,10 @@ async fn authenticate(
     .await?;
     transaction.commit().await?;
 
-    let kind = if is_customer {
-        AccountKind::Customer
-    } else {
-        AccountKind::Employee
+    let kind = match kind.as_str() {
+        "customer" => AccountKind::Customer,
+        "collaborator" => AccountKind::Collaborator,
+        _ => AccountKind::Employee,
     };
     Ok(authenticated.then_some((id, kind)))
 }
@@ -125,6 +127,49 @@ pub async fn active_customer(
     .bind(user_id)
     .fetch_optional(database)
     .await
+}
+
+/// A collaborator account (`app_user` of type `collaborator`) that is active.
+/// What it may do comes from [`account_services`], not from roles.
+pub async fn active_collaborator(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(&sql("SELECT EXISTS(SELECT 1 FROM {prefix}app_user
+         WHERE id = ? AND active = 1 AND type = 'collaborator')"))
+    .bind(user_id)
+    .fetch_one(database)
+    .await
+}
+
+/// The views of the PWA, besides management and the customer area, that an
+/// account may open: `driver` and `pickup_point` for a collaborator with an
+/// approved application, `seller` for one with an agreement in force (all from
+/// `v_collaborator`, linked by `collaborator.user_id`, whatever the account
+/// type), and `pickup_point` too for the account of an active own point
+/// (`pickup_point.user_id`). Employee drivers come from `routes.drive`.
+pub async fn account_services(
+    database: &MySqlPool,
+    user_id: i32,
+) -> Result<Vec<&'static str>, sqlx::Error> {
+    let (driver, pickup_point, seller) = sqlx::query_as::<_, (bool, bool, bool)>(&sql(
+        "SELECT COALESCE(MAX(c.is_driver <> 0), 0) = 1,
+                COALESCE(MAX(c.is_pickup_point <> 0), 0) = 1
+                    OR EXISTS(SELECT 1 FROM {prefix}pickup_point AS p
+                              WHERE p.user_id = ? AND p.active = 1),
+                COALESCE(MAX(c.is_seller <> 0), 0) = 1
+         FROM {prefix}v_collaborator AS c
+         WHERE c.user_id = ? AND c.active = 1",
+    ))
+    .bind(user_id)
+    .bind(user_id)
+    .fetch_one(database)
+    .await?;
+    Ok([
+        ("driver", driver),
+        ("pickup_point", pickup_point),
+        ("seller", seller),
+    ]
+    .into_iter()
+    .filter_map(|(service, allowed)| allowed.then_some(service))
+    .collect())
 }
 
 /// A simulator credential is valid only for an active service account that
