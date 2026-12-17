@@ -17,7 +17,7 @@ use serde_json::json;
 use sqlx::{MySql, Transaction};
 use uuid::Uuid;
 
-mod billing;
+pub(crate) mod billing;
 mod organization;
 mod permissions;
 use files_service::{DocumentStorage, MAX_FILE_BYTES};
@@ -131,10 +131,10 @@ struct FolderPermission {
 }
 
 #[derive(Serialize)]
-struct Document {
-    id: i32,
+pub(crate) struct Document {
+    pub(crate) id: i32,
     folder_id: i32,
-    name: String,
+    pub(crate) name: String,
     mime_type: String,
     size: i64,
     owner: String,

@@ -10,12 +10,13 @@ use axum::{
         rejection::{JsonRejection, PathRejection, QueryRejection},
     },
     http::StatusCode,
-    routing::get,
+    routing::{get, post},
 };
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{MySql, QueryBuilder, Transaction};
+use uuid::Uuid;
 
 use crate::{
     AppState, audit,
@@ -23,6 +24,8 @@ use crate::{
     error::AppError,
     tables::sql,
 };
+
+mod manual;
 
 type Tx<'a> = Transaction<'a, MySql>;
 
@@ -41,6 +44,7 @@ type Access = RequirePermission<ManageOrders>;
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/orders", get(list).post(create))
+        .route("/api/v1/orders/manual", post(manual::place))
         .route(
             "/api/v1/orders/{id}",
             get(get_one).patch(edit).delete(cancel),
@@ -527,6 +531,53 @@ pub(crate) async fn insert_lines(
         }
     }
     Ok(())
+}
+
+/// An order whose number nobody types: the store's (`W-`) and the manual
+/// ones (`M-`).
+pub(crate) struct Numbered<'a> {
+    pub prefix: &'static str,
+    pub customer_id: i32,
+    pub channel: &'static str,
+    pub handled_by: Option<i32>,
+    pub notes: Option<&'a str>,
+}
+
+/// Inserts a `registered` order numbered with its prefix and 16 random
+/// characters, retried on the unlikely clash. Answers its id and number.
+pub(crate) async fn insert_numbered(
+    tx: &mut Tx<'_>,
+    order: Numbered<'_>,
+) -> Result<(i32, String), AppError> {
+    for _ in 0..3 {
+        let random = Uuid::new_v4().simple().to_string();
+        let number = format!("{}{}", order.prefix, random[..16].to_ascii_uppercase());
+        let result = sqlx::query(&sql("INSERT INTO {prefix}customer_order
+             (number,customer_id,order_date,channel,status,handled_by,notes,created_at,updated_at)
+             VALUES (?,?,UTC_DATE(),?,'registered',?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())"))
+        .bind(&number)
+        .bind(order.customer_id)
+        .bind(order.channel)
+        .bind(order.handled_by)
+        .bind(order.notes)
+        .execute(&mut **tx)
+        .await;
+        match result {
+            Ok(result) => {
+                let id = i32::try_from(result.last_insert_id())
+                    .map_err(|_| AppError::Internal("Invalid inserted order ID".into()))?;
+                return Ok((id, number));
+            }
+            Err(error)
+                if error
+                    .as_database_error()
+                    .is_some_and(|error| error.is_unique_violation()) => {}
+            Err(error) => return Err(database_error(error)),
+        }
+    }
+    Err(AppError::Internal(
+        "Could not assign a unique order number".into(),
+    ))
 }
 
 pub(crate) fn check_lines(lines: &[NewLine]) -> Result<(), AppError> {

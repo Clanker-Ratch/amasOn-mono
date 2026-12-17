@@ -1,0 +1,232 @@
+use std::sync::Arc;
+
+use api::{
+    AppState, app,
+    jwt::{Jwt, Purpose},
+    mail::RecordingTransport,
+};
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+};
+use serde_json::{Value, json};
+use sqlx::mysql::MySqlPoolOptions;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const MANUAL: &str = "/api/v1/orders/manual";
+
+#[tokio::test]
+#[ignore = "requires an empty disposable MariaDB database named amason_manual_orders_test"]
+async fn a_manual_order_ships_invoices_and_mails_the_customer() {
+    let url = std::env::var("MANUAL_ORDERS_TEST_DATABASE_URL").unwrap();
+    let pool = MySqlPoolOptions::new().connect(&url).await.unwrap();
+    let name: String = sqlx::query_scalar("SELECT DATABASE()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(name, "amason_manual_orders_test");
+    // Sales (10) manages orders and has no billing.issue; logistics (30) does not.
+    sqlx::raw_sql(
+        "CREATE TABLE dev_app_user (id INT PRIMARY KEY, email VARCHAR(150), active TINYINT(1), type VARCHAR(20), department_id INT, is_department_head TINYINT(1) NOT NULL DEFAULT 0);
+         INSERT INTO dev_app_user VALUES (2,'sales@amason.test',1,'employee',10,0),(4,'logistics@amason.test',1,'employee',30,0);
+         CREATE TABLE dev_role (id INT PRIMARY KEY, department_id INT);
+         INSERT INTO dev_role VALUES (10,10),(30,30);
+         CREATE TABLE dev_user_role (user_id INT,role_id INT,PRIMARY KEY (user_id,role_id));
+         INSERT INTO dev_user_role VALUES (2,10),(4,30);
+         CREATE TABLE dev_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
+         INSERT INTO dev_permission VALUES (1,'orders.manage',NULL),(2,'billing.issue',20);
+         CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
+         INSERT INTO dev_role_permission VALUES (10,1);
+         CREATE TABLE dev_customer (id INT PRIMARY KEY, tax_id VARCHAR(15) NOT NULL UNIQUE, name VARCHAR(150) NOT NULL,
+           email VARCHAR(150), phone VARCHAR(20), address VARCHAR(200), postal_code CHAR(5), city VARCHAR(80),
+           billing_mode ENUM('immediate','fixed_date') NOT NULL DEFAULT 'immediate', billing_day TINYINT,
+           active TINYINT(1) NOT NULL DEFAULT 1);
+         INSERT INTO dev_customer VALUES
+           (1,'B12345678','Ferreteria Nunez','shop@customer.test','600000000','Calle Mayor 1','29001','Malaga','immediate',NULL,1),
+           (2,'B00000000','Closed shop',NULL,NULL,'Calle 2','29001','Malaga','immediate',NULL,0),
+           (3,'B22222222','No address',NULL,NULL,NULL,NULL,NULL,'immediate',NULL,1),
+           (4,'B33333333','No email',NULL,NULL,'Calle 4','29002','Malaga','immediate',NULL,1);
+         CREATE TABLE dev_product (id INT PRIMARY KEY, name VARCHAR(150) NOT NULL, price_cents INT,
+           vat_rate DECIMAL(5,2) NOT NULL DEFAULT 21.00, weight_g INT, active TINYINT(1) NOT NULL DEFAULT 1);
+         INSERT INTO dev_product VALUES (1,'Screws',1000,21.00,400,1),(2,'Book',500,4.00,NULL,1),(4,'Retired',100,21.00,100,0);
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY AUTO_INCREMENT, number VARCHAR(20) NOT NULL UNIQUE,
+           customer_id INT NOT NULL, order_date DATE NOT NULL, channel ENUM('phone','email','web') NOT NULL,
+           status ENUM('registered','in_logistics','delivered','cancelled','returned') NOT NULL DEFAULT 'registered',
+           handled_by INT, notes VARCHAR(500), created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+           updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, row_version INT NOT NULL DEFAULT 0,
+           UNIQUE KEY (id,customer_id), FOREIGN KEY (customer_id) REFERENCES dev_customer(id),
+           CHECK (channel = 'web' or handled_by is not null));
+         CREATE TABLE dev_order_line (id INT PRIMARY KEY AUTO_INCREMENT, order_id INT NOT NULL, product_id INT NOT NULL,
+           quantity INT NOT NULL, unit_price_cents INT NOT NULL, vat_rate DECIMAL(5,2) NOT NULL, agreement_id INT, payout_id INT,
+           FOREIGN KEY (order_id) REFERENCES dev_customer_order(id), FOREIGN KEY (product_id) REFERENCES dev_product(id));
+         CREATE TABLE dev_delivery_note (id INT PRIMARY KEY AUTO_INCREMENT, order_id INT NOT NULL UNIQUE);
+         CREATE VIEW dev_v_customer_order AS SELECT o.*, CAST(COALESCE(t.base,0) AS SIGNED) AS base_cents,
+           CAST(COALESCE(t.tax,0) AS SIGNED) AS tax_cents, CAST(COALESCE(t.base+t.tax,0) AS SIGNED) AS total_cents
+           FROM dev_customer_order o LEFT JOIN (SELECT order_id, SUM(base) AS base, SUM(tax) AS tax FROM
+             (SELECT order_id, SUM(quantity*unit_price_cents) AS base, ROUND(SUM(quantity*unit_price_cents)*vat_rate/100,0) AS tax
+              FROM dev_order_line GROUP BY order_id, vat_rate) l GROUP BY order_id) t ON t.order_id = o.id;
+         CREATE TABLE dev_rate (id INT PRIMARY KEY,type ENUM('letter','parcel'),name VARCHAR(80),max_weight_g INT,
+           max_length_cm SMALLINT,max_width_cm SMALLINT,max_height_cm SMALLINT,price_cents INT,active TINYINT(1));
+         INSERT INTO dev_rate VALUES (1,'parcel','Small',1000,25,15,10,290,1),(2,'parcel','Large',3000,70,50,35,590,1);
+         CREATE TABLE dev_warehouse (id INT PRIMARY KEY,name VARCHAR(150),address VARCHAR(200),postal_code CHAR(5),
+           city VARCHAR(80),active TINYINT(1));
+         INSERT INTO dev_warehouse VALUES (2,'amaSon Malaga','Avenida Velazquez 100','29004','Malaga',1);
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY AUTO_INCREMENT,tracking_code VARCHAR(20) UNIQUE,qr_code VARCHAR(64) UNIQUE,
+           customer_id INT NOT NULL,order_id INT NULL,rate_id INT NOT NULL,sender_name VARCHAR(150),sender_address VARCHAR(200),
+           recipient_name VARCHAR(150),recipient_phone VARCHAR(20),recipient_email VARCHAR(150),recipient_address VARCHAR(200),
+           recipient_postal_code CHAR(5),recipient_city VARCHAR(80),weight_g INT,length_cm SMALLINT,width_cm SMALLINT,
+           height_cm SMALLINT,amount_cents INT,original_shipment_id INT NULL,pickup_point_id INT NULL,created_by INT NULL,
+           created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0,
+           FOREIGN KEY (order_id,customer_id) REFERENCES dev_customer_order(id,customer_id));
+         CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
+           status VARCHAR(20) NOT NULL,user_id INT NULL,changed_at DATETIME,UNIQUE KEY (shipment_id,sequence));
+         CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,created_at DATETIME,
+           UNIQUE(parent_folder_id,name));
+         CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,
+           FOREIGN KEY(folder_id) REFERENCES dev_folder(id));
+         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let root = std::env::temp_dir().join(format!("amason-manual-orders-{}", Uuid::new_v4()));
+    let transport = Arc::new(RecordingTransport::default());
+    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone())
+        .with_document_root(root)
+        .with_mail_transport(transport.clone());
+    let client = app(state.clone());
+    let place = |user: i32, body: Value| {
+        let (client, state) = (client.clone(), state.clone());
+        async move { post(&client, &state, user, body).await }
+    };
+
+    let order = json!({
+        "customer_id": 1, "channel": "phone", "notes": "Called at 10:00",
+        "lines": [{"product_id": 1, "quantity": 2}, {"product_id": 2, "quantity": 1}]
+    });
+    assert_eq!(place(4, order.clone()).await.0, StatusCode::FORBIDDEN);
+
+    let (status, placed) = place(2, order.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{placed}");
+    let number = placed["order"]["number"].as_str().unwrap().to_owned();
+    assert!(number.starts_with("M-") && number.len() == 18, "{number}");
+    assert_eq!(placed["order"]["status"], "in_logistics");
+    assert_eq!(placed["order"]["channel"], "phone");
+    assert_eq!(placed["order"]["handled_by"], 2);
+    // 2 x 10.00 at 21% and 5.00 at 4%.
+    assert_eq!(placed["order"]["total_cents"], 2420 + 520);
+    // 800 g goes in the small parcel, 2.90 + 21% VAT.
+    assert_eq!(placed["shipment"]["amount_cents"], 290);
+    assert_eq!(placed["invoice"]["total_cents"], 2420 + 520 + 351);
+    assert_eq!(
+        placed["invoice"]["name"],
+        format!("Invoice {number}.pdf").as_str()
+    );
+    assert_eq!(placed["invoice_emailed"], true);
+
+    let order_id = placed["order"]["id"].as_i64().unwrap();
+    let shipment: (i64, String, String) = sqlx::query_as(
+        "SELECT s.order_id, s.recipient_address, h.status FROM dev_shipment s
+         JOIN dev_shipment_status_history h ON h.shipment_id = s.id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        shipment,
+        (order_id, "Calle Mayor 1".into(), "registered".into())
+    );
+    let folder: String = sqlx::query_scalar(
+        "SELECT f.name FROM dev_document d JOIN dev_folder f ON f.id = d.folder_id WHERE d.id = ?",
+    )
+    .bind(placed["invoice"]["document_id"].as_i64().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(folder, "Invoices");
+    let invoice_log: String = sqlx::query_scalar(
+        "SELECT data_after FROM dev_audit_log WHERE entity = 'invoice' AND user_id = 2",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(invoice_log.contains(&format!("\"order_id\":{order_id}")));
+
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].to, vec!["shop@customer.test".to_owned()]);
+    assert_eq!(sent[0].sender, "sales@amason.test");
+    assert!(sent[0].subject.contains(&number));
+    assert_eq!(sent[0].attachments[0].mime_type, "application/pdf");
+    assert!(sent[0].attachments[0].bytes.starts_with(b"%PDF-"));
+
+    // A customer without email still gets the order; the answer says the mail did not go.
+    let (status, no_email) = place(
+        2,
+        json!({"customer_id": 4, "channel": "email", "lines": [{"product_id": 2, "quantity": 1}]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{no_email}");
+    assert_eq!(no_email["invoice_emailed"], false);
+    assert_eq!(transport.sent().len(), 1);
+
+    for (body, expected) in [
+        (
+            json!({"customer_id": 2, "channel": "phone", "lines": [{"product_id": 1, "quantity": 1}]}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            json!({"customer_id": 3, "channel": "phone", "lines": [{"product_id": 1, "quantity": 1}]}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            json!({"customer_id": 1, "channel": "phone", "lines": [{"product_id": 4, "quantity": 1}]}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            json!({"customer_id": 1, "channel": "web", "lines": [{"product_id": 1, "quantity": 1}]}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"customer_id": 1, "channel": "phone",
+                   "lines": [{"product_id": 1, "quantity": 1}, {"product_id": 1, "quantity": 2}]}),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (status, answer) = place(2, body.clone()).await;
+        assert_eq!(status, expected, "{body} -> {answer}");
+    }
+    // Refused orders leave nothing behind.
+    let orders: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_customer_order")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(orders, 2);
+}
+
+async fn post(client: &Router, state: &AppState, user: i32, body: Value) -> (StatusCode, Value) {
+    let response = client
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(MANUAL)
+                .header(
+                    "authorization",
+                    format!("Bearer {}", state.jwt.issue(user, Purpose::Access).unwrap()),
+                )
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}

@@ -14,7 +14,6 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use uuid::Uuid;
 
 use super::seller_in_force;
 use crate::{
@@ -87,7 +86,17 @@ async fn checkout(
             Some(true) => {}
         }
     }
-    let id = insert_order(&mut tx, customer.customer_id).await?;
+    let (id, _) = orders::insert_numbered(
+        &mut tx,
+        orders::Numbered {
+            prefix: "W-",
+            customer_id: customer.customer_id,
+            channel: "web",
+            handled_by: None,
+            notes: None,
+        },
+    )
+    .await?;
     orders::insert_lines(&mut tx, id, &cart.lines).await?;
     let shipment =
         store_order::register(&mut tx, customer.user_id, customer.customer_id, id).await?;
@@ -131,41 +140,6 @@ fn check_unique(lines: &[NewLine]) -> Result<(), AppError> {
         ));
     }
     Ok(())
-}
-
-/// A web order has no employee to type its number, so it gets `W-` and 16
-/// random characters, retried on the unlikely clash.
-async fn insert_order(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
-    customer_id: i32,
-) -> Result<i32, AppError> {
-    for _ in 0..3 {
-        let random = Uuid::new_v4().simple().to_string();
-        let number = format!("W-{}", random[..16].to_ascii_uppercase());
-        let result = sqlx::query(&sql(
-            "INSERT INTO {prefix}customer_order
-             (number,customer_id,order_date,channel,status,handled_by,created_at,updated_at)
-             VALUES (?,?,UTC_DATE(),'web','registered',NULL,UTC_TIMESTAMP(),UTC_TIMESTAMP())",
-        ))
-        .bind(&number)
-        .bind(customer_id)
-        .execute(&mut **tx)
-        .await;
-        match result {
-            Ok(result) => {
-                return i32::try_from(result.last_insert_id())
-                    .map_err(|_| AppError::Internal("Invalid inserted order ID".into()));
-            }
-            Err(error)
-                if error
-                    .as_database_error()
-                    .is_some_and(|error| error.is_unique_violation()) => {}
-            Err(error) => return Err(database_error(error)),
-        }
-    }
-    Err(AppError::Internal(
-        "Could not assign a unique order number".into(),
-    ))
 }
 
 fn database_error(_: sqlx::Error) -> AppError {

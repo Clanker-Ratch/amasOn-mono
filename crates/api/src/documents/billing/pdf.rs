@@ -1,5 +1,7 @@
 //! Draws a delivery note or an invoice on one A4 page.
 
+use std::collections::BTreeMap;
+
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 
@@ -39,6 +41,19 @@ pub(crate) struct SheetLine {
     pub(crate) description: String,
     pub(crate) quantity: i64,
     pub(crate) unit_price_cents: Option<i64>,
+    /// The line's own VAT in hundredths of a percent (21% is 2100), for
+    /// invoices drawn from an order, whose products can have different
+    /// rates. `None` takes the sheet's `tax_rate`.
+    pub(crate) tax_hundredths: Option<u32>,
+}
+
+/// The amounts of an invoice, in cents.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Totals {
+    pub(crate) base: i64,
+    /// VAT of each rate, in hundredths of a percent, from the lowest rate.
+    pub(crate) taxes: Vec<(u32, i64)>,
+    pub(crate) total: i64,
 }
 
 /// A validated form, ready to draw.
@@ -57,16 +72,26 @@ pub(crate) struct Sheet {
 }
 
 impl Sheet {
-    /// Base, VAT and total in cents, for invoices. VAT rounds half up.
-    pub(crate) fn totals(&self) -> Option<(i64, i64, i64)> {
-        let rate = i64::from(self.tax_rate?);
-        let base: i64 = self
-            .lines
-            .iter()
-            .map(|line| line.quantity * line.unit_price_cents.unwrap_or_default())
-            .sum();
-        let tax = (base * rate + 50) / 100;
-        Some((base, tax, base + tax))
+    /// Base, VAT and total in cents, for invoices. VAT is worked out once
+    /// for each rate, as `v_customer_order` does, and rounds half up.
+    pub(crate) fn totals(&self) -> Option<Totals> {
+        if self.kind != Kind::Invoice {
+            return None;
+        }
+        let sheet_rate = self.tax_rate.map(|rate| u32::from(rate) * 100);
+        let mut bases: BTreeMap<u32, i64> = BTreeMap::new();
+        for line in &self.lines {
+            let rate = line.tax_hundredths.or(sheet_rate)?;
+            *bases.entry(rate).or_default() +=
+                line.quantity * line.unit_price_cents.unwrap_or_default();
+        }
+        let base = bases.values().sum();
+        let taxes: Vec<(u32, i64)> = bases
+            .into_iter()
+            .map(|(rate, base)| (rate, (base * i64::from(rate) + 5_000) / 10_000))
+            .collect();
+        let total = base + taxes.iter().map(|(_, tax)| tax).sum::<i64>();
+        Some(Totals { base, taxes, total })
     }
 
     pub(crate) fn to_json(&self) -> Value {
@@ -80,11 +105,22 @@ impl Sheet {
                 "description": line.description,
                 "quantity": line.quantity,
                 "unit_price_cents": line.unit_price_cents,
+                "tax_rate": line.tax_hundredths.map(|rate| f64::from(rate) / 100.0),
             })).collect::<Vec<_>>(),
             "tax_rate": self.tax_rate,
-            "total_cents": self.totals().map(|(_, _, total)| total),
+            "total_cents": self.totals().map(|totals| totals.total),
             "notes": self.notes,
         })
+    }
+}
+
+/// 2100 → "21", 550 → "5.5".
+pub(crate) fn percent(hundredths: u32) -> String {
+    let units = hundredths / 100;
+    match hundredths % 100 {
+        0 => units.to_string(),
+        cents if cents % 10 == 0 => format!("{units}.{}", cents / 10),
+        cents => format!("{units}.{cents:02}"),
     }
 }
 
@@ -212,12 +248,13 @@ pub(crate) fn render(sheet: &Sheet) -> Vec<u8> {
     y -= 12.0;
     page.line(LEFT, RIGHT, y);
 
-    if let (Some((base, tax, total)), Some(rate)) = (sheet.totals(), sheet.tax_rate) {
-        for (label, value, font) in [
-            ("Taxable base".to_owned(), base, REGULAR),
-            (format!("VAT {rate}%"), tax, REGULAR),
-            ("Total".to_owned(), total, BOLD),
-        ] {
+    if let Some(totals) = sheet.totals() {
+        let mut rows = vec![("Taxable base".to_owned(), totals.base, REGULAR)];
+        for (rate, tax) in &totals.taxes {
+            rows.push((format!("VAT {}%", percent(*rate)), *tax, REGULAR));
+        }
+        rows.push(("Total".to_owned(), totals.total, BOLD));
+        for (label, value, font) in rows {
             y -= 18.0;
             page.right(font, 11.0, price_x, y, &label);
             page.right(font, 11.0, amount_x - 6.0, y, &money(value));
@@ -265,6 +302,10 @@ mod tests {
         assert_eq!(money(0), "0.00 €");
         assert_eq!(money(123_456_789), "1,234,567.89 €");
         assert_eq!(quantity(1_000_000), "1,000,000");
+        assert_eq!(
+            [percent(2100), percent(550), percent(1005), percent(0)],
+            ["21", "5.5", "10.05", "0"]
+        );
     }
 
     #[test]
@@ -282,6 +323,7 @@ mod tests {
                 description: "Caja".into(),
                 quantity: 2,
                 unit_price_cents: Some(1000),
+                tax_hundredths: None,
             }],
             tax_rate: Some(21),
             notes: None,

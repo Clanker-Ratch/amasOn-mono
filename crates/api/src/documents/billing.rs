@@ -117,19 +117,139 @@ async fn create(
         return Err(AppError::Forbidden);
     }
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    let folder_id = billing_folder(&mut tx, caller.user_id, kind).await?;
+    let pending = write(&mut tx, caller.user_id, &sheet, order_id).await?;
+    let (pdf, csv) = store(&state, tx, pending).await?;
+    Ok((StatusCode::CREATED, Json(IssuedDocuments { pdf, csv })))
+}
+
+/// The invoice of a manual order (PED-03), drawn from the order's lines and
+/// its shipping, with the VAT of each line.
+pub(crate) struct OrderInvoice {
+    pub number: String,
+    pub date: NaiveDate,
+    pub due_date: NaiveDate,
+    pub customer_name: String,
+    pub tax_id: String,
+    pub address: String,
+    pub lines: Vec<OrderInvoiceLine>,
+    pub notes: Option<String>,
+}
+
+pub(crate) struct OrderInvoiceLine {
+    pub description: String,
+    pub quantity: i64,
+    pub unit_price_cents: i64,
+    /// Hundredths of a percent: 21% is 2100.
+    pub tax_hundredths: u32,
+}
+
+/// An invoice written in the caller's transaction: its PDF still has to be
+/// stored with [`store`], which commits.
+pub(crate) struct PendingInvoice {
+    documents: Pending,
+    total_cents: i64,
+}
+
+impl PendingInvoice {
+    pub(crate) fn total_cents(&self) -> i64 {
+        self.total_cents
+    }
+
+    pub(crate) fn pdf_name(&self) -> &str {
+        &self.documents.pdf_upload.name
+    }
+
+    pub(crate) fn pdf_bytes(&self) -> Bytes {
+        self.documents.pdf_upload.file.clone()
+    }
+}
+
+/// Writes the invoice of an order in the caller's transaction. Placing the
+/// order is what allows it, so it does not ask for `billing.issue`.
+pub(crate) async fn write_order_invoice(
+    tx: &mut Tx<'_>,
+    user: i32,
+    order_id: i32,
+    invoice: OrderInvoice,
+) -> Result<PendingInvoice, AppError> {
+    let sheet = pdf::Sheet {
+        kind: Kind::Invoice,
+        number: invoice.number,
+        date: invoice.date,
+        due_date: Some(invoice.due_date),
+        customer_name: invoice.customer_name,
+        tax_id: invoice.tax_id,
+        address: invoice.address,
+        delivery_address: None,
+        lines: invoice
+            .lines
+            .into_iter()
+            .map(|line| pdf::SheetLine {
+                description: line.description,
+                quantity: line.quantity,
+                unit_price_cents: Some(line.unit_price_cents),
+                tax_hundredths: Some(line.tax_hundredths),
+            })
+            .collect(),
+        tax_rate: None,
+        notes: invoice.notes,
+    };
+    let total_cents = sheet
+        .totals()
+        .map(|totals| totals.total)
+        .ok_or_else(|| AppError::Internal("An order invoice has no totals".into()))?;
+    let documents = write(tx, user, &sheet, Some(order_id)).await?;
+    Ok(PendingInvoice {
+        documents,
+        total_cents,
+    })
+}
+
+/// Stores the PDF of an invoice written by [`write_order_invoice`] and
+/// commits the transaction. Answers the PDF document.
+pub(crate) async fn store_order_invoice(
+    state: &AppState,
+    tx: Tx<'_>,
+    invoice: PendingInvoice,
+) -> Result<Document, AppError> {
+    store(state, tx, invoice.documents)
+        .await
+        .map(|(pdf, _)| pdf)
+}
+
+/// The rows of a billing document, written but with their files not yet stored.
+struct Pending {
+    pdf: Document,
+    csv: Document,
+    pdf_key: Uuid,
+    csv_key: Uuid,
+    pdf_upload: Upload,
+    csv_upload: Upload,
+}
+
+/// Writes the document rows and the audit entry in the caller's
+/// transaction. A delivery note with an order is also recorded in
+/// `delivery_note`; an invoice only names the order in the log.
+async fn write(
+    tx: &mut Tx<'_>,
+    user: i32,
+    sheet: &pdf::Sheet,
+    order_id: Option<i32>,
+) -> Result<Pending, AppError> {
+    let kind = sheet.kind;
+    let folder_id = billing_folder(tx, user, kind).await?;
     let stem = format!("{} {}", kind.title(), sheet.number);
     let pdf_upload = Upload {
         folder_id,
         name: format!("{stem}.pdf"),
         mime_type: "application/pdf".into(),
-        file: Bytes::from(pdf::render(&sheet)),
+        file: Bytes::from(pdf::render(sheet)),
     };
     let csv_upload = Upload {
         folder_id,
         name: format!("{stem}.csv"),
         mime_type: "text/csv".into(),
-        file: Bytes::from(csv::render(&sheet)),
+        file: Bytes::from(csv::render(sheet)),
     };
     let taken: Option<i32> = sqlx::query_scalar(&sql(
         "SELECT id FROM {prefix}document WHERE folder_id=? AND name IN (?,?) AND active=1
@@ -138,7 +258,7 @@ async fn create(
     .bind(folder_id)
     .bind(&pdf_upload.name)
     .bind(&csv_upload.name)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(database_error)?;
     if taken.is_some() {
@@ -147,14 +267,16 @@ async fn create(
             message: "A document with this number already exists",
         });
     }
-    if let Some(order) = order_id {
-        link_order(&mut tx, order, &sheet).await?;
+    if let Some(order) = order_id
+        && kind == Kind::DeliveryNote
+    {
+        link_order(tx, order, sheet).await?;
     }
 
     let pdf_key = Uuid::new_v4();
     let csv_key = Uuid::new_v4();
-    let pdf = insert_document(&mut tx, caller.user_id, &pdf_upload, &pdf_key.to_string()).await?;
-    let csv = insert_document(&mut tx, caller.user_id, &csv_upload, &csv_key.to_string()).await?;
+    let pdf = insert_document(tx, user, &pdf_upload, &pdf_key.to_string()).await?;
+    let csv = insert_document(tx, user, &csv_upload, &csv_key.to_string()).await?;
 
     // What was issued, beside the generic document entry.
     let mut issued = sheet.to_json();
@@ -162,8 +284,8 @@ async fn create(
         issued["order_id"] = json!(order);
     }
     audit::record(
-        &mut tx,
-        caller.user_id,
+        tx,
+        user,
         "create",
         kind.entity(),
         pdf.id,
@@ -171,6 +293,31 @@ async fn create(
         Some(issued),
     )
     .await?;
+    Ok(Pending {
+        pdf,
+        csv,
+        pdf_key,
+        csv_key,
+        pdf_upload,
+        csv_upload,
+    })
+}
+
+/// Stores the files and commits. Files never outlive rows that were not
+/// committed.
+async fn store(
+    state: &AppState,
+    tx: Tx<'_>,
+    pending: Pending,
+) -> Result<(Document, Document), AppError> {
+    let Pending {
+        pdf,
+        csv,
+        pdf_key,
+        csv_key,
+        pdf_upload,
+        csv_upload,
+    } = pending;
     let storage = &state.document_storage;
     let stored = async {
         storage.store(pdf_key, &pdf_upload.file).await?;
@@ -200,7 +347,7 @@ async fn create(
             return Err(database_error(error));
         }
     }
-    Ok((StatusCode::CREATED, Json(IssuedDocuments { pdf, csv })))
+    Ok((pdf, csv))
 }
 
 /// Records the delivery note of an order. An order has one delivery note at
@@ -345,6 +492,7 @@ fn validate(form: Form, kind: Kind) -> Result<pdf::Sheet, AppError> {
             description,
             quantity: line.quantity,
             unit_price_cents,
+            tax_hundredths: None,
         });
     }
 
@@ -453,7 +601,14 @@ mod tests {
     fn an_invoice_defaults_its_due_date_to_the_issue_date() {
         let sheet = validate(form(Kind::Invoice), Kind::Invoice).ok().unwrap();
         assert_eq!(sheet.due_date, Some(sheet.date));
-        assert_eq!(sheet.totals(), Some((3750, 788, 4538)));
+        assert_eq!(
+            sheet.totals(),
+            Some(pdf::Totals {
+                base: 3750,
+                taxes: vec![(2100, 788)],
+                total: 4538
+            })
+        );
     }
 
     #[test]

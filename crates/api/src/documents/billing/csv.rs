@@ -1,6 +1,6 @@
 //! Billing CSV for Spanish-locale spreadsheets, using the same sheet as the PDF.
 
-use super::pdf::Sheet;
+use super::pdf::{Sheet, percent};
 
 const HEADER: &str = "number;type;date;due_date;customer_name;tax_id;address;delivery_address;line;description;quantity;unit_price;line_total";
 
@@ -42,10 +42,27 @@ pub(super) fn render(sheet: &Sheet) -> Vec<u8> {
             ],
         );
     }
-    if let Some((base, vat, total)) = sheet.totals() {
-        for (label, amount) in [("Taxable base", base), ("VAT", vat), ("Total", total)] {
-            row(&mut csv, &prefix, ["", label, "", "", &money(amount)]);
+    if let Some(totals) = sheet.totals() {
+        row(
+            &mut csv,
+            &prefix,
+            ["", "Taxable base", "", "", &money(totals.base)],
+        );
+        let several = totals.taxes.len() > 1;
+        for (rate, tax) in &totals.taxes {
+            // One rate keeps the plain label of hand-filled invoices.
+            let label = if several {
+                format!("VAT {}%", percent(*rate))
+            } else {
+                "VAT".to_owned()
+            };
+            row(&mut csv, &prefix, ["", &label, "", "", &money(*tax)]);
         }
+        row(
+            &mut csv,
+            &prefix,
+            ["", "Total", "", "", &money(totals.total)],
+        );
     }
     csv.into_bytes()
 }
