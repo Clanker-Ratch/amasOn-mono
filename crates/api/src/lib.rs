@@ -17,6 +17,7 @@ mod registration;
 mod routing;
 mod shipments;
 pub mod state;
+mod store;
 pub mod tables;
 pub mod tracking;
 mod users;
@@ -41,6 +42,7 @@ pub fn app(state: AppState) -> Router {
         .merge(audit::routes())
         .merge(documents::routes())
         .merge(payments::routes())
+        .merge(store::routes())
         .with_state(state.clone())
         // Outermost, so it sees the final status of every request.
         .layer(axum::middleware::from_fn_with_state(
