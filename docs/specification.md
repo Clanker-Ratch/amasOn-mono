@@ -288,8 +288,9 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /documents (multipart) · GET /documents/{id}/download · PATCH /documents/{id}/move · DELETE /documents/{id}          | Document management                                                        | per folder permission       |
 | GET/PUT /documents/{id}/permissions                                                                                       | Permissions of a single document                                           | administrator or head of the department |
 | CRUD /customers, /vehicles, /pickup-points                                                                       | Master data; a vehicle is only available or not                            | per department              |
-| POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API draws its PDF and saves it in Documents | `billing.issue` (administration) |
-| CRUD /orders · POST /invoices/{id}/payment-link                                                                          | Orders and payment link of an invoice                                      | sales, administration       |
+| POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API draws its PDF and saves it in Documents. A delivery note can name the order it delivers (`order_id`, same customer tax ID), and an order has one at most | `billing.issue` (administration) |
+| GET/POST /orders?customer_id=&status= · GET/PATCH/DELETE /orders/{id}                                                    | Orders with their lines; each line keeps the product's price and VAT of that day, and the amounts come from `v_customer_order`. Only a registered order without a delivery note changes, and DELETE cancels it | `orders.manage` (sales, administration) |
+| POST /invoices/{id}/payment-link                                                                                         | Payment link of an invoice                                                 | sales, administration       |
 | POST /shipments · GET /shipments/{id} · POST /shipments/{id}/cancel · POST /shipments/{id}/return                               | Shipment lifecycle                                                         | logistics or customer       |
 | POST /warehouse/scan (QR code)                                                                                           | Returns the shipment and the proposed vehicle                              | logistics                   |
 | POST /warehouse/shipments/{id}/assignment (`vehicle_id`)                                                                  | Accepts the proposed vehicle or another one that can take the parcel, and moves the shipment to `assigned` | logistics                   |
@@ -394,6 +395,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `customers.manage` | Create, edit and deactivate customers | `/customers` |
 | `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
 | `folders.manage` | Create and delete folders, subject to folder access | `POST /folders`, `DELETE /folders/{id}` |
+| `orders.manage` | Register, edit and cancel orders (sales and administration) | `/orders` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments | `/shipments` |
 | `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
@@ -401,7 +403,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `tracking.view` | See the live map | `/ws/tracking` |
 | `tracking.positions.send` | Send vehicle positions | `/ws/positions` |
 
-A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service.
+A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service, and `orders.manage`, for sales and administration.
 
 Documents use folder grants (`folder_permission`). Creating or deleting a folder also requires `folders.manage`. Employees can create subfolders under folders they can edit. A folder can be deleted only when it has no subfolders or document records, including deactivated documents. The move routes take `{"folder_id":123}` and require edit access at both ends. Folder moves stay within the same department and cannot create cycles. Administrators can set folder grants, and department heads can set grants for folders in their own department. The same people can give a document its own permissions (`document_permission`): `PUT /documents/{id}/permissions` takes the whole list, `{"permissions":[{"role_id":10,"access_level":"view"}]}`, and an empty one returns the document to the grants of its folder. A document with its own permissions uses them instead of the folder's to be listed and downloaded, but only for employees who can view the folder; administrators always can. Moving and deleting a document still depend on the folder grants. No route modifies a document, so `edit` on one allows the same as `view` for now. Folder and document changes are audited.
 
@@ -495,7 +497,7 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 | Master data | Employee records: first name, last name, email, ID number, address, phone, photo, department and status (active or inactive), linked to the user account when there is one. Deactivating an employee deactivates the account. Personal data needs the administration permission. | must | Pending PO approval |
 | Master data | Lists of customers and employees with search, combinable filters, sorting and pagination. | must | Pending PO approval |
 | Master data | The customer record also has first name, last name and photo. | must | Pending PO approval |
-| Orders and billing | An order has several items and can leave in several packages; phone orders are registered the same way. Order states: in preparation, prepared, shipped, out for delivery, received, problem. | should | Pending PO approval |
+| Orders and billing | An order has several items and can leave in several packages; phone orders are registered the same way. Order states: in preparation, prepared, shipped, out for delivery, received, problem. | should | Approved by the PO (2026-12-17) |
 | Orders and billing | Delivery notes and invoices are filled in by hand (number, dates, customer, lines, VAT and notes). The API draws a one-page PDF and keeps it in the shared "Delivery notes" or "Invoices" folder of Documents, which holders of `billing.issue` can read, and writes it to the audit log. The administration department issues them with `billing.issue`, and the administrator too. | should | Approved by the PO (2026-12-16) |
 | Orders and billing | Claims, refunds and cancellations linked to a shipment or an order. A refund is the price minus the shipping cost. | should | Pending PO approval |
 | Warehouse | A lost or damaged parcel is recorded as an incident on its shipment. | should | Pending PO approval |
@@ -520,7 +522,8 @@ These were mentioned without enough detail, or they conflict with what this docu
 |---|---|
 | Staff management | Does anything of schedules, holidays, contracts or payroll go in? If it does, a calendar per employee and contracts stored as documents would be the minimum. |
 | Accounting | Accounting lives inside Administration, not in a department of its own. Income, expenses, budgets and taxes: do they go in? If they do, issued and received invoices and a VAT summary would be the minimum. |
-| Invoices | Manual (decided 2026-12-16). Linking them to orders and payments stays open. |
+| Invoices | Manual (decided 2026-12-16). A delivery note can name the order it delivers (PED-01); linking invoices to orders and payments stays open. |
+| Order states | The approved requirement lists in preparation, prepared, shipped, out for delivery, received and problem, but `customer_order.status` has registered, in logistics, delivered, cancelled and returned. The API uses the database states until the PO and the database team agree. Several packages per order also waits for that. |
 | Payments | Cash, card, instalments and an accumulated monthly charge, and Redsys for every payment? |
 | Customer history | A full history per customer in the first version? |
 | Document versions | Is a version history of each document needed? |
