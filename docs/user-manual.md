@@ -48,6 +48,7 @@ On a phone, open the address in the browser and choose **Add to Home screen** (A
 | Live map | Employees with the `tracking.view` permission (logistics and customer service) |
 | Shipments | Employees with the `shipments.manage` permission (logistics) |
 | Delivery notes and invoices | Administration, with the `billing.issue` permission |
+| Sellers | Administration, with the `marketplace.agreements.manage` permission |
 | Audit log | Heads of department and the administrator |
 | Today's route | Drivers (at `/driver`) |
 
@@ -137,6 +138,15 @@ Open **Delivery notes and invoices**. Only the administration department and the
 5. Add notes if needed and press **Create invoice PDF** or **Create delivery note PDF**.
 
 The PDF downloads to your computer and is saved in **Documents**, in the **Invoices** or **Delivery notes** folder. Heads of department can read those folders, but only administration creates the documents. If you need the file again, press **Download again** or open the folder in Documents.
+
+### Sellers
+
+Open **Sellers** to negotiate the sales agreements of the marketplace sellers. The list starts with the pending negotiations; change **Status** to see the agreed, suspended, rejected or terminated ones, or all of them. **In force** says whether the seller can sell today.
+
+1. To start a negotiation, press **New negotiation**, enter the seller number and amaSón's first proposal (commission, payout day and start date) and press **Open negotiation**.
+2. Open an agreement to see every proposal. Record the seller's counter-proposal, or a new one from amaSón, with **Add proposal**.
+3. To accept the last proposal, upload the signed contract to **Documents**, enter its document number and press **Agree**.
+4. **Reject** a negotiation, or **Suspend** or **Terminate** an agreement, always with a reason. Suspending or terminating an agreement stops the seller's sales at once.
 
 ## 5. The administrator: audit log
 
