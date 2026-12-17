@@ -1,6 +1,6 @@
 # 0008. Document storage over FTPS
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 - **Issue:** #142
 
