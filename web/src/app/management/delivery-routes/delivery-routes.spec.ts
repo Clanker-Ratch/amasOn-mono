@@ -6,6 +6,8 @@ import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { DeliveryRoutesService } from './delivery-routes.service';
 import { FakeDeliveryRoutesService } from './fake-delivery-routes.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 describe('Routes section', () => {
   let harness: RouterTestingHarness;
@@ -16,6 +18,7 @@ describe('Routes section', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: DeliveryRoutesService, useClass: FakeDeliveryRoutesService },
       ],
     });

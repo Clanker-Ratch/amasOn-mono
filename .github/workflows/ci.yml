@@ -280,6 +280,24 @@ jobs:
             -e "CREATE DATABASE amason_payouts_test; GRANT ALL ON amason_payouts_test.* TO 'amason'@'%'"
           cargo +stable test -p api --locked --test payouts -- --ignored
 
+      - name: Run permission integration tests against MariaDB
+        env:
+          PERMISSIONS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3308/amason_permissions_test
+          FIXTURE_DB_CONTAINER: ${{ job.services.document-mariadb.id }}
+        run: |
+          docker exec "$FIXTURE_DB_CONTAINER" mariadb -uroot -pfixture_only \
+            -e "CREATE DATABASE amason_permissions_test; GRANT ALL ON amason_permissions_test.* TO 'amason'@'%'"
+          cargo +stable test -p api --locked --test permissions -- --ignored
+
+      - name: Run user management integration tests against MariaDB
+        env:
+          USERS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3308/amason_users_test
+          FIXTURE_DB_CONTAINER: ${{ job.services.document-mariadb.id }}
+        run: |
+          docker exec "$FIXTURE_DB_CONTAINER" mariadb -uroot -pfixture_only \
+            -e "CREATE DATABASE amason_users_test; GRANT ALL ON amason_users_test.* TO 'amason'@'%'"
+          cargo +stable test -p api --locked --test user_management -- --ignored
+
       - name: Run document integration tests on disk and FTPS
         env:
           DOCUMENTS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3308/amason_documents_test

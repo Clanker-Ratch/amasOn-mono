@@ -10,6 +10,8 @@ import {
   CollaboratorApplication,
   CollaboratorApplicationsService,
 } from './collaborator-applications.service';
+import { AlertsService } from '../alerts/alerts.service';
+import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 function application(
   id: number,
@@ -79,6 +81,7 @@ describe('Collaborators page', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: AlertsService, useClass: FakeAlertsService },
         { provide: CollaboratorApplicationsService, useValue: stub },
       ],
     });

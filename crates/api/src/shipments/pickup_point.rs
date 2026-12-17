@@ -51,13 +51,13 @@ struct Parcel {
 /// The active points of the caller: the one whose user it is, or those of the
 /// collaborator it is, while that collaborator is approved as a pickup point.
 /// It binds the caller's id twice.
-const OWN_POINTS: &str = "SELECT p.id FROM {prefix}pickup_point AS p
+pub(super) const OWN_POINTS: &str = "SELECT p.id FROM {prefix}pickup_point AS p
      WHERE p.active=1 AND (p.user_id=? OR p.collaborator_id IN (
          SELECT c.id FROM {prefix}v_collaborator AS c WHERE c.user_id=? AND c.is_pickup_point<>0))";
 
 /// The caller's account: an employee or a collaborator. A customer gets 403
 /// and a request without a valid token 401.
-fn point_user(
+pub(super) fn point_user(
     employee: Result<EmployeeAccess, AppError>,
     collaborator: Result<CollaboratorAccess, AppError>,
 ) -> Result<i32, AppError> {
@@ -67,7 +67,10 @@ fn point_user(
 }
 
 /// Whether the caller runs at least one active point. Anyone else gets 403.
-async fn check_point(executor: impl MySqlExecutor<'_>, user_id: i32) -> Result<(), AppError> {
+pub(super) async fn check_point(
+    executor: impl MySqlExecutor<'_>,
+    user_id: i32,
+) -> Result<(), AppError> {
     let runs: bool = sqlx::query_scalar(&sql(&format!("SELECT EXISTS({OWN_POINTS})")))
         .bind(user_id)
         .bind(user_id)

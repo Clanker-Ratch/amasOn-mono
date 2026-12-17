@@ -14,16 +14,10 @@ use sqlx::{Row, mysql::MySqlRow};
 use super::{ManageShipments, NewShipment, ShipmentType, current_user, database_error, register};
 use crate::{
     AppState,
-    auth::{RequirePermission, RoutePermission},
+    auth::{DriverAccess, RequirePermission},
     error::AppError,
     tables::sql,
 };
-
-pub(super) struct DriveRoutes;
-
-impl RoutePermission for DriveRoutes {
-    const CODE: &'static str = "routes.drive";
-}
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -131,7 +125,7 @@ struct Pickup {
 
 async fn waiting_pickups(
     State(state): State<AppState>,
-    access: RequirePermission<DriveRoutes>,
+    access: DriverAccess,
 ) -> Result<Json<Vec<Pickup>>, AppError> {
     let rows = sqlx::query_as::<_,(i32,String,String,String,String)>(
         &sql("SELECT returned.id,returned.tracking_code,original.recipient_address,original.recipient_city,original.recipient_postal_code
@@ -144,7 +138,7 @@ async fn waiting_pickups(
            AND stop.type='pickup' AND stop.status='pending'
            AND returned.status NOT IN ('delivered','cancelled')
          ORDER BY route.id,stop.stop_order,stop.id"),
-    ).bind(access.employee.user_id).fetch_all(&state.database).await.map_err(database_error)?;
+    ).bind(access.user_id).fetch_all(&state.database).await.map_err(database_error)?;
     Ok(Json(
         rows.into_iter()
             .map(
