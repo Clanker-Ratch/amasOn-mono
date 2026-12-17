@@ -8,7 +8,7 @@ use axum::{
     http::{Request, StatusCode},
 };
 use serde_json::{Value, json};
-use sqlx::mysql::MySqlPoolOptions;
+use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -25,11 +25,11 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     sqlx::raw_sql(
         "CREATE TABLE dev_app_user (id INT PRIMARY KEY, email VARCHAR(150), active TINYINT(1), type VARCHAR(20), department_id INT, is_department_head TINYINT(1) NOT NULL DEFAULT 0);
          INSERT INTO dev_app_user VALUES (1,'admin@amason.test',1,'admin',NULL,0),(2,'accounting@amason.test',1,'employee',20,1),
-           (3,'sales@amason.test',1,'employee',10,0),(4,'viewer@amason.test',1,'employee',20,0);
+           (3,'sales@amason.test',1,'employee',10,0),(4,'viewer@amason.test',1,'employee',20,0),(5,'outsider@amason.test',1,'employee',20,0);
          CREATE TABLE dev_role (id INT PRIMARY KEY, department_id INT);
-         INSERT INTO dev_role VALUES (10,20),(11,NULL);
+         INSERT INTO dev_role VALUES (10,20),(11,NULL),(12,10),(13,NULL);
          CREATE TABLE dev_user_role (user_id INT,role_id INT,PRIMARY KEY (user_id,role_id));
-         INSERT INTO dev_user_role VALUES (2,10),(3,11),(4,11);
+         INSERT INTO dev_user_role VALUES (2,10),(3,11),(4,11),(5,13);
          CREATE TABLE dev_permission (id INT PRIMARY KEY, code VARCHAR(80), department_id INT);
          INSERT INTO dev_permission VALUES (1,'billing.issue',20),(2,'folders.manage',NULL);
          CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
@@ -40,6 +40,8 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id) ON DELETE CASCADE);
          CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id));
+         CREATE TABLE dev_document_permission (document_id INT,role_id INT,access_level ENUM('view','edit') NOT NULL DEFAULT 'view',PRIMARY KEY(document_id,role_id),
+           FOREIGN KEY(document_id) REFERENCES dev_document(id) ON DELETE CASCADE, FOREIGN KEY(role_id) REFERENCES dev_role(id));
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
     ).execute(&pool).await.unwrap();
     let root = std::env::temp_dir().join(format!("amason-documents-{}", Uuid::new_v4()));
@@ -277,6 +279,8 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         tokio::fs::remove_file(root.join(key)).await.unwrap();
     }
 
+    file_permissions_replace_the_folder_grants(&client, &state, &pool, child_id).await;
+
     // Delivery notes and invoices: billing.issue, which belongs to department
     // 20, so user 3 (department 10) lacks it although role 11 grants it.
     let invoice = json!({
@@ -437,6 +441,161 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     if !ftp {
         tokio::fs::remove_dir_all(root).await.unwrap();
     }
+}
+
+/// The folder belongs to department 20: role 10 edits it and role 11 views it.
+/// User 2 (role 10) is the head of the department, user 4 has role 11, user 3
+/// has role 11 in another department and user 5 only has role 13.
+async fn file_permissions_replace_the_folder_grants(
+    client: &Router,
+    state: &AppState,
+    pool: &MySqlPool,
+    folder_id: i64,
+) {
+    let form = format!(
+        "--fixture\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n{folder_id}\r\n--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"payroll.txt\"\r\nContent-Type: text/plain\r\n\r\npayroll\r\n--fixture--\r\n"
+    );
+    let upload = call(
+        client,
+        state,
+        2,
+        "POST",
+        "/api/v1/documents",
+        "multipart/form-data; boundary=fixture",
+        form,
+    )
+    .await;
+    assert_eq!(upload.status(), StatusCode::CREATED);
+    let id = json_body(upload).await["id"].as_i64().unwrap();
+    let path = format!("/api/v1/documents/{id}");
+    let permissions = format!("{path}/permissions");
+    let set = async |user, grants: Value| {
+        let body = json!({ "permissions": grants }).to_string();
+        call(
+            client,
+            state,
+            user,
+            "PUT",
+            &permissions,
+            "application/json",
+            body,
+        )
+        .await
+        .status()
+    };
+    let get =
+        async |user, uri: &str| call(client, state, user, "GET", uri, "", String::new()).await;
+    let download = async |user| get(user, &format!("{path}/download")).await.status();
+    let listed = async |user| {
+        let response = get(user, &format!("/api/v1/folders/{folder_id}/documents")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let documents = json_body(response).await;
+        documents
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|document| document["id"] == id)
+    };
+
+    // Without its own permissions, the document uses the folder's.
+    assert_eq!(json_body(get(2, &permissions).await).await, json!([]));
+    assert_eq!(download(4).await, StatusCode::OK);
+
+    // Only the administrator and the head of the department manage them.
+    for user in [3, 4] {
+        assert_eq!(
+            get(user, &permissions).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(set(user, json!([])).await, StatusCode::FORBIDDEN);
+    }
+    for (grants, status) in [
+        (
+            json!([{"role_id":12,"access_level":"view"}]),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            json!([{"role_id":99,"access_level":"view"}]),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            json!([{"role_id":10,"access_level":"view"},{"role_id":10,"access_level":"edit"}]),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!([{"role_id":10,"access_level":"none"}]),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        assert_eq!(set(2, grants).await, status);
+    }
+    assert_eq!(json_body(get(1, &permissions).await).await, json!([]));
+
+    // Its own permissions replace the folder's, except for the administrator.
+    let only_head = json!([{"role_id":10,"access_level":"view"}]);
+    assert_eq!(set(2, only_head.clone()).await, StatusCode::NO_CONTENT);
+    assert_eq!(set(2, only_head.clone()).await, StatusCode::NO_CONTENT);
+    assert_eq!(json_body(get(2, &permissions).await).await, only_head);
+    for (user, visible) in [(1, true), (2, true), (4, false)] {
+        assert_eq!(listed(user).await, visible);
+        let status = if visible {
+            StatusCode::OK
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(download(user).await, status);
+    }
+
+    // They never open a document whose folder the employee cannot view.
+    let shared = json!([
+        {"role_id":10,"access_level":"view"},
+        {"role_id":11,"access_level":"edit"},
+        {"role_id":13,"access_level":"edit"}
+    ]);
+    assert_eq!(set(1, shared.clone()).await, StatusCode::NO_CONTENT);
+    assert_eq!(json_body(get(1, &permissions).await).await, shared);
+    assert_eq!(download(4).await, StatusCode::OK);
+    for user in [3, 5] {
+        assert_eq!(download(user).await, StatusCode::NOT_FOUND);
+    }
+
+    // Deleting depends on the folder: role 11 only views it, although it may
+    // edit the document, and role 10 edits it, although it only views this one.
+    let delete = async |user| {
+        call(client, state, user, "DELETE", &path, "", String::new())
+            .await
+            .status()
+    };
+    assert_eq!(delete(4).await, StatusCode::FORBIDDEN);
+
+    // An empty list returns the document to the permissions of the folder.
+    assert_eq!(set(2, only_head).await, StatusCode::NO_CONTENT);
+    assert_eq!(download(4).await, StatusCode::NOT_FOUND);
+    assert_eq!(set(2, json!([])).await, StatusCode::NO_CONTENT);
+    assert_eq!(download(4).await, StatusCode::OK);
+
+    assert_eq!(set(2, shared).await, StatusCode::NO_CONTENT);
+    assert_eq!(delete(2).await, StatusCode::NO_CONTENT);
+    assert_eq!(get(2, &permissions).await.status(), StatusCode::NOT_FOUND);
+
+    let entries: Vec<(i32, String, bool, bool)> = sqlx::query_as(
+        "SELECT user_id, action, data_before IS NULL, data_after IS NULL FROM dev_audit_log
+         WHERE entity='document_permission' AND entity_id=? ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        entries,
+        [
+            (2, "create".into(), true, false),
+            (1, "update".into(), false, false),
+            (2, "update".into(), false, false),
+            (2, "delete".into(), false, true),
+            (2, "create".into(), true, false),
+        ]
+    );
 }
 
 async fn call(
