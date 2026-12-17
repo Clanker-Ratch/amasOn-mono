@@ -1,0 +1,184 @@
+# amaSón user manual
+
+This manual explains how to use the amaSón web application as it is on the `dev` environment. There is one section for each kind of user: every employee, logistics, administration, heads of department, drivers and the public.
+
+amaSón is a single web application. It works in any modern browser on a computer or a phone, and it can be installed as an app (a PWA). What you see depends on your account: the menu only shows the sections your permissions allow.
+
+| Environment | Address |
+|---|---|
+| Test (`dev`) | <https://amason-dev.duckdns.org> |
+| Production | <https://amas0n.duckdns.org> |
+
+## Contents
+
+1. [Getting started](#1-getting-started)
+2. [Every employee: mail and documents](#2-every-employee-mail-and-documents)
+3. [Logistics: shipments and the live map](#3-logistics-shipments-and-the-live-map)
+4. [Administration: delivery notes and invoices](#4-administration-delivery-notes-and-invoices)
+5. [Heads of department and the administrator: audit log](#5-heads-of-department-and-the-administrator-audit-log)
+6. [Drivers: today's route](#6-drivers-todays-route)
+7. [Public pages](#7-public-pages)
+8. [Not available yet](#8-not-available-yet)
+
+## 1. Getting started
+
+### Log in
+
+1. Open the address of the environment.
+2. Type your corporate email and your password, and press **Log in**.
+3. You land on the **Home** page. The menu on the left lists the sections you can open.
+
+If the email or the password is wrong, the page says so. After several failed attempts the account is locked for a while: wait and try again, or ask the administrator.
+
+Your session stays open for the working day (8 hours). After that, or if the administrator deactivates your account, the application sends you back to the login page.
+
+### Log out
+
+Press **Log out** at the top right of any page. On a shared computer, always log out before you leave.
+
+### Install the app
+
+On a phone, open the address in the browser and choose **Add to Home screen** (Android: browser menu; iPhone: Safari's share button). On a computer, use the install icon in the address bar. The installed app opens the same pages as the browser.
+
+### What each user sees
+
+| Section | Who sees it |
+|---|---|
+| Home, Mail, Documents | Every employee |
+| Live map | Employees with the `tracking.view` permission (logistics and customer service) |
+| Shipments | Employees with the `shipments.manage` permission (logistics) |
+| Delivery notes and invoices | Administration, with the `billing.issue` permission |
+| Audit log | Heads of department and the administrator |
+| Today's route | Drivers (at `/driver`) |
+
+The administrator passes every permission check, so they see every section. The only exception is mail: nobody, not even the administrator, reads other people's mail.
+
+## 2. Every employee: mail and documents
+
+### Mail
+
+Open **Mail** in the menu. The inbox lists your messages, newest first. Unread messages are in bold and carry a **New** badge. Open a message to read it: you see who sent it, who received it, when, and the text.
+
+**Write to a colleague (internal mail)**
+
+1. Press **New message**.
+2. In **To**, search a colleague by name or address and tick them. You can also type a full address, such as `name@amason.com`, and press **Add**.
+3. Write the **Subject** and the **Message**, and press **Send**.
+
+Internal mail never leaves amaSón and has no limit on recipients.
+
+**Write to someone outside (external mail)**
+
+1. Press **New external email**.
+2. Type the email of the collaborator and press **Add**.
+3. Write the subject and the message, and press **Send**.
+
+External mail goes out through the company's Gmail account. You can only write to accounts registered as collaborators (outside drivers, pickup points and sellers). If an address is not a collaborator, nothing is sent and the page lists the addresses to check.
+
+**Mail from outside.** Anyone can write to the company. Their mail is checked every minute and appears in the inbox of the department it was addressed to. A message that Gmail could not verify still arrives, so be careful with messages that ask for money or passwords, even if they seem to come from a colleague.
+
+> Messages are kept in memory for now: they are lost when the server restarts.
+
+### Documents
+
+Open **Documents** in the menu. The left column shows the folders you are allowed to see. Pick a folder to list its files with their size, who uploaded them and when.
+
+- **Download** a file with the button on its row. Every download is recorded in the audit log.
+- **Upload** files by dragging them onto the box at the top, or with **Choose files**. You can upload several at once.
+- **Delete** a file with the button on its row, and confirm.
+
+A folder marked **View only** lets you read and download, but not upload or delete. Ask the head of your department if you need to edit a folder.
+
+## 3. Logistics: shipments and the live map
+
+### Shipments
+
+Open **Shipments** in the menu. The table lists every shipment with its tracking code, customer, recipient, status and registration date. Use **Status** to show only the shipments in one status.
+
+| Status | Meaning |
+|---|---|
+| Registered | Created, not paid yet |
+| Paid | Paid, waiting to reach the warehouse |
+| In the warehouse | In the warehouse, waiting for a route |
+| Assigned to a van | On a confirmed route |
+| Out for delivery | The driver started the route |
+| Delivered | The driver scanned the QR code at the address |
+| At a pickup point | Left at a pickup point for the customer to collect |
+| Cancelled | Cancelled |
+| Incident | The driver could not complete the stop |
+
+**Register a shipment**
+
+1. Press **New shipment**.
+2. Pick the customer company, the type (parcel or letter), the weight and the size.
+3. Fill in the sender and the recipient, and save.
+4. The shipment page opens with its tracking code. Press **Print label** and then **Print**, and stick the label on the parcel. The QR code on the label is the one the driver scans.
+
+**See a shipment.** Press its tracking code in the table. The page shows its data and its status history: each change, when, who made it and where.
+
+> For now this section shows sample shipments: it is not connected to the database yet.
+
+### Live map
+
+Open **Live map** to see where every vehicle is, on an OpenStreetMap map. The line above the map tells you the state of the connection:
+
+- **Live · N vehicles**: positions are up to date.
+- **Connection lost. Reconnecting…**: the map keeps the last positions, which may be out of date.
+- **The tracking service rejected the session**: log out and log in again.
+
+## 4. Administration: delivery notes and invoices
+
+Open **Delivery notes and invoices**. Only the administration department and the administrator see this section.
+
+1. Choose **Invoice** or **Delivery note** at the top.
+2. Fill in the number (for example `F-2026-0001` or `A-2026-0001`) and the date. An invoice also has a due date and the VAT percentage.
+3. Fill in the customer: name, tax ID and address. A delivery note can have a different delivery address.
+4. Add one line per item with its description and quantity (and the unit price on an invoice). Use **Add line** and the ✕ button to add or remove lines. An invoice shows its taxable base, VAT and total as you type.
+5. Add notes if needed and press **Create invoice PDF** or **Create delivery note PDF**.
+
+The PDF downloads to your computer and is saved in **Documents**, in the **Invoices** or **Delivery notes** folder. Heads of department can read those folders, but only administration creates the documents. If you need the file again, press **Download again** or open the folder in Documents.
+
+## 5. Heads of department and the administrator: audit log
+
+Open **Audit log**. It lists what was done in the application, newest first: date, user, action, entity (such as `document` or `user`) and the record affected. A head of department sees the activity of their department; the administrator sees every department.
+
+- **Filter** by entity and by a range of dates, and press **Search**. **Clear** removes the filters.
+- Press a user's email to see only that user's activity, and **Show everyone** to go back.
+- **Load more** shows older entries.
+- **Export** the entries that match the filters as CSV or PDF with the **Export CSV** and **Export PDF** buttons.
+
+## 6. Drivers: today's route
+
+Drivers open **/driver** (the installed app opens it directly) and log in with their account. The page shows the vehicle and the stops of today's route in order. Allow the browser to use the camera and the location when it asks: the camera reads the QR codes and the location shows your van on the live map.
+
+**Before leaving: load check**
+
+1. While you load the van, press **Scan parcel** and scan the QR code of each parcel. The page counts the parcels on board.
+2. When every parcel is scanned, press **Start route**.
+
+**At each stop**
+
+The current stop is highlighted; the others are locked until you finish it. If the stop has a phone number, you can call it from the page.
+
+- **Delivery or drop-off at a pickup point:** press **Scan parcel** and scan the parcel's QR code. A delivery is only closed by scanning the right code; the page warns you if you scan the parcel of another stop.
+- **Stop without a parcel of its own** (such as a return pickup): press the confirm button and confirm.
+- **If you cannot complete the stop**, press **Can't complete this stop** and choose the reason: nobody was there, wrong address or the customer refused. The shipment goes to the Incident status.
+
+When there are no stops left, the route is finished. If no route appears, the manager has not confirmed it yet: press **Check again** later.
+
+## 7. Public pages
+
+These pages need no account.
+
+- **Pickup points** (`/pickup-points`): a map with every pickup point and its opening hours, to collect a parcel. For now it shows sample points.
+
+## 8. Not available yet
+
+These parts of the product are planned but not finished on `dev`. Their menu entries, where they exist, say "This section is not built yet".
+
+- Fleet (vehicles).
+- Shipments and pickup points from the database (the screens show sample data).
+- The public store, sending a parcel without an account and its tracking page.
+- Becoming a collaborator (seller, driver or pickup point) and the seller's products and payouts.
+- Mail attachments, and mail kept after a server restart.
+- The pickup point view of the app.
