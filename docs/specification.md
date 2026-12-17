@@ -116,8 +116,16 @@ Runs the company. The administrator sees and can do everything (see [Security, p
 | Marketplace supervision | Published products (search, and see them by seller), withdraw a product, withdraw a collaborator's permissions |
 | Seller payouts | Pending payouts per seller (sales, commission and net amount, sale minus commission), mark a payout as paid with its bank transfer reference, payout history with filters by seller and date |
 | Delivery notes and invoices | New delivery note and invoice (PDF and CSV), listed in Documents |
+| Orders | Place a manual order for a customer who calls or writes (PED-03): choose the customer and the products, and send it. The latest orders are listed below |
 | Orders report | History of orders with their amounts, filtered by customer and by order date, with the totals (cancelled and returned orders are listed but not added), and export of the result to CSV (INF-04, a *could* item that the PO is asked to approve in this PR) |
 | Log (administrator only) | Completed actions, processes started and abandoned, failed procedures, filters by person, block and date, export to PDF. It records everyone except customers |
+
+**Manual orders (PED-03).** A customer calls or writes to ask for products, and an employee with `orders.manage` (sales or administration) places the order for them. Sending it does everything in one step (PO, December 17, 2026):
+
+- The order is registered with an automatic number (`M-` and 16 characters), the channel (phone or email) and the employee who handled it. Its products are the ones on sale in the store, so each marketplace line counts for its seller as any other sale, and is owed to the seller once the order is delivered.
+- Its shipment goes to logistics at once, from the first active warehouse to the customer's address, as a store order's shipment. The order moves straight to `in_logistics`: the customer pays the invoice by their billing mode, not through Redsys.
+- Its invoice, with the same number as the order, lists the products with their own VAT and the shipping as one more line with 21% VAT. It is due on the order date, or on the customer's billing day for `fixed_date` customers. The PDF and CSV are kept in the "Invoices" folder of Documents. Placing the order is enough to issue it: it does not need `billing.issue`.
+- The invoice is emailed to the customer's address with the PDF attached, even if the customer is not a collaborator, because the system sends it and not an employee. Replies go to the employee. If the customer has no email or the mail fails, the order stays placed and the page says so, so the employee can send the invoice by hand.
 
 ### Logistics
 
@@ -163,6 +171,7 @@ Without an account a visitor can only browse the store and track a shipment with
 | From | To | What happens |
 |---|---|---|
 | Marketplace | Logistics | Each order creates a shipment through the API |
+| Administration | Logistics | A manual order creates its shipment and its invoice, which is emailed to the customer |
 | Send a parcel | Pickup point | The customer drops the prepaid parcel |
 | Logistics | Driver (and back) | Routes and alerts go down, positions come up |
 | Become a collaborator | Logistics | Logistics approves drivers and pickup points |
@@ -343,6 +352,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET /marketplace/products · POST /marketplace/products/{id}/withdraw · POST /marketplace/sellers/{id}/withdraw | Marketplace supervision: the sellers' products, and withdrawing a product or a seller (see [Marketplace and collaborators](#marketplace-and-collaborators)) | `marketplace.agreements.manage` (administration) |
 | GET/POST /seller/products · PATCH /seller/products/{id} | The seller's own products: list them, publish one and edit it (see [Marketplace and collaborators](#marketplace-and-collaborators)) | the account of an active collaborator (its own products only) |
 | GET/POST /orders?customer_id=&status=&from=&before= · GET/PATCH/DELETE /orders/{id}                                                    | Orders with their lines; each line keeps the product's price and VAT of that day, and the amounts come from `v_customer_order`. Only a registered order without a delivery note changes, and DELETE cancels it. `from` (included) and `before` (not included) filter the list by order date, `YYYY-MM-DD` | `orders.manage` (sales, administration) |
+| POST /orders/manual (`customer_id`, `channel` `phone` or `email`, `notes`, `lines`: `product_id`, `quantity`) · GET /orders/customers?q= | Places a manual order with its shipment and invoice and emails the invoice (see [Manual orders](#administration)). Answers the order, the shipment's tracking code and price, the invoice document and its total, and `invoice_emailed`. The customers search lists active customers by name or tax ID, at most 20, with `can_ship` when their address is complete | `orders.manage` |
 | GET /seller-payouts/pending · GET /seller-payouts?collaborator=&from=&before=&limit=&offset= · POST /seller-payouts | What each seller is owed, the payouts made, and marking a seller's pending sales as paid (see [Marketplace and collaborators](#marketplace-and-collaborators)) | `payouts.manage` (administration) |
 | POST /invoices/{id}/payment-link                                                                                         | Payment link of an invoice                                                 | sales, administration       |
 | GET /rates | Rates for the new shipment form | `shipments.manage` |
@@ -464,7 +474,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `folders.manage` | Create and delete folders, subject to folder access | `POST /folders`, `DELETE /folders/{id}` |
 | `logistics.collaborators.approve` | Approve, reject and revoke the applications of outside drivers and pickup points (logistics) | `/collaborator-applications` |
 | `marketplace.agreements.manage` | Negotiate, agree, reject, suspend and terminate the sales agreements of sellers, and supervise the marketplace: list the sellers' products and withdraw a product or a seller (administration) | `/agreements`, `/marketplace/products`, `/marketplace/sellers/{id}/withdraw` |
-| `orders.manage` | Register, edit and cancel orders (sales and administration) | `/orders` |
+| `orders.manage` | Register, edit and cancel orders, and place manual orders with their invoice (sales and administration) | `/orders`, `/orders/manual` |
 | `payouts.manage` | See what is owed to sellers and the payouts made, and mark payouts as paid (administration) | `/seller-payouts` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments, see the rates, scan parcels in the warehouse, and propose, confirm and reorder routes (the logistics manager holds it) | `/shipments`, `/rates`, `/warehouse`, `/routes` |
@@ -594,8 +604,9 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 | Master data | Employee records: first name, last name, email, ID number, address, phone, photo, department and status (active or inactive), linked to the user account when there is one. Deactivating an employee deactivates the account. Personal data needs the administration permission. | must | Pending PO approval |
 | Master data | Lists of customers and employees with search, combinable filters, sorting and pagination. | must | Pending PO approval |
 | Master data | The customer record also has first name, last name and photo. | must | Pending PO approval |
-| Orders and billing | An order has several items and can leave in several packages; phone orders are registered the same way. Order states: in preparation, prepared, shipped, out for delivery, received, problem. | should | Approved by the PO (2026-12-17) |
+| Orders and billing | An order has several items and can leave in several packages; orders placed by hand from management (manual orders, by phone or email) are registered the same way. Order states: in preparation, prepared, shipped, out for delivery, received, problem. | should | Approved by the PO (2026-12-17) |
 | Orders and billing | Delivery notes and invoices are filled in by hand (number, dates, customer, lines, VAT and notes). The API draws a one-page PDF and keeps it in the shared "Delivery notes" or "Invoices" folder of Documents, which holders of `billing.issue` can read, and writes it to the audit log. The administration department issues them with `billing.issue`, and the administrator too. | should | Approved by the PO (2026-12-16) |
+| Orders and billing | Manual orders: an employee places the order of a customer who calls or writes; the order goes to logistics with its shipment, the customer gets the invoice by email and the sale counts for the seller (PED-03). | should | Approved by the PO (2026-12-17) |
 | Orders and billing | Claims, refunds and cancellations linked to a shipment or an order. A refund is the price minus the shipping cost. | should | Pending PO approval |
 | Warehouse | A lost or damaged parcel is recorded as an incident on its shipment. | should | Pending PO approval |
 | Customers | Without an account, using only the tracking code, a customer can cancel a shipment that is not delivered yet and request a return of a delivered one. Cancelling a shipment out for delivery alerts the driver. | must | Pending PO approval |
@@ -619,7 +630,7 @@ These were mentioned without enough detail, or they conflict with what this docu
 |---|---|
 | Staff management | Does anything of schedules, holidays, contracts or payroll go in? If it does, a calendar per employee and contracts stored as documents would be the minimum. |
 | Accounting | Accounting lives inside Administration, not in a department of its own. Income, expenses, budgets and taxes: do they go in? If they do, issued and received invoices and a VAT summary would be the minimum. |
-| Invoices | Manual (decided 2026-12-16). A delivery note can name the order it delivers (PED-01); linking invoices to orders and payments stays open. |
+| Invoices | Manual (decided 2026-12-16), except the invoice of a manual order, which is issued with it (PED-03, 2026-12-17). A delivery note can name the order it delivers (PED-01); linking invoices to payments stays open. |
 | Order states | The approved requirement lists in preparation, prepared, shipped, out for delivery, received and problem, but `customer_order.status` has registered, in logistics, delivered, cancelled and returned. The API uses the database states until the PO and the database team agree. Several packages per order also waits for that. |
 | Payments | Cash, card, instalments and an accumulated monthly charge, and Redsys for every payment? |
 | Store order shipment | PUB-07 ships a store order from the first active warehouse to the customer's own address, with the cheapest parcel rate for the products' total weight (a product without a weight counts as nothing), because products have no size. Should the seller send it, may the customer give another address, and is shipping charged to the customer? |
