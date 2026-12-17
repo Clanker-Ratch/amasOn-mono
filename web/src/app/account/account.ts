@@ -1,3 +1,4 @@
+import { LanguageSelector } from '../language/language-selector';
 import { Component, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { BrandLogo } from '../brand/brand-logo';
@@ -9,16 +10,19 @@ import { AuthService } from '../auth/auth.service';
  */
 @Component({
   selector: 'app-account',
-  imports: [BrandLogo, RouterLink],
+  imports: [BrandLogo, RouterLink, LanguageSelector],
   template: `
     <main class="account">
+      <app-language-selector />
       <h1><app-brand-logo /></h1>
-      <p>
+      <p i18n>
         Logged in as <strong>{{ auth.user()?.email }}</strong>
       </p>
-      <p class="hint">Your shipment history and invoices will appear here.</p>
-      <p><a routerLink="/collaborate">Become a collaborator</a>: driver, pickup point or seller.</p>
-      <button type="button" (click)="logout()">Log out</button>
+      <p class="hint" i18n>Your shipment history and invoices will appear here.</p>
+      <p i18n>
+        <a routerLink="/collaborate">Become a collaborator</a>: driver, pickup point or seller.
+      </p>
+      <button type="button" (click)="logout()" i18n>Log out</button>
     </main>
   `,
   styles: `

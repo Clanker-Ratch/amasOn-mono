@@ -1,34 +1,37 @@
 <main class="page">
-  <p><a routerLink="/store/catalogue">← Keep shopping</a></p>
+  <app-language-selector />
+  <p><a routerLink="/store/catalogue" i18n>← Keep shopping</a></p>
 
   @if (placed(); as placed) {
-    <h1>Order placed</h1>
-    <p>
+    <h1 i18n>Order placed</h1>
+    <p i18n>
       Your order <strong>{{ placed.order.number }}</strong> is registered and waits for the payment.
     </p>
-    <p>
+    <p i18n>
       Products {{ formatPrice(placed.order.total_cents) }} · Shipping
       {{ formatPrice(placed.shipment.amount_cents) }} ·
       <span class="total">Total {{ formatPrice(placed.total_cents) }}</span>
     </p>
-    <p>
+    <p i18n>
       Tracking code of the shipment: <strong>{{ placed.shipment.tracking_code }}</strong>
     </p>
-    <p class="hint">Payment with Redsys is coming soon. We will send the order once it is paid.</p>
-    <p><a routerLink="/account">Go to my account</a></p>
+    <p class="hint" i18n>
+      Payment with Redsys is coming soon. We will send the order once it is paid.
+    </p>
+    <p><a routerLink="/account" i18n>Go to my account</a></p>
   } @else {
-    <h1>Cart</h1>
+    <h1 i18n>Cart</h1>
     @if (cart.lines().length === 0) {
-      <p class="hint">Your cart is empty.</p>
-      <p><a routerLink="/store/catalogue">See the catalogue</a></p>
+      <p class="hint" i18n>Your cart is empty.</p>
+      <p><a routerLink="/store/catalogue" i18n>See the catalogue</a></p>
     } @else {
       <table class="lines">
         <thead>
           <tr>
-            <th scope="col">Product</th>
-            <th scope="col">Price</th>
-            <th scope="col">Quantity</th>
-            <th scope="col">Subtotal</th>
+            <th scope="col" i18n>Product</th>
+            <th scope="col" i18n>Price</th>
+            <th scope="col" i18n>Quantity</th>
+            <th scope="col" i18n>Subtotal</th>
             <th scope="col"></th>
           </tr>
         </thead>
@@ -45,29 +48,33 @@
                   min="1"
                   [max]="maxQuantity"
                   [value]="line.quantity"
-                  [attr.aria-label]="'Quantity of ' + line.product.name"
+                  [attr.aria-label]="quantityOf(line.product.name)"
                   (change)="change(line, $any($event.target).value)"
                 />
               </td>
               <td>{{ formatPrice(priceWithVat(line.product) * line.quantity) }}</td>
               <td>
-                <button type="button" (click)="cart.remove(line.product.id)">Remove</button>
+                <button type="button" (click)="cart.remove(line.product.id)" i18n>Remove</button>
               </td>
             </tr>
           }
         </tbody>
       </table>
-      <p class="total">Total {{ formatPrice(cart.total()) }}</p>
-      <p class="hint">VAT included. Shipping is added when you place the order.</p>
+      <p class="total" i18n>Total {{ formatPrice(cart.total()) }}</p>
+      <p class="hint" i18n>VAT included. Shipping is added when you place the order.</p>
 
       @if (error(); as error) {
         <p class="error" role="alert">{{ error }}</p>
       }
       @if (loggedIn() && !isCustomer()) {
-        <p class="hint">Only a customer account can buy in the store.</p>
+        <p class="hint" i18n>Only a customer account can buy in the store.</p>
       } @else {
         <button type="button" [disabled]="busy()" (click)="checkout()">
-          {{ loggedIn() ? 'Place order' : 'Log in to place the order' }}
+          @if (loggedIn()) {
+            <ng-container i18n>Place order</ng-container>
+          } @else {
+            <ng-container i18n>Log in to place the order</ng-container>
+          }
         </button>
       }
     }
