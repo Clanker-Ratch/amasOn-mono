@@ -1,0 +1,101 @@
+<main class="page">
+  <header class="head">
+    <h1>My products</h1>
+    @if (editing() === null) {
+      <button type="button" class="button" (click)="startNew()">Publish a product</button>
+    }
+  </header>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (editing() !== null) {
+    <form class="card form" [formGroup]="form" (ngSubmit)="save()">
+      <h2>{{ editing() === 'new' ? 'Publish a product' : 'Edit product' }}</h2>
+      <div class="fields">
+        <label>
+          Reference
+          <input formControlName="reference" maxlength="40" />
+        </label>
+        <label>
+          Name
+          <input formControlName="name" maxlength="150" />
+        </label>
+        <label>
+          Price without VAT (€)
+          <input formControlName="price" inputmode="decimal" />
+        </label>
+        <label>
+          VAT (%)
+          <input formControlName="vat_rate" inputmode="decimal" />
+        </label>
+        <label>
+          Weight (g)
+          <input formControlName="weight_g" inputmode="numeric" />
+        </label>
+        <label>
+          Stock
+          <input formControlName="stock" inputmode="numeric" />
+        </label>
+      </div>
+      <label>
+        Description
+        <textarea formControlName="description" rows="3"></textarea>
+      </label>
+      <div class="actions">
+        <button type="submit" class="button" [disabled]="busy()">Save</button>
+        <button type="button" class="button secondary" (click)="cancel()">Cancel</button>
+      </div>
+    </form>
+  }
+
+  @if (list(); as products) {
+    @if (products.length === 0) {
+      <p class="hint">You have not published any product yet.</p>
+    } @else {
+      <table aria-label="My products">
+        <thead>
+          <tr>
+            <th>Reference</th>
+            <th>Name</th>
+            <th>Price</th>
+            <th>VAT</th>
+            <th>Stock</th>
+            <th>Status</th>
+            <th><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (product of products; track product.id) {
+            <tr>
+              <td>{{ product.reference }}</td>
+              <td>{{ product.name }}</td>
+              <td>{{ product.price_cents / 100 | currency: 'EUR' }}</td>
+              <td>{{ product.vat_rate }} %</td>
+              <td>{{ product.stock ?? '—' }}</td>
+              <td>{{ product.active ? 'On sale' : 'Off sale' }}</td>
+              <td class="row-actions">
+                @if (product.active) {
+                  <button type="button" class="button secondary" (click)="edit(product)">
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    class="button secondary"
+                    [disabled]="busy()"
+                    (click)="takeOffSale(product)"
+                  >
+                    Take off sale
+                  </button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  } @else if (!error()) {
+    <p class="hint">Loading your products…</p>
+  }
+</main>
