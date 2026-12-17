@@ -11,7 +11,7 @@ This version aligns the specification with the feature schema the PO approved on
 - **No own items:** amaSón sells nothing of its own. Everything in the store comes from sellers, so supplier and item management, stock and the minimum-stock alert leave the scope.
 - **Send a parcel:** a customer can quote, prepay and drop a parcel at a pickup point from the public web (see [Send a parcel](#send-a-parcel)).
 - **Lighter logistics:** fleet maintenance and MOT, the daily vehicle assignment by driving licence, the "I'm stranded" button and the automatic rescue leave the scope. Vehicles are a simple list of available or not.
-- **Simpler driver flow:** load check, start of the route, delivery by scanning the QR code and urgent cancellation. Scanning the QR code is the whole proof of delivery: the signature, the ID check and the PIN for high-value shipments leave the scope (PO, December 17).
+- **Simpler driver flow:** load check, start of the route, delivery by scanning the QR code and the urgent cancellation alert, which the PO confirmed on December 17. Scanning the QR code is the whole proof of delivery: the signature, the ID check and the PIN for high-value shipments leave the scope (PO, December 17).
 - **Log:** the log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers, and only the administrator reads it (the "super administrator" of the schema is the administrator, not a new role: PO, December 17).
 - **Accounts:** the store and the shipments section work without logging in, and a guest can buy and send a parcel without an account. Customers and collaborators have an account for their own area, and one login sends each account to its view.
 
@@ -103,7 +103,7 @@ The system proposes and the manager confirms.
 
 **Driver and pickup point views.** Inside the same PWA, the account type decides which view opens.
 
-- **Driver view:** load check (scan every QR code at the start of the day), today's route (start it on leaving, stops and map), delivery (at the address, scanning the QR code) and urgent cancellation (to be reviewed by the PO).
+- **Driver view:** load check (scan every QR code at the start of the day), today's route (start it on leaving, stops and map), delivery (at the address, scanning the QR code) and urgent cancellation (a full-screen alert with a sound when one of its parcels is cancelled, and that QR code is blocked).
 - **Pickup point view:** parcels waiting to be collected (a list), hand over a parcel (scanning its QR code) and receive a prepaid shipment (check weight and volume, recalculate the price if they do not match, put the label on).
 
 ### Marketplace
@@ -432,7 +432,7 @@ The system proposes and a person confirms. This meets both what logistics asked 
 
 **Deviation alarm.** With each position received, the backend calculates the distance to the route line (`geo` crate). If it exceeds the route's threshold (2 km by default, configurable up to 10 km) for more than 2 minutes in a row, an alert is created and sent to the logistics dashboard. The minimum time avoids false alarms caused by poor GPS.
 
-**Cancellation during delivery (to be reviewed by the PO).** When a shipment in the `out_for_delivery` state is cancelled, its stop is removed from the route and an urgent alert is sent through `/ws/driver`. The app shows it full screen with a sound and blocks the delivery of that QR code.
+**Cancellation during delivery.** When a shipment in the `out_for_delivery` state is cancelled, its stop is removed from the route and an urgent alert is sent through `/ws/driver`. The app shows it full screen with a sound and blocks the delivery of that QR code.
 
 **Simulator.** The `simulator` binary of the workspace. It reads the day's confirmed routes from the API and, for each vehicle, moves along the OSRM geometry at a realistic speed, sending its position to `/ws/positions` every 5 seconds, just like the real app, authenticated with `SIMULATOR_TOKEN`. Options: `--vehicles 10`, `--speed 10` to speed up time and `--deviation van-3` to force a deviation and show the alarm. It is the first thing logistics wants to see, so it is built from sprint 1, with fixed routes while route calculation does not exist.
 
@@ -526,7 +526,6 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Order management panel | What does an "automated order management panel" mean for the client? |
 | Backups | Daily backups of the database: who runs them? |
 | Seller payout threshold | What monthly sales volume moves a seller from a payout per sale to a monthly payout, and is it measured in sales or in euros? |
-| Urgent cancellation | The PO wants to review how a cancellation during delivery reaches the driver ([Routes](#routes-assignment-and-simulator)). |
 | Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `app_user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
 
 ## Deployment, environments and performance
