@@ -11,6 +11,7 @@ use tokio::sync::broadcast;
 use crate::events::EventBus;
 use crate::jwt::Jwt;
 use crate::mail::{InMemoryMessages, MailService, MailTransport};
+use crate::payments::RedsysConfig;
 use crate::tracking::DeviationWatch;
 
 /// Events kept for a panel that falls behind. At one position per van every
@@ -32,6 +33,7 @@ pub struct AppState {
     pub events: EventBus,
     /// Private storage for uploaded documents.
     pub document_storage: Storage,
+    pub(crate) redsys: Option<Arc<RedsysConfig>>,
 }
 
 impl AppState {
@@ -48,6 +50,7 @@ impl AppState {
             jwt,
             events: EventBus::new(),
             document_storage: Storage::local_default(),
+            redsys: None,
         }
     }
 
@@ -68,5 +71,10 @@ impl AppState {
     pub fn with_configured_document_storage(mut self) -> Result<Self, &'static str> {
         self.document_storage = Storage::from_env()?;
         Ok(self)
+    }
+
+    pub fn with_redsys(mut self, config: Option<RedsysConfig>) -> Self {
+        self.redsys = config.map(Arc::new);
+        self
     }
 }
