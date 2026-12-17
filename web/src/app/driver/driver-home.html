@@ -136,3 +136,27 @@
     Cancel
   </button>
 </dialog>
+
+<dialog
+  #alarm
+  class="alarm"
+  role="alertdialog"
+  aria-labelledby="alarm-title"
+  (cancel)="$event.preventDefault()"
+>
+  @if (cancellation(); as alert) {
+    <h2 id="alarm-title">Order cancelled</h2>
+    <p class="alarm-instruction">Do not deliver this parcel.</p>
+    @if (alert.stop; as stop) {
+      <p>
+        <strong>Stop {{ stop.order }}: {{ stop.name }}</strong>
+      </p>
+      <p>{{ stop.address }}, {{ stop.postal_code }} {{ stop.city }}</p>
+    }
+    @if (alert.qr_code) {
+      <p class="alarm-code">{{ alert.qr_code }}</p>
+    }
+    <p>Keep it in the vehicle and bring it back to the warehouse.</p>
+    <button type="button" [disabled]="busy()" (click)="acknowledge()">Understood</button>
+  }
+</dialog>

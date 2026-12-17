@@ -41,6 +41,7 @@ function criteria(filters: AuditCriteria): Record<string, string | number> {
   const params: Record<string, string | number> = {};
   if (filters.user !== undefined) params['user'] = filters.user;
   if (filters.entity) params['entity'] = filters.entity;
+  if (filters.action) params['action'] = filters.action;
   if (filters.from) params['from'] = filters.from;
   if (filters.before) params['before'] = filters.before;
   return params;

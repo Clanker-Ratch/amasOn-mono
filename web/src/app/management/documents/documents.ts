@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import {
+  DocumentGrant,
   DocumentNotFoundError,
   DocumentSummary,
   DocumentsService,
@@ -34,7 +35,7 @@ import { ApiError, errorMessage } from '../../api/api-error';
  * delete only appear in folders the user can edit; the API checks it again.
  * With `folders.manage` the user creates and deletes folders, anyone who can
  * edit moves files and folders, and the administrator and heads of department
- * grant access to folders (DOC-08).
+ * grant access to folders and to single documents (DOC-08).
  */
 @Component({
   selector: 'app-documents',
@@ -72,6 +73,15 @@ export class Documents {
   protected readonly working = signal(false);
   /** The document whose row shows where to move it, if any. */
   protected readonly movingDocument = signal<number | null>(null);
+  /** The document whose own permissions are open in the panel, if any. */
+  protected readonly grantsDocument = signal<DocumentSummary | null>(null);
+  /** The unsaved list of that document's grants; null while it loads. */
+  protected readonly documentGrants = signal<DocumentGrant[] | null>(null);
+  /** Roles not in the list yet, the ones that can still be added. */
+  protected readonly rolesToAdd = computed(() => {
+    const listed = new Set((this.documentGrants() ?? []).map((grant) => grant.role_id));
+    return (this.roles() ?? []).filter((role) => !listed.has(role.id));
+  });
   protected readonly canManageFolders = computed(() => this.auth.hasPermission('folders.manage'));
   protected readonly isAdmin = computed(() => this.auth.user()?.type === 'admin');
   /** The API lets the administrator and heads of department grant folder access. */
@@ -173,7 +183,64 @@ export class Documents {
     this.notice.set(null);
     this.newFolderParent.set(panel === 'new-top-folder' ? null : (this.current()?.id ?? null));
     this.panel.set(panel);
-    if (panel !== 'new-top-folder' && panel !== 'new-folder' && panel !== 'permissions') return;
+    if (panel === 'new-top-folder' || panel === 'new-folder' || panel === 'permissions') {
+      this.loadRoles();
+    }
+  }
+
+  /** Opens the panel with the document's own permissions, which replace its folder's. */
+  protected async openDocumentPermissions(document: DocumentSummary): Promise<void> {
+    this.openPanel('document-permissions');
+    this.grantsDocument.set(document);
+    this.documentGrants.set(null);
+    this.loadRoles();
+    try {
+      this.documentGrants.set(await this.service.documentPermissions(document.id));
+    } catch (error) {
+      this.panel.set(null);
+      this.error.set(documentPermissionError(error, document.name));
+    }
+  }
+
+  protected roleName(roleId: number): string {
+    return this.roles()?.find((role) => role.id === roleId)?.name ?? `Role ${roleId}`;
+  }
+
+  protected addGrant(roleId: string, access: string): void {
+    if (!roleId) return;
+    this.documentGrants.update((grants) => [
+      ...(grants ?? []),
+      { role_id: Number(roleId), access_level: access as FolderAccess },
+    ]);
+  }
+
+  protected changeGrant(roleId: number, access: string): void {
+    this.documentGrants.update((grants) =>
+      (grants ?? []).map((grant) =>
+        grant.role_id === roleId ? { ...grant, access_level: access as FolderAccess } : grant,
+      ),
+    );
+  }
+
+  protected removeGrant(roleId: number): void {
+    this.documentGrants.update((grants) =>
+      (grants ?? []).filter((grant) => grant.role_id !== roleId),
+    );
+  }
+
+  /** Saves the whole list; an empty one returns the document to its folder's grants. */
+  protected async saveDocumentPermissions(grants: DocumentGrant[]): Promise<void> {
+    const document = this.grantsDocument();
+    if (!document) return;
+    await this.run(async () => {
+      await this.service.setDocumentPermissions(document.id, grants);
+      return grants.length
+        ? `Permissions of ${document.name} saved.`
+        : `${document.name} now uses the permissions of its folder.`;
+    }, `Could not save the permissions of ${document.name}. Try again.`);
+  }
+
+  private loadRoles(): void {
     if (this.roles() !== null) return;
     this.service.roles().then(
       (roles) => this.roles.set(roles),
@@ -302,10 +369,24 @@ export class Documents {
 }
 
 type FolderPanel =
-  'new-top-folder' | 'new-folder' | 'delete-folder' | 'move-folder' | 'permissions';
+  | 'new-top-folder'
+  | 'new-folder'
+  | 'delete-folder'
+  | 'move-folder'
+  | 'permissions'
+  | 'document-permissions';
+
+function documentPermissionError(error: unknown, name: string): string {
+  if (error instanceof NoPermissionError) {
+    return `Only the administrator and the head of its department can change who sees ${name}.`;
+  }
+  if (error instanceof DocumentNotFoundError) return `${name} no longer exists.`;
+  return errorMessage(error, `Could not load the permissions of ${name}. Try again.`);
+}
 
 function folderError(error: unknown, fallback: string): string {
   if (error instanceof NoPermissionError) return 'You do not have permission to do that here.';
+  if (error instanceof DocumentNotFoundError) return error.message;
   if (error instanceof FolderNotEmptyError) return error.message;
   return errorMessage(error, fallback);
 }

@@ -69,9 +69,28 @@ export abstract class DocumentsService {
    * of department for a folder of their department.
    */
   abstract setPermission(folderId: number, roleId: number, access: FolderAccess): Promise<void>;
+
+  /**
+   * `GET /documents/{id}/permissions`: the document's own grants, empty when
+   * it uses those of its folder. The administrator, or a head of department
+   * for a document of their department.
+   */
+  abstract documentPermissions(documentId: number): Promise<DocumentGrant[]>;
+
+  /**
+   * `PUT /documents/{id}/permissions` with the whole list, which replaces the
+   * previous one. An empty list returns the document to its folder's grants.
+   */
+  abstract setDocumentPermissions(documentId: number, grants: DocumentGrant[]): Promise<void>;
 }
 
 export type FolderAccess = 'view' | 'edit';
+
+/** One role's access to a single document (`document_permission`). */
+export interface DocumentGrant {
+  readonly role_id: number;
+  readonly access_level: FolderAccess;
+}
 
 export interface Role {
   readonly id: number;

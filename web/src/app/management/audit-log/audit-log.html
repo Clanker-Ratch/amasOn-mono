@@ -1,18 +1,35 @@
 <h1>Audit log</h1>
 <p class="hint">
-  Activity of your department (every department for the administrator), newest first.
+  Completed actions, processes started and abandoned, and failed procedures of every block, newest
+  first.
 </p>
 
 <form class="card audit-filters" (submit)="$event.preventDefault(); search()">
   <label>
-    Entity
+    Block or entity
     <input
       name="entity"
-      placeholder="document, user…"
+      placeholder="shipments, document…"
       maxlength="50"
       [value]="entity()"
       (input)="entity.set($any($event.target).value)"
     />
+  </label>
+  <label>
+    Action
+    <select name="action" [value]="action()" (change)="action.set($any($event.target).value)">
+      <option value="">Any</option>
+      <optgroup label="Completed actions">
+        @for (action of recordActions; track action) {
+          <option [value]="action">{{ action }}</option>
+        }
+      </optgroup>
+      <optgroup label="Processes and errors">
+        @for (action of processActions; track action) {
+          <option [value]="action">{{ action }}</option>
+        }
+      </optgroup>
+    </select>
   </label>
   <label>
     From
@@ -63,8 +80,9 @@
             <th scope="col">Date</th>
             <th scope="col">User</th>
             <th scope="col">Action</th>
-            <th scope="col">Entity</th>
+            <th scope="col">Block or entity</th>
             <th scope="col">Record</th>
+            <th scope="col">Process</th>
           </tr>
         </thead>
         <tbody>
@@ -84,10 +102,13 @@
                 </button>
               </td>
               <td>
-                <span class="badge">{{ entry.action }}</span>
+                <span class="badge" [class.failed]="entry.action === 'failed'">{{
+                  entry.action
+                }}</span>
               </td>
               <td>{{ entry.entity }}</td>
               <td>{{ entry.entity_id ?? '—' }}</td>
+              <td>{{ entry.process ?? '—' }}</td>
             </tr>
           }
         </tbody>

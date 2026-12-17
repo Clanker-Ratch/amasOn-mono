@@ -5,6 +5,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { AuthService } from '../auth/auth.service';
 import { FakeAuthService } from '../auth/fake-auth.service';
+import { CancelledShipment, DriverAlerts } from './driver-alerts.service';
 import { DriverHome } from './driver-home';
 import { DriverRoute, RouteStop } from './driver-route.service';
 import { PositionSender, SenderStatus } from './position-sender.service';
@@ -39,6 +40,12 @@ const STARTED: DriverRoute = { ...CONFIRMED, status: 'in_progress' };
 
 describe('DriverHome', () => {
   const sender = { start: vi.fn(), status: signal<SenderStatus>('off') };
+  const alerts = {
+    start: vi.fn(),
+    cancelled: signal<readonly CancelledShipment[]>([]),
+    blocked: signal<ReadonlySet<string>>(new Set()),
+    acknowledge: vi.fn(() => alerts.cancelled.update(([, ...rest]) => rest)),
+  };
   const closeCamera = vi.fn();
   let show: (code: string) => void;
   let fixture: ComponentFixture<DriverHome>;
@@ -55,6 +62,8 @@ describe('DriverHome', () => {
       this.open = false;
     };
     sender.status.set('off');
+    alerts.cancelled.set([]);
+    alerts.blocked.set(new Set());
     sessionStorage.clear();
     localStorage.clear();
     await TestBed.configureTestingModule({
@@ -74,6 +83,7 @@ describe('DriverHome', () => {
       ],
     })
       .overrideProvider(PositionSender, { useValue: sender })
+      .overrideProvider(DriverAlerts, { useValue: alerts })
       .compileComponents();
     await TestBed.inject(AuthService).login('delivery@amason.com', 'secret');
     http = TestBed.inject(HttpTestingController);
@@ -105,7 +115,17 @@ describe('DriverHome', () => {
   }
 
   function notice() {
-    return element.querySelector<HTMLDialogElement>('dialog[open]');
+    return element.querySelector<HTMLDialogElement>('dialog:not(.alarm)[open]');
+  }
+
+  function alarm() {
+    return element.querySelector<HTMLDialogElement>('dialog.alarm[open]');
+  }
+
+  async function cancel(code: string) {
+    alerts.blocked.update((codes) => new Set(codes).add(code));
+    alerts.cancelled.update((list) => [...list, { shipment_id: 1, qr_code: code }]);
+    await settle();
   }
 
   async function scan(code: string) {
@@ -287,6 +307,52 @@ describe('DriverHome', () => {
     expect(notice()).toBeNull();
     expect(element.querySelector('.error')?.textContent).toContain('Stop not found');
     expect(element.querySelector('[aria-current="step"]')?.textContent).toContain('Customer 1');
+  });
+
+  it('listens for urgent alerts once there is a route', async () => {
+    await render(null);
+    expect(alerts.start).not.toHaveBeenCalled();
+    fixture.destroy();
+    await render(CONFIRMED);
+    expect(alerts.start).toHaveBeenCalled();
+  });
+
+  it('shows a cancellation full screen, over everything, until the driver reads it', async () => {
+    await render(STARTED);
+    await press('Scan parcel');
+    await scan('AMS-1');
+    expect(notice()).not.toBeNull();
+
+    await cancel('AMS-2');
+    expect(alarm()?.textContent).toContain('Order cancelled');
+    expect(alarm()?.textContent).toContain('Stop 2: Customer 2');
+    expect(alarm()?.textContent).toContain('AMS-2');
+    expect(notice()).toBeNull();
+    expect(element.querySelector('app-qr-scanner')).toBeNull();
+
+    // The cancelled stop leaves the route, so it is read again.
+    await press('Understood');
+    http.expectOne(ROUTE_URL).flush({ ...STARTED, stops: [stop(1)] });
+    await settle();
+    expect(alarm()).toBeNull();
+    expect(alerts.acknowledge).toHaveBeenCalledOnce();
+    expect(element.textContent).not.toContain('Customer 2');
+  });
+
+  it('never accepts the QR code of a cancelled parcel', async () => {
+    await render(STARTED);
+    await cancel('AMS-1');
+    await press('Understood');
+    // The API has not removed the stop yet: the app still refuses the parcel.
+    http.expectOne(ROUTE_URL).flush(STARTED);
+    await settle();
+
+    await press('Scan parcel');
+    await scan('AMS-1');
+    expect(element.querySelector('.result.wrong')?.textContent).toContain(
+      'AMS-1 was cancelled. Do not deliver it.',
+    );
+    expect(notice()).toBeNull();
   });
 
   it('warns when the location is not being sent', async () => {

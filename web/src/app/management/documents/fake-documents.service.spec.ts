@@ -149,4 +149,34 @@ describe('FakeDocumentsService folders', () => {
 
     await expect(documents.moveFolder(2, 3)).rejects.toThrow('into itself or a subfolder');
   });
+
+  it('keeps the own permissions of a document until they are emptied', async () => {
+    await TestBed.inject(AuthService).login('administration@amason.com', 'secret');
+    const documents = TestBed.inject(FakeDocumentsService);
+
+    expect(await documents.documentPermissions(1)).toEqual([]);
+    await documents.setDocumentPermissions(1, [{ role_id: 2, access_level: 'view' }]);
+    expect(await documents.documentPermissions(1)).toEqual([{ role_id: 2, access_level: 'view' }]);
+    await documents.setDocumentPermissions(1, []);
+    expect(await documents.documentPermissions(1)).toEqual([]);
+  });
+
+  it('lets only heads of department and the administrator see document permissions', async () => {
+    await TestBed.inject(AuthService).login('sales@amason.com', 'secret');
+    const documents = TestBed.inject(FakeDocumentsService);
+
+    await expect(documents.documentPermissions(2)).rejects.toBeInstanceOf(NoPermissionError);
+  });
+
+  it('refuses the same role twice on a document', async () => {
+    await TestBed.inject(AuthService).login('administration@amason.com', 'secret');
+    const documents = TestBed.inject(FakeDocumentsService);
+
+    await expect(
+      documents.setDocumentPermissions(1, [
+        { role_id: 2, access_level: 'view' },
+        { role_id: 2, access_level: 'edit' },
+      ]),
+    ).rejects.toThrow('only once');
+  });
 });

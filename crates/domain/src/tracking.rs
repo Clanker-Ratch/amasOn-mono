@@ -1,4 +1,4 @@
-//! Messages exchanged on the real-time tracking WebSockets.
+//! Messages exchanged on the real-time WebSockets: tracking and driver alerts.
 //!
 //! The wire format is described in ADR 0003 (Proposed). Change it here only,
 //! so the API, the simulator and the driver app cannot drift apart.
@@ -98,6 +98,25 @@ pub enum TrackingEvent {
     Deviation(RouteDeviation),
 }
 
+/// A parcel of the driver's route that was cancelled while out for delivery
+/// (APP-04): the driver must not hand it over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CancelledShipment {
+    pub shipment_id: u64,
+    /// The QR code on the parcel, which the driver app must not accept.
+    pub qr_code: Option<String>,
+}
+
+/// Urgent message the API sends to a driver app on `/ws/driver`.
+///
+/// Tagged with `type` like the panel socket, so the same socket can carry
+/// other alerts, such as a new return to pick up, without breaking the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum DriverAlert {
+    ShipmentCancelled(CancelledShipment),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +144,22 @@ mod tests {
                 "timestamp": "2026-12-11T11:46:00+01:00"
             })
         );
+    }
+
+    #[test]
+    fn cancellation_alert_is_tagged_with_its_type() {
+        let alert = DriverAlert::ShipmentCancelled(CancelledShipment {
+            shipment_id: 42,
+            qr_code: Some("QR-42".to_owned()),
+        });
+
+        let value = serde_json::to_value(&alert).unwrap();
+
+        assert_eq!(
+            value,
+            json!({"type": "shipment_cancelled", "shipment_id": 42, "qr_code": "QR-42"})
+        );
+        assert_eq!(serde_json::from_value::<DriverAlert>(value).unwrap(), alert);
     }
 
     fn malaga_position() -> VehiclePosition {

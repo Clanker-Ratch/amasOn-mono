@@ -7,6 +7,9 @@ class StubAuth extends AuthService {
   login(): Promise<SessionUser> {
     throw new Error('not used');
   }
+  register(): Promise<SessionUser> {
+    throw new Error('not used');
+  }
   async logout(): Promise<void> {}
 }
 

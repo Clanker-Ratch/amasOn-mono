@@ -3,6 +3,7 @@ import {
   ElementRef,
   afterRenderEffect,
   computed,
+  effect,
   inject,
   signal,
   viewChild,
@@ -17,6 +18,7 @@ import {
   RouteStop,
   StopClosing,
 } from './driver-route.service';
+import { DriverAlerts } from './driver-alerts.service';
 import { clearScans, saveScans, savedScans } from './load-check-storage';
 import { PositionSender, SenderStatus } from './position-sender.service';
 import { QrScanner } from './qr-scanner/qr-scanner';
@@ -72,7 +74,7 @@ interface ScanResult {
 @Component({
   selector: 'app-driver-home',
   imports: [QrScanner],
-  providers: [PositionSender],
+  providers: [PositionSender, DriverAlerts],
   templateUrl: './driver-home.html',
   styleUrl: './driver-home.css',
 })
@@ -81,8 +83,10 @@ export class DriverHome {
   private readonly router = inject(Router);
   private readonly routes = inject(DriverRouteService);
   private readonly sender = inject(PositionSender);
+  private readonly alerts = inject(DriverAlerts);
   private readonly checked = signal<ReadonlySet<string>>(new Set());
   private readonly notice = viewChild.required<ElementRef<HTMLDialogElement>>('notice');
+  private readonly alarm = viewChild.required<ElementRef<HTMLDialogElement>>('alarm');
 
   protected readonly user = this.auth.user;
   protected readonly stopTypes = STOP_TYPES;
@@ -96,6 +100,13 @@ export class DriverHome {
   protected readonly result = signal<ScanResult | null>(null);
   /** Notice on screen about the current stop: confirm it, or say why it cannot be done. */
   protected readonly closing = signal<'confirm' | 'reason' | null>(null);
+  /** The oldest cancellation the driver has not acknowledged (APP-04). */
+  protected readonly cancellation = computed(() => {
+    const alert = this.alerts.cancelled()[0];
+    if (!alert) return null;
+    const stop = this.route()?.stops.find(({ qr_code }) => qr_code === alert.qr_code);
+    return { qr_code: alert.qr_code, stop };
+  });
 
   /** Parcels that leave the warehouse on board. A return is still at the customer's. */
   protected readonly parcels = computed(() =>
@@ -126,11 +137,28 @@ export class DriverHome {
       if (!this.closing()) notice.close();
       else if (!notice.open) notice.showModal();
     });
+    effect(() => {
+      // Nothing else is done until the driver reads it: no camera, no notice.
+      if (!this.cancellation()) return;
+      this.scanning.set(false);
+      this.closing.set(null);
+    });
+    afterRenderEffect(() => {
+      const alarm = this.alarm().nativeElement;
+      if (!this.cancellation()) alarm.close();
+      else if (!alarm.open) alarm.showModal();
+    });
     void this.load();
   }
 
   protected load(): Promise<void> {
     return this.request(() => this.routes.today());
+  }
+
+  /** The cancelled stop leaves the route, so the route is read again. */
+  protected async acknowledge(): Promise<void> {
+    this.alerts.acknowledge();
+    if (!this.alerts.cancelled().length) await this.load();
   }
 
   protected start(): Promise<void> {
@@ -145,6 +173,11 @@ export class DriverHome {
 
   protected async close(closing: StopClosing): Promise<void> {
     const stop = this.current()!;
+    if (this.isCancelled(stop.qr_code)) {
+      this.closing.set(null);
+      this.result.set(cancelledResult(stop.qr_code!));
+      return;
+    }
     await this.request(() => this.routes.close(stop.id, closing));
     this.closing.set(null);
     if (this.error()) return;
@@ -165,8 +198,11 @@ export class DriverHome {
   }
 
   protected onScanned(code: string): void {
-    const result =
-      this.route()?.status === 'confirmed' ? this.checkLoad(code) : this.checkStop(code);
+    const result = this.isCancelled(code)
+      ? cancelledResult(code)
+      : this.route()?.status === 'confirmed'
+        ? this.checkLoad(code)
+        : this.checkStop(code);
     this.result.set(result);
     // While loading, the camera stays open from one parcel to the next.
     if (!result.right) return;
@@ -219,6 +255,10 @@ export class DriverHome {
     };
   }
 
+  private isCancelled(code: string | null): boolean {
+    return code !== null && this.alerts.blocked().has(code);
+  }
+
   private async request(call: () => Promise<DriverRoute | null>): Promise<void> {
     this.busy.set(true);
     this.error.set(null);
@@ -238,6 +278,7 @@ export class DriverHome {
 
   private show(route: DriverRoute | null): void {
     this.route.set(route);
+    if (route) this.alerts.start();
     if (route?.status === 'confirmed') {
       this.checked.set(new Set(savedScans(route.id)));
     } else if (route) {
@@ -246,4 +287,9 @@ export class DriverHome {
       this.sender.start(route.vehicle);
     }
   }
+}
+
+/** A cancelled parcel is never handed over, whatever the route still says. */
+function cancelledResult(code: string): ScanResult {
+  return { right: false, text: `${code} was cancelled. Do not deliver it.` };
 }
