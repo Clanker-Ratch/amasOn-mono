@@ -28,6 +28,8 @@ import { ApiShipmentsService } from './management/shipments/api-shipments.servic
 import { ShipmentsService } from './management/shipments/shipments.service';
 import { ApiDeliveryRoutesService } from './management/delivery-routes/api-delivery-routes.service';
 import { DeliveryRoutesService } from './management/delivery-routes/delivery-routes.service';
+import { ApiCollaboratorApplicationsService } from './management/collaborators/api-collaborator-applications.service';
+import { CollaboratorApplicationsService } from './management/collaborators/collaborator-applications.service';
 import { ApiDocumentsService } from './management/documents/api-documents.service';
 import { DocumentsService } from './management/documents/documents.service';
 import { ApiPickupPointsService } from './public/pickup-points/api-pickup-points.service';
@@ -51,6 +53,7 @@ export const appConfig: ApplicationConfig = {
     { provide: DocumentsService, useClass: ApiDocumentsService },
     { provide: AuditLogService, useClass: ApiAuditLogService },
     { provide: BillingService, useClass: ApiBillingService },
+    { provide: CollaboratorApplicationsService, useClass: ApiCollaboratorApplicationsService },
     { provide: SellersService, useClass: ApiSellersService },
     { provide: MarketplaceService, useClass: ApiMarketplaceService },
     { provide: PayoutsService, useClass: ApiPayoutsService },

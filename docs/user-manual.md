@@ -47,6 +47,7 @@ On a phone, open the address in the browser and choose **Add to Home screen** (A
 | Home, Mail, Documents | Every employee |
 | Live map | Employees with the `tracking.view` permission (logistics and customer service) |
 | Shipments | Employees with the `shipments.manage` permission (logistics) |
+| Collaborators | The logistics manager, with the `logistics.collaborators.approve` permission |
 | Delivery notes and invoices | Administration, with the `billing.issue` permission |
 | Sellers | Administration, with the `marketplace.agreements.manage` permission |
 | Audit log | Heads of department and the administrator |
@@ -126,6 +127,10 @@ Open **Live map** to see where every vehicle is, on an OpenStreetMap map. The li
 - **Live · N vehicles**: positions are up to date.
 - **Connection lost. Reconnecting…**: the map keeps the last positions, which may be out of date.
 - **The tracking service rejected the session**: log out and log in again.
+
+### Collaborators
+
+Open **Collaborators** in the menu. **Pending applications** lists the customers who applied to be an outside driver or pickup point, oldest first. **Approve** admits them; **Reject** asks for a reason first. **Drivers** and **Pickup points** list the approved collaborators: **Revoke** withdraws one, also with a reason. Every decision goes to the audit log. The address, opening hours and capacity of a collaborator's pickup point are not shown yet: they wait for the database.
 
 ## 4. Administration: delivery notes and invoices
 

@@ -37,6 +37,7 @@ describe('ManagementLayout', () => {
       'Live map',
       'Shipments',
       'Routes',
+      'Collaborators',
       'Documents',
       'Fleet',
     ]);
