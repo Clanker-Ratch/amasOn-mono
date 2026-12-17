@@ -4,8 +4,122 @@
   <p class="error" role="alert">{{ error }}</p>
 }
 
+@if (panel(); as action) {
+  <section class="card folder-panel" aria-label="Folder action">
+    @switch (action) {
+      @case ('delete-folder') {
+        @if (current(); as folder) {
+          <p>
+            Delete the folder <strong>{{ folder.name }}</strong>? Only an empty folder can be
+            deleted.
+          </p>
+          <div class="row-actions">
+            <button
+              type="button"
+              class="danger"
+              [disabled]="working()"
+              (click)="deleteFolder(folder)"
+            >
+              Delete folder
+            </button>
+            <button type="button" class="secondary" (click)="panel.set(null)">Cancel</button>
+          </div>
+        }
+      }
+      @case ('move-folder') {
+        @if (current(); as folder) {
+          <label>
+            Move <strong>{{ folder.name }}</strong> into
+            <select #target>
+              @for (option of folderTargets(); track option.id) {
+                <option [value]="option.id">{{ option.name }}</option>
+              }
+            </select>
+          </label>
+          <div class="row-actions">
+            <button type="button" [disabled]="working()" (click)="moveFolder(folder, target.value)">
+              Move
+            </button>
+            <button type="button" class="secondary" (click)="panel.set(null)">Cancel</button>
+          </div>
+        }
+      }
+      @case ('permissions') {
+        @if (current(); as folder) {
+          <h2>Permissions of {{ folder.name }}</h2>
+          <p class="hint">
+            Choose a role and what it can do in this folder. Edit also lets it upload, delete and
+            move files.
+          </p>
+          <div class="panel-fields">
+            <label>
+              Role
+              <select #role [disabled]="roles() === null">
+                @for (option of roles() ?? []; track option.id) {
+                  <option [value]="option.id">{{ option.name }}</option>
+                }
+              </select>
+            </label>
+            <label>
+              Access
+              <select #access>
+                <option value="view">View</option>
+                <option value="edit">Edit</option>
+              </select>
+            </label>
+          </div>
+          <div class="row-actions">
+            <button
+              type="button"
+              [disabled]="working() || roles() === null"
+              (click)="savePermission(folder, role.value, access.value)"
+            >
+              Save
+            </button>
+            <button type="button" class="secondary" (click)="panel.set(null)">Close</button>
+          </div>
+        }
+      }
+      @default {
+        <h2>
+          {{ newFolderParent() === null ? 'New folder' : 'New subfolder in ' + current()?.name }}
+        </h2>
+        <div class="panel-fields">
+          <label>
+            Name
+            <input #folderName type="text" maxlength="150" />
+          </label>
+          <label>
+            Role that can edit it
+            <select #editor [disabled]="roles() === null">
+              @for (option of roles() ?? []; track option.id) {
+                <option [value]="option.id">{{ option.name }}</option>
+              }
+            </select>
+          </label>
+        </div>
+        <div class="row-actions">
+          <button
+            type="button"
+            [disabled]="working() || roles() === null"
+            (click)="createFolder(folderName.value, editor.value)"
+          >
+            Create
+          </button>
+          <button type="button" class="secondary" (click)="panel.set(null)">Cancel</button>
+        </div>
+      }
+    }
+  </section>
+}
+
 <div class="documents-layout">
   <nav class="card folder-tree" aria-label="Folders">
+    @if (isAdmin() && canManageFolders()) {
+      <button type="button" class="secondary new-folder" (click)="openPanel('new-top-folder')">
+        New folder
+      </button>
+    }
     @if (folders() === null) {
       @if (!error()) {
         <p class="hint">Loading folders…</p>
@@ -24,6 +138,28 @@
         @if (!folder.can_edit) {
           <span class="badge">View only</span>
         }
+        <div class="row-actions folder-actions">
+          @if (canManageFolders() && folder.can_edit) {
+            <button type="button" class="secondary" (click)="openPanel('new-folder')">
+              New subfolder
+            </button>
+          }
+          @if (folder.can_edit && folderTargets().length) {
+            <button type="button" class="secondary" (click)="openPanel('move-folder')">
+              Move folder
+            </button>
+          }
+          @if (canGrant()) {
+            <button type="button" class="secondary" (click)="openPanel('permissions')">
+              Permissions
+            </button>
+          }
+          @if (canManageFolders() && folder.can_edit) {
+            <button type="button" class="secondary danger" (click)="openPanel('delete-folder')">
+              Delete folder
+            </button>
+          }
+        </div>
       </header>
 
       @if (folder.can_edit) {
@@ -98,11 +234,42 @@
                           Cancel
                         </button>
                       </div>
+                    } @else if (movingDocument() === document.id) {
+                      <div class="row-actions">
+                        <label>
+                          <span class="visually-hidden">Move {{ document.name }} to</span>
+                          <select #documentTarget>
+                            @for (option of documentTargets(); track option.id) {
+                              <option [value]="option.id">{{ option.name }}</option>
+                            }
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          [disabled]="working()"
+                          (click)="moveDocument(document, documentTarget.value)"
+                        >
+                          Move
+                        </button>
+                        <button type="button" class="secondary" (click)="movingDocument.set(null)">
+                          Cancel
+                        </button>
+                      </div>
                     } @else {
                       <div class="row-actions">
                         <button type="button" class="secondary" (click)="download(document)">
                           Download
                         </button>
+                        @if (folder.can_edit && documentTargets().length) {
+                          <button
+                            type="button"
+                            class="secondary"
+                            [attr.aria-label]="'Move ' + document.name"
+                            (click)="movingDocument.set(document.id)"
+                          >
+                            Move
+                          </button>
+                        }
                         @if (folder.can_edit) {
                           <button
                             type="button"

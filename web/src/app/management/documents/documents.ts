@@ -7,6 +7,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
@@ -15,10 +16,15 @@ import {
   DocumentSummary,
   DocumentsService,
   Folder,
+  FolderAccess,
+  FolderNotEmptyError,
   NoPermissionError,
+  Role,
   folderTree,
   formatSize,
+  moveTargets,
 } from './documents.service';
+import { AuthService } from '../../auth/auth.service';
 import { formatSentAt } from '../mail/mail.service';
 import { ApiError, errorMessage } from '../../api/api-error';
 
@@ -26,6 +32,9 @@ import { ApiError, errorMessage } from '../../api/api-error';
  * The document manager (WEB-04): the folder tree on the left, the documents of
  * the open folder on the right. Upload, by dragging files or picking them, and
  * delete only appear in folders the user can edit; the API checks it again.
+ * With `folders.manage` the user creates and deletes folders, anyone who can
+ * edit moves files and folders, and the administrator and heads of department
+ * grant access to folders (DOC-08).
  */
 @Component({
   selector: 'app-documents',
@@ -36,6 +45,7 @@ import { ApiError, errorMessage } from '../../api/api-error';
 export class Documents {
   private readonly service = inject(DocumentsService);
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
 
   /** The open folder, from the `folder` query parameter, so it survives a reload. */
   readonly folder = input<string | undefined>();
@@ -45,6 +55,7 @@ export class Documents {
   protected readonly current = computed(
     () => this.folders()?.find((folder) => String(folder.id) === this.folder()) ?? null,
   );
+  private readonly currentId = computed(() => this.current()?.id ?? null);
   protected readonly documents = signal<DocumentSummary[] | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
@@ -53,6 +64,30 @@ export class Documents {
   /** The document whose row asks to confirm the delete, if any. */
   protected readonly confirming = signal<number | null>(null);
   protected readonly deleting = signal(false);
+  /** The folder action open above the folders, if any. */
+  protected readonly panel = signal<FolderPanel | null>(null);
+  /** Parent of the folder being created; null for a top-level one. */
+  protected readonly newFolderParent = signal<number | null>(null);
+  protected readonly roles = signal<Role[] | null>(null);
+  protected readonly working = signal(false);
+  /** The document whose row shows where to move it, if any. */
+  protected readonly movingDocument = signal<number | null>(null);
+  protected readonly canManageFolders = computed(() => this.auth.hasPermission('folders.manage'));
+  protected readonly isAdmin = computed(() => this.auth.user()?.type === 'admin');
+  /** The API lets the administrator and heads of department grant folder access. */
+  protected readonly canGrant = computed(() => {
+    const user = this.auth.user();
+    return !!user && (user.type === 'admin' || user.is_department_head);
+  });
+  protected readonly folderTargets = computed(() => {
+    const folder = this.current();
+    return folder ? moveTargets(this.folders() ?? [], folder) : [];
+  });
+  protected readonly documentTargets = computed(() =>
+    (this.folders() ?? [])
+      .filter((folder) => folder.can_edit && folder.id !== this.current()?.id)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  );
   protected readonly formatSize = formatSize;
   protected readonly formatDate = formatSentAt;
 
@@ -62,20 +97,21 @@ export class Documents {
     // The Delete button the user pressed is replaced by the question, so keyboard
     // focus moves to its answer instead of getting lost.
     effect(() => this.confirmButton()?.nativeElement.focus());
-    this.service.folders().then(
-      (folders) => this.folders.set(folders),
-      (error) => this.error.set(errorMessage(error, 'Could not load the folders. Try again.')),
-    );
+    void this.loadFolders();
     effect(() => {
-      const folder = this.current();
+      // Only a change of folder reloads: reloading the folder list after a
+      // create or move must not wipe the documents or the notice.
+      const folderId = this.currentId();
       this.documents.set(null);
-      this.notice.set(null);
       this.confirming.set(null);
-      if (folder) void this.loadDocuments(folder.id);
+      this.movingDocument.set(null);
+      if (untracked(this.panel) !== 'new-top-folder') this.panel.set(null);
+      if (folderId !== null) void this.loadDocuments(folderId);
     });
   }
 
   protected open(folder: Folder): void {
+    this.notice.set(null);
     void this.router.navigate([], { queryParams: { folder: folder.id } });
   }
 
@@ -131,6 +167,110 @@ export class Documents {
     await this.loadDocuments(folder.id);
   }
 
+  /** Opens a folder action, loading the roles the first time one needs them. */
+  protected openPanel(panel: FolderPanel): void {
+    this.error.set(null);
+    this.notice.set(null);
+    this.newFolderParent.set(panel === 'new-top-folder' ? null : (this.current()?.id ?? null));
+    this.panel.set(panel);
+    if (panel !== 'new-top-folder' && panel !== 'new-folder' && panel !== 'permissions') return;
+    if (this.roles() !== null) return;
+    this.service.roles().then(
+      (roles) => this.roles.set(roles),
+      (error) =>
+        this.error.set(
+          error instanceof NoPermissionError
+            ? 'Only the administrator and heads of department can pick a role.'
+            : errorMessage(error, 'Could not load the roles. Try again.'),
+        ),
+    );
+  }
+
+  protected async createFolder(name: string, roleId: string): Promise<void> {
+    if (!name.trim() || !roleId) {
+      this.error.set('Write a name and pick the role that can edit the folder.');
+      return;
+    }
+    await this.run(async () => {
+      const folder = await this.service.createFolder(
+        this.newFolderParent(),
+        name.trim(),
+        Number(roleId),
+      );
+      await this.loadFolders();
+      this.open(folder);
+      return `Folder ${folder.name} created.`;
+    }, 'Could not create the folder. Try again.');
+  }
+
+  protected async deleteFolder(folder: Folder): Promise<void> {
+    await this.run(async () => {
+      await this.service.deleteFolder(folder.id);
+      await this.loadFolders();
+      void this.router.navigate([], {
+        queryParams: { folder: folder.parent_id ?? undefined },
+      });
+      return `Folder ${folder.name} deleted.`;
+    }, `Could not delete ${folder.name}. Try again.`);
+  }
+
+  protected async moveFolder(folder: Folder, targetId: string): Promise<void> {
+    if (!targetId) return;
+    await this.run(async () => {
+      await this.service.moveFolder(folder.id, Number(targetId));
+      await this.loadFolders();
+      return `Folder ${folder.name} moved.`;
+    }, `Could not move ${folder.name}. Try again.`);
+  }
+
+  protected async moveDocument(document: DocumentSummary, targetId: string): Promise<void> {
+    const folder = this.current();
+    if (!folder || !targetId) return;
+    const target = this.folders()?.find((candidate) => candidate.id === Number(targetId));
+    await this.run(async () => {
+      await this.service.moveDocument(document.id, Number(targetId));
+      return `${document.name} moved to ${target?.name ?? 'the folder'}.`;
+    }, `Could not move ${document.name}. Try again.`);
+    this.movingDocument.set(null);
+    await this.loadDocuments(folder.id);
+  }
+
+  protected async savePermission(folder: Folder, roleId: string, access: string): Promise<void> {
+    if (!roleId) {
+      this.error.set('Pick a role.');
+      return;
+    }
+    const role = this.roles()?.find((candidate) => candidate.id === Number(roleId));
+    await this.run(async () => {
+      await this.service.setPermission(folder.id, Number(roleId), access as FolderAccess);
+      return `${role?.name ?? 'The role'} can now ${access} ${folder.name}.`;
+    }, 'Could not save the permission. Try again.');
+  }
+
+  /** Runs a folder action, closes its panel on success and shows the outcome. */
+  private async run(action: () => Promise<string>, fallback: string): Promise<void> {
+    this.working.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    try {
+      const notice = await action();
+      this.panel.set(null);
+      this.notice.set(notice);
+    } catch (error) {
+      this.error.set(folderError(error, fallback));
+    } finally {
+      this.working.set(false);
+    }
+  }
+
+  private async loadFolders(): Promise<void> {
+    try {
+      this.folders.set(await this.service.folders());
+    } catch (error) {
+      this.error.set(errorMessage(error, 'Could not load the folders. Try again.'));
+    }
+  }
+
   private async upload(files: File[]): Promise<void> {
     const folder = this.current();
     if (!folder?.can_edit || files.length === 0) return;
@@ -159,6 +299,15 @@ export class Documents {
       this.error.set(errorMessage(error, 'Could not load the documents. Try again.'));
     }
   }
+}
+
+type FolderPanel =
+  'new-top-folder' | 'new-folder' | 'delete-folder' | 'move-folder' | 'permissions';
+
+function folderError(error: unknown, fallback: string): string {
+  if (error instanceof NoPermissionError) return 'You do not have permission to do that here.';
+  if (error instanceof FolderNotEmptyError) return error.message;
+  return errorMessage(error, fallback);
 }
 
 function deleteError(error: unknown, name: string): string {

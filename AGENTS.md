@@ -55,11 +55,12 @@ This file is the single source of instructions for any AI working in this reposi
 
 ## Time tracking
 
-The team records the estimate and the real time of every issue (see *Time tracking* in `CONTRIBUTING.md`). A workflow keeps the board in sync, so the agent only writes three things in the right place and **never edits the board fields by hand**:
+The team records the estimate and the real time of every issue (see *Time tracking* in `CONTRIBUTING.md`). A workflow keeps the board in sync, so the agent only writes these things in the right place and **never edits the board fields by hand**:
 
 1. **When you open an issue**, choose its story points and type and compute the estimate with *How to estimate* in `CONTRIBUTING.md`: never invent minutes. Put `Story points: N` and `Estimate (min): N` in its body (the issue templates have the fields). A workflow copies them to the board card and sets its Sprint: the current one, or the one named in a `Sprint: Sprint N` line of the body. When you create issues for a later sprint, always add that line.
 2. **When you start working on an issue**, record the current local time (for example with `date`) and tell the person you did.
 3. **When you open the PR**, compute the minutes since that start and write `Time spent: X min` in the PR description, and keep `Closes #N` in it. Ask the person to correct the number if they worked outside the session or took long breaks. Their number wins.
+4. **Before the PR is merged**, update `Time spent` with the cumulative total, including the review fixes. Whoever merges does it right before merging: the workflow reads the value at merge.
 
 When the PR is merged, the workflow writes `Actual (min): X` in the issue and copies both numbers to the `Estimate (min)` and `Actual (min)` fields of the board card. If an issue is closed without a PR, write `Actual (min): X` in the issue body or in a comment before closing it. If a number is missing, the workflow adds the `time-tracking-missing` label and mentions the assignee: fix it in the issue or the PR, not on the board.
 

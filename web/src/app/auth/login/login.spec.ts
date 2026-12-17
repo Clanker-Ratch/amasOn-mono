@@ -51,9 +51,33 @@ describe('Login', () => {
     expect(navigate).toHaveBeenCalledWith('/app');
   });
 
+  it.each([
+    ['delivery@amason.com', '/driver'],
+    ['logistics@amason.com', '/app/shipments'],
+    ['sales@amason.com', '/app'],
+  ])('without a returnUrl, %s opens %s', async (email, area) => {
+    const { element, fixture, navigate } = await render();
+    fill(element, 'email', email);
+    fill(element, 'password', 'secret');
+
+    await submit(fixture, element);
+
+    expect(navigate).toHaveBeenCalledWith(area);
+  });
+
+  it('opens the home area when the returnUrl is not allowed', async () => {
+    const { element, fixture, navigate } = await render('https://evil.example');
+    fill(element, 'email', 'logistics@amason.com');
+    fill(element, 'password', 'secret');
+
+    await submit(fixture, element);
+
+    expect(navigate).toHaveBeenCalledWith('/app/shipments');
+  });
+
   it('goes back to the driver app', async () => {
     const { element, fixture, navigate } = await render('/driver');
-    fill(element, 'email', 'delivery@amason.com');
+    fill(element, 'email', 'logistics@amason.com');
     fill(element, 'password', 'secret');
 
     await submit(fixture, element);
@@ -65,7 +89,7 @@ describe('Login', () => {
     'does not treat %s as the driver app',
     async (returnUrl) => {
       const { element, fixture, navigate } = await render(returnUrl);
-      fill(element, 'email', 'delivery@amason.com');
+      fill(element, 'email', 'sales@amason.com');
       fill(element, 'password', 'secret');
 
       await submit(fixture, element);
