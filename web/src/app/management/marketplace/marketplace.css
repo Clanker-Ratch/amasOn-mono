@@ -1,0 +1,53 @@
+.marketplace-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.marketplace-filters input[type='search'] {
+  min-width: 18rem;
+}
+
+.confirm,
+.seller {
+  margin-bottom: 1rem;
+}
+
+.confirm label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.confirm .actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.seller header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.seller h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.product-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.product-list th,
+.product-list td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}

@@ -394,6 +394,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `customers.manage` | Create, edit and deactivate customers | `/customers` |
 | `fleet.manage` | Create, edit and deactivate vehicles | `/vehicles` |
 | `folders.manage` | Create and delete folders, subject to folder access | `POST /folders`, `DELETE /folders/{id}` |
+| `marketplace.agreements.manage` | Manage sellers and their agreements, and supervise the marketplace: list the sellers' products and withdraw a product or a seller (administration) | `/marketplace/products`, `/marketplace/sellers/{id}/withdraw` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments | `/shipments` |
 | `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
@@ -467,6 +468,14 @@ The online store (amaSón store) is a **marketplace**: amaSón has no items of i
 **Delivery.** amaSón Logistics delivers the marketplace orders. The marketplace talks to logistics only through the API, as any other client would, so the two areas stay separate.
 
 **Supervision.** Every action of a collaborator, and every decision about one, goes to the audit log, and management supervises the marketplace through it. Administration, with higher permissions, can at any moment withdraw a collaborator's permissions, suspend an agreement or take any product off the marketplace. Those actions are recorded too.
+
+**Supervision API.** Administration supervises the marketplace with `marketplace.agreements.manage`:
+
+- `GET /marketplace/products` lists the products of every seller (own products, without a seller, are not part of the marketplace), ordered by seller. Optional filters: `seller_id`, `q` (text in the product's name or reference, or in the seller's legal name, trade name or tax ID) and `active`. Each product carries its seller (`id`, `name`, `tax_id`) and the status of the seller's agreement in force (`agreed`, `suspended` or `null`).
+- `POST /marketplace/products/{id}/withdraw` takes a product off the marketplace (`active` becomes false). An optional `{"reason": "..."}` of up to 255 characters goes to the audit log. A product already withdrawn gives 409, and an own or unknown product 404.
+- `POST /marketplace/sellers/{collaborator_id}/withdraw` withdraws a seller's permission to sell: its agreed agreement becomes `suspended`, with the required `reason` in `status_reason`, and every product it still has on the marketplace is withdrawn. A seller without an agreed agreement gives 409. A suspended agreement can be resumed later; a terminated one cannot.
+
+Every withdrawal writes an `update` entry to the audit log in the same transaction: one for the agreement and one for each product.
 
 **Data model.** The database team receives this proposal, which keeps the shared part in one table and each area in its own tables:
 
