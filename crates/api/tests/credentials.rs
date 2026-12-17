@@ -123,6 +123,11 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
             UNIQUE KEY uq_message_recipient_user (message_id, user_id),
             FOREIGN KEY (message_id) REFERENCES dev_message (id) ON DELETE CASCADE,
             FOREIGN KEY (user_id) REFERENCES dev_app_user (id)
+         );
+         CREATE TABLE dev_message_attachment (
+            id BIGINT PRIMARY KEY AUTO_INCREMENT, message_id BIGINT NOT NULL, name VARCHAR(255) NOT NULL,
+            file_path VARCHAR(255) NOT NULL, mime_type VARCHAR(100) NOT NULL, size_bytes BIGINT NOT NULL,
+            FOREIGN KEY (message_id) REFERENCES dev_message (id) ON DELETE CASCADE
          );",
     )
     .execute(&pool)

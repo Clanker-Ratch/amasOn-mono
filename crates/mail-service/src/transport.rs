@@ -7,7 +7,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 
-use lettre::message::{Mailbox, header::ContentType};
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart, header::ContentType};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
@@ -20,6 +20,16 @@ pub struct OutgoingMail {
     pub to: Vec<String>,
     pub subject: String,
     pub body: String,
+    /// Files already checked against the limits of COM-09.
+    pub attachments: Vec<MailFile>,
+}
+
+/// A file attached to a message, going out or coming in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailFile {
+    pub name: String,
+    pub mime_type: String,
+    pub bytes: Vec<u8>,
 }
 
 /// Why a message could not be delivered. The detail is for the log only.
@@ -147,8 +157,7 @@ pub fn build_message(account: &str, mail: &OutgoingMail) -> Result<Message, Tran
     let invalid = |what: &str| TransportError(format!("invalid {what} address"));
     let mut builder = Message::builder()
         .from(account.parse::<Mailbox>().map_err(|_| invalid("account"))?)
-        .subject(mail.subject.clone())
-        .header(ContentType::TEXT_PLAIN);
+        .subject(mail.subject.clone());
     if let Some(alias) = plus_alias(account, &mail.sender) {
         builder = builder.reply_to(alias.parse::<Mailbox>().map_err(|_| invalid("reply"))?);
     }
@@ -157,8 +166,20 @@ pub fn build_message(account: &str, mail: &OutgoingMail) -> Result<Message, Tran
             .parse::<Mailbox>()
             .map_err(|_| invalid("recipient"))?);
     }
+    if mail.attachments.is_empty() {
+        return builder
+            .header(ContentType::TEXT_PLAIN)
+            .body(mail.body.clone())
+            .map_err(|error| TransportError(error.to_string()));
+    }
+    let mut parts = MultiPart::mixed().singlepart(SinglePart::plain(mail.body.clone()));
+    for file in &mail.attachments {
+        let kind = ContentType::parse(&file.mime_type)
+            .map_err(|_| TransportError("invalid attachment type".to_owned()))?;
+        parts = parts.singlepart(Attachment::new(file.name.clone()).body(file.bytes.clone(), kind));
+    }
     builder
-        .body(mail.body.clone())
+        .multipart(parts)
         .map_err(|error| TransportError(error.to_string()))
 }
 
@@ -219,6 +240,7 @@ mod tests {
             to: vec!["partner@example.com".to_owned()],
             subject: "Hello".to_owned(),
             body: "Body".to_owned(),
+            attachments: Vec::new(),
         }
     }
 
@@ -238,6 +260,22 @@ mod tests {
         assert!(text.contains("Reply-To: amason.project+sales@gmail.com"));
         assert!(text.contains("To: partner@example.com"));
         assert!(text.contains("Subject: Hello"));
+    }
+
+    #[test]
+    fn attachments_travel_as_parts_of_a_mixed_message() {
+        let mut with_file = mail();
+        with_file.attachments = vec![MailFile {
+            name: "offer.pdf".to_owned(),
+            mime_type: "application/pdf".to_owned(),
+            bytes: b"%PDF-1.4".to_vec(),
+        }];
+        let message = build_message("amason.project@gmail.com", &with_file).unwrap();
+        let text = String::from_utf8(message.formatted()).unwrap();
+        assert!(text.contains("multipart/mixed"));
+        assert!(text.contains("Content-Type: application/pdf"));
+        assert!(text.contains("filename=\"offer.pdf\""));
+        assert!(text.contains("Body"));
     }
 
     #[test]

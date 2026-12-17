@@ -15,5 +15,6 @@ pub use inbound::{
     mailbox_for, poll_once, spawn_poller,
 };
 pub use transport::{
-    MailTransport, OutgoingMail, RecordingTransport, SmtpConfig, SmtpTransport, TransportError,
+    MailFile, MailTransport, OutgoingMail, RecordingTransport, SmtpConfig, SmtpTransport,
+    TransportError,
 };

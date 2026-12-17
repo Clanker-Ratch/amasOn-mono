@@ -19,6 +19,28 @@ pub struct StoredMessage {
     pub subject: String,
     pub body: String,
     pub sent_at: DateTime<Utc>,
+    /// Only filled by [`MessageRepo::get`]: lists do not show attachments.
+    pub attachments: Vec<StoredAttachment>,
+}
+
+/// A file of a message (`message_attachment`). `key` names its bytes in the
+/// document storage, as `file_path` does for a document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredAttachment {
+    pub id: u64,
+    pub name: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+    pub key: String,
+}
+
+/// A file to record with a new message, already in the document storage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewAttachment {
+    pub name: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+    pub key: String,
 }
 
 /// One recipient of a message. Read state is per recipient, like
@@ -41,6 +63,7 @@ pub trait MessageRepo: Send + Sync + 'static {
         from: String,
         recipients: Vec<Recipient>,
         message: NewMessage,
+        attachments: Vec<NewAttachment>,
         sent_at: DateTime<Utc>,
     ) -> impl Future<Output = Result<StoredMessage, AppError>> + Send;
 
@@ -51,6 +74,7 @@ pub trait MessageRepo: Send + Sync + 'static {
         folder: Folder,
     ) -> impl Future<Output = Result<Vec<StoredMessage>, AppError>> + Send;
 
+    /// One message with its attachments.
     fn get(&self, id: u64) -> impl Future<Output = Result<Option<StoredMessage>, AppError>> + Send;
 
     /// Sets when a recipient read the message (`None` marks it unread).
@@ -86,9 +110,14 @@ impl MessageRepo for InMemoryMessages {
         from: String,
         recipients: Vec<Recipient>,
         message: NewMessage,
+        attachments: Vec<NewAttachment>,
         sent_at: DateTime<Utc>,
     ) -> Result<StoredMessage, AppError> {
         let mut messages = self.lock();
+        let first = messages
+            .iter()
+            .map(|message| message.attachments.len() as u64)
+            .sum::<u64>();
         let stored = StoredMessage {
             id: messages.len() as u64 + 1,
             sender_id,
@@ -97,6 +126,17 @@ impl MessageRepo for InMemoryMessages {
             subject: message.subject,
             body: message.body,
             sent_at,
+            attachments: attachments
+                .into_iter()
+                .zip(first + 1..)
+                .map(|(file, id)| StoredAttachment {
+                    id,
+                    name: file.name,
+                    mime_type: file.mime_type,
+                    size_bytes: file.size_bytes,
+                    key: file.key,
+                })
+                .collect(),
         };
         messages.push(stored.clone());
         Ok(stored)
@@ -111,7 +151,10 @@ impl MessageRepo for InMemoryMessages {
                 Folder::Inbox => message.to.iter().any(|recipient| recipient.user_id == user),
                 Folder::Sent => message.sender_id == Some(user),
             })
-            .cloned()
+            .map(|message| StoredMessage {
+                attachments: Vec::new(),
+                ..message.clone()
+            })
             .collect())
     }
 
@@ -188,6 +231,7 @@ impl MariaDbMessages {
                     subject,
                     body,
                     sent_at: parse_time(&sent_at.unwrap_or_default())?,
+                    attachments: Vec::new(),
                 }),
             }
         }
@@ -214,6 +258,7 @@ impl MessageRepo for MariaDbMessages {
         from: String,
         recipients: Vec<Recipient>,
         message: NewMessage,
+        attachments: Vec<NewAttachment>,
         sent_at: DateTime<Utc>,
     ) -> Result<StoredMessage, AppError> {
         // `sent_at` is a DATETIME: keep what is returned equal to what is stored.
@@ -244,6 +289,29 @@ impl MessageRepo for MariaDbMessages {
             .await
             .map_err(storage_error)?;
         }
+        let mut stored = Vec::with_capacity(attachments.len());
+        for file in attachments {
+            let attachment = sqlx::query(&sql(
+                "INSERT INTO {prefix}message_attachment (message_id, name, file_path, mime_type, size_bytes)
+                 VALUES (?, ?, ?, ?, ?)",
+            ))
+            .bind(id)
+            .bind(&file.name)
+            .bind(&file.key)
+            .bind(&file.mime_type)
+            .bind(file.size_bytes)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage_error)?
+            .last_insert_id();
+            stored.push(StoredAttachment {
+                id: attachment,
+                name: file.name,
+                mime_type: file.mime_type,
+                size_bytes: file.size_bytes,
+                key: file.key,
+            });
+        }
         tx.commit().await.map_err(storage_error)?;
         Ok(StoredMessage {
             id,
@@ -253,6 +321,7 @@ impl MessageRepo for MariaDbMessages {
             subject: message.subject,
             body: message.body,
             sent_at,
+            attachments: stored,
         })
     }
 
@@ -270,7 +339,28 @@ impl MessageRepo for MariaDbMessages {
         let Ok(id) = i64::try_from(id) else {
             return Ok(None);
         };
-        Ok(self.load("m.id = ?", id).await?.pop())
+        let Some(mut message) = self.load("m.id = ?", id).await?.pop() else {
+            return Ok(None);
+        };
+        let rows: Vec<(i64, String, String, String, i64)> = sqlx::query_as(&sql(
+            "SELECT id, name, mime_type, file_path, size_bytes FROM {prefix}message_attachment
+             WHERE message_id = ? ORDER BY id",
+        ))
+        .bind(id)
+        .fetch_all(&self.database)
+        .await
+        .map_err(storage_error)?;
+        for (id, name, mime_type, key, size) in rows {
+            let invalid = |_| AppError::Internal("Invalid stored attachment".into());
+            message.attachments.push(StoredAttachment {
+                id: u64::try_from(id).map_err(invalid)?,
+                name,
+                mime_type,
+                size_bytes: u64::try_from(size).map_err(invalid)?,
+                key,
+            });
+        }
+        Ok(Some(message))
     }
 
     async fn set_read_at(
