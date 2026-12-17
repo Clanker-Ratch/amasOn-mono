@@ -185,7 +185,7 @@ async fn search(
         ),
     >(&sql(
         "SELECT a.id, a.user_id, actor.email, CAST(a.action AS CHAR), a.entity, a.entity_id,
-                JSON_UNQUOTE(JSON_EXTRACT(a.data_after, '$.process')),
+                CAST(JSON_UNQUOTE(JSON_EXTRACT(a.data_after, '$.process')) AS CHAR),
                 DATE_FORMAT(a.occurred_at, '%Y-%m-%d %H:%i:%s.%f')
          FROM {prefix}audit_log AS a
          JOIN {prefix}app_user AS actor ON actor.id = a.user_id
