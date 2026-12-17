@@ -31,15 +31,7 @@ describe('ManagementLayout', () => {
   it('shows more sections to a user with more permissions', async () => {
     const { element } = await render('logistics@amason.com');
 
-    expect(menu(element)).toEqual([
-      'Home',
-      'Mail',
-      'Live map',
-      'Shipments',
-      'Routes',
-      'Documents',
-      'Fleet',
-    ]);
+    expect(menu(element)).toEqual(['Home', 'Mail', 'Live map', 'Shipments', 'Documents', 'Fleet']);
   });
 
   it('shows the audit log only to a head of department', async () => {

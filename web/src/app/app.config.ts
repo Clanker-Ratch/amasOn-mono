@@ -20,8 +20,6 @@ import { ApiBillingService } from './management/billing/api-billing.service';
 import { BillingService } from './management/billing/billing.service';
 import { FakeShipmentsService } from './management/shipments/fake-shipments.service';
 import { ShipmentsService } from './management/shipments/shipments.service';
-import { ApiRoutePlanningService } from './management/route-planning/api-route-planning.service';
-import { RoutePlanningService } from './management/route-planning/route-planning.service';
 import { ApiDocumentsService } from './management/documents/api-documents.service';
 import { DocumentsService } from './management/documents/documents.service';
 import { FakePickupPointsService } from './public/pickup-points/fake-pickup-points.service';
@@ -38,7 +36,6 @@ export const appConfig: ApplicationConfig = {
     { provide: MailService, useClass: ApiMailService },
     // TODO(#32, #33): switch to the API implementation when the shipments API exists.
     { provide: ShipmentsService, useClass: FakeShipmentsService },
-    { provide: RoutePlanningService, useClass: ApiRoutePlanningService },
     { provide: DocumentsService, useClass: ApiDocumentsService },
     { provide: AuditLogService, useClass: ApiAuditLogService },
     { provide: BillingService, useClass: ApiBillingService },
