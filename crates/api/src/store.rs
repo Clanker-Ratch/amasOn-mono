@@ -20,16 +20,29 @@ use crate::{AppState, error::AppError, tables::sql};
 const SEARCH_LIMIT: i64 = 100;
 const MAX_SEARCH_CHARS: usize = 100;
 
-const PRODUCTS: &str = "SELECT p.id,p.reference,p.name,p.description,p.price_cents,
+/// Whether the collaborator `c` has an agreement in force today (UTC). It is a
+/// macro so that it can be joined into constant queries with `concat!`; the
+/// seller panel uses it too, so both decide it the same way.
+macro_rules! seller_in_force {
+    () => {
+        "EXISTS (
+        SELECT 1 FROM {prefix}sales_agreement a
+        JOIN {prefix}sales_negotiation_step s ON s.agreement_id=a.id AND s.sequence=a.accepted_sequence
+        WHERE a.collaborator_id=c.id AND a.status='agreed' AND s.start_date<=UTC_DATE()
+          AND (a.end_date IS NULL OR a.end_date>=UTC_DATE()))"
+    };
+}
+pub(crate) use seller_in_force;
+
+const PRODUCTS: &str = concat!(
+    "SELECT p.id,p.reference,p.name,p.description,p.price_cents,
         CAST(p.vat_rate AS DOUBLE),COALESCE(c.trade_name,c.legal_name),
         (p.stock IS NULL OR p.stock>0)
     FROM {prefix}product p
     JOIN {prefix}collaborator c ON c.id=p.collaborator_id AND c.active=1
-    WHERE p.active=1 AND p.price_cents IS NOT NULL AND EXISTS (
-        SELECT 1 FROM {prefix}sales_agreement a
-        JOIN {prefix}sales_negotiation_step s ON s.agreement_id=a.id AND s.sequence=a.accepted_sequence
-        WHERE a.collaborator_id=p.collaborator_id AND a.status='agreed' AND s.start_date<=UTC_DATE()
-          AND (a.end_date IS NULL OR a.end_date>=UTC_DATE()))";
+    WHERE p.active=1 AND p.price_cents IS NOT NULL AND ",
+    seller_in_force!()
+);
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()

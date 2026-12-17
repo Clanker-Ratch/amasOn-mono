@@ -3,6 +3,7 @@
 
 mod agreements;
 mod payouts;
+mod seller_products;
 
 use axum::Router;
 
@@ -12,4 +13,5 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .merge(agreements::routes())
         .merge(payouts::routes())
+        .merge(seller_products::routes())
 }
