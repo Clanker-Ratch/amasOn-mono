@@ -366,6 +366,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     driver_checks_the_load_and_starts_the_route(&api, &state).await;
     driver_closes_the_stops_in_order(&api, &state).await;
     lists_prepaid_shipments_awaiting_drop_off(&api, &state).await;
+    pickup_point_hands_over_its_parcels(&api, &state).await;
 }
 
 /// Prepaid shipments (ENV-06): 910 is paid and waits for the drop-off at its
@@ -680,6 +681,107 @@ async fn driver_closes_the_stops_in_order(api: &Router, state: &AppState) {
     .await
     .unwrap();
     assert_eq!(untimed, 0);
+}
+
+/// The pickup point view (PTO-01). The user 6 runs the point 900, where the
+/// driver left 702 above (routing takes the stop's point from the shipment); the user 7 runs a point that is no longer active.
+/// 720 waits at another point and 721 is a prepaid parcel not dropped off yet.
+async fn pickup_point_hands_over_its_parcels(api: &Router, state: &AppState) {
+    let pool = &state.database;
+    sqlx::raw_sql(
+        "ALTER TABLE dev_pickup_point ADD COLUMN user_id INT NULL,ADD COLUMN active TINYINT(1) NOT NULL DEFAULT 1;
+         INSERT INTO dev_app_user VALUES (6,'point@amason.test',1,'employee',10),(7,'closed@amason.test',1,'employee',10);
+         UPDATE dev_pickup_point SET user_id=6 WHERE id=900;
+         UPDATE dev_shipment SET pickup_point_id=900 WHERE id=702;
+         INSERT INTO dev_pickup_point (id,city,name,address,postal_code,phone,user_id,active)
+           VALUES (901,'Málaga','Closed shop','Shop Street 2','29003',NULL,7,0);
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,recipient_name,pickup_point_id) VALUES
+           (720,'R-720','QR-720','Other',910),(721,'R-721','QR-721','Prepaid',900);
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
+           (720,1,'at_pickup_point',UTC_TIMESTAMP()),(721,1,'registered',UTC_TIMESTAMP()),(721,2,'paid',UTC_TIMESTAMP());",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let parcels = "/api/v1/pickup-point/parcels";
+    let handover = "/api/v1/pickup-point/handover";
+    let scan = |code: &str| Some(json!({ "qr_code": code }));
+
+    // Only the user of an active point, and no customer.
+    for user in [1, 7] {
+        let (status, _) = call(api, state, Some(user), "GET", parcels, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = call(api, state, Some(user), "POST", handover, scan("QR-702")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    let (status, _) = call(api, state, None, "GET", parcels, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, listed) = call(api, state, Some(6), "GET", parcels, None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+    assert_eq!(listed[0]["id"], 702);
+    assert_eq!(listed[0]["tracking_code"], "R-702");
+    assert_eq!(listed[0]["qr_code"], "QR-702");
+    assert_eq!(listed[0]["recipient_name"], "Luis");
+    assert_eq!(listed[0]["recipient_phone"], Value::Null);
+    assert!(listed[0]["arrived_at"].as_str().unwrap().ends_with(":00"));
+
+    for body in [
+        json!({}),
+        json!({"qr_code":"  "}),
+        json!({"qr_code":"QR-702","x":1}),
+    ] {
+        let (status, error) = call(api, state, Some(6), "POST", handover, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    }
+    // Another point's parcel looks like an unknown one.
+    for code in ["QR-720", "QR-none"] {
+        let (status, _) = call(api, state, Some(6), "POST", handover, scan(code)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(status_of(state, 720).await, "at_pickup_point");
+    // A prepaid parcel still to be dropped off cannot be handed over.
+    let (status, error) = call(api, state, Some(6), "POST", handover, scan("QR-721")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["code"], "INVALID_SHIPMENT_TRANSITION");
+
+    let mut events = state.events.subscribe();
+    let (status, done) = call(api, state, Some(6), "POST", handover, scan(" QR-702 ")).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(
+        done,
+        json!({"id":702,"tracking_code":"R-702","status":"delivered"})
+    );
+    assert_eq!(status_of(state, 702).await, "delivered");
+    assert!(matches!(
+        &events.recv().await.unwrap().event,
+        DomainEvent::ShipmentStatusChanged { shipment_id, from, to }
+            if *shipment_id == 702 && from == "at_pickup_point" && to == "delivered"
+    ));
+    // A retry after a lost answer changes nothing.
+    let (status, again) = call(api, state, Some(6), "POST", handover, scan("QR-702")).await;
+    assert_eq!((status, again), (StatusCode::OK, done));
+    let (status, listed) = call(api, state, Some(6), "GET", parcels, None).await;
+    assert_eq!((status, listed), (StatusCode::OK, json!([])));
+
+    let history: Vec<(Option<i32>, String)> = sqlx::query_as(
+        "SELECT user_id,CAST(status AS CHAR) FROM dev_shipment_status_history
+         WHERE shipment_id=702 AND status='delivered'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(history, [(Some(6), "delivered".to_owned())]);
+    let audited: Vec<(i32, String)> = sqlx::query_as(
+        "SELECT user_id,data_after FROM dev_audit_log WHERE entity='shipment' AND entity_id=702
+         AND data_after LIKE '%delivered%'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(audited.len(), 1);
+    assert_eq!(audited[0].0, 6);
 }
 
 async fn status_of(state: &AppState, shipment_id: i32) -> String {
