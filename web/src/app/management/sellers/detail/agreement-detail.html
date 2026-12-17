@@ -1,0 +1,132 @@
+<p><a routerLink="/app/sellers">← Sellers</a></p>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+} @else if (agreement(); as agreement) {
+  <header class="page-header">
+    <h1>Agreement #{{ agreement.id }} · Seller {{ agreement.collaborator_id }}</h1>
+    <span class="badge" [class]="agreement.status">{{ labels[agreement.status] }}</span>
+  </header>
+
+  <section class="card">
+    <dl class="agreement-terms">
+      <dt>Commission</dt>
+      <dd>{{ agreement.commission_pct !== null ? agreement.commission_pct + ' %' : '—' }}</dd>
+      <dt>Payout day</dt>
+      <dd>{{ agreement.payout_day ?? '—' }}</dd>
+      <dt>Start date</dt>
+      <dd>{{ agreement.start_date ?? '—' }}</dd>
+      <dt>End date</dt>
+      <dd>{{ agreement.end_date ?? '—' }}</dd>
+      <dt>Signed contract</dt>
+      <dd>
+        @if (agreement.contract_document_id !== null) {
+          Document {{ agreement.contract_document_id }}
+        } @else {
+          —
+        }
+      </dd>
+      <dt>In force</dt>
+      <dd>{{ agreement.in_force ? 'Yes' : 'No' }}</dd>
+      @if (agreement.status_reason) {
+        <dt>Reason</dt>
+        <dd>{{ agreement.status_reason }}</dd>
+      }
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Negotiation</h2>
+    <ol class="steps">
+      @for (step of agreement.steps; track step.sequence) {
+        <li [class.accepted]="step.sequence === agreement.accepted_sequence">
+          <strong>{{ step.proposed_by === 'amason' ? 'amaSón' : 'Seller' }}</strong>
+          proposed {{ step.commission_pct }} %, payout day {{ step.payout_day }}, from
+          {{ step.start_date }}
+          <span class="hint">· {{ formatDate(step.created_at) }}</span>
+          @if (step.sequence === agreement.accepted_sequence) {
+            <span class="badge agreed">Accepted</span>
+          }
+          @if (step.comment) {
+            <p class="comment">{{ step.comment }}</p>
+          }
+        </li>
+      }
+    </ol>
+  </section>
+
+  @if (actionError(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+
+  @if (negotiating()) {
+    <form class="card agreement-form" (submit)="$event.preventDefault(); propose()">
+      <h2>New proposal</h2>
+      <label>
+        From
+        <select name="proposed_by" (change)="proposedBy.set($any($event.target).value)">
+          <option value="collaborator" [selected]="proposedBy() === 'collaborator'">
+            The seller (counter-proposal)
+          </option>
+          <option value="amason" [selected]="proposedBy() === 'amason'">amaSón</option>
+        </select>
+      </label>
+      <app-terms-form [initial]="lastStep()" />
+      <button type="submit" [disabled]="saving()">Add proposal</button>
+    </form>
+
+    <form class="card agreement-form" (submit)="$event.preventDefault(); agree()">
+      <h2>Accept the last proposal</h2>
+      <p class="hint">Upload the signed contract to Documents first and enter its number here.</p>
+      <label>
+        Signed contract (document number)
+        <input
+          name="contract_document_id"
+          type="number"
+          min="1"
+          step="1"
+          required
+          [value]="contract()"
+          (input)="contract.set($any($event.target).value)"
+        />
+      </label>
+      <button type="submit" [disabled]="saving()">Agree</button>
+    </form>
+  }
+
+  @if (actions().length) {
+    <section class="card">
+      <div class="actions">
+        @for (option of actions(); track option) {
+          <button
+            type="button"
+            class="secondary"
+            [attr.data-action]="option"
+            (click)="choose(option)"
+          >
+            {{ actionLabels[option] }}
+          </button>
+        }
+      </div>
+      @if (action(); as action) {
+        <form class="agreement-form" (submit)="$event.preventDefault(); close()">
+          <label class="wide">
+            Reason
+            <input
+              name="reason"
+              maxlength="255"
+              required
+              [value]="reason()"
+              (input)="reason.set($any($event.target).value)"
+            />
+          </label>
+          <button type="submit" class="danger" [disabled]="saving()">
+            {{ actionLabels[action] }} agreement
+          </button>
+        </form>
+      }
+    </section>
+  }
+} @else {
+  <p class="hint">Loading…</p>
+}
