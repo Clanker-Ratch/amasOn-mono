@@ -44,16 +44,12 @@ export const routes: Routes = [
     loadComponent: () => import('./pickup-point/pickup-point-home').then((m) => m.PickupPointHome),
   },
   {
-    // Seller panel: where a seller lands (PWA-01). Its screens come with the
-    // seller's own issues; the API checks the seller on every request.
+    // Seller panel (PWA-01, SEL-01): where a seller lands. The API checks the
+    // seller and its agreement on every request.
     path: 'seller',
     title: 'Seller panel · amaSón',
     canActivate: [authGuard],
-    loadComponent: () =>
-      import('./management/section-placeholder/section-placeholder').then(
-        (m) => m.SectionPlaceholder,
-      ),
-    data: { label: 'Seller panel' },
+    loadComponent: () => import('./seller/seller-products').then((m) => m.SellerProducts),
   },
   // Customer area of ADR 0009: the account page (PUB-03) already is it.
   { path: 'customer', redirectTo: 'account' },
