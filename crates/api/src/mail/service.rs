@@ -5,12 +5,11 @@ use domain::mail::{Folder, Message, MessageSummary, NewMessage};
 use sqlx::MySqlPool;
 
 use super::external::is_collaborator;
-use super::inbound::{Delivery, InboundMail, MailSink, SinkFuture};
 use super::repo::{MessageRepo, Recipient, StoredMessage};
-use super::transport::{MailTransport, OutgoingMail};
 use crate::auth::CurrentUser;
 use crate::error::AppError;
 use crate::tables::sql;
+use mail_service::{Delivery, InboundMail, MailSink, MailTransport, OutgoingMail, SinkFuture};
 
 /// Rules of mail. The main one: an employee only ever sees messages they
 /// sent or received. Messages to collaborators also leave through SMTP.
