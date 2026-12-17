@@ -46,3 +46,9 @@ button.link:hover {
   background: transparent;
   text-decoration: none;
 }
+
+/* Failed procedures stand out from the rest of the log. */
+.badge.failed {
+  background: #fbe3e1;
+  color: var(--danger);
+}

@@ -9,6 +9,7 @@ import { SessionUser } from './session-user';
  * This is only a convenience: the guards and the API still decide.
  */
 export function homeUrl(user: SessionUser): string {
+  if (user.type === 'customer') return '/account';
   if (user.type === 'admin') return '/app';
   if (user.permissions.includes('routes.drive')) return '/driver';
   if (user.permissions.includes('shipments.manage')) return '/app/shipments';

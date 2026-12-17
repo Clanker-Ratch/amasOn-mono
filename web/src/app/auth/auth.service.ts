@@ -12,6 +12,12 @@ export abstract class AuthService {
   /** Rejects with `InvalidCredentialsError` on a wrong email or password. */
   abstract login(email: string, password: string): Promise<SessionUser>;
 
+  /**
+   * Creates a customer account and logs it in. Rejects with an `ApiError`
+   * (`ACCOUNT_ALREADY_EXISTS`, `WEAK_PASSWORD`...) the page shows.
+   */
+  abstract register(details: CustomerRegistration): Promise<SessionUser>;
+
   abstract logout(): Promise<void>;
 
   hasPermission(permission: string): boolean {
@@ -40,6 +46,17 @@ export interface Access {
   readonly permission?: string;
   /** Only heads of department, as for the audit log. */
   readonly departmentHead?: boolean;
+}
+
+/** The body of `POST /api/v1/auth/register`. */
+export interface CustomerRegistration {
+  readonly email: string;
+  readonly password: string;
+  readonly name: string;
+  readonly last_name?: string;
+  readonly tax_id: string;
+  readonly phone?: string;
+  readonly type: 'individual' | 'company';
 }
 
 export class InvalidCredentialsError extends Error {
