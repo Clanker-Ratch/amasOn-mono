@@ -1,12 +1,19 @@
-//! Employee identity verified through an access JWT.
+//! Identity verified through an access JWT: employees and customers.
 
 use axum::extract::FromRequestParts;
 use axum::http::{HeaderMap, header, request::Parts};
 
-use crate::{AppState, error::AppError, jwt::Purpose, tables::sql};
+use crate::{
+    AppState,
+    error::AppError,
+    jwt::{Purpose, Session},
+    tables::sql,
+};
 
+mod customer;
 mod permissions;
 
+pub use customer::{Account, CustomerAccess};
 pub use permissions::{EmployeeAccess, RequirePermission, RoutePermission};
 
 /// Identity plus the current email for HTTP services that display it.
@@ -20,7 +27,7 @@ impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let id = access_user_id(&parts.headers, state)?;
+        let id = access_session(&parts.headers, state)?.user_id;
         let email: String = sqlx::query_scalar(
             &sql("SELECT email FROM {prefix}app_user WHERE id = ? AND active = 1 AND type IN ('employee', 'admin')"),
         )
@@ -36,7 +43,7 @@ impl FromRequestParts<AppState> for CurrentUser {
     }
 }
 
-fn access_user_id(headers: &HeaderMap, state: &AppState) -> Result<i32, AppError> {
+fn access_session(headers: &HeaderMap, state: &AppState) -> Result<Session, AppError> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -44,6 +51,5 @@ fn access_user_id(headers: &HeaderMap, state: &AppState) -> Result<i32, AppError
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .and_then(|(_, token)| state.jwt.verify(token))
         .filter(|session| session.purpose == Purpose::Access)
-        .map(|session| session.user_id)
         .ok_or(AppError::Unauthenticated)
 }

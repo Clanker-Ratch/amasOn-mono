@@ -110,6 +110,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      customers-mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_customers_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports:
+          - 3311:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
       document-mariadb:
         image: mariadb:11.8
         env:
@@ -168,6 +182,11 @@ jobs:
         env:
           MASTER_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3309/amason_master_test
         run: cargo +stable test -p api --locked --test master_data -- --ignored
+
+      - name: Run customer account integration tests against MariaDB
+        env:
+          CUSTOMERS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3311/amason_customers_test
+        run: cargo +stable test -p api --locked --test customer_accounts -- --ignored
 
       - name: Run Redsys payment integration tests against MariaDB
         env:

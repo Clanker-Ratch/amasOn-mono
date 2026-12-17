@@ -126,6 +126,24 @@ With the access token as `Authorization: Bearer <token>`:
 
 `POST /api/v1/auth/logout` deletes the refresh cookie.
 
+### Customer accounts
+
+`POST /api/v1/auth/register` (no login needed) takes `email`, `password`
+(at least 10 characters), `name`, `tax_id` and, optionally, `last_name`,
+`phone` and `type` (`individual` by default, or `company`). It creates an
+`app_user` of type `customer` and its `customer` record, linked through
+`customer.user_id`, and answers `201` with the two IDs. A repeated email or
+tax ID answers `409 ACCOUNT_ALREADY_EXISTS`; the API never links a new
+account to a customer record that already exists.
+
+Customers use the same `login`, `refresh`, `me` and `password` endpoints as
+employees. Their tokens carry `account: customer`, `/auth/me` returns
+`"type": "customer"` with no permissions, and every employee route answers
+`403`. Routes of the customer area take the `CustomerAccess` extractor, which
+gives the `customer_id` of the caller and must be the only source of it: a
+handler never trusts a customer ID sent by the client. The customer
+integration tests need `CUSTOMERS_TEST_DATABASE_URL` and run in CI.
+
 ### Document storage
 
 Set `DOCUMENT_STORAGE_DIR` to a persistent directory writable only by the API

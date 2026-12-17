@@ -8,7 +8,7 @@ use argon2::{
 };
 use sqlx::MySqlPool;
 
-use crate::tables::sql;
+use crate::{jwt::AccountKind, tables::sql};
 
 const MAX_FAILED_ATTEMPTS: i8 = 5;
 const MIN_PASSWORD_CHARS: usize = 10;
@@ -25,27 +25,50 @@ static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
 });
 
 /// Returns the employee's ID if the credentials are valid.
-///
-/// The row lock serializes verification and counter updates for each account.
 pub async fn authenticate_employee(
     database: &MySqlPool,
     email: &str,
     password: String,
     lock_minutes: u16,
 ) -> Result<Option<i32>, sqlx::Error> {
+    let account = authenticate(database, email, password, lock_minutes, false).await?;
+    Ok(account.map(|(id, _)| id))
+}
+
+/// Like [`authenticate_employee`], but customers can log in too. There is one
+/// login for every account, so the kind tells the caller which one it was.
+pub async fn authenticate_account(
+    database: &MySqlPool,
+    email: &str,
+    password: String,
+    lock_minutes: u16,
+) -> Result<Option<(i32, AccountKind)>, sqlx::Error> {
+    authenticate(database, email, password, lock_minutes, true).await
+}
+
+/// The row lock serializes verification and counter updates for each account.
+async fn authenticate(
+    database: &MySqlPool,
+    email: &str,
+    password: String,
+    lock_minutes: u16,
+    customers: bool,
+) -> Result<Option<(i32, AccountKind)>, sqlx::Error> {
     let mut transaction = database.begin().await?;
-    let record = sqlx::query_as::<_, (i32, String, i8, bool, bool)>(&sql(
+    let record = sqlx::query_as::<_, (i32, String, i8, bool, bool, bool)>(&sql(
         "SELECT id, password_hash, failed_attempts, locked_until IS NOT NULL,
-                COALESCE(locked_until > UTC_TIMESTAMP(), 0)
+                COALESCE(locked_until > UTC_TIMESTAMP(), 0), type = 'customer'
          FROM {prefix}app_user
-         WHERE email = ? AND active = 1 AND type IN ('employee', 'admin')
+         WHERE email = ? AND active = 1
+             AND (type IN ('employee', 'admin') OR (? AND type = 'customer'))
          FOR UPDATE",
     ))
     .bind(email)
+    .bind(customers)
     .fetch_optional(&mut *transaction)
     .await?;
 
-    let Some((id, hash, failures, had_lock, false)) = record else {
+    let Some((id, hash, failures, had_lock, false, is_customer)) = record else {
         transaction.rollback().await?;
         // Use the same verifier for rejected accounts without holding a row lock.
         verify_password(password, None).await?;
@@ -74,7 +97,12 @@ pub async fn authenticate_employee(
     .await?;
     transaction.commit().await?;
 
-    Ok(authenticated.then_some(id))
+    let kind = if is_customer {
+        AccountKind::Customer
+    } else {
+        AccountKind::Employee
+    };
+    Ok(authenticated.then_some((id, kind)))
 }
 
 pub async fn active_employee(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
@@ -82,6 +110,20 @@ pub async fn active_employee(database: &MySqlPool, user_id: i32) -> Result<bool,
          WHERE id = ? AND active = 1 AND type IN ('employee', 'admin'))"))
     .bind(user_id)
     .fetch_one(database)
+    .await
+}
+
+/// A customer account that is active, with an active customer record linked
+/// to it. Returns the customer ID, which owns every order and shipment.
+pub async fn active_customer(
+    database: &MySqlPool,
+    user_id: i32,
+) -> Result<Option<i32>, sqlx::Error> {
+    sqlx::query_scalar(&sql("SELECT c.id FROM {prefix}customer AS c
+         JOIN {prefix}app_user AS u ON u.id = c.user_id
+         WHERE u.id = ? AND u.active = 1 AND u.type = 'customer' AND c.active = 1"))
+    .bind(user_id)
+    .fetch_optional(database)
     .await
 }
 
