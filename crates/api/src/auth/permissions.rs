@@ -3,8 +3,10 @@ use std::marker::PhantomData;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 
-use super::access_user_id;
-use crate::{AppState, credentials::active_employee, error::AppError, tables::sql};
+use super::access_session;
+use crate::{
+    AppState, credentials::active_employee, error::AppError, jwt::AccountKind, tables::sql,
+};
 
 /// A currently active employee or administrator identified by an access JWT.
 pub struct EmployeeAccess {
@@ -15,7 +17,12 @@ impl FromRequestParts<AppState> for EmployeeAccess {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let user_id = access_user_id(&parts.headers, state)?;
+        let session = access_session(&parts.headers, state)?;
+        // A customer is who they say they are but has no business here.
+        if session.account == AccountKind::Customer {
+            return Err(AppError::Forbidden);
+        }
+        let user_id = session.user_id;
 
         if !active_employee(&state.database, user_id)
             .await
