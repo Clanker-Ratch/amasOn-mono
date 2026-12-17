@@ -191,7 +191,7 @@ describe('Seller payouts page', () => {
 
   it('reloads the list when the payout changed in the meantime', async () => {
     stub.pendingRows = [pending(1)];
-    stub.markError = new ApiError(409, 'AMOUNT_CHANGED', 'The amount changed.');
+    stub.markError = new ApiError(409, 'PAYOUT_AMOUNT_CHANGED', 'The amount changed.');
     const page = await openAs();
     const reload = vi.spyOn(stub, 'pending');
 
@@ -207,9 +207,12 @@ describe('Seller payouts page', () => {
     expect(rows(page).length).toBe(1);
   });
 
-  it('keeps the dialog open when the API rejects the reference', async () => {
+  it.each([
+    new ApiError(400, 'INVALID_REQUEST', 'Invalid transfer reference.'),
+    new ApiError(409, 'PAYOUT_REFERENCE_TAKEN', 'Invalid transfer reference.'),
+  ])('keeps the dialog open when the API rejects the reference ($code)', async (apiError) => {
     stub.pendingRows = [pending(1)];
-    stub.markError = new ApiError(422, 'VALIDATION', 'Invalid transfer reference.');
+    stub.markError = apiError;
     const page = await openAs();
 
     button(page, 'Mark as paid').click();
