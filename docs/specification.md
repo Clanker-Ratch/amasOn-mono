@@ -2,6 +2,18 @@
 
 Version 4 · December 17, 2026 · Tore
 
+## Cohesion fixes of December 17
+
+The cohesion review of December 17 compared this document with [ADR 0009](adr/0009-event-driven-service-split.md), [`data-model.md`](data-model.md) and the code on `dev` ([#332](https://github.com/Clanker-Ratch/amasOn-mono/issues/332)). These changes remove the contradictions it found. Where the code is behind, the text says so and links the issue that closes the gap.
+
+- **Architecture:** the December 18 delivery runs on the current API. The split into services of ADR 0009 is the target architecture, built after the delivery (see [Overall architecture](#overall-architecture)).
+- **Repository:** the tree lists the crates and modules that exist today.
+- **Data model:** the collaborator and marketplace tables are in the database, not a proposal. The tables and columns from the first model that are out of scope stay in the database but the product does not use them.
+- **API:** the route table lists every route the API serves, and the audit log export is PDF only, as built.
+- **Permissions:** `shipments.manage` also guards the rates, the warehouse scan and the routes. `suppliers.manage` and `items.manage` are out of scope, and their routes go away ([#365](https://github.com/Clanker-Ratch/amasOn-mono/issues/365)).
+- **Audit:** the API already lets only the administrator read the log; the web still shows the section to heads of department ([#366](https://github.com/Clanker-Ratch/amasOn-mono/issues/366)).
+- **Quality:** two integration test files do not run in CI, and deploys do not wait for CI ([#367](https://github.com/Clanker-Ratch/amasOn-mono/issues/367)).
+
 ## Changes from the December 15 version
 
 This version aligns the specification with the feature schema the PO approved on December 16, 2026: three blocks (Administration, Logistics and Marketplace) and a common base, all in one installable web app. The new [Functional scope](#functional-scope) section describes it.
@@ -63,7 +75,7 @@ The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembl
 
 ## Overall architecture
 
-A single Rust backend holds the logic, the permissions and the database access. Every other part only talks to it:
+**For the December 18 delivery**, one Rust API (`crates/api`) holds the logic, the permissions and the database access. Every other part only talks to it:
 
 - The web, one Angular PWA for every user, split into the blocks of [Functional scope](#functional-scope):
   - Administration and Logistics: REST and the tracking WebSocket.
@@ -72,6 +84,22 @@ A single Rust backend holds the logic, the permissions and the database access. 
 - Van simulator: sends positions through the same WebSocket as the app.
 - MariaDB database on a shared server, built by the database team; only the backend connects to it.
 - External services: the project's Gmail account for external mail (SMTP to send, IMAP to receive; Mailpit in local development), an FTP server for documents, Redsys in sandbox, OSRM for route times and OpenStreetMap tiles for the maps.
+
+**Target architecture.** [ADR 0009](adr/0009-event-driven-service-split.md) splits the API into services connected by events over NATS JetStream. It is built after the delivery, one service at a time, so nothing in the demo depends on it. Until a service is extracted, its routes stay in the API with the paths of [REST API and WebSockets](#rest-api-and-websockets) (ADR 0009 groups them later under `/api/v1/management`, `/api/v1/store` and `/api/v1/customer`), and the simulator keeps sending positions to `/ws/positions` with its token.
+
+| Service (ADR 0009) | State on `dev` | Issue |
+|---|---|---|
+| `auth-service` | Inside the API | [#283](https://github.com/Clanker-Ratch/amasOn-mono/issues/283) |
+| `shipments-api` | Inside the API | [#284](https://github.com/Clanker-Ratch/amasOn-mono/issues/284) |
+| `public-api` | Inside the API | [#285](https://github.com/Clanker-Ratch/amasOn-mono/issues/285) |
+| `management-api` | The rest of the API | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
+| `mail-service` | Crate and container exist; the container validates its settings and waits. The API calls the mail library in process | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
+| `files-service` | Crate and container exist; the container validates its settings and waits. The API calls the storage library in process | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
+| NATS client, event envelope and outbox | Not built: events use the in-process bus | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
+| `monitoring` | Not built | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
+| A database user per service | Done: script `0008` and its check in CI | [#287](https://github.com/Clanker-Ratch/amasOn-mono/issues/287) (closed) |
+
+Where ADR 0009 names parts that the PO took out of scope on December 16 (suppliers, items, daily assignment, rescue and fleet), [Functional scope](#functional-scope) wins: no service owns them.
 
 ## Functional scope
 
@@ -187,26 +215,38 @@ amason/
 ├── Cargo.toml              # workspace
 ├── docker-compose.yml      # local services: mailpit (the database is on a shared MariaDB server)
 ├── crates/
-│   ├── domain/             # shared types: events, mail, tracking, dates
-│   ├── api/                # Axum server
+│   ├── domain/             # shared types: events, mail, tracking, routing, geometry, dates
+│   ├── api/                # Axum server: every public route today
 │   │   └── src/
 │   │       ├── main.rs     # start-up, config, router
 │   │       ├── error.rs    # AppError → HTTP response
-│   │       ├── events/     # event bus and event recorder (ADR 0005)
-│   │       ├── auth/       # user and permission extractor (login.rs, jwt.rs, credentials.rs beside it)
+│   │       ├── tables.rs   # `sql`: writes the table prefix into every query
+│   │       ├── events/     # in-process event bus and event recorder
+│   │       ├── auth/       # user, customer and permission extractors (login.rs, jwt.rs, credentials.rs, registration.rs beside it)
 │   │       ├── users/      # users and roles
-│   │       ├── audit.rs    # audit log
-│   │       ├── mail/       # internal and external mail
-│   │       ├── documents.rs # folders and documents
-│   │       ├── master_data/ # customers, vehicles and pickup points
-│   │       ├── shipments.rs # shipment registration, rate and QR
-│   │       ├── tracking/   # positions and WebSockets
-│   │       └── ...         # still to build: orders, routes, fleet, periodic jobs
+│   │       ├── audit.rs, audit/ # audit log, process entries and PDF export
+│   │       ├── alerts.rs   # role alerts written from domain events
+│   │       ├── mail/       # internal and external mail, attachments
+│   │       ├── documents.rs, documents/ # folders, documents and their permissions, delivery notes and invoices
+│   │       ├── pdf.rs      # PDF drawing shared by billing and the log export
+│   │       ├── master_data.rs, master_data/ # customers, vehicles and pickup points
+│   │       ├── orders.rs   # orders and their lines
+│   │       ├── shipments.rs, shipments/ # shipments, status, returns, prepaid, warehouse, driver route, pickup point, public tracking
+│   │       ├── routing.rs  # route proposal, confirmation and estimated times
+│   │       ├── payments.rs, payments/ # payments and Redsys
+│   │       ├── store.rs    # public store catalogue
+│   │       ├── applications.rs # collaborator applications
+│   │       ├── marketplace/, marketplace_supervision.rs # agreements, seller products, payouts and supervision
+│   │       └── tracking/   # positions, deviation and WebSockets
+│   ├── mail-service/       # SMTP and IMAP library used by the API; its own binary waits for NATS (ADR 0009)
+│   ├── files-service/      # document storage library (disk or FTPS) used by the API; its own binary waits for NATS (ADR 0009)
 │   └── simulator/          # binary that moves fake vans
-├── web/                    # Angular (management web, public web and driver PWA)
+├── web/                    # Angular PWA: management web, public web (store, send a parcel, account), driver and pickup point views
 │   └── public/track/       # public tracking page: plain HTML, CSS and JS, no build
 └── infra/                  # deployment: Compose and Caddy (deploy/), Google Cloud (gcp/), Oracle, not used for now (terraform/)
 ```
+
+Still to build in the API: the daily dashboard (`/dashboard/today`).
 
 Every backend module follows the same four layers, in separate files:
 
@@ -215,7 +255,7 @@ Every backend module follows the same four layers, in separate files:
 3.  `service.rs`: business rules (for example, that an invoice groups delivery notes from the same customer) and writes to the audit log.
 4.  `repo.rs`: SQLx queries. It is the only place that touches the database.
 
-Small modules that do not need the four layers yet (`audit.rs`, `documents.rs`) live in a single file until they grow. The `mail/` module is the reference for the four layers.
+Small modules that do not need the four layers yet (`audit.rs`, `documents.rs`, `routing.rs`, `orders.rs`...) live in one file, with a folder of helpers beside it when they need one, until they grow. The `mail/` module is the reference for the four layers.
 
 The shared Axum state (`AppState`) holds the connection pool, the configuration, a `tokio::sync::broadcast` channel for real-time tracking and the domain event bus (see [Domain events](#domain-events)). The rest of the modules are created when their sprint arrives.
 
@@ -230,17 +270,17 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 | Area | Table | Key fields | Relationship |
 |---|---|---|---|
 | Users and permissions | `department` | name, description | 1–N users; the head is a user with `is_department_head` |
-| | `app_user` | corporate email, password hash, type (`admin`, `employee`, `collaborator`, `customer`, `service`), active, failed login attempts, locked until | belongs to a department (if an employee) |
+| | `app_user` | corporate email, password hash, name, last name, phone, type (`admin`, `employee`, `collaborator`, `customer`, `service`), department head or not (`is_department_head`), active, failed login attempts, locked until | belongs to a department (if an employee) |
 | | `role` | name, department, created by | created by the administrator |
-| | `permission` | code (`shipments.create`, `invoices.read`…), department | role N–N permission (`role_permission`); user N–N role (`user_role`, with who assigned it) |
+| | `permission` | code (see the [permission catalogue](#permission-catalogue)), department | role N–N permission (`role_permission`); user N–N role (`user_role`, with who assigned it) |
 | | `audit_log` | user, action, target table and record, IP, date, old and new data (JSON) | inserts only, never modified |
-| | `event` | type, data (JSON), actor, date | log of domain events; the API does not write it yet |
+| | `event` | type, data (JSON), actor, date; outbox columns for ADR 0009 (script 0004) | log of domain events; the API does not write it yet ([#89](https://github.com/Clanker-Ratch/amasOn-mono/issues/89), [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281)) |
 | | `setting` | key, value | thresholds, default terms, opening hours |
 | Mail | `message` | sender, subject, body, status (`draft`, `sent`, `error`); internal or external in `v_message` | N recipients (`message_recipient`, `to` or `cc`) and N attachments (`message_attachment`) |
 | Documents | `folder` / `document` | name, file path, size, MIME type, owner | hierarchical folders; permissions per folder and role (`folder_permission`: view, edit), which a document can replace with its own (`document_permission`) |
 | Master data | `customer` | tax ID, name, type (`individual`, `company`), payment mode (`immediate`, `fixed_date`), payment day, max. instalments (1–3), postal code, coordinates; province in `v_customer` | 1–N orders and shipments |
-| | `supplier` | tax ID, name, contact | 1–N products |
-| | `product` | reference, name, price, VAT, weight, stock, minimum stock, own product | from a supplier |
+| | `supplier` | tax ID, name, contact | not used by the product: amaSón has no suppliers of its own ([#365](https://github.com/Clanker-Ratch/amasOn-mono/issues/365) removes the routes that still write it) |
+| | `product` | reference, name, description, price, VAT, weight, seller (`collaborator_id`), active; names and descriptions per language in `product_translation` | published by a marketplace seller; supplier, stock, minimum stock and own product are not used by the product |
 | Sales and billing | `customer_order` | number, customer, date, channel, status; net amount, taxes and total in `v_customer_order` | N lines (`order_line`: product, quantity, price, VAT) |
 | | `delivery_note` | number, delivery date | 1–1 with an order; optional: the invoice that groups it |
 | | `invoice` | number, issue and due dates, total, instalments, voided; status (`pending`, `paid`, `overdue`, `voided`) in `v_invoice` | groups N delivery notes from one customer |
@@ -248,24 +288,29 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 | Shipments | `rate` | type (`letter`, `parcel`), max. weight and size, price | configured from administration |
 | | `pickup_point` | name, address, location, own or external, commission %, active | created by the super admin; opening hours in `pickup_point_hours`, commissions in `commission` |
 | | `warehouse` / `warehouse_sector` | name, address, location / code, capacity in parcels | a warehouse has N sectors; a sector holds N shipments |
-| | `shipment` | tracking code, QR, customer, sender, recipient, weight, size, amount to collect, declared value, PIN hash (if high value), warehouse sector; status and estimated arrival in `v_shipment` | optional: order; return → `original_shipment_id` |
+| | `shipment` | tracking code, QR, customer, sender, recipient, weight, size, amount to collect, declared value, PIN hash (if high value), warehouse sector; status and estimated arrival in `v_shipment` | optional: order; return → `original_shipment_id`. The PIN hash is not used: scanning the QR code closes the delivery |
 | | `shipment_status_history` | status, date, user, location, comment | N per shipment (full history) |
 | | `complaint` | customer, shipment or order, channel, description, status | customer claims |
-| Fleet | `vehicle` | plate, type (`motorbike`, `van`, `truck`), max. load and volume, mileage, MOT (`inspection_date`) and next service, status (`active`, `broken_down`, `in_workshop`, `decommissioned`) | make and model in `vehicle_model`, required licence in `vehicle_type`; all in `v_vehicle` |
+| Fleet | `vehicle` | plate, type (`motorbike`, `van`, `truck`), max. load and volume, mileage, MOT (`inspection_date`) and next service, status (`active`, `broken_down`, `in_workshop`, `decommissioned`) | make and model in `vehicle_model`, required licence in `vehicle_type`; all in `v_vehicle`. The product only uses the plate, the load, the volume and whether it is available |
 | | `driver` | user, available | licences (A, B, C) in `driver_license`; N vehicle assignments |
-| | `vehicle_assignment` | vehicle, driver, date, origin (`automatic`, `manual`, `rescue`), status (`proposed`, `confirmed`, `cancelled`) | history of who drives each vehicle each day |
-| | `vehicle_maintenance` | type (`service`, `inspection` for the MOT, `repair`), workshop, dates, mileage, cost, invoice (document), status | of a vehicle, or of the incident that caused it |
-| | `vehicle_incident` | type (`breakdown`, `flat_tire`, `accident`, `out_of_fuel`, `other`), origin (`app_button`, `automatic_detection`, `manager`), location, status (`open`, `rescue_in_progress`, `resolved`) | of a route, or of a vehicle without one; rescue route. Vehicle and driver in `v_vehicle_incident` |
+| | `vehicle_assignment` | vehicle, driver, date, origin (`automatic`, `manual`, `rescue`), status (`proposed`, `confirmed`, `cancelled`) | history of who drives each vehicle each day. Routes hang from it; automatic assignment by licence and rescue are not used |
+| | `vehicle_maintenance` | type (`service`, `inspection` for the MOT, `repair`), workshop, dates, mileage, cost, invoice (document), status | of a vehicle, or of the incident that caused it. Not used by the product |
+| | `vehicle_incident` | type (`breakdown`, `flat_tire`, `accident`, `out_of_fuel`, `other`), origin (`app_button`, `automatic_detection`, `manager`), location, status (`open`, `rescue_in_progress`, `resolved`) | of a route, or of a vehicle without one; rescue route. Vehicle and driver in `v_vehicle_incident`. Not used by the product |
 | Routes and delivery | `route` | status (`proposed`, `confirmed`, `in_progress`, `closed`), deviation threshold in metres, trace | of a vehicle assignment, which gives its date, vehicle and driver (`v_route`); N stops |
 | | `route_stop` | order, type, shipment or pickup point, estimated and actual time, status, original route if reassigned | of a route |
 | | `vehicle_position` | route or vehicle, location, speed, simulated or not, date | many per route; purged after 30 days |
-| | `delivery` | shipment, driver, signature (image path), ID number and whether it is valid, PIN verified, location, date | 1–1 with a delivered shipment |
-| Alerts | `alert` | type (low stock, unpaid, deviation, invalid ID, cancellation in delivery, breakdown, stopped vehicle, upcoming maintenance…), target, message, read | addressed to a department or a user |
+| | `delivery` | shipment, driver, signature (image path), ID number and whether it is valid, PIN verified, location, date | 1–1 with a delivered shipment. Not written: the QR scan is the whole proof of delivery, recorded as a `delivered` row of `shipment_status_history` |
+| Alerts | `alert` | type (low stock, unpaid, deviation, invalid ID, cancellation in delivery, breakdown, stopped vehicle, upcoming maintenance…), target, message, read | addressed to a department or a user. The product writes deviation, cancellation in delivery and new collaborator application alerts; the other types are not used |
+| Marketplace | `collaborator` | individual or company, tax ID, legal and trade name, contact, address, IBAN, active | one user account (`user_id`); N applications, agreements, products and payouts |
+| | `logistics_application` | collaborator, service (`driver`, `pickup_point`), status, reviewer, date, reason | reviewed by logistics |
+| | `sales_agreement` / `sales_negotiation_step` | status, signed contract, who negotiated it / each proposal: commission, payout day, start date | negotiated by administration; the accepted proposal is in force |
+| | `seller_payout` | seller, date paid, transfer reference, who recorded it; amounts in `v_seller_payout` | groups the order lines paid to a seller |
 
 **Gaps in the database (to decide with the database team).**
 
 - `app_user` has no column to invalidate the tokens of one user (`token_version`), which logout everywhere and password changes would need (see [Requirements pending PO approval](#requirements-pending-po-approval)).
-- There are no tables for collaborators, their admission or the marketplace agreements. The proposal for the database team is in [Marketplace and collaborators](#marketplace-and-collaborators).
+
+**Tables the product does not use.** The database keeps tables and columns from the first model that are now out of scope: suppliers, stock, fleet maintenance, vehicle incidents and rescue, and the signature, ID and PIN at delivery. They stay as they are (the database team owns them), but the product does not read or write them. The nine tables of the Android app (`language`, `screen`, `text`...) are not used either ([#154](https://github.com/Clanker-Ratch/amasOn-mono/issues/154)).
 
 Shipment states, as in the database: `registered → paid → in_warehouse → assigned → out_for_delivery → delivered`, with exits to `at_pickup_point`, `cancelled` and `incident`. A return is a new shipment with its own QR code and a reference to the original one.
 
@@ -280,11 +325,13 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | Method and route                                                                                                          | Use                                                                        | Permission                  |
 |---------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|-----------------------------|
 | POST /auth/login · POST /auth/refresh · POST /auth/logout                                                                 | Log in with the corporate email, renew the access token, log out           | public                      |
+| POST /auth/register | A customer creates their account and customer record, to buy and send parcels | public |
 | GET /auth/me · POST /auth/password                                                                                        | The logged-in user with their permissions; change their own password       | employee                    |
 | GET/POST/PATCH /users, /roles, /permissions · GET /departments                                                            | Manual management of users and permissions                                 | admin or head of department |
-| GET /audit-log?user=&entity=&from=&before= · GET /audit-log/export?format=csv\|pdf                                   | Log; the same filters exported as one CSV or PDF file (up to 5,000 entries) | administrator |
+| GET /audit-log?user=&entity=&from=&before= · GET /audit-log/export?format=pdf | Log; the same filters exported as one PDF file (up to 5,000 entries) | administrator |
+| POST /audit-log/processes | The web reports a process started, abandoned or failed (`outcome`, `block`, `process`, `detail`), written to the log | employee |
 | GET/POST /messages (JSON or multipart) · GET /messages/{id} · GET /messages/{id}/attachments/{attachment_id}            | Inbox and sending of internal and external mail, with attachments          | employee                    |
-| GET/POST /folders · DELETE /folders/{id} · PATCH /folders/{id}/move · PUT /folders/{id}/permissions/{role_id}              | Folder management                                                          | folder edit grants and management rules |
+| GET/POST /folders · DELETE /folders/{id} · PATCH /folders/{id}/move · PUT /folders/{id}/permissions/{role_id} · GET /folders/{id}/documents              | Folder management and the documents of a folder                                                          | folder edit grants and management rules |
 | POST /documents (multipart) · GET /documents/{id}/download · PATCH /documents/{id}/move · DELETE /documents/{id}          | Document management                                                        | per folder permission       |
 | GET/PUT /documents/{id}/permissions                                                                                       | Permissions of a single document                                           | administrator or head of the department |
 | CRUD /customers, /vehicles, /pickup-points                                                                       | Master data; a vehicle is only available or not                            | per department              |
@@ -297,18 +344,22 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET/POST /orders?customer_id=&status= · GET/PATCH/DELETE /orders/{id}                                                    | Orders with their lines; each line keeps the product's price and VAT of that day, and the amounts come from `v_customer_order`. Only a registered order without a delivery note changes, and DELETE cancels it | `orders.manage` (sales, administration) |
 | GET /seller-payouts/pending · GET /seller-payouts?collaborator=&from=&before=&limit=&offset= · POST /seller-payouts | What each seller is owed, the payouts made, and marking a seller's pending sales as paid (see [Marketplace and collaborators](#marketplace-and-collaborators)) | `payouts.manage` (administration) |
 | POST /invoices/{id}/payment-link                                                                                         | Payment link of an invoice                                                 | sales, administration       |
-| POST /shipments · GET /shipments/{id} · POST /shipments/{id}/cancel · POST /shipments/{id}/return                               | Shipment lifecycle                                                         | logistics or customer       |
-| POST /warehouse/scan (QR code)                                                                                           | Returns the shipment and the proposed vehicle                              | logistics                   |
-| POST /warehouse/shipments/{id}/assignment (`vehicle_id`)                                                                  | Accepts the proposed vehicle or another one that can take the parcel, and moves the shipment to `assigned` | logistics                   |
-| POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder)                                                      | Routes proposed and confirmed by the manager                               | logistics manager           |
+| GET /rates | Rates for the new shipment form | `shipments.manage` |
+| GET/POST /shipments · GET /shipments/{id} · PATCH /shipments/{id}/status · POST /shipments/{id}/cancel · POST /shipments/{id}/return · GET /shipments/{id}/label | Shipment list and lifecycle, and its printable label with the QR code | `shipments.manage`; `GET /shipments/{id}` also `shipments.view_delivery` |
+| POST /shipments/prepaid/quote · POST /shipments/prepaid · GET /shipments/prepaid/{code}/receipt | Send a parcel: quote by weight and volume, prepayment with the pickup point, and the receipt (see [Send a parcel](#send-a-parcel)) | customer |
+| POST /warehouse/scan (QR code) | Returns the shipment and the proposed vehicle | `shipments.manage` |
+| POST /warehouse/shipments/{id}/assignment (`vehicle_id`) | Accepts the proposed vehicle or another one that can take the parcel, and moves the shipment to `assigned` | `shipments.manage` |
+| GET /routes?date= · POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder) | The day's routes with their estimated times, proposed by the system and confirmed by the logistics manager | `shipments.manage` |
 | GET /driver/todays-route · POST /driver/todays-route/start (scanned QR codes)                                                | Today's route, and its start after the load check                          | driver                      |
 | POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop: scanning the QR code is the proof of delivery     | driver                      |
+| GET /driver/returns | Returns waiting to be picked up by the driver | `routes.drive` |
 | GET /pickup-point/parcels · POST /pickup-point/handover (QR code)                                                       | Parcels waiting at the caller's own points; the handover moves the shipment to `delivered` | user of an active pickup point, or a collaborator approved as a pickup point (its own active points) |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | GET /store/products?q= · GET /store/products/{id}                                                                          | Store catalogue: search by name or description (up to 100, by name) and one product. Only active products with a price whose seller is active and has an agreement in force; never the stock number or the commission | public                      |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
+| GET /payments/redsys/checkout/{reference}?proof= | The page that sends the customer to the Redsys POS for one pending payment; the `proof` in the link stands for the token | public, signed link |
 | GET /alerts?unread= · POST /alerts/{id}/read                                                                                | The caller's alerts, newest first, with the unread count; mark one as read | employee (own alerts)       |
-| GET /dashboard/today                                                                                                       | Daily dashboard                                                            | per role                    |
+| GET /dashboard/today | Daily dashboard (not built yet, [#57](https://github.com/Clanker-Ratch/amasOn-mono/issues/57)) | per role |
 
 ### Real time over WebSocket
 
@@ -321,11 +372,11 @@ When any WebSocket opens, the client's first message is a JSON text with its tok
 
 If the PWA loses its connection, it keeps positions and deliveries in the browser (IndexedDB) and sends them when it reconnects, with the original time in the same format.
 
-**Simulator token.** The simulator uses a service account (an `app_user` of type `service`) with a role that only has the permission to send positions. The backend issues its token with `api --issue-simulator-token <USER_ID>`, which only works for an active `service` account whose only permission is `tracking.positions.send`, and the token is stored in `SIMULATOR_TOKEN`. It lasts 30 days, so the copy kept in each environment's secret store does not stop working overnight, and it is issued again before it expires. The API checks on every message that the account is still active. What it sends is recorded in the audit log under that account, and if the token leaks it is enough to deactivate the account.
+**Simulator token.** Until the simulator publishes positions to NATS itself ([ADR 0009](adr/0009-event-driven-service-split.md), after the delivery), it uses a service account (an `app_user` of type `service`) with a role that only has the permission to send positions. The backend issues its token with `api --issue-simulator-token <USER_ID>`, which only works for an active `service` account whose only permission is `tracking.positions.send`, and the token is stored in `SIMULATOR_TOKEN`. It lasts 30 days, so the copy kept in each environment's secret store does not stop working overnight, and it is issued again before it expires. The API checks on every message that the account is still active. What it sends is recorded in the audit log under that account, and if the token leaks it is enough to deactivate the account.
 
 ## Domain events
 
-Modules talk to each other through domain events on the API's in-process bus ([ADR 0005](adr/0005-domain-event-bus.md)). A module publishes an event once something has happened, any module subscribes to the events it needs, and a recorder keeps every event in the event log (kept in memory until the API writes the `event` table, [#89](https://github.com/Clanker-Ratch/amasOn-mono/issues/89)). Events are defined once in `domain::events`. Vehicle positions are not events: they keep their own channel ([ADR 0003](adr/0003-position-websocket-protocol.md)).
+Modules talk to each other through domain events. Today they use the API's in-process bus that [ADR 0005](adr/0005-domain-event-bus.md) described; [ADR 0009](adr/0009-event-driven-service-split.md), which supersedes it, moves the same events to NATS JetStream through an outbox in the `event` table after the delivery ([#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281)), without changing their shape. A module publishes an event once something has happened, any module subscribes to the events it needs, and a recorder keeps every event in the event log (kept in memory until the API writes the `event` table, [#89](https://github.com/Clanker-Ratch/amasOn-mono/issues/89)). Events are defined once in `domain::events`. Vehicle positions are not events: they keep their own channel ([ADR 0003](adr/0003-position-websocket-protocol.md)).
 
 Every event has this shape, with the date format above:
 
@@ -368,7 +419,7 @@ Permissions are always checked in the backend, never only in the interface. Ever
 **User management.** `GET /users` accepts the optional filters `type`, `department_id` and `active`. `PATCH /users/{id}` accepts an `active` boolean. An inactive account cannot sign in. Managers can inspect available roles with `GET /roles` and a user's assigned roles with `GET /users/{id}`. They assign or remove a role with `PUT` or `DELETE /users/{id}/roles/{role_id}`. `GET /departments` returns `[{"id", "name"}]` sorted by name, so the users screen can show and filter departments by name: every department for the administrator, only their own for a head of department. Department heads manage only employees and roles in their department. Status and role changes are audited.
 - **Department rule.** Billing belongs to administration (also called management), which does the accounting: only it issues and reads delivery notes and invoices (`billing.issue`), and sales cannot access them. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
 - **Collaborators.** A collaborator only acts in the areas it was admitted to (see [Marketplace and collaborators](#marketplace-and-collaborators)). A pickup point only sees its own parcels: it receives prepaid shipments (checking weight and volume and labelling them) and hands parcels over by scanning their QR code. A seller can only manage its own products and sales.
-- **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). The log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers. Only the administrator reads it (heads of department no longer do), filtered by person, block and date, and exports what it queries as PDF; the export itself is recorded in the log. Today the API also lets heads of department read their department's activity and exports CSV too: that changes in the code through an issue.
+- **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). The log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers. Only the administrator reads it (heads of department no longer do), filtered by person, block and date, and exports what it queries as PDF; the export itself is recorded in the log. The API already works this way; the web still shows the log section to heads of department, who get an error from the API, until [#366](https://github.com/Clanker-Ratch/amasOn-mono/issues/366).
 - **Database.** Only the backend has the database credentials, which live in environment variables and never in the code or the repository. In the deployed environments, every secret (database URL, JWT secret, simulator token, DuckDNS token, mail credentials) is kept in the cloud's secret store and written to the server's environment file when the app starts.
 - **Documents.** Files have UUID names. Local development uses a private directory. Deployed environments can use the document FTP server with explicit FTPS. Downloads go through the API, which checks the folder permission, and the document's own if it has one, and logs the access.
 - **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
@@ -412,17 +463,19 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `orders.manage` | Register, edit and cancel orders (sales and administration) | `/orders` |
 | `payouts.manage` | See what is owed to sellers and the payouts made, and mark payouts as paid (administration) | `/seller-payouts` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
-| `shipments.manage` | Register, cancel and return shipments | `/shipments` |
+| `shipments.manage` | Register, cancel and return shipments, see the rates, scan parcels in the warehouse, and propose, confirm and reorder routes (the logistics manager holds it) | `/shipments`, `/rates`, `/warehouse`, `/routes` |
 | `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
 | `routes.drive` | See the driver's own route of today, start it, close its stops and see its return pickups | `/driver/todays-route`, `GET /driver/returns` |
 | `tracking.view` | See the live map | `/ws/tracking` |
 | `tracking.positions.send` | Send vehicle positions | `/ws/positions` |
 
+The API still checks `suppliers.manage` and `items.manage` on `/suppliers` and `/items`, which are out of scope: [#365](https://github.com/Clanker-Ratch/amasOn-mono/issues/365) removes those routes, and the codes do not join this catalogue. [ADR 0009](adr/0009-event-driven-service-split.md) sends drivers to `/driver` with `driver.route.view`; the code for that is `routes.drive`, as in this table.
+
 A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service, and `orders.manage`, for sales and administration.
 
 Documents use folder grants (`folder_permission`). Creating or deleting a folder also requires `folders.manage`. Employees can create subfolders under folders they can edit. A folder can be deleted only when it has no subfolders or document records, including deactivated documents. The move routes take `{"folder_id":123}` and require edit access at both ends. Folder moves stay within the same department and cannot create cycles. Administrators can set folder grants, and department heads can set grants for folders in their own department. The same people can give a document its own permissions (`document_permission`): `PUT /documents/{id}/permissions` takes the whole list, `{"permissions":[{"role_id":10,"access_level":"view"}]}`, and an empty one returns the document to the grants of its folder. A document with its own permissions uses them instead of the folder's to be listed and downloaded, but only for employees who can view the folder; administrators always can. Moving and deleting a document still depend on the folder grants. No route modifies a document, so `edit` on one allows the same as `view` for now. Folder and document changes are audited.
 
-Internal mail is open to every employee. The log is for the administrator (today the API still lets heads of department read theirs), and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
+Internal mail is open to every employee. The log is for the administrator, and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
 
 ## Integrations
 
@@ -510,11 +563,11 @@ Every publication and change goes to the audit log as `product`, with the seller
 
 Every withdrawal writes an `update` entry to the audit log in the same transaction: one for the agreement and one for each product.
 
-**Data model.** The database team receives this proposal, which keeps the shared part in one table and each area in its own tables:
+**Data model.** The database has these tables ([`data-model.md`](data-model.md)), which keep the shared part in one table and each area in its own tables:
 
-- `collaborator`: individual or company, unique tax ID, legal and trade name, contact details, address, IBAN for payouts and active. Rows are never deleted. Each `app_user` of type `collaborator` belongs to one (`app_user.collaborator_id`), and a company can have several users.
+- `collaborator`: individual or company, unique tax ID, legal and trade name, contact details, address, IBAN for payouts and active. Rows are never deleted. Each collaborator has one user account (`collaborator.user_id`, unique), so a company has one account, not several.
 - Logistics: `logistics_application` (collaborator, service, status `pending`, `approved`, `rejected` or `revoked`, reviewer, date and reason). An outside driver is a `driver` whose user is a collaborator with an approved driver application. `pickup_point` points to its collaborator; an own point has none.
-- Sales: `sales_agreement` (status `negotiating`, `agreed`, `rejected`, `suspended` or `terminated`, commission, payout day, dates, signed contract, who negotiated it) and `sales_negotiation_step` (each proposal of the negotiation). Items get the `marketplace` ownership and the seller, and each order line keeps the seller's commission.
+- Sales: `sales_agreement` (status `negotiating`, `agreed`, `rejected`, `suspended` or `terminated`, signed contract, who negotiated it) and `sales_negotiation_step` (each proposal: commission, payout day and start date; the accepted one is in force). A product with `collaborator_id` belongs to a seller, and each order line keeps the agreement it was sold under and the payout (`seller_payout`) it was paid in.
 - New alert types: a pending logistics application, for the logistics manager, and a change in a negotiation, for administration.
 
 **Permissions.** The logistics manager approves applications with `logistics.collaborators.approve`, and administration negotiates agreements with `marketplace.agreements.manage`. They join the [permission catalogue](#permission-catalogue) in the PR that adds the routes that check them.
@@ -588,9 +641,9 @@ The API, the web and the supporting services fit on a single small server per en
 - **`dev`:** built from the `dev` branch and running at `https://amason-dev.duckdns.org`. Because Oracle Cloud had no free ARM capacity in Madrid, it runs on one Google Cloud VM (`e2-medium`: 2 vCPU and 4 GB, `europe-southwest1`, paid by the free trial credit) with a static IP. Only ports 80 and 443 (web) and 21 and 30000-30009 (FTP) are open; SSH goes only through Google's IAP tunnel. The VM is described with Terraform in `infra/gcp` and its secrets are in Google Secret Manager ([ADR 0007](adr/0007-environments-mail-and-documents.md), [`deployment.md`](deployment.md)).
 - **`prod`:** built from `main`, on a second Google Cloud VM like `dev` (`infra/gcp`), at `https://amas0n.duckdns.org`. Until the `prod` tables exist it reads the `dev_` ones, so its data is the same as `dev`'s ([`deployment.md`](deployment.md)).
 
-**How an environment runs.** The Compose file in `infra/deploy` runs Caddy (automatic HTTPS with Let's Encrypt and routing of `/api` and `/ws` to the API), the API built in release mode, the web built as static files, NATS JetStream (running but not used yet: the event bus is in process, [ADR 0005](adr/0005-domain-event-bus.md)) and the simulator, which only starts when the environment has a `SIMULATOR_TOKEN`. The document FTP server (vsftpd, explicit FTPS with Caddy's certificate) only starts when the environment has an FTP password, and then the API stores documents on it. Each environment has a free DuckDNS name that the server points at its own IP. Redsys stays in sandbox.
+**How an environment runs.** The Compose file in `infra/deploy` runs Caddy (automatic HTTPS with Let's Encrypt and routing of `/api` and `/ws` to the API), the API built in release mode, the web built as static files, NATS JetStream with the `mail-service` and `files-service` containers (running but not used yet: until [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) the event bus is in process and the API sends mail and stores documents itself, see [Overall architecture](#overall-architecture)) and the simulator, which only starts when the environment has a `SIMULATOR_TOKEN`. The document FTP server (vsftpd, explicit FTPS with Caddy's certificate) only starts when the environment has an FTP password, and then the API stores documents on it. Each environment has a free DuckDNS name that the server points at its own IP. Redsys stays in sandbox.
 
-**Deploy.** GitHub Actions builds the images (ARM64 and AMD64) only when their sources change and publishes them to the GitHub Container Registry (GHCR), then moves the environment's tag. It never connects to the servers: each server checks its tag every 2 minutes, reads its secrets and restarts what changed. Moving `prod` needs the Scrum Master's approval.
+**Deploy.** GitHub Actions builds the images (ARM64 and AMD64) only when their sources change and publishes them to the GitHub Container Registry (GHCR), then moves the environment's tag. It never connects to the servers: each server checks its tag every 2 minutes, reads its secrets and restarts what changed. Moving `prod` needs the Scrum Master's approval. The deploy workflow runs on every push to `dev` and `main` and does not wait for CI yet, so a red CI still deploys ([#367](https://github.com/Clanker-Ratch/amasOn-mono/issues/367)).
 
 **Backups.** Daily backups of the documents for 30 days once `prod` exists. Database backups depend on whoever runs the shared MariaDB server **(to decide)**.
 
@@ -607,7 +660,7 @@ The API, the web and the supporting services fit on a single small server per en
 | Management web                             | Usable on a basic laptop with a current browser            |
 | Driver PWA                                 | Current Chrome on Android or Safari on iOS, with GPS and a touch screen, over HTTPS |
 
-**Quality.** Service tests run against in-memory repositories behind a trait, as the mail module does, and against MariaDB once the development tables are reachable. GitHub Actions runs `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` for the Rust workspace, and Prettier, the build and the tests for the web, on every PR; if it fails, it is not merged.
+**Quality.** Service tests run against in-memory repositories behind a trait, as the mail module does, and against MariaDB once the development tables are reachable. GitHub Actions runs `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` for the Rust workspace, and Prettier, the build and the tests for the web, on every PR; if it fails, it is not merged. The MariaDB integration tests of `permissions` and `user_management` do not run in CI yet ([#367](https://github.com/Clanker-Ratch/amasOn-mono/issues/367)).
 
 ## Implementation plan and risks
 
@@ -617,7 +670,7 @@ Three two-day sprints, 5 people, with the final delivery on December 18, 2026. P
 |--------|--------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 1      | December 11 and 14 | Foundation: Cargo workspace, Docker Compose, MariaDB connection, login, roles and permissions, and test data. An employee logs in on the web with their role, uses internal mail, and the dashboard shows the simulated vans on the map. |
 | 2      | December 15 and 16 | Logistics creates a shipment with its QR code, the customer tracks it on the public web without an account, and external mail, documents and the audit log work. |
-| 3      | December 17 and 18 | Final demo deployed: confirmed routes and delivery in the driver view. |
+| 3      | December 17 and 18 | Final demo deployed: confirmed routes and delivery in the driver view. The split into services of ADR 0009 ([#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281), [#283](https://github.com/Clanker-Ratch/amasOn-mono/issues/283) to [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286)) comes after the delivery. |
 
 Payments with Redsys, invoicing, commissions, reports, alerts and everything marked *could* wait in the product backlog: they come back only if a sprint finishes early.
 

@@ -41,7 +41,7 @@ import { PrepaidShipmentsService } from './public/send-parcel/prepaid-shipments.
 import { ApiMyApplicationsService } from './public/collaborate/api-my-applications.service';
 import { MyApplicationsService } from './public/collaborate/my-applications.service';
 import { CatalogueService } from './public/store/catalogue.service';
-import { FakeCatalogueService } from './public/store/fake-catalogue.service';
+import { ApiCatalogueService } from './public/store/api-catalogue.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -67,7 +67,7 @@ export const appConfig: ApplicationConfig = {
     { provide: PrepaidShipmentsService, useClass: ApiPrepaidShipmentsService },
     { provide: MyApplicationsService, useClass: ApiMyApplicationsService },
     // TODO: switch to the API implementation once the public catalogue endpoints exist (#237).
-    { provide: CatalogueService, useClass: FakeCatalogueService },
+    { provide: CatalogueService, useClass: ApiCatalogueService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,
     // so the dev server always serves fresh files instead of a cached copy.
     provideServiceWorker('ngsw-worker.js', {
