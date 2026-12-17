@@ -1,7 +1,11 @@
 import { Injectable, inject } from '@angular/core';
+import { ApiError } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
 import { SAMPLE_PERMISSIONS } from '../../auth/fake-auth.service';
 import {
+  Attachment,
+  AttachmentNotFoundError,
+  attachmentsProblem,
   MailService,
   Message,
   MessageNotFoundError,
@@ -15,8 +19,15 @@ import {
 // the mail API is merged. The API needs a way to list the colleagues a user
 // can write to; until then they are the sample employees.
 
-interface StoredMessage extends Omit<Message, 'read'> {
+interface StoredMessage extends Omit<Message, 'read' | 'attachments'> {
   readonly readBy: string[];
+  /** Missing in sample data and in mail stored before attachments existed. */
+  readonly attachments?: readonly StoredAttachment[];
+}
+
+interface StoredAttachment extends Attachment {
+  /** The file as a data URL, so it fits in session storage. */
+  readonly content: string;
 }
 
 const STORAGE_KEY = 'amason.fake-mail';
@@ -63,11 +74,14 @@ export class FakeMailService extends MailService {
     return load()
       .filter((message) => message.to.includes(me))
       .sort((a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at))
-      .map(({ body: _body, ...message }) => view(message, me));
+      .map(({ body: _body, attachments: _attachments, ...message }) => view(message, me));
   }
 
   async message(id: number): Promise<Message> {
-    return view(this.find(load(), id), this.me());
+    const { attachments = [], ...message } = this.find(load(), id);
+    // The file stays in storage: the message only lists it, as the API does.
+    const listed = attachments.map(({ content: _content, ...attachment }) => attachment);
+    return { ...view(message, this.me()), attachments: listed };
   }
 
   async markAsRead(id: number): Promise<void> {
@@ -80,7 +94,7 @@ export class FakeMailService extends MailService {
   }
 
   async send(message: NewMessage): Promise<void> {
-    this.store(message);
+    await this.store(message);
   }
 
   async sendExternal(message: NewMessage): Promise<void> {
@@ -89,10 +103,22 @@ export class FakeMailService extends MailService {
     );
     if (refused.length > 0) throw new RecipientNotCollaboratorError(refused);
     // Nothing leaves the browser: the API sends it over SMTP (Mailpit in development).
-    this.store(message);
+    await this.store(message);
   }
 
-  private store({ to, subject, body }: NewMessage): void {
+  private async store({ to, subject, body, attachments = [] }: NewMessage): Promise<void> {
+    // Like the API, files over the limits are refused and nothing is stored.
+    const problem = attachmentsProblem(attachments);
+    if (problem) throw new ApiError(422, 'INVALID_ATTACHMENT', problem);
+    const stored = await Promise.all(
+      attachments.map(async (file, index) => ({
+        id: index + 1,
+        name: file.name,
+        mime_type: file.type || 'application/octet-stream',
+        size_bytes: file.size,
+        content: await dataUrl(file),
+      })),
+    );
     const messages = load();
     messages.push({
       id: Math.max(0, ...messages.map((message) => message.id)) + 1,
@@ -102,8 +128,21 @@ export class FakeMailService extends MailService {
       body,
       sent_at: new Date().toISOString(),
       readBy: [],
+      attachments: stored,
     });
     save(messages);
+  }
+
+  async downloadAttachment(messageId: number, attachmentId: number): Promise<Blob> {
+    let message: StoredMessage;
+    try {
+      message = this.find(load(), messageId);
+    } catch {
+      throw new AttachmentNotFoundError();
+    }
+    const attachment = message.attachments?.find((candidate) => candidate.id === attachmentId);
+    if (!attachment) throw new AttachmentNotFoundError();
+    return (await fetch(attachment.content)).blob();
   }
 
   async colleagues(): Promise<string[]> {
@@ -129,11 +168,20 @@ export class FakeMailService extends MailService {
   }
 }
 
-function view<T extends Omit<StoredMessage, 'body'>>(
+function view<T extends Omit<StoredMessage, 'body' | 'attachments'>>(
   { readBy, ...message }: T,
   me: string,
 ): Omit<T, 'readBy'> & { read?: boolean } {
   return message.to.includes(me) ? { ...message, read: readBy.includes(me) } : message;
+}
+
+function dataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
 }
 
 function load(): StoredMessage[] {
