@@ -47,6 +47,7 @@ with `-- --ignored`:
 | `documents` | `DOCUMENTS_TEST_DATABASE_URL` | `amason_documents_test` |
 | `payments` | `PAYMENTS_TEST_DATABASE_URL` | `amason_payments_test` |
 | `prepaid` | `PREPAID_TEST_DATABASE_URL` | `amason_prepaid_test` |
+| `orders` | `ORDERS_TEST_DATABASE_URL` | `amason_orders_test` |
 
 For example, in PowerShell:
 
@@ -182,9 +183,10 @@ for the domain in `From`); otherwise it is stored with no sender account,
 still showing the address in `From`, and the API log names the checks Gmail
 reported.
 
-Messages are still kept in memory, like the rest of the mail, until the mail
-module uses the `message` tables. Restarting the API loses them, and incoming
-mail is not fetched again because Gmail already has it marked read.
+Messages are stored in the `message` and `message_recipient` tables, so they
+survive a restart of the API. Mail from a sender without an account keeps its
+address in `message.sender_email`. The mail tests in `crates/api/tests` run
+against the disposable database of `AUTH_TEST_DATABASE_URL`.
 
 ## Fleet simulator
 

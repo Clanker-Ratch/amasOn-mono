@@ -20,6 +20,8 @@ import { ApiBillingService } from './management/billing/api-billing.service';
 import { BillingService } from './management/billing/billing.service';
 import { ApiSellersService } from './management/sellers/api-sellers.service';
 import { SellersService } from './management/sellers/sellers.service';
+import { ApiPayoutsService } from './management/payouts/api-payouts.service';
+import { PayoutsService } from './management/payouts/payouts.service';
 import { ApiShipmentsService } from './management/shipments/api-shipments.service';
 import { ShipmentsService } from './management/shipments/shipments.service';
 import { ApiDeliveryRoutesService } from './management/delivery-routes/api-delivery-routes.service';
@@ -48,6 +50,7 @@ export const appConfig: ApplicationConfig = {
     { provide: AuditLogService, useClass: ApiAuditLogService },
     { provide: BillingService, useClass: ApiBillingService },
     { provide: SellersService, useClass: ApiSellersService },
+    { provide: PayoutsService, useClass: ApiPayoutsService },
     // TODO: switch to the API implementation once GET /api/v1/public/pickup-points exists.
     { provide: PickupPointsService, useClass: ApiPickupPointsService },
     { provide: PrepaidShipmentsService, useClass: ApiPrepaidShipmentsService },

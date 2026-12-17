@@ -10,7 +10,7 @@ use tokio::sync::broadcast;
 
 use crate::events::EventBus;
 use crate::jwt::Jwt;
-use crate::mail::{InMemoryMessages, MailService, MailTransport};
+use crate::mail::{MailService, MailTransport, MariaDbMessages};
 use crate::payments::RedsysConfig;
 use crate::tracking::DeviationWatch;
 
@@ -27,8 +27,8 @@ pub struct AppState {
     /// Route deviation alarm of every vehicle (TRK-02).
     pub deviations: DeviationWatch,
     pub jwt: Jwt,
-    /// Messages are kept in memory; those to collaborators also go by SMTP.
-    pub mail: Arc<MailService<InMemoryMessages>>,
+    /// Messages are stored in MariaDB; those to collaborators also go by SMTP.
+    pub mail: Arc<MailService<MariaDbMessages>>,
     /// Domain events between modules (ADR 0005).
     pub events: EventBus,
     /// Private storage for uploaded documents.
@@ -41,7 +41,7 @@ impl AppState {
         let (tracking, _) = broadcast::channel(TRACKING_CAPACITY);
         Self {
             mail: Arc::new(MailService::new(
-                InMemoryMessages::default(),
+                MariaDbMessages::new(database.clone()),
                 database.clone(),
             )),
             database,
@@ -57,8 +57,11 @@ impl AppState {
     /// Turns external mail on with the given transport (SMTP or a fake).
     pub fn with_mail_transport(mut self, transport: Arc<dyn MailTransport>) -> Self {
         self.mail = Arc::new(
-            MailService::new(InMemoryMessages::default(), self.database.clone())
-                .with_transport(transport),
+            MailService::new(
+                MariaDbMessages::new(self.database.clone()),
+                self.database.clone(),
+            )
+            .with_transport(transport),
         );
         self
     }

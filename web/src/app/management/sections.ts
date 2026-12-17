@@ -76,6 +76,12 @@ export const SECTIONS: readonly Section[] = [
     loadChildren: () => import('./sellers/sellers.routes').then((m) => m.sellerRoutes),
   },
   {
+    path: 'payouts',
+    label: 'Seller payouts',
+    access: { permission: 'payouts.manage' },
+    loadComponent: () => import('./payouts/payouts').then((m) => m.Payouts),
+  },
+  {
     path: 'audit-log',
     label: 'Audit log',
     access: { departmentHead: true },
