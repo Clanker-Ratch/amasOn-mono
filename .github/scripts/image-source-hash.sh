@@ -7,11 +7,11 @@ set -euo pipefail
 
 case "${1:-}" in
 	# The root .dockerignore decides what crates/Dockerfile can see.
-	api | simulator) paths=(.dockerignore Cargo.toml Cargo.lock crates) ;;
+	api | simulator | mail-service | files-service) paths=(.dockerignore Cargo.toml Cargo.lock crates) ;;
 	web) paths=(web) ;;
 	deploy) paths=(infra/deploy) ;;
 	*)
-		echo "usage: $0 api|simulator|web|deploy" >&2
+		echo "usage: $0 api|simulator|mail-service|files-service|web|deploy" >&2
 		exit 1
 		;;
 esac

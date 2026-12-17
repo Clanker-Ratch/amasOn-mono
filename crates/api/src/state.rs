@@ -4,10 +4,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use domain::tracking::TrackingEvent;
+use files_service::Storage;
 use sqlx::MySqlPool;
 use tokio::sync::broadcast;
 
-use crate::documents::storage::Storage;
 use crate::events::EventBus;
 use crate::jwt::Jwt;
 use crate::mail::{InMemoryMessages, MailService, MailTransport};
@@ -28,7 +28,7 @@ pub struct AppState {
     /// Domain events between modules (ADR 0005).
     pub events: EventBus,
     /// Private storage for uploaded documents.
-    pub(crate) document_storage: Storage,
+    pub document_storage: Storage,
 }
 
 impl AppState {

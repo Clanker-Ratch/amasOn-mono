@@ -27,6 +27,7 @@ mod driver_route;
 mod public_tracking;
 mod returns;
 mod status;
+mod warehouse;
 
 const MANAGE: &str = "shipments.manage";
 
@@ -71,6 +72,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(public_tracking::routes())
         .merge(returns::routes())
         .merge(driver_route::routes())
+        .merge(warehouse::routes())
         .route("/api/v1/shipments/{id}/label", get(label))
 }
 

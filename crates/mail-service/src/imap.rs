@@ -10,7 +10,7 @@ use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsConnector, client::TlsStream};
 
-use super::inbound::{ImapConfig, InboundMail, Inbox, InboxError, InboxFuture, MAX_FAILURES};
+use crate::inbound::{ImapConfig, InboundMail, Inbox, InboxError, InboxFuture, MAX_FAILURES};
 use domain::mail::{MAX_BODY_CHARS, MAX_SUBJECT_CHARS};
 
 /// Messages read per pass, so a flooded account cannot stall the API.

@@ -82,6 +82,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      warehouse-mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_warehouse_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports:
+          - 3310:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
       master-data-mariadb:
         image: mariadb:11.8
         env:
@@ -144,6 +158,11 @@ jobs:
         env:
           SHIPMENTS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3307/amason_shipments_test
         run: cargo +stable test -p api --locked --test shipments -- --ignored
+
+      - name: Run warehouse assignment integration tests against MariaDB
+        env:
+          WAREHOUSE_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3310/amason_warehouse_test
+        run: cargo +stable test -p api --locked --test warehouse -- --ignored
 
       - name: Run master data integration tests against MariaDB
         env:
