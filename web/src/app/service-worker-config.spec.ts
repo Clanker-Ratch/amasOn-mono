@@ -40,3 +40,15 @@ describe('service worker navigation', () => {
     }
   });
 });
+
+describe('service worker data groups', () => {
+  it('keeps the route of the day for the driver view to open offline', () => {
+    const groups = (ngswConfig as Config).dataGroups ?? [];
+    const route = groups.find((g) => g.urls.includes('/api/v1/driver/todays-route'));
+    // Network first, so a connected driver always sees the latest route.
+    expect(route?.cacheConfig.strategy).toBe('freshness');
+    expect(route?.cacheConfig.maxAge).toBe('1d');
+    // Only that route: nothing else of the API is cached.
+    expect(groups.flatMap((g) => g.urls)).toEqual(['/api/v1/driver/todays-route']);
+  });
+});
