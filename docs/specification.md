@@ -274,7 +274,7 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 | | `role` | name, department, created by | created by the administrator |
 | | `permission` | code (see the [permission catalogue](#permission-catalogue)), department | role N–N permission (`role_permission`); user N–N role (`user_role`, with who assigned it) |
 | | `audit_log` | user, action, target table and record, IP, date, old and new data (JSON) | inserts only, never modified |
-| | `event` | type, data (JSON), actor, date; outbox columns for ADR 0009 (script 0004) | log of domain events; the API does not write it yet ([#89](https://github.com/Clanker-Ratch/amasOn-mono/issues/89), [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281)) |
+| | `event` | type, data (JSON), actor, date; outbox columns for ADR 0009 (script 0004) | Store checkout records `payment.confirmed`; the general relay is tracked in [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
 | | `setting` | key, value | thresholds, default terms, opening hours |
 | Mail | `message` | sender, subject, body, status (`draft`, `sent`, `error`); internal or external in `v_message` | N recipients (`message_recipient`, `to` or `cc`) and N attachments (`message_attachment`) |
 | Documents | `folder` / `document` | name, file path, size, MIME type, owner | hierarchical folders; permissions per folder and role (`folder_permission`: view, edit), which a document can replace with its own (`document_permission`) |
@@ -284,7 +284,7 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 | Sales and billing | `customer_order` | number, customer, date, channel, status; net amount, taxes and total in `v_customer_order` | N lines (`order_line`: product, quantity, price, VAT) |
 | | `delivery_note` | number, delivery date | 1–1 with an order; optional: the invoice that groups it |
 | | `invoice` | number, issue and due dates, total, instalments, voided; status (`pending`, `paid`, `overdue`, `voided`) in `v_invoice` | groups N delivery notes from one customer |
-| | `payment` | amount, method (`cash`, `card`, `redsys`, `bank_transfer`), instalment number, status, Redsys reference | of an invoice or a shipment |
+| | `payment` | amount, method (`cash`, `card`, `redsys`, `bank_transfer`), instalment number, status, Redsys reference | of an invoice, a shipment or a store order |
 | Shipments | `rate` | type (`letter`, `parcel`), max. weight and size, price | configured from administration |
 | | `pickup_point` | name, address, location, own or external, commission %, active | created by the super admin; opening hours in `pickup_point_hours`, commissions in `commission` |
 | | `warehouse` / `warehouse_sector` | name, address, location / code, capacity in parcels | a warehouse has N sectors; a sector holds N shipments |
@@ -359,6 +359,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /store/orders (`lines`: `product_id`, `quantity`) | Checkout of the store cart, which lives in the browser: creates the web order (number `W-` and 16 random characters, no employee) and its shipment from the first active warehouse to the customer's address, the cheapest parcel rate by the products' weight and no size, both `registered` until paid. Answers the order, the shipment's tracking code and price, and the total with shipping | customer |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
 | GET /payments/redsys/checkout/{reference}?proof= | The page that sends the customer to the Redsys POS for one pending payment; the `proof` in the link stands for the token | public, signed link |
+| POST /store/orders/{id}/payment-link | Returns `{"url":"…"}` for the persisted web order, using its current database total | customer who owns the order |
 | GET /alerts?unread= · POST /alerts/{id}/read                                                                                | The caller's alerts, newest first, with the unread count; mark one as read | employee (own alerts)       |
 | GET /dashboard/today | Daily dashboard (not built yet, [#57](https://github.com/Clanker-Ratch/amasOn-mono/issues/57)) | per role |
 
@@ -398,6 +399,7 @@ Every event has this shape, with the date format above:
 | `user.login_failed`       | `email`                                                                                              | login (USR-01)                  | event log                                                                   |
 | `message.sent`            | `message_id`, `from`, `to`                                                                           | mail (COM-01, COM-03)           | event log                                                                   |
 | `document.downloaded`     | `document_id`                                                                                        | documents (DOC-01)              | event log                                                                   |
+| `payment.confirmed`       | `order_id`, `payment_id`, `amount_cents`                                                              | store payments (PAG-01)         | order fulfilment, outbox                                                     |
 | `shipment.registered`     | `shipment_id`, `tracking_code`                                                                       | shipments (ENV-01)              | event log                                                                   |
 | `shipment.status_changed` | `shipment_id`, `from`, `to` (values of the shipment `status` column)                                 | shipments (ENV-02)              | event log, logistics panel (`/ws/tracking`)                                 |
 | `shipment.cancelled`      | `shipment_id`, `during_delivery`                                                                     | shipments (ENV-02)              | event log, routes (remove the stop), driver PWA (`/ws/driver`, APP-04), alerts (NOT-01) |
@@ -488,7 +490,7 @@ Every external integration sits behind a Rust trait with two implementations: th
 
 **Document storage (FTP).** The teacher requires a real FTP server. The API reads and writes documents behind a storage trait. Local development uses `DOCUMENT_STORAGE_DIR`. The FTP backend defaults to explicit FTPS with certificate validation. Plain FTP requires an explicit configuration change. See [ADR 0008](adr/0008-document-storage-over-ftps.md).
 
-**Payments with Redsys.** The Redsys test environment (sandbox) is used for the whole project. The backend creates the payment request, signs it with HMAC-SHA256 (key derived with 3DES from the order number, as Redsys requires) and redirects to the POS. Redsys confirms the payment by calling `/payments/redsys/notification`. The backend verifies the signature before marking the payment as collected. It is used to pay for shipments, returns and the payment links of pending invoices.
+**Payments with Redsys.** The Redsys test environment (sandbox) is used for the whole project. The backend creates the payment request, signs it with HMAC-SHA256 (key derived with 3DES from the order number, as Redsys requires) and redirects to the POS. Redsys confirms the payment by calling `/payments/redsys/notification`. The backend verifies the signature before marking the payment as collected. It is used to pay for store orders, shipments, returns and pending invoices. A store order in `registered` moves to `in_logistics` after a matching confirmed payment. The same transaction records the `payment.confirmed` event for fulfilment.
 
 **Maps and routes.** Maps with Leaflet and OpenStreetMap tiles. Addresses are converted to coordinates (geocoding) only once, when the customer or the shipment is created, with Nominatim, respecting its limit of one request per second, and the result is stored. Distances and times between stops are calculated with OSRM in our own container with the Andalusia map, at no cost per request.
 
