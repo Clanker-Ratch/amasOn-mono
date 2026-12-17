@@ -12,7 +12,7 @@ This version aligns the specification with the feature schema the PO approved on
 - **Send a parcel:** a customer can quote, prepay and drop a parcel at a pickup point from the public web (see [Send a parcel](#send-a-parcel)).
 - **Lighter logistics:** fleet maintenance and MOT, the daily vehicle assignment by driving licence, the "I'm stranded" button and the automatic rescue leave the scope. Vehicles are a simple list of available or not.
 - **Simpler driver flow:** load check, start of the route, delivery by scanning the QR code and urgent cancellation.
-- **Log:** the log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers, and only the super administrator reads it.
+- **Log:** the log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers, and only the administrator reads it (the "super administrator" of the schema is the administrator, not a new role: PO, December 17).
 - **Accounts:** the store and the shipments section work without logging in, and a guest can buy and send a parcel without an account. Customers and collaborators have an account for their own area, and one login sends each account to its view.
 
 ## Changes from the December 11 version
@@ -88,7 +88,7 @@ Runs the company. The administrator sees and can do everything (see [Security, p
 | Marketplace supervision | Published products (search, and see them by seller), withdraw a product, withdraw a collaborator's permissions |
 | Seller payouts | Pending payouts (sale minus commission), payout history, monthly payout threshold |
 | Delivery notes and invoices | New delivery note (PDF), new invoice (PDF), list of both (kept in Documents) |
-| Log (super administrator only) | Completed actions, processes started and abandoned, failed procedures, filters by person, block and date, export to PDF. It records everyone except customers |
+| Log (administrator only) | Completed actions, processes started and abandoned, failed procedures, filters by person, block and date, export to PDF. It records everyone except customers |
 
 ### Logistics
 
@@ -137,7 +137,7 @@ A guest can buy in the store and send a parcel without an account, leaving an em
 | Logistics | Driver (and back) | Routes and alerts go down, positions come up |
 | Become a collaborator | Logistics | Logistics approves drivers and pickup points |
 | Become a collaborator | Administration | Administration validates sellers and negotiates with them |
-| Super administrator | All three blocks | Supervises them through the log: actions, abandoned processes and errors |
+| Administrator | All three blocks | Supervises them through the log: actions, abandoned processes and errors |
 
 ### Send a parcel
 
@@ -282,7 +282,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /auth/login · POST /auth/refresh · POST /auth/logout                                                                 | Log in with the corporate email, renew the access token, log out           | public                      |
 | GET /auth/me · POST /auth/password                                                                                        | The logged-in user with their permissions; change their own password       | employee                    |
 | GET/POST/PATCH /users, /roles, /permissions                                                                               | Manual management of users and permissions                                 | admin or head of department |
-| GET /audit-log?user=&entity=&from=&before= · GET /audit-log/export?format=csv\|pdf                                   | Log; the same filters exported as one CSV or PDF file (up to 5,000 entries) | super administrator |
+| GET /audit-log?user=&entity=&from=&before= · GET /audit-log/export?format=csv\|pdf                                   | Log; the same filters exported as one CSV or PDF file (up to 5,000 entries) | administrator |
 | GET/POST /messages · GET /messages/{id}                                                                                   | Inbox and sending of internal and external mail                            | employee                    |
 | GET/POST /folders · POST /documents (multipart) · GET /documents/{id}/download · DELETE /documents/{id}                | Document management                                                        | per folder permission       |
 | CRUD /customers, /vehicles, /pickup-points                                                                       | Master data; a vehicle is only available or not                            | per department              |
@@ -351,7 +351,7 @@ Permissions are always checked in the backend, never only in the interface. Ever
 - **Permissions.** User → roles → permissions model, with the codes in the [permission catalogue](#permission-catalogue). No permission is granted automatically: the administrator creates the roles and each head of department assigns the roles of their department. The backend prevents a head from granting permissions over another department's data.
 - **Department rule.** Billing belongs to administration (also called management), which does the accounting: only it issues and reads delivery notes and invoices (`billing.issue`), and sales cannot access them. Accounting can see whether a shipment is delivered, paid or returned, but not its route or the vehicle's position. Customer service can see tracking.
 - **Collaborators.** A collaborator only acts in the areas it was admitted to (see [Marketplace and collaborators](#marketplace-and-collaborators)). A pickup point only sees its own parcels: it receives prepaid shipments (checking weight and volume and labelling them) and hands parcels over by scanning their QR code. A seller can only manage its own products and sales.
-- **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). The log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers. Only the super administrator reads it, filtered by person, block and date, and exports what it queries as PDF; the export itself is recorded in the log. Today the API lets heads of department read their department's activity and also exports CSV: both change when the super administrator exists (see [Requirements pending PO approval](#requirements-pending-po-approval)).
+- **Audit.** Each module's service writes to `audit_log` in the same transaction as the change, with the data before and after. The table only accepts inserts (the application's database role has no `UPDATE` or `DELETE` on it). The log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers. Only the administrator reads it (heads of department no longer do), filtered by person, block and date, and exports what it queries as PDF; the export itself is recorded in the log. Today the API also lets heads of department read their department's activity and exports CSV too: that changes in the code through an issue.
 - **Database.** Only the backend has the database credentials, which live in environment variables and never in the code or the repository. In the deployed environments, every secret (database URL, JWT secret, simulator token, DuckDNS token, mail credentials) is kept in the cloud's secret store and written to the server's environment file when the app starts.
 - **Documents.** Files have UUID names. Local development uses a private directory. Deployed environments can use the document FTP server with explicit FTPS. Downloads go through the API, which checks the folder permission and logs the access.
 - **Data protection (GDPR and LOPDGDD).** HTTPS for all traffic. ID numbers and signatures only visible to logistics and administration. GPS positions are deleted after 30 days. A customer's data can be exported and deleted on request. Public tracking only shows status, approximate route and estimated time, never the name or full address.
@@ -400,7 +400,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 
 A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service.
 
-Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the log is for the super administrator (today, heads of department), and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
+Some routes do not use a code: internal mail is open to every employee, documents use the folder permissions (`folder_permission`), the log is for the administrator (today the API still lets heads of department read theirs), and user and role management is for the administrator and the heads of department. The administrator passes every check, so `GET /auth/me` lists every code for them.
 
 ## Integrations
 
@@ -482,7 +482,6 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 
 | Area | Requirement | Proposed priority | Status |
 |---|---|---|---|
-| Users | A super administrator role above the administrator. Only a super administrator can create or change another super administrator. | must | The PO approved that only the super administrator reads the log (2026-12-16); whether it is a new role is in [To confirm with the PO](#to-confirm-with-the-po) |
 | Users | Administration can reset a user's password; the user must change it at the next login. Both actions go to the audit log. | must | Pending PO approval |
 | Documents | Heads of department can read the documents of every department, and edit only those of their own. | must | Pending PO approval |
 | Documents | A document can be linked to a customer, an order or an employee, and found by name, type or linked record. | should | Pending PO approval |
@@ -531,7 +530,6 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Order management panel | What does an "automated order management panel" mean for the client? |
 | Backups | Daily backups of the database: who runs them? |
 | Seller payout threshold | What monthly sales volume moves a seller from a payout per sale to a monthly payout, and is it measured in sales or in euros? |
-| Super administrator | Is the super administrator a new role above the administrator, or the administrator itself? Only it reads the log. |
 | Proof of delivery | The approved driver flow closes a delivery by scanning the QR code. Do the signature, the ID check and the PIN for high-value shipments (`POST /deliveries`, [Security](#security-permissions-and-audit)) stay? |
 | Urgent cancellation | The PO wants to review how a cancellation during delivery reaches the driver ([Routes](#routes-assignment-and-simulator)). |
 | Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `app_user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
