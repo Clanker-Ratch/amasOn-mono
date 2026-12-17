@@ -279,7 +279,7 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 | Mail | `message` | sender, subject, body, status (`draft`, `sent`, `error`); internal or external in `v_message` | N recipients (`message_recipient`, `to` or `cc`) and N attachments (`message_attachment`) |
 | Documents | `folder` / `document` | name, file path, size, MIME type, owner | hierarchical folders; permissions per folder and role (`folder_permission`: view, edit), which a document can replace with its own (`document_permission`) |
 | Master data | `customer` | tax ID, name, type (`individual`, `company`), payment mode (`immediate`, `fixed_date`), payment day, max. instalments (1–3), postal code, coordinates; province in `v_customer` | 1–N orders and shipments |
-| | `supplier` | tax ID, name, contact | not used by the product: amaSón has no suppliers of its own ([#365](https://github.com/Clanker-Ratch/amasOn-mono/issues/365) removes the routes that still write it) |
+| | `supplier` | tax ID, name, contact | not used by the product: amaSón has no suppliers of its own |
 | | `product` | reference, name, description, price, VAT, weight, seller (`collaborator_id`), active; names and descriptions per language in `product_translation` | published by a marketplace seller; supplier, stock, minimum stock and own product are not used by the product |
 | Sales and billing | `customer_order` | number, customer, date, channel, status; net amount, taxes and total in `v_customer_order` | N lines (`order_line`: product, quantity, price, VAT) |
 | | `delivery_note` | number, delivery date | 1–1 with an order; optional: the invoice that groups it |
@@ -469,7 +469,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `tracking.view` | See the live map | `/ws/tracking` |
 | `tracking.positions.send` | Send vehicle positions | `/ws/positions` |
 
-The API still checks `suppliers.manage` and `items.manage` on `/suppliers` and `/items`, which are out of scope: [#365](https://github.com/Clanker-Ratch/amasOn-mono/issues/365) removes those routes, and the codes do not join this catalogue. [ADR 0009](adr/0009-event-driven-service-split.md) sends drivers to `/driver` with `driver.route.view`; the code for that is `routes.drive`, as in this table.
+`suppliers.manage` and `items.manage` are out of scope: the API no longer serves `/suppliers` or `/items` ([#365](https://github.com/Clanker-Ratch/amasOn-mono/issues/365)), and the codes do not join this catalogue. [ADR 0009](adr/0009-event-driven-service-split.md) sends drivers to `/driver` with `driver.route.view`; the code for that is `routes.drive`, as in this table.
 
 A permission that belongs to a department only works for the employees of that department, even if a role of another one grants it. A permission that several departments need has no department: today `tracking.view`, for logistics and customer service, and `orders.manage`, for sales and administration.
 
