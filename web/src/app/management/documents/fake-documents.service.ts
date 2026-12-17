@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { AuthService } from '../../auth/auth.service';
 import {
+  DocumentGrant,
   DocumentNotFoundError,
   DocumentSummary,
   DocumentsService,
@@ -106,6 +107,8 @@ export class FakeDocumentsService extends DocumentsService {
     ...folder,
     access: { ...folder.access },
   }));
+  /** Documents with grants of their own; the others use their folder's. */
+  private readonly documentGrants = new Map<number, DocumentGrant[]>();
   private readonly stored: StoredDocument[] = [
     sample(
       1,
@@ -259,6 +262,24 @@ export class FakeDocumentsService extends DocumentsService {
     this.folder(folderId).access[role.name] = access;
   }
 
+  async documentPermissions(documentId: number): Promise<DocumentGrant[]> {
+    this.requireManager();
+    this.visibleDocument(documentId);
+    return [...(this.documentGrants.get(documentId) ?? [])];
+  }
+
+  async setDocumentPermissions(documentId: number, grants: DocumentGrant[]): Promise<void> {
+    this.requireManager();
+    this.visibleDocument(documentId);
+    const roles = grants.map((grant) => grant.role_id);
+    if (new Set(roles).size !== roles.length) throw new Error('A role can appear only once.');
+    if (roles.some((id) => !ROLES.some((role) => role.id === id))) {
+      throw new Error('That role does not exist.');
+    }
+    if (grants.length) this.documentGrants.set(documentId, [...grants]);
+    else this.documentGrants.delete(documentId);
+  }
+
   private department(): string {
     const user = this.auth.user();
     if (!user) throw new Error('Not logged in.');
@@ -270,6 +291,19 @@ export class FakeDocumentsService extends DocumentsService {
     const access = this.folder(folderId).access[this.department()];
     if (!access) throw new Error('This folder does not exist.');
     return access;
+  }
+
+  /** Like the API, a document in a folder the user cannot view does not exist for them. */
+  private visibleDocument(documentId: number): StoredDocument {
+    const document = this.stored.find((candidate) => candidate.id === documentId);
+    const visible =
+      document &&
+      (this.auth.user()?.type === 'admin' ||
+        this.sampleFolders.find((folder) => folder.id === document.folder_id)?.access[
+          this.department()
+        ]);
+    if (!document || !visible) throw new DocumentNotFoundError();
+    return document;
   }
 
   private folder(folderId: number): SampleFolder {

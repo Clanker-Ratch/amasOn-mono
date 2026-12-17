@@ -309,4 +309,69 @@ describe('Documents page', () => {
       );
     });
   });
+
+  describe('document permissions', () => {
+    const buttonLabelled = (page: HTMLElement, label: string) =>
+      page.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+    async function press(page: HTMLElement, text: string): Promise<void> {
+      Array.from(page.querySelectorAll<HTMLButtonElement>('.folder-panel button'))
+        .find((candidate) => candidate.textContent!.trim() === text)!
+        .click();
+      await harness.fixture.whenStable();
+    }
+
+    it('are offered only to heads of department and the administrator', async () => {
+      const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+
+      expect(buttonLabelled(page, 'Permissions of Framework agreement.txt')).toBeNull();
+    });
+
+    it('gives a document a role of its own and saves the whole list', async () => {
+      const service = TestBed.inject(DocumentsService);
+      const save = vi.spyOn(service, 'setDocumentPermissions');
+      const page = await openAs('administration@amason.com', '/app/documents?folder=1');
+
+      buttonLabelled(page, 'Permissions of Holiday calendar 2027.txt')!.click();
+      await vi.waitFor(() =>
+        expect(page.querySelector('.folder-panel')!.textContent).toContain(
+          'It uses the permissions of its folder',
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(names(page, '.folder-panel option')).toContain('administration'),
+      );
+      await press(page, 'Add role');
+      expect(names(page, '.grant-list li > span')).toEqual(['administration']);
+      await press(page, 'Save');
+
+      await vi.waitFor(() =>
+        expect(save).toHaveBeenCalledExactlyOnceWith(1, [{ role_id: 4, access_level: 'view' }]),
+      );
+      expect(page.querySelector('[role=status]')!.textContent).toContain(
+        'Permissions of Holiday calendar 2027.txt saved.',
+      );
+    });
+
+    it('returns a document to the permissions of its folder', async () => {
+      const service = TestBed.inject(DocumentsService);
+      await TestBed.inject(AuthService).login('administration@amason.com', 'secret');
+      await service.setDocumentPermissions(1, [{ role_id: 4, access_level: 'edit' }]);
+      const save = vi.spyOn(service, 'setDocumentPermissions');
+      const page = await openAs('administration@amason.com', '/app/documents?folder=1');
+
+      buttonLabelled(page, 'Permissions of Holiday calendar 2027.txt')!.click();
+      await vi.waitFor(() =>
+        expect(names(page, '.grant-list li > span')).toEqual(['administration']),
+      );
+      await press(page, 'Remove');
+      expect(page.querySelector('.grant-list')).toBeNull();
+      await press(page, 'Use folder permissions');
+
+      await vi.waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(1, []));
+      expect(page.querySelector('[role=status]')!.textContent).toContain(
+        'Holiday calendar 2027.txt now uses the permissions of its folder.',
+      );
+    });
+  });
 });
