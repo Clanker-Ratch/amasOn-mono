@@ -10,7 +10,8 @@ export abstract class PayoutsService {
   /**
    * Records that every pending sale of the seller was paid by bank transfer.
    * `amount_cents` is the amount the screen showed: the API answers 409 if it
-   * changed in the meantime, so nobody pays an amount they did not see.
+   * changed in the meantime (`PAYOUT_AMOUNT_CHANGED`), so nobody pays an amount
+   * they did not see.
    */
   abstract markPaid(request: MarkPaidRequest): Promise<Payout>;
 
