@@ -52,6 +52,17 @@ export class RoutePlanning {
     return this.run(async () => this.replace(await this.service.confirm(route.id)));
   }
 
+  /** The expected arrival as the hour and minutes in Madrid, `09:42`. */
+  protected arrival(time: string | null): string {
+    return time
+      ? new Date(time).toLocaleTimeString('es-ES', {
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZone: 'Europe/Madrid',
+        })
+      : '';
+  }
+
   protected statusLabel(status: PlannedRoute['status']): string {
     return { proposed: 'Proposed', confirmed: 'Confirmed', in_progress: 'On the road' }[status];
   }

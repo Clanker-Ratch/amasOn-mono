@@ -5,7 +5,7 @@
 //! and `+02:00` in summer. Values are kept as UTC inside the code, so only
 //! the wire format depends on the zone.
 
-use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, SecondsFormat, Utc};
 use chrono_tz::Europe::Madrid;
 use serde::{Deserialize, Deserializer, Serializer};
 
@@ -20,6 +20,15 @@ pub fn to_madrid_string(value: &DateTime<Utc>) -> String {
 /// also between midnight in Madrid and midnight in UTC.
 pub fn madrid_date(value: &DateTime<Utc>) -> NaiveDate {
     value.with_timezone(&Madrid).date_naive()
+}
+
+/// The instant a Madrid wall-clock time is on a day. `None` for a time that
+/// does not exist that day (the hour skipped when the clocks go forward).
+pub fn madrid_to_utc(date: NaiveDate, time: NaiveTime) -> Option<DateTime<Utc>> {
+    date.and_time(time)
+        .and_local_timezone(Madrid)
+        .earliest()
+        .map(|value| value.with_timezone(&Utc))
 }
 
 /// Serde adapter for `#[serde(with = "domain::time::madrid")]` fields.
@@ -49,6 +58,21 @@ pub mod madrid {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn a_madrid_time_becomes_the_matching_instant() {
+        let time = NaiveTime::from_hms_opt(9, 0, 0).unwrap();
+        let winter = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let summer = NaiveDate::from_ymd_opt(2026, 7, 1).unwrap();
+        assert_eq!(
+            madrid_to_utc(winter, time),
+            Some(Utc.with_ymd_and_hms(2026, 12, 18, 8, 0, 0).unwrap())
+        );
+        assert_eq!(
+            madrid_to_utc(summer, time),
+            Some(Utc.with_ymd_and_hms(2026, 7, 1, 7, 0, 0).unwrap())
+        );
+    }
 
     #[test]
     fn winter_uses_plus_one() {

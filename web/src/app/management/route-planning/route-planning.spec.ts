@@ -18,6 +18,7 @@ function stop(id: number, name: string): PlannedStop {
     name,
     address: 'Street 1',
     city: 'Málaga',
+    estimated_time: `2026-12-18T09:${10 + id}:00+01:00`,
   };
 }
 
@@ -115,6 +116,14 @@ describe('Route planning page', () => {
     expect(page.querySelector('.route h2')?.textContent).toBe('1111AAA');
     expect(page.querySelector('.status')?.textContent).toContain('Proposed');
     expect(names(page)).toEqual(['First', 'Second', 'Third']);
+  });
+
+  it('shows the expected arrival at each stop', async () => {
+    stub.current = [route()];
+    const page = await open();
+
+    const times = Array.from(page.querySelectorAll('time.eta')).map((el) => el.textContent?.trim());
+    expect(times).toEqual(['09:11', '09:12', '09:13']);
   });
 
   it('saves the order when a stop moves', async () => {

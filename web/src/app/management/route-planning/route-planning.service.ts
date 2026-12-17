@@ -39,4 +39,6 @@ export interface PlannedStop {
   readonly name: string | null;
   readonly address: string | null;
   readonly city: string | null;
+  /** When the vehicle is expected (RUT-03), ISO 8601 with the Madrid offset. */
+  readonly estimated_time: string | null;
 }

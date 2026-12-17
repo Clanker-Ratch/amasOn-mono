@@ -491,7 +491,7 @@ fn decode(row: &str) -> Result<Value, AppError> {
     Ok(value)
 }
 
-fn wire_time(value: &str) -> Result<String, AppError> {
+pub(crate) fn wire_time(value: &str) -> Result<String, AppError> {
     let instant: DateTime<Utc> = NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f")
         .map_err(|_| AppError::Internal("Invalid shipment timestamp".into()))?
         .and_utc();

@@ -46,6 +46,9 @@
               }
               <span class="hint">{{ stop.address }}, {{ stop.city }}</span>
             </span>
+            @if (stop.estimated_time; as time) {
+              <time class="eta" [attr.datetime]="time">{{ arrival(time) }}</time>
+            }
             @if (stop.tracking_code) {
               <code>{{ stop.tracking_code }}</code>
             }
