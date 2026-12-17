@@ -301,7 +301,8 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | GET /store/products?q= · GET /store/products/{id}                                                                          | Store catalogue: search by name or description (up to 100, by name) and one product. Only active products with a price whose seller is active and has an agreement in force; never the stock number or the commission | public                      |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
-| GET /alerts · GET /dashboard/today                                                                                             | Alerts and daily dashboard                                                 | per role                    |
+| GET /alerts?unread= · POST /alerts/{id}/read                                                                                | The caller's alerts, newest first, with the unread count; mark one as read | employee (own alerts)       |
+| GET /dashboard/today                                                                                                       | Daily dashboard                                                            | per role                    |
 
 ### Real time over WebSocket
 
@@ -341,12 +342,15 @@ Every event has this shape, with the date format above:
 | `document.downloaded`     | `document_id`                                                                                        | documents (DOC-01)              | event log                                                                   |
 | `shipment.registered`     | `shipment_id`, `tracking_code`                                                                       | shipments (ENV-01)              | event log                                                                   |
 | `shipment.status_changed` | `shipment_id`, `from`, `to` (values of the shipment `status` column)                                 | shipments (ENV-02)              | event log, logistics panel (`/ws/tracking`)                                 |
-| `shipment.cancelled`      | `shipment_id`, `during_delivery`                                                                     | shipments (ENV-02)              | event log, routes (remove the stop), driver PWA (`/ws/driver`, APP-04)      |
+| `shipment.cancelled`      | `shipment_id`, `during_delivery`                                                                     | shipments (ENV-02)              | event log, routes (remove the stop), driver PWA (`/ws/driver`, APP-04), alerts (NOT-01) |
 | `route.confirmed`         | `route_id`, `vehicle`, `driver`                                                                      | routes (RUT-02)                 | event log, driver PWA                                                       |
-| `vehicle.deviated`        | `vehicle`, `route_id`, `distance_m`                                                                  | tracking (TRK-02)               | event log, logistics panel                                                  |
+| `vehicle.deviated`        | `vehicle`, `route_id`, `distance_m`                                                                  | tracking (TRK-02)               | event log, logistics panel, alerts (NOT-01)                                 |
 | `delivery.completed`      | `shipment_id`                                                                                        | driver stops (stop closed)      | event log, shipments (status to `delivered`)                                |
+| `logistics_application.submitted` | `application_id`, `collaborator_id`, `service` (`driver` or `pickup_point`)                  | collaborator applications (MKT-01) | event log, alerts (NOT-01)                                               |
 
 A new event is added to this table and to `domain::events` in the same PR.
+
+**Alerts (NOT-01).** The alerts module listens to these events and writes the `alert` rows behind the bell of the web. It writes one alert for each active employee whose roles grant the permission of the area, so each person reads their own: a shipment cancelled while `out_for_delivery` (`delivery_cancellation`) and a deviation (`route_deviation`) go to whoever has `tracking.view`, and a new logistics application (`logistics_application`) to whoever has `logistics.collaborators.approve`. The administrator only gets them through a role, or they would receive every alert of every area. `GET /alerts` returns `{"unread": 3, "alerts": [{"id", "type", "entity", "entity_id", "message", "is_read", "created_at"}]}` with the 50 newest alerts addressed to the caller or, with no user, to the caller's department; `?unread=true` lists only the unread ones. `POST /alerts/{id}/read` answers 204, also when it was already read, and 404 for an alert that is not the caller's.
 
 ## Security, permissions and audit
 
