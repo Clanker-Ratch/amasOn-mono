@@ -1,6 +1,6 @@
 use api::{
     AppState, app,
-    jwt::{Jwt, Purpose},
+    jwt::{AccountKind, Jwt, Purpose},
 };
 use axum::{
     Router,
@@ -689,7 +689,9 @@ async fn driver_closes_the_stops_in_order(api: &Router, state: &AppState) {
 async fn pickup_point_hands_over_its_parcels(api: &Router, state: &AppState) {
     let pool = &state.database;
     sqlx::raw_sql(
-        "ALTER TABLE dev_pickup_point ADD COLUMN user_id INT NULL,ADD COLUMN active TINYINT(1) NOT NULL DEFAULT 1;
+        "ALTER TABLE dev_pickup_point ADD COLUMN user_id INT NULL,ADD COLUMN collaborator_id INT NULL,
+           ADD COLUMN active TINYINT(1) NOT NULL DEFAULT 1;
+         CREATE TABLE dev_v_collaborator (id INT PRIMARY KEY,user_id INT,active TINYINT(1),is_pickup_point INT);
          INSERT INTO dev_app_user VALUES (6,'point@amason.test',1,'employee',10),(7,'closed@amason.test',1,'employee',10);
          UPDATE dev_pickup_point SET user_id=6 WHERE id=900;
          UPDATE dev_shipment SET pickup_point_id=900 WHERE id=702;
@@ -782,6 +784,55 @@ async fn pickup_point_hands_over_its_parcels(api: &Router, state: &AppState) {
     .unwrap();
     assert_eq!(audited.len(), 1);
     assert_eq!(audited[0].0, 6);
+
+    pickup_point_collaborator_hands_over(api, state).await;
+}
+
+/// A collaborator approved as a pickup point (user 8) works at its own points;
+/// one whose application is not approved (user 9) gets 403.
+async fn pickup_point_collaborator_hands_over(api: &Router, state: &AppState) {
+    let pool = &state.database;
+    sqlx::raw_sql(
+        "INSERT INTO dev_app_user VALUES (8,'shop@amason.test',1,'collaborator',NULL),
+           (9,'pending@amason.test',1,'collaborator',NULL);
+         INSERT INTO dev_v_collaborator VALUES (30,8,1,1),(31,9,1,0);
+         INSERT INTO dev_pickup_point (id,city,name,address,postal_code,phone,collaborator_id,active) VALUES
+           (902,'Málaga','Partner shop','Shop Street 3','29004',NULL,30,1),
+           (903,'Málaga','Pending shop','Shop Street 4','29005',NULL,31,1);
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,recipient_name,pickup_point_id) VALUES
+           (722,'R-722','QR-722','Ana',902),(723,'R-723','QR-723','Eva',903);
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
+           (722,1,'at_pickup_point',UTC_TIMESTAMP()),(723,1,'at_pickup_point',UTC_TIMESTAMP());",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let parcels = "/api/v1/pickup-point/parcels";
+    let handover = "/api/v1/pickup-point/handover";
+    let token = |user| {
+        state
+            .jwt
+            .issue_for(user, Purpose::Access, AccountKind::Collaborator)
+            .unwrap()
+    };
+
+    let scan = |code: &str| Some(json!({ "qr_code": code }));
+    let (status, _) = call_with(api, Some(token(9)), "GET", parcels, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call_with(api, Some(token(9)), "POST", handover, scan("QR-723")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(status_of(state, 723).await, "at_pickup_point");
+
+    let (status, listed) = call_with(api, Some(token(8)), "GET", parcels, None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+    assert_eq!(listed[0]["id"], 722);
+    // Another point's parcel looks like an unknown one.
+    let (status, _) = call_with(api, Some(token(8)), "POST", handover, scan("QR-723")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, done) = call_with(api, Some(token(8)), "POST", handover, scan("QR-722")).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(status_of(state, 722).await, "delivered");
 }
 
 async fn status_of(state: &AppState, shipment_id: i32) -> String {
@@ -800,15 +851,23 @@ async fn call(
     path: &str,
     payload: Option<Value>,
 ) -> (StatusCode, Value) {
+    let token = user.map(|id| state.jwt.issue(id, Purpose::Access).unwrap());
+    call_with(api, token, method, path, payload).await
+}
+
+async fn call_with(
+    api: &Router,
+    token: Option<String>,
+    method: &str,
+    path: &str,
+    payload: Option<Value>,
+) -> (StatusCode, Value) {
     let mut request = Request::builder()
         .method(method)
         .uri(path)
         .header("content-type", "application/json");
-    if let Some(id) = user {
-        request = request.header(
-            "authorization",
-            format!("Bearer {}", state.jwt.issue(id, Purpose::Access).unwrap()),
-        );
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
     }
     let response = api
         .clone()
