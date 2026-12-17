@@ -21,7 +21,12 @@ export const SAMPLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
     'shipments.manage',
     'tracking.view',
   ],
-  logistics: ['shipments.manage', 'tracking.view', 'fleet.manage'],
+  logistics: [
+    'shipments.manage',
+    'tracking.view',
+    'fleet.manage',
+    'logistics.collaborators.approve',
+  ],
   delivery: ['routes.drive'],
 };
 

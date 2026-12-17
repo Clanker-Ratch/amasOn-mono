@@ -54,11 +54,13 @@ describe('ApiPayoutsService', () => {
     http
       .expectOne('/api/v1/seller-payouts')
       .flush(
-        { code: 'AMOUNT_CHANGED', message: 'The amount changed.' },
+        { code: 'PAYOUT_AMOUNT_CHANGED', message: 'The amount changed.' },
         { status: 409, statusText: 'Conflict' },
       );
 
-    await expect(paid).rejects.toEqual(new ApiError(409, 'AMOUNT_CHANGED', 'The amount changed.'));
+    await expect(paid).rejects.toEqual(
+      new ApiError(409, 'PAYOUT_AMOUNT_CHANGED', 'The amount changed.'),
+    );
   });
 
   it('asks for one page of history without empty filters', async () => {

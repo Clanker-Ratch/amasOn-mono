@@ -1,0 +1,115 @@
+<h1>Collaborators</h1>
+<p class="hint">
+  Applications of outside drivers and pickup points. Approve or reject the pending ones, and revoke
+  an approved collaborator.
+</p>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+}
+
+@if (decision(); as decision) {
+  <form class="card reason-form" (submit)="$event.preventDefault(); confirm()">
+    <label>
+      {{ decision.action === 'reject' ? 'Reason for rejecting' : 'Reason for revoking' }}
+      <input
+        name="reason"
+        required
+        [maxLength]="reasonMax"
+        [value]="reason()"
+        (input)="reason.set($any($event.target).value)"
+      />
+    </label>
+    <button type="submit" [disabled]="busy()">
+      {{ decision.action === 'reject' ? 'Reject' : 'Revoke' }}
+    </button>
+    <button type="button" class="secondary" (click)="cancel()">Cancel</button>
+  </form>
+}
+
+@if (loading()) {
+  <p role="status">Loading…</p>
+} @else {
+  <section class="pending">
+    <h2>Pending applications</h2>
+    @if (pending().length) {
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Collaborator</th>
+            <th scope="col">Service</th>
+            <th scope="col">Requested</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (application of pending(); track application.id) {
+            <tr>
+              <td>{{ application.collaborator_name }}</td>
+              <td>{{ serviceLabel(application.service) }}</td>
+              <td>{{ application.requested_at }}</td>
+              <td class="actions">
+                <button type="button" [disabled]="busy()" (click)="approve(application.id)">
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  class="secondary"
+                  [disabled]="busy()"
+                  (click)="ask(application.id, 'reject')"
+                >
+                  Reject
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p>No pending applications.</p>
+    }
+  </section>
+
+  @for (
+    group of [
+      { title: 'Drivers', css: 'drivers', rows: drivers() },
+      { title: 'Pickup points', css: 'pickup-points', rows: pickupPoints() },
+    ];
+    track group.css
+  ) {
+    <section [class]="group.css">
+      <h2>{{ group.title }}</h2>
+      @if (group.rows.length) {
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Collaborator</th>
+              <th scope="col">Approved</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (application of group.rows; track application.id) {
+              <tr>
+                <td>{{ application.collaborator_name }}</td>
+                <td>{{ application.reviewed_at }}</td>
+                <td class="actions">
+                  <button
+                    type="button"
+                    class="secondary"
+                    [disabled]="busy()"
+                    (click)="ask(application.id, 'revoke')"
+                  >
+                    Revoke
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      } @else {
+        <p>None approved.</p>
+      }
+    </section>
+  }
+}
