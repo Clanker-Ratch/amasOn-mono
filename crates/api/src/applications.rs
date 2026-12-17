@@ -298,17 +298,20 @@ async fn apply(
     })?
     .last_insert_id() as i32;
     let row = fetch(&mut tx, id).await?;
+    let event = state
+        .events
+        .stage(
+            &mut *tx,
+            Some(&email),
+            DomainEvent::LogisticsApplicationSubmitted {
+                application_id: id as u64,
+                collaborator_id: collaborator_id as u64,
+                service: service.to_owned(),
+            },
+        )
+        .await?;
     tx.commit().await.map_err(database_error)?;
-    // Published after the commit so the alert never points to a rolled back
-    // application.
-    state.events.publish(
-        Some(&email),
-        DomainEvent::LogisticsApplicationSubmitted {
-            application_id: id as u64,
-            collaborator_id: collaborator_id as u64,
-            service: service.to_owned(),
-        },
-    );
+    state.events.dispatch(event);
     Ok((StatusCode::CREATED, Json(row)))
 }
 

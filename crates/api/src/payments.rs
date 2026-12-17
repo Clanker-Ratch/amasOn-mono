@@ -289,21 +289,26 @@ async fn notification(
         .await
         .map_err(database_error)?;
         // A collected prepaid shipment payment moves the shipment to `paid`.
-        if let Some(shipment_id) = shipment.filter(|_| notify.collected) {
-            paid_shipment = prepaid::mark_paid(&mut transaction, shipment_id)
-                .await?
-                .then_some(shipment_id);
+        if let Some(shipment_id) = shipment.filter(|_| notify.collected)
+            && prepaid::mark_paid(&mut transaction, shipment_id).await?
+        {
+            paid_shipment = Some(
+                state
+                    .events
+                    .stage(&mut *transaction, None, prepaid::paid_event(shipment_id))
+                    .await?,
+            );
         }
         if let Some(order) = order.filter(|_| notify.collected) {
             paid_order = store::confirm_order(&mut transaction, order, payment_id, amount).await?;
         }
     }
     transaction.commit().await.map_err(database_error)?;
-    if let Some(shipment_id) = paid_shipment {
-        prepaid::publish_paid(&state, shipment_id);
+    if let Some(event) = paid_shipment {
+        state.events.dispatch(event);
     }
     if let Some(event) = paid_order {
-        state.events.publish(None, event);
+        state.events.dispatch(event);
     }
     Ok(StatusCode::OK)
 }

@@ -18,7 +18,7 @@ use sqlx::{Executor, MySql};
 
 use super::{
     ShipmentStatus, Tx, current_user, database_error,
-    status::{StatusUpdate, move_to, publish_change},
+    status::{StatusUpdate, move_to},
     wire_time,
 };
 use crate::{AppState, audit, auth::DriverAccess, error::AppError, tables::sql};
@@ -165,14 +165,12 @@ async fn start(
     let update = StatusUpdate::to(ShipmentStatus::OutForDelivery);
     let mut changed = Vec::new();
     for (shipment_id, _) in load {
-        if let Some(previous) = move_to(&mut tx, &caller, shipment_id, &update).await? {
-            changed.push((shipment_id, previous));
-        }
+        changed.extend(move_to(&mut tx, &state.events, &caller, shipment_id, &update).await?);
     }
     tx.commit().await.map_err(database_error)?;
 
-    for (shipment_id, previous) in changed {
-        publish_change(&state, &caller, shipment_id, previous, update.status);
+    for event in changed {
+        state.events.dispatch(event);
     }
     reload(&state, user_id).await
 }
@@ -288,16 +286,21 @@ async fn close_stop(
         PICKUP_POINT => Some(ShipmentStatus::AtPickupPoint),
         _ => Some(ShipmentStatus::Delivered),
     };
-    let mut change = None;
+    let mut change = Vec::new();
     if let Some((shipment_id, status)) = stop.shipment_id.zip(delivered) {
-        change = move_to(&mut tx, &caller, shipment_id, &StatusUpdate::to(status))
-            .await?
-            .map(|previous| (shipment_id, previous, status));
+        change = move_to(
+            &mut tx,
+            &state.events,
+            &caller,
+            shipment_id,
+            &StatusUpdate::to(status),
+        )
+        .await?;
     }
     tx.commit().await.map_err(database_error)?;
 
-    if let Some((shipment_id, previous, status)) = change {
-        publish_change(&state, &caller, shipment_id, previous, status);
+    for event in change {
+        state.events.dispatch(event);
     }
     reload(&state, user_id).await
 }

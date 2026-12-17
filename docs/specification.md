@@ -95,7 +95,7 @@ The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembl
 | `management-api` | The rest of the API | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
 | `mail-service` | Crate and container exist; the container validates its settings and waits. The API calls the mail library in process | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
 | `files-service` | Crate and container exist; the container validates its settings and waits. The API calls the storage library in process | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
-| NATS client, event envelope and outbox | Not built: events use the in-process bus | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
+| NATS client, event envelope and outbox | Available in the current API with a durable alert consumer; the in-process adapter is the default | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
 | `monitoring` | Not built | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
 | A database user per service | Done: script `0008` and its check in CI | [#287](https://github.com/Clanker-Ratch/amasOn-mono/issues/287) (closed) |
 
@@ -262,7 +262,7 @@ The shared Axum state (`AppState`) holds the connection pool, the configuration,
 
 ## Data model
 
-The database is described in [`data-model.md`](data-model.md): 62 tables and 17 views, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Most primary keys are auto-increment integers. Dates with a time are `DATETIME`, and the tables that need them have `created_at` and `updated_at`. Data that other data gives is not stored: a view (`v_shipment`, `v_invoice`…) exposes it. Soft delete (`active = 0`) is used instead of deleting rows in the tables that have the column, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
+The database is described in [`data-model.md`](data-model.md): 63 tables and 17 views, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Most primary keys are auto-increment integers. Dates with a time are `DATETIME`, and the tables that need them have `created_at` and `updated_at`. Data that other data gives is not stored: a view (`v_shipment`, `v_invoice`…) exposes it. Soft delete (`active = 0`) is used instead of deleting rows in the tables that have the column, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
 
 **Table prefix.** Both environments share one database, so the tables of each environment need a different name: the tables of `dev` carry the lowercase `dev_` prefix (`dev_shipment`) and the tables of `prod` have no prefix (`shipment`) ([ADR 0007](adr/0007-environments-mail-and-documents.md)). The API takes the prefix from `DB_TABLE_PREFIX` (`dev_` in `dev`, empty in `prod`) and does not start if it is missing.
 
@@ -379,7 +379,7 @@ If the PWA loses its connection, it keeps positions and deliveries in the browse
 
 ## Domain events
 
-Modules talk to each other through domain events. Today they use the API's in-process bus that [ADR 0005](adr/0005-domain-event-bus.md) described; [ADR 0009](adr/0009-event-driven-service-split.md), which supersedes it, moves the same events to NATS JetStream through an outbox in the `event` table after the delivery ([#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281)), without changing their shape. A module publishes an event once something has happened, any module subscribes to the events it needs, and a recorder keeps every event in the event log (kept in memory until the API writes the `event` table, [#89](https://github.com/Clanker-Ratch/amasOn-mono/issues/89)). Events are defined once in `domain::events`. Vehicle positions are not events: they keep their own channel ([ADR 0003](adr/0003-position-websocket-protocol.md)).
+Modules talk to each other through domain events. The API keeps its in-process bus, with the JetStream outbox adapter available for [ADR 0009](adr/0009-event-driven-service-split.md). With this adapter enabled, the API writes each event alongside the business change and the relay publishes it to `amason.<env>.<event>`. JetStream envelopes include the outbox row's `id`; the rest of the payload matches the in-process format. The alert consumer uses the id to recognise repeated deliveries. Events are defined once in `domain::events`. Vehicle positions keep their own channel ([ADR 0003](adr/0003-position-websocket-protocol.md)).
 
 Every event has this shape, with the date format above:
 

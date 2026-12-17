@@ -5,7 +5,7 @@ use axum::{
     Json,
     extract::{Path, State, rejection::PathRejection},
 };
-use domain::events::DomainEvent;
+use domain::events::{DomainEvent, EventEnvelope};
 use sqlx::MySqlConnection;
 
 use super::{PaymentLink, PaymentTarget, configured, create_payment, database_error, redsys};
@@ -107,7 +107,7 @@ pub(super) async fn confirm_order(
     order: Order,
     payment_id: i32,
     amount_cents: i32,
-) -> Result<Option<DomainEvent>, AppError> {
+) -> Result<Option<EventEnvelope>, AppError> {
     // Keep an authorised payment on record even if the order was cancelled
     // or changed while the customer was at the POS. It must not be fulfilled.
     if !order.web
@@ -130,20 +130,9 @@ pub(super) async fn confirm_order(
         payment_id,
         amount_cents,
     };
-    let envelope = serde_json::to_value(&event)
-        .map_err(|_| AppError::Internal("Could not encode payment event".into()))?;
-    // The order and its outbox event commit together. The same event is
-    // published to the in-process bus after commit for the monolith.
-    sqlx::query(&sql(
-        "INSERT INTO {prefix}event (type, data, actor, occurred_at, source)
-         VALUES (?, ?, NULL, UTC_TIMESTAMP(3), 'public-api')",
-    ))
-    .bind(envelope["type"].as_str())
-    .bind(envelope["data"].to_string())
-    .execute(transaction)
-    .await
-    .map_err(database_error)?;
-    Ok(Some(event))
+    crate::events::EventBus::stage_store(transaction, event)
+        .await
+        .map(Some)
 }
 
 pub(super) async fn check_checkout(state: &AppState, payment_id: i32) -> Result<(), AppError> {

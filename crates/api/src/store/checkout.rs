@@ -108,8 +108,16 @@ async fn checkout(
             .fetch_optional(&mut *tx)
             .await
             .map_err(database_error)?;
+    let event = state
+        .events
+        .stage(
+            &mut *tx,
+            email.as_deref(),
+            store_order::registered_event(&shipment),
+        )
+        .await?;
     tx.commit().await.map_err(database_error)?;
-    store_order::publish(&state, email.as_deref(), &shipment);
+    state.events.dispatch(event);
     let total_cents = order.total_cents() + i64::from(shipment.amount_cents);
     Ok((
         StatusCode::CREATED,

@@ -197,6 +197,23 @@ itself.
   registered IP, and Caddy requests one Let's Encrypt certificate per name.
   Check them with `docker compose logs caddy`.
 
+## JetStream event transport
+
+The internal `nats` container has JetStream enabled and keeps its store in
+the `nats-data` volume. The API can opt in after the database team applies
+scripts 0004 and 0010 and refreshes the API account's grants. Set
+`NATS_URL=nats://nats:4222` and `NATS_ENV=dev` in the API's effective
+environment. Choose `prod` only when it has its own unprefixed database
+tables. While both environments share the dev tables, enable only one relay.
+Leave `NATS_URL` unset to use the original in-process adapter.
+
+The relay scans the outbox after startup and marks records only after
+JetStream acknowledges them. The alert consumer writes its receipt together
+with the alerts and acknowledges after committing. It retries the handler up
+to five deliveries and puts an event it cannot handle on
+`amason.<env>.dlq.api-alerts.<event>`. Vehicle positions still use the existing
+WebSocket routes. No public NATS port is needed.
+
 ## Mail and file services
 
 `mail-service` and `files-service` are the second step of
@@ -204,8 +221,8 @@ itself.
 image and Compose service, no published port and no Caddy route; they sit in
 the `services` profile, so a normal deploy does not start them. They read the
 same `api.env` as the API (`MAIL_SMTP_*`, `MAIL_IMAP_*`, `DOCUMENT_*`) and
-refuse to start on a wrong value. Until the NATS consumer of #281 exists they
-only wait: the API links both crates and keeps sending mail and storing
+refuse to start on a wrong value. Until their service-specific consumers are
+connected they only wait: the API links both crates and keeps sending mail and storing
 documents in process. Start them with `docker compose --profile services up -d`
 once the packages `mail-service` and `files-service` are public in GHCR.
 

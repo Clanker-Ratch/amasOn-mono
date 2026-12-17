@@ -431,13 +431,18 @@ async fn download(
         None,
     )
     .await?;
+    let event = state
+        .events
+        .stage(
+            &mut *tx,
+            Some(&email),
+            DomainEvent::DocumentDownloaded {
+                document_id: id as u64,
+            },
+        )
+        .await?;
     tx.commit().await.map_err(database_error)?;
-    state.events.publish(
-        Some(&email),
-        DomainEvent::DocumentDownloaded {
-            document_id: id as u64,
-        },
-    );
+    state.events.dispatch(event);
     Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(header::CONTENT_DISPOSITION, "attachment")

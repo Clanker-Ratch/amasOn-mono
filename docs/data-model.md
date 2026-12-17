@@ -1,6 +1,6 @@
 # Data model
 
-The database of amaSón: 62 tables, 17 views and 26 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amaSón: 63 tables, 17 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 **The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. Every table, view and trigger was checked on December 17, 2026 against an export of the database, kept in [`0000_baseline.sql`](database/0000_baseline.sql). The numbered scripts merged after it are described here too, also before the database team runs them.
 
@@ -44,6 +44,7 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`user_role`](#user_role) | 4 | `app_user`, `role` |
 | [`audit_log`](#audit_log) | 9 | `app_user` |
 | [`event`](#event) | 7 | — |
+| [`event_receipt`](#event_receipt) | 2 | — |
 | [`setting`](#setting) | 5 | `app_user` |
 | [`province`](#province) | 2 | — |
 | [`customer`](#customer) | 19 | `app_user` |
@@ -240,7 +241,7 @@ Rows are only inserted. The account of the API must not have `UPDATE` or `DELETE
 
 ### `event`
 
-The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)) and the outbox of NATS ([ADR 0009](adr/0009-event-driven-service-split.md)). `source` is the service that publishes the event, and `published_at` is empty until it does. The events from before these columns have the source `api` and count as published. Store payments write `payment.confirmed` to the outbox when the order enters logistics. Other API events still use the in-process bus.
+The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)) and the outbox of NATS ([ADR 0009](adr/0009-event-driven-service-split.md)). `source` is the service that publishes the event, and `published_at` is empty until JetStream acknowledges it. With JetStream enabled, the API appends its events in the transaction that changes the business data. Store payments write `payment.confirmed` under `public-api`; the monolith also relays that source until the service is extracted.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -255,6 +256,17 @@ The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)) and the outb
 - Index `idx_event_outbox` (`source`, `published_at`, `id`).
 - Index `idx_event_type_time` (`type`, `occurred_at`).
 - `data` must be valid JSON.
+
+### `event_receipt`
+
+Script `0010_create_event_receipts.sql` adds these receipts. The API alert
+consumer writes a receipt in the same transaction as the alerts it raises.
+The receipt stays committed when JetStream retries an already handled event.
+
+| Key | Column | Type | Required |
+|---|---|---|---|
+| PK | `consumer` | `VARCHAR(80)` | Yes |
+| PK | `event_id` | `BIGINT UNSIGNED` | Yes |
 
 ### `setting`
 
