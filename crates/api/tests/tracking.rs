@@ -159,6 +159,103 @@ async fn invalid_positions_are_dropped_without_closing_the_socket() {
     assert_eq!(event, TrackingEvent::Position(valid));
 }
 
+/// A route along latitude 36.72 and a position `lat` degrees of latitude
+/// away from it, at `seconds` after the start of the drive.
+fn position_at(
+    vehicle: &str,
+    lat: f64,
+    start: chrono::DateTime<Utc>,
+    seconds: i64,
+) -> VehiclePosition {
+    VehiclePosition {
+        vehicle: vehicle.to_owned(),
+        lat,
+        lon: -4.425,
+        speed: 30.0,
+        timestamp: start + chrono::Duration::seconds(seconds),
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable MariaDB database in AUTH_TEST_DATABASE_URL"]
+async fn panel_receives_one_alarm_when_a_van_stays_off_its_route() {
+    let (base, state) = start_server_with_employees().await;
+    let today = domain::time::madrid_date(&Utc::now());
+    // The tables of the route module, as in docs/data-model.md.
+    sqlx::raw_sql(&format!(
+        "CREATE TEMPORARY TABLE dev_vehicle (id INT PRIMARY KEY, plate_number VARCHAR(10));
+         CREATE TEMPORARY TABLE dev_v_route (
+           id INT PRIMARY KEY, vehicle_id INT, route_date DATE, status VARCHAR(20),
+           deviation_threshold_m INT, route_geometry LONGTEXT);
+         INSERT INTO dev_vehicle VALUES (1, 'van-3');
+         INSERT INTO dev_v_route VALUES (7, 1, '{today}', 'in_progress', 2000,
+           '{{\"type\":\"LineString\",\"coordinates\":[[-4.45,36.72],[-4.40,36.72]]}}');"
+    ))
+    .execute(&state.database)
+    .await
+    .unwrap();
+    let viewer = state.jwt.issue(VIEWER, Purpose::Access).unwrap();
+    let driver = state.jwt.issue(DRIVER, Purpose::Access).unwrap();
+    let mut panel = connect(&base, "/ws/tracking", &viewer).await;
+    wait_for_panels(&state, 1).await;
+    let mut van = connect(&base, "/ws/positions", &driver).await;
+    let start = Utc::now().trunc_subsecs(0);
+
+    // 0.03 degrees of latitude is about 3.3 km from the route: over the
+    // 2 km threshold, but it takes more than 2 minutes to become an alarm.
+    for seconds in [0, 60, 130] {
+        send_position(&mut van, &position_at("van-3", 36.75, start, seconds)).await;
+    }
+    // The last position and the one that follows are only positions again.
+    send_position(&mut van, &position_at("van-3", 36.75, start, 140)).await;
+
+    let mut alarms = Vec::new();
+    let mut positions = 0;
+    for _ in 0..5 {
+        let event: TrackingEvent =
+            serde_json::from_str(next_message(&mut panel).await.to_text().unwrap()).unwrap();
+        match event {
+            TrackingEvent::Position(_) => positions += 1,
+            TrackingEvent::Deviation(deviation) => alarms.push(deviation),
+        }
+    }
+    assert_eq!(positions, 4);
+    assert_eq!(alarms.len(), 1);
+    assert_eq!((alarms[0].route_id, alarms[0].threshold_m), (7, 2000));
+    assert!(
+        (3200..3400).contains(&alarms[0].distance_m),
+        "{}",
+        alarms[0].distance_m
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable MariaDB database in AUTH_TEST_DATABASE_URL"]
+async fn no_alarm_for_a_van_without_a_route_or_close_to_it() {
+    let (base, state) = start_server_with_employees().await;
+    let viewer = state.jwt.issue(VIEWER, Purpose::Access).unwrap();
+    let driver = state.jwt.issue(DRIVER, Purpose::Access).unwrap();
+    let mut panel = connect(&base, "/ws/tracking", &viewer).await;
+    wait_for_panels(&state, 1).await;
+    let mut van = connect(&base, "/ws/positions", &driver).await;
+    let start = Utc::now().trunc_subsecs(0);
+
+    // The route tables do not exist here: the vehicle has no route.
+    for seconds in [0, 200] {
+        send_position(&mut van, &position_at("van-9", 36.75, start, seconds)).await;
+    }
+    for _ in 0..2 {
+        let event: TrackingEvent =
+            serde_json::from_str(next_message(&mut panel).await.to_text().unwrap()).unwrap();
+        assert!(matches!(event, TrackingEvent::Position(_)));
+    }
+    assert!(
+        timeout(Duration::from_millis(300), panel.next())
+            .await
+            .is_err()
+    );
+}
+
 #[tokio::test]
 async fn wrong_token_closes_both_sockets() {
     let (base, state) = start_server().await;

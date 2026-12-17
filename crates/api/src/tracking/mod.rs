@@ -1,6 +1,9 @@
 //! Real-time vehicle tracking: positions in, live panel out.
 
+mod deviation;
 mod handlers;
+
+pub use deviation::DeviationWatch;
 
 use axum::Router;
 use axum::routing::get;

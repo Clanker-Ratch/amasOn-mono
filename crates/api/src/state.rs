@@ -11,6 +11,7 @@ use tokio::sync::broadcast;
 use crate::events::EventBus;
 use crate::jwt::Jwt;
 use crate::mail::{InMemoryMessages, MailService, MailTransport};
+use crate::tracking::DeviationWatch;
 
 /// Events kept for a panel that falls behind. At one position per van every
 /// 5 seconds this is several ticks of a large fleet; older ones are dropped.
@@ -22,6 +23,8 @@ pub struct AppState {
     pub database: MySqlPool,
     /// Fan-out from the positions socket to every connected panel.
     pub tracking: broadcast::Sender<TrackingEvent>,
+    /// Route deviation alarm of every vehicle (TRK-02).
+    pub deviations: DeviationWatch,
     pub jwt: Jwt,
     /// Messages are kept in memory; those to collaborators also go by SMTP.
     pub mail: Arc<MailService<InMemoryMessages>>,
@@ -41,6 +44,7 @@ impl AppState {
             )),
             database,
             tracking,
+            deviations: DeviationWatch::default(),
             jwt,
             events: EventBus::new(),
             document_storage: Storage::local_default(),

@@ -2,7 +2,7 @@ use std::time::Duration;
 use std::{env, process::ExitCode};
 
 use clap::Parser;
-use simulator::fleet::malaga_fleet;
+use simulator::fleet::{force_deviation, malaga_fleet};
 use simulator::output::{Output, run};
 
 /// The driver app and the simulator send one position every 5 seconds.
@@ -23,6 +23,11 @@ struct Cli {
         default_value = "ws://localhost:3000/ws/positions"
     )]
     url: String,
+
+    /// Makes this van (for example `van-3`) leave its route after a minute, to
+    /// show the deviation alarm.
+    #[arg(long, value_name = "VAN")]
+    deviation: Option<String>,
 
     /// Print the positions as JSON lines instead of sending them.
     #[arg(long)]
@@ -55,7 +60,15 @@ async fn main() -> ExitCode {
         }
     };
 
-    match run(&malaga_fleet(), cli.speed, SEND_INTERVAL, output).await {
+    let mut fleet = malaga_fleet();
+    if let Some(van) = &cli.deviation
+        && !force_deviation(&mut fleet, van)
+    {
+        eprintln!("--deviation: there is no van called {van} (use van-1 to van-10)");
+        return ExitCode::FAILURE;
+    }
+
+    match run(&fleet, cli.speed, SEND_INTERVAL, output).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("simulator stopped: {error}");
