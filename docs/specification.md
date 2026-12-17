@@ -86,7 +86,7 @@ Runs the company. The administrator sees and can do everything (see [Security, p
 | Users and permissions | List users (employees and collaborators, with filters), create and edit a user, permissions per department, activate or deactivate an account |
 | Sellers | Pending applications (validate or reject), negotiation of the agreement (proposals, commission, payout day, signed contract), list of sellers with the status of their agreement, suspend or terminate an agreement |
 | Marketplace supervision | Published products (search, and see them by seller), withdraw a product, withdraw a collaborator's permissions |
-| Seller payouts | Pending payouts (sale minus commission), payout history, monthly payout threshold |
+| Seller payouts | Pending payouts (sale minus commission), payout history |
 | Delivery notes and invoices | New delivery note (PDF), new invoice (PDF), list of both (kept in Documents) |
 | Log (administrator only) | Completed actions, processes started and abandoned, failed procedures, filters by person, block and date, export to PDF. It records everyone except customers |
 
@@ -452,7 +452,7 @@ The online store (amaSón store) is a **marketplace**: amaSón has no items of i
 
 **Selling.** Only a seller with an agreement in force can publish products. Each sale keeps the commission of the agreement in force at that moment. When an agreement is suspended or terminated, the seller's products stop being sold.
 
-**Payouts.** The seller receives the sale price minus the commission, and when depends only on its sales volume. A seller with occasional sales is paid for each sale as soon as the end customer confirms receipt. A seller above a monthly volume threshold, kept in `setting`, is paid once a month on the payout day of its agreement.
+**Payouts.** The seller receives the sale price minus the commission of its agreement. Administration sees the pending payouts and their history. There is no monthly volume threshold (PO, December 17, 2026).
 
 **Seller panel.** An admitted seller has a panel in the Marketplace block to publish and edit its products and to see its sales, its payouts and its agreement.
 
@@ -525,7 +525,6 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Driver and customer chat | Is it needed? |
 | Order management panel | What does an "automated order management panel" mean for the client? |
 | Backups | Daily backups of the database: who runs them? |
-| Seller payout threshold | What monthly sales volume moves a seller from a payout per sale to a monthly payout, and is it measured in sales or in euros? |
 | Ending sessions | Should a password change or reset end the user's other sessions at once? It needs a `token_version` column in `app_user` that goes into every token and is checked on each request. Without it, the other sessions end when their refresh token expires (8 hours at most). |
 
 ## Deployment, environments and performance
