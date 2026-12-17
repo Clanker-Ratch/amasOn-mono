@@ -1,0 +1,32 @@
+<main class="page">
+  <p><a routerLink="/store/catalogue">← Catalogue</a></p>
+
+  @if (error(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  } @else if (product(); as product) {
+    <article class="product">
+      <span class="initial" aria-hidden="true">{{ product.name.charAt(0) }}</span>
+      <div>
+        @if (product.category; as category) {
+          <a routerLink="/store/catalogue" [queryParams]="{ category: category.id }">{{
+            category.name
+          }}</a>
+        }
+        <h1>{{ product.name }}</h1>
+        <p class="hint">Sold by {{ product.seller }} · Ref. {{ product.reference }}</p>
+        <p class="price">{{ formatPrice(priceWithVat(product)) }}</p>
+        <p class="hint">VAT included ({{ product.vat_rate }}%)</p>
+        <p>{{ product.in_stock ? 'In stock' : 'Out of stock' }}</p>
+        @if (product.description) {
+          <p class="description">{{ product.description }}</p>
+        }
+      </div>
+    </article>
+  } @else if (product() === null) {
+    <h1>Product not found</h1>
+    <p class="hint">This product does not exist or is no longer for sale.</p>
+    <p><a routerLink="/store/catalogue">See the catalogue</a></p>
+  } @else {
+    <p class="hint">Loading the product…</p>
+  }
+</main>
