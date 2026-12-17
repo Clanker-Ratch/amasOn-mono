@@ -1,6 +1,6 @@
 # Data model
 
-The database of amasOn: 60 tables, 17 views and 26 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amasOn: 61 tables, 17 views and 26 triggers on the shared MariaDB server. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 **The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. Every table, view and trigger was checked on December 17, 2026 against an export of the database, kept in [`0000_baseline.sql`](database/0000_baseline.sql). The numbered scripts merged after it are described here too, also before the database team runs them.
 
@@ -43,15 +43,16 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`role_permission`](#role_permission) | 2 | `permission`, `role` |
 | [`user_role`](#user_role) | 4 | `app_user`, `role` |
 | [`audit_log`](#audit_log) | 9 | `app_user` |
-| [`event`](#event) | 5 | — |
+| [`event`](#event) | 7 | — |
 | [`setting`](#setting) | 5 | `app_user` |
 | [`province`](#province) | 2 | — |
 | [`customer`](#customer) | 19 | `app_user` |
 | [`v_customer`](#v_customer) (view) | 20 | `customer` |
 | [`supplier`](#supplier) | 10 | — |
 | [`product`](#product) | 16 | `collaborator`, `supplier` |
-| [`message`](#message) | 8 | `app_user`, `message` |
-| [`v_message`](#v_message) (view) | 9 | `message` |
+| [`product_translation`](#product_translation) | 4 | `product` |
+| [`message`](#message) | 9 | `app_user`, `message` |
+| [`v_message`](#v_message) (view) | 10 | `message` |
 | [`message_recipient`](#message_recipient) | 6 | `app_user`, `message` |
 | [`message_attachment`](#message_attachment) | 6 | `message` |
 | [`customer_order`](#customer_order) | 11 | `app_user`, `customer` |
@@ -238,7 +239,7 @@ Rows are only inserted. The account of the API must not have `UPDATE` or `DELETE
 
 ### `event`
 
-The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)). The API does not write it yet: it keeps the events in memory.
+The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)) and the outbox of NATS ([ADR 0009](adr/0009-event-driven-service-split.md)). `source` is the service that publishes the event, and `published_at` is empty until it does. The events from before these columns have the source `api` and count as published. The API does not write this table yet: it keeps the events in memory.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -247,7 +248,10 @@ The log of domain events ([ADR 0005](adr/0005-domain-event-bus.md)). The API doe
 |  | `data` | `LONGTEXT` | Yes |  |  |
 |  | `actor` | `VARCHAR(150)` | No |  |  |
 |  | `occurred_at` | `DATETIME(3)` | Yes |  |  |
+|  | `source` | `VARCHAR(40)` | Yes |  |  |
+|  | `published_at` | `DATETIME(3)` | No |  |  |
 
+- Index `idx_event_outbox` (`source`, `published_at`, `id`).
 - Index `idx_event_type_time` (`type`, `occurred_at`).
 - `data` must be valid JSON.
 
@@ -370,14 +374,29 @@ A product with `collaborator_id` belongs to a marketplace seller.
 - Check `product_chk4`: `min_stock is null or min_stock >= 0`.
 - Check `product_chk5`: `collaborator_id is null or is_own = 0 and price_cents is not null`.
 
+### `product_translation`
+
+The name and description of a [`product`](#product) in each language of the public web ([ADR 0009](adr/0009-event-driven-service-split.md)). Without a row for a language, the API shows the Spanish text.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `product_id` | `INT` | Yes |  | [`product`](#product)`.id` |
+| PK | `language` | `ENUM('es', 'en')` | Yes |  |  |
+|  | `name` | `VARCHAR(150)` | Yes |  |  |
+|  | `description` | `TEXT` | No |  |  |
+
+- Primary key over (`product_id`, `language`).
+- Foreign key `fk_product_translation_product_id`: (`product_id`) → `product` (`id`), on delete: cascade.
+
 ### `message`
 
-`sender_id` is required. Whether a message is internal or external is not stored: [`v_message`](#v_message) exposes it.
+A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Whether a message is internal or external is not stored: [`v_message`](#v_message) exposes it.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
-| FK | `sender_id` | `INT` | Yes |  | [`app_user`](#app_user)`.id` |
+| FK | `sender_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `sender_email` | `VARCHAR(254)` | No |  |  |
 | FK | `reply_to_id` | `BIGINT` | No |  | [`message`](#message)`.id` |
 |  | `subject` | `VARCHAR(200)` | Yes |  |  |
 |  | `body` | `MEDIUMTEXT` | Yes |  |  |
@@ -390,11 +409,11 @@ A product with `collaborator_id` belongs to a marketplace seller.
 - Index `fk_message_reply_to_id` (`reply_to_id`).
 - Index `fk_message_sender_id` (`sender_id`).
 - Check `message_chk2`: `status = 'sent' = (sent_at is not null)`.
-- **Gap, not yet in the table:** since the PO decision of December 16, mail may come in from anyone, and a sender without an account has no `app_user` row. `sender_id` is required, so `message` cannot keep that mail. The API keeps mail in memory for now. Proposal: make `sender_id` nullable, add a nullable `sender_email VARCHAR(254)`, and a check that one of the two is set.
+- Check `message_chk3`: `sender_id is null <> (sender_email is null)`.
 
 ### `v_message`
 
-A view with every column of [`message`](#message) plus its type: `external` if the sender or a recipient is a collaborator, `internal` if not.
+A view with every column of [`message`](#message) plus its type: `external` if it has no sender account, or if the sender or a recipient is a collaborator; `internal` if not.
 
 | Extra column | Type | Required |
 |---|---|---|
