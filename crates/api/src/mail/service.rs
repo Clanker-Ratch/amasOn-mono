@@ -1,15 +1,23 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use domain::mail::{Folder, Message, MessageSummary, NewMessage};
+use domain::mail::{
+    Attachment, Folder, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_ATTACHMENTS_TOTAL_BYTES,
+    Message, MessageSummary, NewMessage, attachment_name, attachment_type,
+};
+use files_service::{DocumentStorage, Storage};
 use sqlx::MySqlPool;
+use uuid::Uuid;
 
 use super::external::is_collaborator;
-use super::repo::{MessageRepo, Recipient, StoredMessage};
+use super::repo::{MessageRepo, NewAttachment, Recipient, StoredAttachment, StoredMessage};
+use crate::audit;
 use crate::auth::CurrentUser;
 use crate::error::AppError;
 use crate::tables::sql;
-use mail_service::{Delivery, InboundMail, MailSink, MailTransport, OutgoingMail, SinkFuture};
+use mail_service::{
+    Delivery, InboundMail, MailFile, MailSink, MailTransport, OutgoingMail, SinkFuture,
+};
 
 /// Rules of mail. The main one: an employee only ever sees messages they
 /// sent or received. Messages to collaborators also leave through SMTP.
@@ -43,7 +51,14 @@ impl<R: MessageRepo> MailService<R> {
         self
     }
 
-    pub async fn send(&self, user: &CurrentUser, message: NewMessage) -> Result<Message, AppError> {
+    /// Sends a message with its files, already checked by [`check_attachments`].
+    pub async fn send(
+        &self,
+        user: &CurrentUser,
+        message: NewMessage,
+        files: Vec<MailFile>,
+        storage: &Storage,
+    ) -> Result<Message, AppError> {
         let message = message
             .normalize()
             .map_err(|error| AppError::Unprocessable {
@@ -79,22 +94,32 @@ impl<R: MessageRepo> MailService<R> {
                 read_at: None,
             });
         }
+        let attachments = store_files(storage, &files).await?;
         // Deliver before storing: a message that did not leave must not sit
         // in the sent folder as if it had.
-        if !external.is_empty() {
-            self.deliver(user, &external, &message).await?;
+        let stored = async {
+            if !external.is_empty() {
+                self.deliver(user, &external, &message, files).await?;
+            }
+            self.repo
+                .insert(
+                    Some(user.id),
+                    user.email.clone(),
+                    recipients,
+                    message,
+                    attachments.clone(),
+                    Utc::now(),
+                )
+                .await
         }
-        let stored = self
-            .repo
-            .insert(
-                Some(user.id),
-                user.email.clone(),
-                recipients,
-                message,
-                Utc::now(),
-            )
-            .await?;
-        Ok(view(&stored, user))
+        .await;
+        match stored {
+            Ok(stored) => Ok(view(&stored, user)),
+            Err(error) => {
+                remove_files(storage, &attachments).await;
+                Err(error)
+            }
+        }
     }
 
     async fn deliver(
@@ -102,6 +127,7 @@ impl<R: MessageRepo> MailService<R> {
         user: &CurrentUser,
         to: &[String],
         message: &NewMessage,
+        attachments: Vec<MailFile>,
     ) -> Result<(), AppError> {
         let Some(transport) = &self.transport else {
             return Err(AppError::Unavailable {
@@ -114,6 +140,7 @@ impl<R: MessageRepo> MailService<R> {
             to: to.to_vec(),
             subject: message.subject.clone(),
             body: message.body.clone(),
+            attachments,
         };
         transport.send(mail).await.map_err(|error| {
             eprintln!("external mail failed: {}", error.0);
@@ -131,11 +158,14 @@ impl<R: MessageRepo> MailService<R> {
     /// that Gmail did not authenticate, because `From` is trivially forged.
     /// Its `from` still shows that address: what is guaranteed is only that
     /// the message is not attributed to the user's account.
+    /// Its files follow the same limits as sent ones: those that break them
+    /// are left out and the message is still delivered.
     pub async fn receive(
         &self,
         internal_domain: &str,
         mailbox: &str,
         mail: &InboundMail,
+        storage: &Storage,
     ) -> Result<Delivery, AppError> {
         let lookup = |email: String, kinds: &'static str| async move {
             sqlx::query_scalar::<_, i32>(&sql(&format!(
@@ -178,10 +208,72 @@ impl<R: MessageRepo> MailService<R> {
             email: address,
             read_at: None,
         }];
-        self.repo
-            .insert(sender_id, from, recipients, message, Utc::now())
-            .await?;
+        let files = accept_incoming(&mail.attachments);
+        if files.len() < mail.attachments.len() {
+            eprintln!(
+                "incoming mail {}: left out {} of {} attachments over the limits",
+                mail.id,
+                mail.attachments.len() - files.len(),
+                mail.attachments.len()
+            );
+        }
+        let attachments = store_files(storage, &files).await?;
+        let stored = self
+            .repo
+            .insert(
+                sender_id,
+                from,
+                recipients,
+                message,
+                attachments.clone(),
+                Utc::now(),
+            )
+            .await;
+        if let Err(error) = stored {
+            remove_files(storage, &attachments).await;
+            return Err(error);
+        }
         Ok(Delivery::Delivered)
+    }
+
+    /// The bytes of one attachment, for the sender or a recipient of its
+    /// message only. Every download is written to the audit log.
+    pub async fn download(
+        &self,
+        user: &CurrentUser,
+        id: u64,
+        attachment_id: u64,
+        storage: &Storage,
+    ) -> Result<(StoredAttachment, Vec<u8>), AppError> {
+        let message = match self.repo.get(id).await? {
+            Some(message) if is_participant(&message, user) => message,
+            _ => return Err(AppError::NotFound("message")),
+        };
+        let attachment = message
+            .attachments
+            .into_iter()
+            .find(|attachment| attachment.id == attachment_id)
+            .ok_or(AppError::NotFound("attachment"))?;
+        let key = Uuid::parse_str(&attachment.key)
+            .map_err(|_| AppError::Internal("Invalid stored attachment key".into()))?;
+        let size = usize::try_from(attachment.size_bytes)
+            .map_err(|_| AppError::Internal("Invalid stored attachment size".into()))?;
+        let bytes = storage.read(key, size).await?;
+        let audit_id = i64::try_from(attachment.id)
+            .map_err(|_| AppError::Internal("Invalid stored attachment id".into()))?;
+        let mut tx = self.database.begin().await.map_err(audit_error)?;
+        audit::record(
+            &mut tx,
+            user.id,
+            "download",
+            "message_attachment",
+            audit_id,
+            None,
+            None,
+        )
+        .await?;
+        tx.commit().await.map_err(audit_error)?;
+        Ok((attachment, bytes))
     }
 
     pub async fn list(
@@ -254,7 +346,113 @@ fn view(message: &StoredMessage, user: &CurrentUser) -> Message {
             read,
         },
         body: message.body.clone(),
+        attachments: message
+            .attachments
+            .iter()
+            .map(|attachment| Attachment {
+                id: attachment.id,
+                name: attachment.name.clone(),
+                mime_type: attachment.mime_type.clone(),
+                size_bytes: attachment.size_bytes,
+            })
+            .collect(),
     }
+}
+
+/// Checks one file to attach and returns it with its clean name and type.
+pub fn check_attachment(name: &str, declared: &str, bytes: Vec<u8>) -> Result<MailFile, AppError> {
+    let name = attachment_name(name).ok_or_else(|| AppError::Unprocessable {
+        code: "INVALID_ATTACHMENT",
+        message: "an attachment needs a file name of at most 255 characters".to_owned(),
+    })?;
+    let mime_type = attachment_type(declared, &name).ok_or_else(|| AppError::Unprocessable {
+        code: "ATTACHMENT_TYPE_NOT_ALLOWED",
+        message: format!(
+            "{name}: only PDF, images, text, CSV and office documents can be attached"
+        ),
+    })?;
+    if bytes.len() > MAX_ATTACHMENT_BYTES {
+        return Err(AppError::TooLarge {
+            code: "ATTACHMENT_TOO_LARGE",
+            message: "each attachment must be at most 10 MiB",
+        });
+    }
+    Ok(MailFile {
+        name,
+        mime_type: mime_type.to_owned(),
+        bytes,
+    })
+}
+
+/// Checks how many files a message has and how much they weigh together.
+pub fn check_attachments(files: &[MailFile]) -> Result<(), AppError> {
+    if files.len() > MAX_ATTACHMENTS {
+        return Err(AppError::Unprocessable {
+            code: "TOO_MANY_ATTACHMENTS",
+            message: format!("a message can have at most {MAX_ATTACHMENTS} attachments"),
+        });
+    }
+    if files.iter().map(|file| file.bytes.len()).sum::<usize>() > MAX_ATTACHMENTS_TOTAL_BYTES {
+        return Err(AppError::TooLarge {
+            code: "ATTACHMENTS_TOO_LARGE",
+            message: "the attachments of a message must add up to at most 15 MiB",
+        });
+    }
+    Ok(())
+}
+
+/// The files of an incoming message that fit the limits, in their order.
+fn accept_incoming(files: &[MailFile]) -> Vec<MailFile> {
+    let mut accepted: Vec<MailFile> = Vec::new();
+    let mut total = 0;
+    for file in files {
+        let Ok(file) = check_attachment(&file.name, &file.mime_type, file.bytes.clone()) else {
+            continue;
+        };
+        if accepted.len() == MAX_ATTACHMENTS
+            || total + file.bytes.len() > MAX_ATTACHMENTS_TOTAL_BYTES
+        {
+            continue;
+        }
+        total += file.bytes.len();
+        accepted.push(file);
+    }
+    accepted
+}
+
+/// Puts the files in the document storage. If one fails, the others are removed.
+async fn store_files(
+    storage: &Storage,
+    files: &[MailFile],
+) -> Result<Vec<NewAttachment>, AppError> {
+    let mut stored = Vec::with_capacity(files.len());
+    for file in files {
+        let key = Uuid::new_v4();
+        if let Err(error) = storage.store(key, &file.bytes).await {
+            remove_files(storage, &stored).await;
+            return Err(error.into());
+        }
+        stored.push(NewAttachment {
+            name: file.name.clone(),
+            mime_type: file.mime_type.clone(),
+            size_bytes: file.bytes.len() as u64,
+            key: key.to_string(),
+        });
+    }
+    Ok(stored)
+}
+
+/// Best effort: a file left behind is harmless, as nothing points to it.
+async fn remove_files(storage: &Storage, files: &[NewAttachment]) {
+    for file in files {
+        if let Ok(key) = Uuid::parse_str(&file.key) {
+            let _ = storage.remove(key).await;
+        }
+    }
+}
+
+fn audit_error(_: sqlx::Error) -> AppError {
+    AppError::Internal("Attachment download could not be audited".into())
 }
 
 fn destination(user_type: &str) -> Destination {
@@ -302,13 +500,15 @@ fn not_a_collaborator() -> AppError {
 pub struct IncomingMail<R> {
     pub service: Arc<MailService<R>>,
     pub internal_domain: String,
+    /// Where the files of incoming mail are kept.
+    pub storage: Storage,
 }
 
 impl<R: MessageRepo> MailSink for IncomingMail<R> {
     fn deliver<'a>(&'a self, mailbox: &'a str, mail: &'a InboundMail) -> SinkFuture<'a> {
         Box::pin(async move {
             self.service
-                .receive(&self.internal_domain, mailbox, mail)
+                .receive(&self.internal_domain, mailbox, mail, &self.storage)
                 .await
                 .map_err(|error| error.to_string())
         })
@@ -353,6 +553,75 @@ mod tests {
         assert_eq!(sender_account(Some(7), false), None);
         assert_eq!(sender_account(None, false), None);
         assert_eq!(sender_account(None, true), None);
+    }
+
+    fn file(name: &str, mime: &str, size: usize) -> MailFile {
+        MailFile {
+            name: name.to_owned(),
+            mime_type: mime.to_owned(),
+            bytes: vec![0; size],
+        }
+    }
+
+    #[test]
+    fn attachments_keep_to_their_type_and_size() {
+        let ok = check_attachment("dir/offer.pdf", "application/octet-stream", vec![1]).unwrap();
+        assert_eq!(
+            (ok.name.as_str(), ok.mime_type.as_str()),
+            ("offer.pdf", "application/pdf")
+        );
+        let refused =
+            |name: &str, mime: &str, size: usize| match check_attachment(name, mime, vec![0; size])
+                .unwrap_err()
+            {
+                AppError::Unprocessable { code, .. } | AppError::TooLarge { code, .. } => code,
+                other => panic!("{other:?}"),
+            };
+        assert_eq!(
+            refused("run.exe", "application/x-msdownload", 1),
+            "ATTACHMENT_TYPE_NOT_ALLOWED"
+        );
+        assert_eq!(refused("", "application/pdf", 1), "INVALID_ATTACHMENT");
+        assert_eq!(
+            refused("big.pdf", "application/pdf", MAX_ATTACHMENT_BYTES + 1),
+            "ATTACHMENT_TOO_LARGE"
+        );
+        assert!(
+            check_attachment("max.pdf", "application/pdf", vec![0; MAX_ATTACHMENT_BYTES]).is_ok()
+        );
+
+        let six = vec![file("a.txt", "text/plain", 1); MAX_ATTACHMENTS + 1];
+        assert!(matches!(
+            check_attachments(&six),
+            Err(AppError::Unprocessable {
+                code: "TOO_MANY_ATTACHMENTS",
+                ..
+            })
+        ));
+        let heavy = vec![file("a.pdf", "application/pdf", 8 * 1024 * 1024); 2];
+        assert!(matches!(
+            check_attachments(&heavy),
+            Err(AppError::TooLarge {
+                code: "ATTACHMENTS_TOO_LARGE",
+                ..
+            })
+        ));
+        assert!(check_attachments(&heavy[..1]).is_ok());
+    }
+
+    #[test]
+    fn incoming_files_over_the_limits_are_left_out() {
+        let mut files = vec![
+            file("virus.exe", "application/octet-stream", 1),
+            file("huge.pdf", "application/pdf", MAX_ATTACHMENT_BYTES + 1),
+            file("a.pdf", "application/pdf", 8 * 1024 * 1024),
+            file("b.pdf", "application/pdf", 8 * 1024 * 1024),
+        ];
+        files.extend(vec![file("n.txt", "text/plain", 1); MAX_ATTACHMENTS]);
+        let kept = accept_incoming(&files);
+        let names: Vec<&str> = kept.iter().map(|file| file.name.as_str()).collect();
+        // b.pdf would pass 15 MiB in total; then only five files fit.
+        assert_eq!(names, ["a.pdf", "n.txt", "n.txt", "n.txt", "n.txt"]);
     }
 
     #[test]
