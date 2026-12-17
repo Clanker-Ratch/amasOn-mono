@@ -350,9 +350,9 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /warehouse/scan (QR code) | Returns the shipment and the proposed vehicle | `shipments.manage` |
 | POST /warehouse/shipments/{id}/assignment (`vehicle_id`) | Accepts the proposed vehicle or another one that can take the parcel, and moves the shipment to `assigned` | `shipments.manage` |
 | GET /routes?date= · POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder) | The day's routes with their estimated times, proposed by the system and confirmed by the logistics manager | `shipments.manage` |
-| GET /driver/todays-route · POST /driver/todays-route/start (scanned QR codes)                                                | Today's route, and its start after the load check                          | driver                      |
-| POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop: scanning the QR code is the proof of delivery     | driver                      |
-| GET /driver/returns | Returns waiting to be picked up by the driver | `routes.drive` |
+| GET /driver/todays-route · POST /driver/todays-route/start (scanned QR codes)                                                | Today's route, and its start after the load check                          | driver (`routes.drive`, or a collaborator approved as a driver) |
+| POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop: scanning the QR code is the proof of delivery     | driver (`routes.drive`, or a collaborator approved as a driver) |
+| GET /driver/returns | Returns waiting to be picked up by the driver | `routes.drive`, or a collaborator approved as a driver |
 | GET /pickup-point/parcels · POST /pickup-point/handover (QR code)                                                       | Parcels waiting at the caller's own points; the handover moves the shipment to `delivered` | user of an active pickup point, or a collaborator approved as a pickup point (its own active points) |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | GET /store/products?q= · GET /store/products/{id}                                                                          | Store catalogue: search by name or description (up to 100, by name) and one product. Only active products with a price whose seller is active and has an agreement in force; never the stock number or the commission | public                      |
@@ -363,7 +363,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 
 ### Real time over WebSocket
 
-When any WebSocket opens, the client's first message is a JSON text with its token: `{"token": "<jwt>"}`. If the token is missing or invalid, the server closes the connection with code 1008. Each socket requires a permission: `/ws/tracking` needs `tracking.view`, and `/ws/positions` needs `tracking.positions.send` (the simulator's token or a driver's access token). The server also closes the socket with code 1008 when the token expires: the client gets a new access token with `POST /auth/refresh` and reconnects. The simulator reads its token from the `SIMULATOR_TOKEN` environment variable.
+When any WebSocket opens, the client's first message is a JSON text with its token: `{"token": "<jwt>"}`. If the token is missing or invalid, the server closes the connection with code 1008. Each socket requires a permission: `/ws/tracking` needs `tracking.view`, and `/ws/positions` needs `tracking.positions.send` (the simulator's token or a driver's access token). A collaborator approved as a driver has no roles: its application stands for the driver app's permissions, so it may open `/ws/positions` and `/ws/driver` but not `/ws/tracking`. The server also closes the socket with code 1008 when the token expires: the client gets a new access token with `POST /auth/refresh` and reconnects. The simulator reads its token from the `SIMULATOR_TOKEN` environment variable.
 
 - `/ws/positions` (in): the driver PWA or the simulator sends `{vehicle, lat, lon, speed, timestamp}` every 5 seconds, with `timestamp` in the date format above. The exact protocol is in [ADR 0003](adr/0003-position-websocket-protocol.md).
 - `/ws/tracking` (out): the logistics dashboard receives positions, deviation alarms and status changes.
@@ -465,7 +465,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments, see the rates, scan parcels in the warehouse, and propose, confirm and reorder routes (the logistics manager holds it) | `/shipments`, `/rates`, `/warehouse`, `/routes` |
 | `shipments.view_delivery` | See whether a shipment is delivered, without its route | `GET /shipments/{id}` |
-| `routes.drive` | See the driver's own route of today, start it, close its stops and see its return pickups | `/driver/todays-route`, `GET /driver/returns` |
+| `routes.drive` | See the driver's own route of today, start it, close its stops and see its return pickups. A collaborator approved as a driver has no roles and does not need it | `/driver/todays-route`, `GET /driver/returns` |
 | `tracking.view` | See the live map | `/ws/tracking` |
 | `tracking.positions.send` | Send vehicle positions | `/ws/positions` |
 
