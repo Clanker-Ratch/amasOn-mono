@@ -56,16 +56,16 @@ fn database_error(_: sqlx::Error) -> AppError {
 /// The commission of one line, in cents. `commission_bp` is the agreement's
 /// percentage times 100, exact because the column is `DECIMAL(5,2)`. It rounds
 /// half up, as `ROUND` does in `v_seller_payout` for these positive amounts.
-fn line_commission(sales_cents: i64, commission_bp: i64) -> i64 {
+pub(super) fn line_commission(sales_cents: i64, commission_bp: i64) -> i64 {
     (sales_cents * commission_bp + 5_000) / 10_000
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
-struct Totals {
-    sales_count: i64,
-    sales_cents: i64,
-    commission_cents: i64,
-    amount_cents: i64,
+pub(super) struct Totals {
+    pub(super) sales_count: i64,
+    pub(super) sales_cents: i64,
+    pub(super) commission_cents: i64,
+    pub(super) amount_cents: i64,
 }
 
 impl Totals {
@@ -81,7 +81,7 @@ impl Totals {
 
 /// The sums of a group of lines, with the same formulas as `v_seller_payout`.
 /// `l` is `v_order_line` and `o` its `customer_order`.
-const SUMS: &str = "COUNT(l.id) AS sales_count,
+pub(super) const SUMS: &str = "COUNT(l.id) AS sales_count,
     CAST(COALESCE(SUM(l.quantity * l.unit_price_cents), 0) AS SIGNED) AS sales_cents,
     CAST(COALESCE(SUM(ROUND(l.quantity * l.unit_price_cents * l.commission_pct / 100, 0)), 0) AS SIGNED) AS commission_cents,
     CAST(COALESCE(SUM(l.quantity * l.unit_price_cents
@@ -89,7 +89,7 @@ const SUMS: &str = "COUNT(l.id) AS sales_count,
     CAST(MIN(o.order_date) AS CHAR) AS first_sale_date,
     CAST(MAX(o.order_date) AS CHAR) AS last_sale_date";
 
-fn totals(row: &MySqlRow) -> Result<Totals, sqlx::Error> {
+pub(super) fn totals(row: &MySqlRow) -> Result<Totals, sqlx::Error> {
     Ok(Totals {
         sales_count: row.try_get("sales_count")?,
         sales_cents: row.try_get("sales_cents")?,

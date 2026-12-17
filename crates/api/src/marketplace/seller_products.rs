@@ -36,9 +36,9 @@ pub(super) fn routes() -> Router<AppState> {
 /// The active collaborator whose user is the caller. Its user can be a
 /// customer account (a customer that became a collaborator) or a collaborator
 /// account; anyone else gets 403.
-struct SellerAccess {
-    user_id: i32,
-    collaborator_id: i32,
+pub(super) struct SellerAccess {
+    pub(super) user_id: i32,
+    pub(super) collaborator_id: i32,
 }
 
 impl FromRequestParts<AppState> for SellerAccess {
