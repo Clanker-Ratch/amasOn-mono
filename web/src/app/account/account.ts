@@ -1,5 +1,5 @@
 import { Component, inject } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { BrandLogo } from '../brand/brand-logo';
 import { AuthService } from '../auth/auth.service';
 
@@ -9,7 +9,7 @@ import { AuthService } from '../auth/auth.service';
  */
 @Component({
   selector: 'app-account',
-  imports: [BrandLogo],
+  imports: [BrandLogo, RouterLink],
   template: `
     <main class="account">
       <h1><app-brand-logo /></h1>
@@ -17,6 +17,7 @@ import { AuthService } from '../auth/auth.service';
         Logged in as <strong>{{ auth.user()?.email }}</strong>
       </p>
       <p class="hint">Your shipment history and invoices will appear here.</p>
+      <p><a routerLink="/collaborate">Become a collaborator</a>: driver, pickup point or seller.</p>
       <button type="button" (click)="logout()">Log out</button>
     </main>
   `,

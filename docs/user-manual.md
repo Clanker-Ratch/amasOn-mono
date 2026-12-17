@@ -187,6 +187,10 @@ These pages need no account.
 
 - **Pickup points** (`/pickup-points`): a map with every pickup point and its opening hours, to collect a parcel. For now it shows sample points.
 
+### Become a collaborator
+
+Log in with your customer account and open **Become a collaborator** from **My account** (`/collaborate`). Choose **Driver** or **Pickup point** and press **Apply**. The first time, the page also asks for your details or those of your company: the tax ID and the legal name are required. Logistics reviews each application. **My applications** shows every application with its status (pending review, approved, rejected or revoked) and the reason of a rejection or a revocation. You cannot apply again for a service that is pending or approved; after a rejection or a revocation you can. Seller applications are not open yet.
+
 ## 8. Not available yet
 
 These parts of the product are planned but not finished on `dev`. Their menu entries, where they exist, say "This section is not built yet".
@@ -194,6 +198,6 @@ These parts of the product are planned but not finished on `dev`. Their menu ent
 - Fleet (vehicles).
 - Shipments and pickup points from the database (the screens show sample data).
 - The public store, sending a parcel without an account and its tracking page.
-- Becoming a collaborator (seller, driver or pickup point) and the seller's products and payouts.
+- Applying to be a seller, and the seller's products and payouts.
 - Mail attachments, and mail kept after a server restart.
 - The pickup point view of the app.
