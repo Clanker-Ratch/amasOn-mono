@@ -67,9 +67,9 @@ impl Channel {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NewLine {
-    product_id: i32,
-    quantity: i32,
+pub(crate) struct NewLine {
+    pub product_id: i32,
+    pub quantity: i32,
 }
 
 #[derive(Deserialize)]
@@ -138,10 +138,16 @@ struct Line {
 }
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
-struct Order {
+pub(crate) struct Order {
     #[serde(flatten)]
     summary: Summary,
     lines: Vec<Line>,
+}
+
+impl Order {
+    pub(crate) fn total_cents(&self) -> i64 {
+        self.summary.total_cents
+    }
 }
 
 const STATUSES: [&str; 5] = [
@@ -444,7 +450,7 @@ async fn lock(tx: &mut Tx<'_>, id: i32) -> Result<(), AppError> {
     Ok(())
 }
 
-async fn read(tx: &mut Tx<'_>, id: i32) -> Result<Order, AppError> {
+pub(crate) async fn read(tx: &mut Tx<'_>, id: i32) -> Result<Order, AppError> {
     let row: SummaryRow = sqlx::query_as(&format!("{} WHERE o.id=?", sql(SUMMARY)))
         .bind(id)
         .fetch_optional(&mut **tx)
@@ -480,7 +486,11 @@ async fn read(tx: &mut Tx<'_>, id: i32) -> Result<Order, AppError> {
 
 /// Each line keeps the price and VAT the product has today, so a later
 /// price change does not alter an order already taken.
-async fn insert_lines(tx: &mut Tx<'_>, order: i32, lines: &[NewLine]) -> Result<(), AppError> {
+pub(crate) async fn insert_lines(
+    tx: &mut Tx<'_>,
+    order: i32,
+    lines: &[NewLine],
+) -> Result<(), AppError> {
     for line in lines {
         let result = sqlx::query(&sql(
             "INSERT INTO {prefix}order_line (order_id,product_id,quantity,unit_price_cents,vat_rate)
@@ -503,7 +513,7 @@ async fn insert_lines(tx: &mut Tx<'_>, order: i32, lines: &[NewLine]) -> Result<
     Ok(())
 }
 
-fn check_lines(lines: &[NewLine]) -> Result<(), AppError> {
+pub(crate) fn check_lines(lines: &[NewLine]) -> Result<(), AppError> {
     if lines.is_empty() || lines.len() > MAX_LINES {
         return Err(invalid("An order has between 1 and 100 lines"));
     }

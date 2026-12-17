@@ -29,6 +29,7 @@ pub(crate) mod prepaid;
 mod public_tracking;
 mod returns;
 mod status;
+pub(crate) mod store_order;
 mod warehouse;
 
 const MANAGE: &str = "shipments.manage";
@@ -160,6 +161,19 @@ struct NewShipment {
 
 impl NewShipment {
     fn validate(&self) -> Result<(), AppError> {
+        if self.weight_grams <= 0
+            || self.length_cm <= 0
+            || self.width_cm <= 0
+            || self.height_cm <= 0
+        {
+            return Err(AppError::InvalidRequest("Invalid shipment details".into()));
+        }
+        self.validate_addresses()
+    }
+
+    /// The customer, the sender and the recipient, without the parcel's
+    /// size: a store order's shipment has no size (see `store_order`).
+    fn validate_addresses(&self) -> Result<(), AppError> {
         let valid_text = |value: &str, max| {
             !value.trim().is_empty()
                 && value.chars().count() <= max
@@ -173,10 +187,6 @@ impl NewShipment {
                 })
         };
         if self.customer_id <= 0
-            || self.weight_grams <= 0
-            || self.length_cm <= 0
-            || self.width_cm <= 0
-            || self.height_cm <= 0
             || !valid_text(&self.sender_name, 150)
             || !valid_text(&self.sender_address, 200)
             || !valid_text(&self.recipient_name, 150)
@@ -426,7 +436,9 @@ async fn insert(
             .bind(input.sender_name.trim()).bind(input.sender_address.trim()).bind(input.recipient_name.trim())
             .bind(&input.recipient_phone).bind(&input.recipient_email).bind(input.recipient_address.trim())
             .bind(&input.recipient_postal_code).bind(input.recipient_city.trim()).bind(input.weight_grams)
-            .bind(input.length_cm).bind(input.width_cm).bind(input.height_cm).bind(rate.price_cents)
+            // A size of 0 is unknown, as in a store order: stored as NULL.
+            .bind(known_size(input.length_cm)).bind(known_size(input.width_cm)).bind(known_size(input.height_cm))
+            .bind(rate.price_cents)
             .bind(original_id).bind(actor)
             .execute(&mut **tx).await;
         match result {
@@ -448,6 +460,10 @@ async fn insert(
     Err(AppError::Internal(
         "Could not assign a unique shipment code".into(),
     ))
+}
+
+fn known_size(side: i16) -> Option<i16> {
+    (side > 0).then_some(side)
 }
 
 /// Audit entry of an action with no logged-in user, such as a payment

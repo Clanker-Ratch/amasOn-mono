@@ -83,6 +83,12 @@ export const routes: Routes = [
         title: 'Product · amaSón',
         loadComponent: () => import('./public/store/product-page').then((m) => m.ProductPage),
       },
+      {
+        // The cart needs no login; placing the order does (PUB-07).
+        path: 'cart',
+        title: 'Cart · amaSón',
+        loadComponent: () => import('./public/store/cart-page').then((m) => m.CartPage),
+      },
     ],
   },
   {
