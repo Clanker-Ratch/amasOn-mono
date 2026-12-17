@@ -12,6 +12,8 @@
 	# Without the slash, try_files would hand it to Angular, which sends
 	# unknown routes to the management login.
 	redir /track /track/ 308
+	# try_files does not serve a folder's index file, so name it.
+	rewrite /track/ /track/index.html
 
 	# Client-side routes (/app/tracking...) fall back to index.html.
 	try_files {path} /index.html
