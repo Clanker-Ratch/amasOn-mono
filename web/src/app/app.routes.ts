@@ -36,6 +36,14 @@ export const routes: Routes = [
     loadComponent: () => import('./driver/driver-home').then((m) => m.DriverHome),
   },
   {
+    // Pickup point view (PTO-03). Any logged-in user can open it, but the API
+    // only answers the user of an active pickup point.
+    path: 'pickup-point',
+    title: 'Pickup point · amaSón',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pickup-point/pickup-point-home').then((m) => m.PickupPointHome),
+  },
+  {
     // Seller panel: where a seller lands (PWA-01). Its screens come with the
     // seller's own issues; the API checks the seller on every request.
     path: 'seller',
@@ -94,6 +102,14 @@ export const routes: Routes = [
           import('./public/send-parcel/parcel-receipt').then((m) => m.ParcelReceipt),
       },
     ],
+  },
+  {
+    // Become a collaborator (PUB-09): a customer applies and sees their applications.
+    path: 'collaborate',
+    title: 'Become a collaborator · amaSón',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./public/collaborate/become-collaborator').then((m) => m.BecomeCollaborator),
   },
   {
     // Client preview (WEB-00): public sample pages.

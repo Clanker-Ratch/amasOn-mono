@@ -1,0 +1,152 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { ApiError } from '../../api/api-error';
+import { AuthService } from '../../auth/auth.service';
+import { SessionUser } from '../../auth/session-user';
+import { CollaboratorApplication } from '../../management/collaborators/collaborator-applications.service';
+import { BecomeCollaborator } from './become-collaborator';
+import { MyApplicationsService } from './my-applications.service';
+
+const CUSTOMER: SessionUser = {
+  email: 'ana@example.com',
+  department: null,
+  is_department_head: false,
+  type: 'customer',
+  permissions: [],
+};
+
+const DRIVER: CollaboratorApplication = {
+  id: 3,
+  collaborator_id: 9,
+  collaborator_name: 'Ana López',
+  service: 'driver',
+  status: 'rejected',
+  requested_at: '2026-12-17 10:00:00',
+  reviewed_by: 1,
+  reviewed_at: '2026-12-17 11:00:00',
+  reason: 'No driving licence',
+};
+
+describe('BecomeCollaborator', () => {
+  async function setUp(mine: CollaboratorApplication[] = [], user: SessionUser | null = CUSTOMER) {
+    const applications = {
+      mine: vi.fn().mockResolvedValue(mine),
+      apply: vi.fn().mockResolvedValue({ ...DRIVER, status: 'pending', reason: null }),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: AuthService, useValue: { user: signal(user) } },
+        { provide: MyApplicationsService, useValue: applications },
+      ],
+    });
+    const fixture = TestBed.createComponent(BecomeCollaborator);
+    const page = fixture.nativeElement as HTMLElement;
+    await fixture.whenStable();
+    const type = async (name: string, value: string) => {
+      const field = page.querySelector<HTMLInputElement>(`[formcontrolname="${name}"]`)!;
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+      await fixture.whenStable();
+    };
+    const button = (text: string) =>
+      Array.from(page.querySelectorAll('button')).find((b) => b.textContent!.includes(text))!;
+    const press = async (text: string) => {
+      button(text).click();
+      await fixture.whenStable();
+    };
+    return { fixture, page, applications, type, button, press };
+  }
+
+  it('asks for a customer account to anyone else', async () => {
+    const { page, applications } = await setUp([], { ...CUSTOMER, type: 'employee' });
+
+    expect(page.textContent).toContain('needs a customer account');
+    expect(applications.mine).not.toHaveBeenCalled();
+  });
+
+  it('lists my applications with their status and reason', async () => {
+    const { page } = await setUp([DRIVER]);
+
+    const row = page.querySelector('tbody tr')!.textContent!;
+    expect(row).toContain('Driver');
+    expect(row).toContain('Rejected');
+    expect(row).toContain('No driving licence');
+  });
+
+  it('sends the details with the first application', async () => {
+    const { page, applications, type, press } = await setUp([]);
+
+    await press('Driver');
+    await type('tax_id', '12345678Z');
+    await type('legal_name', ' Ana López ');
+    await type('city', 'Málaga');
+    await press('Apply to be a driver');
+
+    expect(applications.apply).toHaveBeenCalledWith({
+      service: 'driver',
+      collaborator: {
+        type: 'individual',
+        tax_id: '12345678Z',
+        legal_name: 'Ana López',
+        trade_name: null,
+        email: null,
+        phone: null,
+        address: null,
+        postal_code: null,
+        city: 'Málaga',
+      },
+    });
+    expect(page.textContent).toContain('Logistics will review it');
+    expect(applications.mine).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not send without the required details', async () => {
+    const { page, applications, press } = await setUp([]);
+
+    await press('Pickup point');
+    await press('Apply to be a pickup point');
+
+    expect(applications.apply).not.toHaveBeenCalled();
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('marked in red');
+  });
+
+  it('sends only the service once the customer is a collaborator', async () => {
+    const { page, applications, press } = await setUp([DRIVER]);
+
+    await press('Pickup point');
+    expect(page.querySelector('[formcontrolname="tax_id"]')).toBeNull();
+    await press('Apply to be a pickup point');
+
+    expect(applications.apply).toHaveBeenCalledWith({ service: 'pickup_point' });
+  });
+
+  it('does not offer a service with a pending or approved application', async () => {
+    const { button } = await setUp([{ ...DRIVER, status: 'pending', reason: null }]);
+
+    expect(button('Driver').disabled).toBe(true);
+    expect(button('Pickup point').disabled).toBe(false);
+  });
+
+  it('says seller applications are not open yet', async () => {
+    const { page, press } = await setUp([]);
+
+    await press('Seller');
+
+    expect(page.textContent).toContain('Seller applications are not open yet');
+    expect(page.querySelector('form')).toBeNull();
+  });
+
+  it('explains a taken tax ID in our words', async () => {
+    const { page, applications, type, press } = await setUp([]);
+    applications.apply.mockRejectedValue(new ApiError(409, 'TAX_ID_TAKEN', 'raw'));
+
+    await press('Driver');
+    await type('tax_id', '12345678Z');
+    await type('legal_name', 'Ana López');
+    await press('Apply to be a driver');
+
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain(
+      'already registered with this tax ID',
+    );
+  });
+});

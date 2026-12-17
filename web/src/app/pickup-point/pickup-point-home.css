@@ -1,0 +1,115 @@
+/* Phone first, like the driver app: the point scans with its mobile. */
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  background: var(--brand);
+  color: #fff;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.topbar button {
+  min-height: 2.75rem;
+  border-color: #fff;
+  color: #fff;
+}
+
+main {
+  flex: 1;
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+
+.account {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  text-align: center;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.summary button,
+dialog button {
+  display: block;
+  width: 100%;
+  min-height: 3.25rem;
+  margin-top: 0.75rem;
+  font-size: 1.05rem;
+}
+
+button:disabled {
+  opacity: 0.6;
+}
+
+.result {
+  padding: 0.75rem;
+  border-radius: 8px;
+  background: #dcf1e4;
+  color: var(--success);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.result.wrong {
+  background: #fbe3e1;
+  color: var(--danger);
+}
+
+.parcels {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.parcels p {
+  margin: 0.5rem 0 0;
+}
+
+.parcels a {
+  display: inline-block;
+  padding: 0.75rem 0 0;
+  color: var(--brand);
+}
+
+dialog {
+  width: min(24rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 0;
+  border-radius: 10px;
+  box-sizing: border-box;
+  background: var(--surface);
+  color: inherit;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+dialog p {
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+}
