@@ -44,6 +44,14 @@ impl StatusUpdate {
         }
     }
 
+    /// A change with a comment for the status history.
+    pub(super) fn to_with_comment(status: ShipmentStatus, comment: &str) -> Self {
+        Self {
+            comment: Some(comment.to_owned()),
+            ..Self::to(status)
+        }
+    }
+
     fn comment(&self) -> Option<&str> {
         self.comment
             .as_deref()

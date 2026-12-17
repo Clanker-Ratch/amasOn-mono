@@ -22,7 +22,7 @@ their tables are told apart by the prefix of ADR 0007.
 
 ## How a release reaches a VM
 
-1. A push to `dev` or `main` runs **Deploy**. A newer push to the same branch cancels the running one.
+1. On `dev`, **Deploy** runs when **CI** passes on a push, and builds the commit CI tested; a failed or cancelled CI deploys nothing. A push to `main` runs **Deploy** directly (CI does not run on `main`; the `prod` approval is the gate). A newer run on the same branch cancels the running one.
 2. Each image (`api`, `simulator`, `mail-service`, `files-service`, `web`, `deploy`) is built for AMD64 and ARM64 and tagged `src-<hash of its sources>` (`.github/scripts/image-source-hash.sh`). It is only built when that tag does not exist yet, so a web-only change does not rebuild the Rust images, and a change from a cancelled run is built by the next one.
 3. The release job moves the `dev` tag (or `prod`, after the Scrum Master's approval) to the `src-` images of that commit.
 4. Every 2 minutes, each VM pulls `deploy:<its environment>`, reads its secrets (Secret Manager on Google Cloud, OCI Vault on Oracle) and runs `docker compose pull && up -d`. GitHub never connects to the VMs.
