@@ -26,6 +26,8 @@ import { ApiDocumentsService } from './management/documents/api-documents.servic
 import { DocumentsService } from './management/documents/documents.service';
 import { ApiPickupPointsService } from './public/pickup-points/api-pickup-points.service';
 import { PickupPointsService } from './public/pickup-points/pickup-points.service';
+import { ApiPrepaidShipmentsService } from './public/send-parcel/api-prepaid-shipments.service';
+import { PrepaidShipmentsService } from './public/send-parcel/prepaid-shipments.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -44,6 +46,7 @@ export const appConfig: ApplicationConfig = {
     { provide: BillingService, useClass: ApiBillingService },
     // TODO: switch to the API implementation once GET /api/v1/public/pickup-points exists.
     { provide: PickupPointsService, useClass: ApiPickupPointsService },
+    { provide: PrepaidShipmentsService, useClass: ApiPrepaidShipmentsService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,
     // so the dev server always serves fresh files instead of a cached copy.
     provideServiceWorker('ngsw-worker.js', {

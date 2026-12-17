@@ -7,8 +7,11 @@ export interface SessionUser {
   /** Department name; null for an administrator without one. */
   readonly department: string | null;
   readonly is_department_head: boolean;
-  /** `admin` passes every permission check, in the API and here. */
-  readonly type: 'employee' | 'admin';
+  /**
+   * `admin` passes every permission check, in the API and here. A `customer`
+   * has no permissions: it only opens the customer pages, such as sending a parcel.
+   */
+  readonly type: 'employee' | 'admin' | 'customer';
   /** Codes from the permission catalogue, such as `tracking.view`. */
   readonly permissions: readonly string[];
 }
