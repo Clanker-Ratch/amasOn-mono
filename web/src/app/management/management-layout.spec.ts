@@ -1,10 +1,15 @@
 import { TestBed } from '@angular/core/testing';
+import { Component } from '@angular/core';
 import { Router, provideRouter } from '@angular/router';
 import { AuthService } from '../auth/auth.service';
 import { FakeAdminAuthService, FakeAuthService } from '../auth/fake-auth.service';
 import { AlertsService } from './alerts/alerts.service';
 import { FakeAlertsService } from './alerts/fake-alerts.service';
 import { ManagementLayout } from './management-layout';
+import { SECTIONS } from './sections';
+
+@Component({ template: '' })
+class Blank {}
 
 describe('ManagementLayout', () => {
   async function render(email: string) {
@@ -24,7 +29,9 @@ describe('ManagementLayout', () => {
   }
 
   function menu(element: HTMLElement): string[] {
-    return Array.from(element.querySelectorAll('nav a')).map((link) => link.textContent!.trim());
+    return Array.from(element.querySelectorAll('nav.sections a')).map((link) =>
+      link.textContent!.trim(),
+    );
   }
 
   it('shows only the sections of the user permissions', async () => {
@@ -37,25 +44,17 @@ describe('ManagementLayout', () => {
   it('shows more sections to a user with more permissions', async () => {
     const { element } = await render('logistics@amason.com');
 
-    expect(menu(element)).toEqual([
-      'Home',
-      'Mail',
-      'Live map',
-      'Shipments',
-      'Routes',
-      'Collaborators',
-      'Documents',
-    ]);
+    expect(menu(element)).toEqual(['Home', 'Mail', 'Documents', 'Logistics']);
   });
 
   it('hides the audit log from a head of department, who still sees users', async () => {
     const { element } = await render('administration@amason.com');
 
-    expect(menu(element)).toContain('Users');
-    expect(menu(element)).not.toContain('Audit log');
+    expect(menu(element)).toContain('Administration');
+    expect(menu(element)).not.toContain('Log');
   });
 
-  it('shows the audit log to the administrator', async () => {
+  it('shows the five entries to the administrator', async () => {
     await TestBed.configureTestingModule({
       imports: [ManagementLayout],
       providers: [
@@ -67,7 +66,13 @@ describe('ManagementLayout', () => {
     const fixture = TestBed.createComponent(ManagementLayout);
     await fixture.whenStable();
 
-    expect(menu(fixture.nativeElement)).toContain('Audit log');
+    expect(menu(fixture.nativeElement)).toEqual([
+      'Home',
+      'Mail',
+      'Documents',
+      'Logistics',
+      'Administration',
+    ]);
   });
 
   it('shows the alerts bell in the header', async () => {
@@ -85,5 +90,71 @@ describe('ManagementLayout', () => {
 
     expect(TestBed.inject(AuthService).user()).toBeNull();
     expect(navigate).toHaveBeenCalledWith('/login');
+  });
+
+  describe('tabs', () => {
+    async function open(email: string, url: string) {
+      sessionStorage.clear();
+      await TestBed.configureTestingModule({
+        imports: [ManagementLayout],
+        providers: [
+          provideRouter([
+            {
+              path: 'app',
+              children: SECTIONS.map((section) => ({ path: section.path, component: Blank })),
+            },
+          ]),
+          { provide: AuthService, useClass: FakeAuthService },
+          { provide: AlertsService, useClass: FakeAlertsService },
+        ],
+      }).compileComponents();
+      await TestBed.inject(AuthService).login(email, 'secret');
+      const fixture = TestBed.createComponent(ManagementLayout);
+      await TestBed.inject(Router).navigateByUrl(url);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+    }
+
+    function tabs(element: HTMLElement): string[] {
+      return Array.from(element.querySelectorAll('nav.tabs a')).map((link) =>
+        link.textContent!.trim(),
+      );
+    }
+
+    it('shows the tabs of the area of the current page and marks the area', async () => {
+      const element = await open('logistics@amason.com', '/app/routes');
+
+      expect(tabs(element)).toEqual(['Shipments', 'Routes', 'Map', 'Drivers and points']);
+      expect(element.querySelector('nav.tabs a.active')!.textContent!.trim()).toBe('Routes');
+      expect(element.querySelector('nav.sections a.active')!.textContent!.trim()).toBe('Logistics');
+    });
+
+    it('opens an area on its first tab the user may open', async () => {
+      const element = await open('administration@amason.com', '/app');
+
+      const link = Array.from(element.querySelectorAll<HTMLAnchorElement>('nav.sections a')).find(
+        (candidate) => candidate.textContent!.trim() === 'Administration',
+      )!;
+      expect(link.getAttribute('href')).toBe('/app/billing');
+    });
+
+    it('shows only the tabs of the user permissions', async () => {
+      const element = await open('administration@amason.com', '/app/users');
+
+      expect(tabs(element)).toEqual(['Invoices', 'Sellers', 'Payouts', 'Users']);
+    });
+
+    it('shows no tabs outside an area', async () => {
+      const element = await open('logistics@amason.com', '/app/mail');
+
+      expect(element.querySelector('nav.tabs')).toBeNull();
+    });
+
+    it('keeps the customers out of the menu', async () => {
+      const element = await open('administration@amason.com', '/app/customers');
+
+      expect(element.textContent).not.toContain('Customers');
+    });
   });
 });
