@@ -1,30 +1,71 @@
 {
-  "title": "Track your parcel · amaSón",
-  "description": "Check where your amaSón parcel is with its tracking code. No account needed.",
-  "logo": "amaSón store",
+  "title": "Track your shipment · amaSón Logistics",
+  "description": "Check the status of your amaSón shipment with its tracking code. No sign-up needed.",
+  "logo": "amaSón Logistics, home",
   "languages": "Language",
-  "heading": "Track your parcel",
-  "hint": "Enter the tracking code from your receipt or confirmation email. No account needed.",
+  "heading": "Where is my order?",
+  "lead": "Enter your tracking code. You do not need an account.",
   "label": "Tracking code",
+  "placeholder": "e.g. AM26000010",
   "button": "Track",
-  "invalid": "Enter a valid tracking code: letters, digits and dashes, such as AMS-000123.",
-  "notFound": "We could not find a parcel with the code {code}. Check the code on your receipt and try again.",
-  "error": "Tracking is not available right now. Please try again in a few minutes.",
-  "searching": "Searching…",
-  "parcel": "Parcel {code}",
-  "estimatedDelivery": "Estimated delivery",
-  "approximateLocation": "Approximate location",
-  "history": "Shipment history, newest first",
-  "updated": "Updated {date}",
+  "noscript": "This page needs JavaScript to show your shipment.",
+  "progress": "Shipment progress",
+  "eta": "Estimated delivery",
+  "location": "Approximate location",
+  "historyTitle": "History",
+  "invalid": "Enter a valid tracking code.",
+  "notFound": "Shipment not found",
+  "timeout": "The request took too long. Please try again.",
+  "error": "We could not load your shipment right now. Please try again in a moment.",
+  "trackingCode": "Tracking code {code}",
+  "unavailable": "Not available",
+  "unknownUpdate": "Status update",
+  "historyUnavailable": "History not available.",
+  "historyEmpty": "No updates yet.",
+  "historyLast": "Showing the latest {shown} of {total} updates.",
+  "showMore": "Show more ({count} remaining)",
+  "updatedFinal": "Updated at {time}. This shipment will not change any more.",
+  "updatedLive": "Updated at {time}. This page refreshes itself every 30 seconds.",
+  "unknownStatus": {
+    "label": "Status not available",
+    "text": "We could not read the current status."
+  },
   "statuses": {
-    "registered": "Registered",
-    "paid": "Paid",
-    "in_warehouse": "In the warehouse",
-    "assigned": "Assigned to a van",
-    "out_for_delivery": "Out for delivery",
-    "delivered": "Delivered",
-    "at_pickup_point": "At a pickup point",
-    "cancelled": "Cancelled",
-    "incident": "Incident"
+    "registered": {
+      "label": "Order registered",
+      "text": "We have received your order."
+    },
+    "paid": {
+      "label": "Payment confirmed",
+      "text": "Your payment is confirmed. We are preparing your order."
+    },
+    "in_warehouse": {
+      "label": "In the warehouse",
+      "text": "Your parcel is in our warehouse."
+    },
+    "assigned": {
+      "label": "Driver assigned",
+      "text": "A driver has been assigned to your parcel."
+    },
+    "out_for_delivery": {
+      "label": "Out for delivery",
+      "text": "Your parcel is on its way."
+    },
+    "delivered": {
+      "label": "Delivered",
+      "text": "Your parcel has been delivered."
+    },
+    "at_pickup_point": {
+      "label": "At a pickup point",
+      "text": "Your parcel is waiting for you at a pickup point."
+    },
+    "cancelled": {
+      "label": "Cancelled",
+      "text": "This shipment has been cancelled."
+    },
+    "incident": {
+      "label": "Delivery incident",
+      "text": "There was a problem with the delivery. We are working on it."
+    }
   }
 }

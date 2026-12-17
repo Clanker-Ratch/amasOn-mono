@@ -1,30 +1,71 @@
 {
-  "title": "Sigue tu paquete · amaSón",
-  "description": "Consulta dónde está tu paquete de amaSón con su código de seguimiento. No necesitas cuenta.",
-  "logo": "Tienda amaSón",
+  "title": "Seguimiento de envío · amaSón Logistics",
+  "description": "Consulta el estado de tu envío de amaSón con tu código de seguimiento. Sin registrarte.",
+  "logo": "amaSón Logistics, inicio",
   "languages": "Idioma",
-  "heading": "Sigue tu paquete",
-  "hint": "Escribe el código de seguimiento de tu recibo o del correo de confirmación. No necesitas cuenta.",
+  "heading": "¿Dónde está mi pedido?",
+  "lead": "Introduce tu código de seguimiento. No necesitas cuenta.",
   "label": "Código de seguimiento",
-  "button": "Buscar",
-  "invalid": "Escribe un código de seguimiento válido: letras, números y guiones, como AMS-000123.",
-  "notFound": "No encontramos ningún paquete con el código {code}. Revisa el código de tu recibo y vuelve a intentarlo.",
-  "error": "El seguimiento no está disponible ahora mismo. Vuelve a intentarlo en unos minutos.",
-  "searching": "Buscando…",
-  "parcel": "Paquete {code}",
-  "estimatedDelivery": "Entrega estimada",
-  "approximateLocation": "Ubicación aproximada",
-  "history": "Historial del envío, lo más reciente primero",
-  "updated": "Actualizado: {date}",
+  "placeholder": "p. ej. AM26000010",
+  "button": "Consultar",
+  "noscript": "Esta página necesita JavaScript para mostrar tu envío.",
+  "progress": "Progreso del envío",
+  "eta": "Entrega estimada",
+  "location": "Ubicación aproximada",
+  "historyTitle": "Historial",
+  "invalid": "Introduce un código de seguimiento válido.",
+  "notFound": "Envío no encontrado",
+  "timeout": "La consulta ha tardado demasiado. Inténtalo de nuevo.",
+  "error": "No hemos podido cargar tu envío ahora mismo. Inténtalo de nuevo en un momento.",
+  "trackingCode": "Código de seguimiento {code}",
+  "unavailable": "No disponible",
+  "unknownUpdate": "Actualización de estado",
+  "historyUnavailable": "Historial no disponible.",
+  "historyEmpty": "Sin actualizaciones todavía.",
+  "historyLast": "Mostrando las últimas {shown} de {total} actualizaciones.",
+  "showMore": "Mostrar más ({count} restantes)",
+  "updatedFinal": "Actualizado a las {time}. Este envío ya no va a cambiar.",
+  "updatedLive": "Actualizado a las {time}. Esta página se actualiza sola cada 30 segundos.",
+  "unknownStatus": {
+    "label": "Estado no disponible",
+    "text": "No hemos podido leer el estado actual."
+  },
   "statuses": {
-    "registered": "Registrado",
-    "paid": "Pagado",
-    "in_warehouse": "En el almacén",
-    "assigned": "Asignado a una furgoneta",
-    "out_for_delivery": "En reparto",
-    "delivered": "Entregado",
-    "at_pickup_point": "En un punto de recogida",
-    "cancelled": "Cancelado",
-    "incident": "Incidencia"
+    "registered": {
+      "label": "Pedido registrado",
+      "text": "Hemos recibido tu pedido."
+    },
+    "paid": {
+      "label": "Pago confirmado",
+      "text": "Tu pago está confirmado. Estamos preparando tu pedido."
+    },
+    "in_warehouse": {
+      "label": "En el almacén",
+      "text": "Tu paquete está en nuestro almacén."
+    },
+    "assigned": {
+      "label": "Repartidor asignado",
+      "text": "Se ha asignado un repartidor a tu paquete."
+    },
+    "out_for_delivery": {
+      "label": "En reparto",
+      "text": "Tu paquete va de camino."
+    },
+    "delivered": {
+      "label": "Entregado",
+      "text": "Tu paquete ha sido entregado."
+    },
+    "at_pickup_point": {
+      "label": "En punto de recogida",
+      "text": "Tu paquete te espera en un punto de recogida."
+    },
+    "cancelled": {
+      "label": "Cancelado",
+      "text": "Este envío ha sido cancelado."
+    },
+    "incident": {
+      "label": "Incidencia en la entrega",
+      "text": "Ha habido un problema con la entrega. Estamos trabajando en ello."
+    }
   }
 }
