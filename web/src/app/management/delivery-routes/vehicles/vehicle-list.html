@@ -1,0 +1,39 @@
+<h1>Vehicles</h1>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+} @else if (vehicles(); as vehicles) {
+  @if (vehicles.length === 0) {
+    <p class="hint">There are no vehicles.</p>
+  } @else {
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Plate</th>
+          <th scope="col">Type</th>
+          <th scope="col">Maximum load</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (vehicle of vehicles; track vehicle.id) {
+          <tr>
+            <td>{{ vehicle.plate_number }}</td>
+            <td>{{ vehicle.type }}</td>
+            <td>{{ vehicle.max_load_kg }} kg</td>
+            <td>
+              <span
+                class="badge"
+                [class.delivered]="vehicle.status === 'active'"
+                [class.incident]="vehicle.status !== 'active'"
+                >{{ labels[vehicle.status] }}</span
+              >
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+} @else {
+  <p class="hint">Loading vehicles…</p>
+}

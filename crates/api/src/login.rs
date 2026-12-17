@@ -10,10 +10,13 @@ use serde_json::json;
 
 use crate::{
     AppState,
-    auth::EmployeeAccess,
-    credentials::{acceptable_new_password, active_employee, authenticate_employee, hash_password},
+    auth::Account,
+    credentials::{
+        acceptable_new_password, active_customer, active_employee, authenticate_account,
+        hash_password,
+    },
     error::AppError,
-    jwt::{ACCESS_SECONDS, Purpose, REFRESH_SECONDS},
+    jwt::{ACCESS_SECONDS, AccountKind, Purpose, REFRESH_SECONDS},
     tables::sql,
 };
 
@@ -98,18 +101,19 @@ async fn login(
         return Err(AppError::InvalidRequest("Invalid request".into()));
     }
 
-    let user_id = authenticate_employee(&state.database, email, request.password, LOCK_MINUTES)
-        .await
-        .map_err(|_| AppError::Internal("Employee authentication failed".into()))?
-        .ok_or(AppError::Unauthenticated)?;
+    let (user_id, account) =
+        authenticate_account(&state.database, email, request.password, LOCK_MINUTES)
+            .await
+            .map_err(|_| AppError::Internal("Account authentication failed".into()))?
+            .ok_or(AppError::Unauthenticated)?;
 
     let access_token = state
         .jwt
-        .issue(user_id, Purpose::Access)
+        .issue_for(user_id, Purpose::Access, account)
         .map_err(|_| AppError::Internal("Access token issuance failed".into()))?;
     let refresh_token = state
         .jwt
-        .issue(user_id, Purpose::Refresh)
+        .issue_for(user_id, Purpose::Refresh, account)
         .map_err(|_| AppError::Internal("Refresh token issuance failed".into()))?;
     let mut headers = no_store();
     let refresh_token = match request.client {
@@ -155,16 +159,24 @@ async fn refresh(
         .filter(|session| session.purpose == Purpose::Refresh)
         .ok_or(AppError::Unauthenticated)?;
 
-    if !active_employee(&state.database, session.user_id)
-        .await
-        .map_err(|_| AppError::Internal("Employee session lookup failed".into()))?
-    {
+    // The account must still exist as the kind the token says it is.
+    let lookup_failed = |_| AppError::Internal("Account session lookup failed".into());
+    let active = match session.account {
+        AccountKind::Employee => active_employee(&state.database, session.user_id)
+            .await
+            .map_err(lookup_failed)?,
+        AccountKind::Customer => active_customer(&state.database, session.user_id)
+            .await
+            .map_err(lookup_failed)?
+            .is_some(),
+    };
+    if !active {
         return Err(AppError::Unauthenticated);
     }
 
     let access_token = state
         .jwt
-        .issue(session.user_id, Purpose::Access)
+        .issue_for(session.user_id, Purpose::Access, session.account)
         .map_err(|_| AppError::Internal("Access token issuance failed".into()))?;
     Ok((
         no_store(),
@@ -192,23 +204,26 @@ async fn logout() -> Result<Response, AppError> {
 
 /// The caller and the permission codes their roles grant, with the same
 /// department rules that `EmployeeAccess::allows` applies. An administrator
-/// gets every code, because they pass every check.
-async fn me(State(state): State<AppState>, caller: EmployeeAccess) -> Result<Response, AppError> {
+/// gets every code, because they pass every check. A customer gets none.
+async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, AppError> {
     let lookup_failed = |_| AppError::Internal("Current user lookup failed".into());
     let (id, email, name, department, is_department_head, kind) =
         sqlx::query_as::<_, (i32, String, String, Option<String>, bool, String)>(&sql(
             "SELECT u.id, u.email, u.name, d.name, u.is_department_head, CAST(u.type AS CHAR)
              FROM {prefix}app_user AS u
              LEFT JOIN {prefix}department AS d ON d.id = u.department_id
-             WHERE u.id = ? AND u.active = 1 AND u.type IN ('employee', 'admin')",
+             WHERE u.id = ? AND u.active = 1 AND u.type IN ('employee', 'admin', 'customer')",
         ))
-        .bind(caller.user_id)
+        .bind(caller.user_id())
         .fetch_optional(&state.database)
         .await
         .map_err(lookup_failed)?
         .ok_or(AppError::Unauthenticated)?;
-    let permissions = sqlx::query_scalar(&sql(
-        "SELECT DISTINCT p.code FROM {prefix}app_user AS employee
+    let permissions = if matches!(caller, Account::Customer(_)) {
+        Vec::new()
+    } else {
+        sqlx::query_scalar(&sql(
+            "SELECT DISTINCT p.code FROM {prefix}app_user AS employee
          JOIN {prefix}user_role AS ur ON ur.user_id = employee.id
          JOIN {prefix}role AS r ON r.id = ur.role_id
          JOIN {prefix}role_permission AS rp ON rp.role_id = r.id
@@ -220,12 +235,13 @@ async fn me(State(state): State<AppState>, caller: EmployeeAccess) -> Result<Res
          SELECT p.code FROM {prefix}permission AS p
          WHERE ? = 'admin'
          ORDER BY code",
-    ))
-    .bind(id)
-    .bind(&kind)
-    .fetch_all(&state.database)
-    .await
-    .map_err(lookup_failed)?;
+        ))
+        .bind(id)
+        .bind(&kind)
+        .fetch_all(&state.database)
+        .await
+        .map_err(lookup_failed)?
+    };
 
     Ok((
         no_store(),
@@ -246,7 +262,7 @@ async fn me(State(state): State<AppState>, caller: EmployeeAccess) -> Result<Res
 /// the login path, so wrong guesses here also count towards the lock.
 async fn change_password(
     State(state): State<AppState>,
-    caller: EmployeeAccess,
+    caller: Account,
     request: Result<Json<PasswordChange>, JsonRejection>,
 ) -> Result<StatusCode, AppError> {
     let Json(request) = request.map_err(|_| AppError::InvalidRequest("Invalid request".into()))?;
@@ -261,12 +277,13 @@ async fn change_password(
     }
 
     let failed = |_| AppError::Internal("Password change failed".into());
+    let user_id = caller.user_id();
     let email: String = sqlx::query_scalar(&sql("SELECT email FROM {prefix}app_user WHERE id = ?"))
-        .bind(caller.user_id)
+        .bind(user_id)
         .fetch_one(&state.database)
         .await
         .map_err(failed)?;
-    let verified = authenticate_employee(
+    let verified = authenticate_account(
         &state.database,
         &email,
         request.current_password,
@@ -274,7 +291,7 @@ async fn change_password(
     )
     .await
     .map_err(failed)?;
-    if verified != Some(caller.user_id) {
+    if verified.map(|(id, _)| id) != Some(user_id) {
         // 422 rather than 401, so a client does not take a typo for an
         // expired session and log the user out.
         return Err(AppError::Unprocessable {
@@ -289,21 +306,24 @@ async fn change_password(
         "UPDATE {prefix}app_user SET password_hash = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?",
     ))
     .bind(hash)
-    .bind(caller.user_id)
+    .bind(user_id)
     .execute(&mut *tx)
     .await
     .map_err(failed)?;
     // The hash never goes to the audit log: only the fact that it changed.
-    crate::audit::record(
-        &mut tx,
-        caller.user_id,
-        "update",
-        "user",
-        caller.user_id,
-        None,
-        Some(json!({"password_changed": true})),
-    )
-    .await?;
+    // The log records everyone except customers.
+    if matches!(caller, Account::Employee(_)) {
+        crate::audit::record(
+            &mut tx,
+            user_id,
+            "update",
+            "user",
+            user_id,
+            None,
+            Some(json!({"password_changed": true})),
+        )
+        .await?;
+    }
     tx.commit().await.map_err(failed)?;
     Ok(StatusCode::NO_CONTENT)
 }

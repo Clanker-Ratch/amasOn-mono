@@ -1,12 +1,12 @@
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 
-use super::access_user_id;
-use crate::{AppState, error::AppError, tables::sql};
+use super::{EmployeeAccess, access_session};
+use crate::{AppState, credentials::active_customer, error::AppError, jwt::AccountKind};
 
-/// An active customer account identified by an access JWT. A customer
-/// account is the `app_user` of type `customer` that its `customer` row
-/// points to through `user_id`.
+/// An active customer identified by an access JWT. Routes of the customer
+/// area take this extractor, so a customer only ever reaches their own data:
+/// handlers filter by `customer_id`, never by an ID the client sends.
 pub struct CustomerAccess {
     pub user_id: i32,
     pub customer_id: i32,
@@ -16,20 +16,49 @@ impl FromRequestParts<AppState> for CustomerAccess {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let user_id = access_user_id(&parts.headers, state)?;
-        let customer_id: Option<i32> = sqlx::query_scalar(&sql(
-            "SELECT c.id FROM {prefix}customer c JOIN {prefix}app_user u ON u.id = c.user_id
-             WHERE u.id = ? AND u.active = 1 AND u.type = 'customer' AND c.active = 1",
-        ))
-        .bind(user_id)
-        .fetch_optional(&state.database)
-        .await
-        .map_err(|_| AppError::Internal("Customer lookup failed".into()))?;
-        customer_id
-            .map(|customer_id| Self {
-                user_id,
-                customer_id,
-            })
-            .ok_or(AppError::Unauthenticated)
+        let session = access_session(&parts.headers, state)?;
+        // An employee is authenticated, just not a customer: 403, not 401.
+        if session.account != AccountKind::Customer {
+            return Err(AppError::Forbidden);
+        }
+        let customer_id = active_customer(&state.database, session.user_id)
+            .await
+            .map_err(|_| AppError::Internal("Customer lookup failed".into()))?
+            .ok_or(AppError::Unauthenticated)?;
+        Ok(Self {
+            user_id: session.user_id,
+            customer_id,
+        })
+    }
+}
+
+/// Any logged-in account, for the few routes that serve every kind of user,
+/// such as `/auth/me` and the password change.
+pub enum Account {
+    Employee(EmployeeAccess),
+    Customer(CustomerAccess),
+}
+
+impl Account {
+    pub fn user_id(&self) -> i32 {
+        match self {
+            Self::Employee(employee) => employee.user_id,
+            Self::Customer(customer) => customer.user_id,
+        }
+    }
+}
+
+impl FromRequestParts<AppState> for Account {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        match access_session(&parts.headers, state)?.account {
+            AccountKind::Customer => CustomerAccess::from_request_parts(parts, state)
+                .await
+                .map(Self::Customer),
+            AccountKind::Employee => EmployeeAccess::from_request_parts(parts, state)
+                .await
+                .map(Self::Employee),
+        }
     }
 }
