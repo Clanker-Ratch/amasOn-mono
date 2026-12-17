@@ -1,6 +1,9 @@
 use axum::{
     Json, Router,
-    extract::{Path, State, rejection::JsonRejection},
+    extract::{
+        Path, Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
     http::StatusCode,
     routing::get,
 };
@@ -39,6 +42,7 @@ enum UserType {
     Employee,
     Collaborator,
     Customer,
+    Service,
 }
 
 impl UserType {
@@ -48,6 +52,7 @@ impl UserType {
             Self::Employee => "employee",
             Self::Collaborator => "collaborator",
             Self::Customer => "customer",
+            Self::Service => "service",
         }
     }
 }
@@ -76,6 +81,16 @@ struct UserPatch {
     phone: Option<Option<String>>,
     #[serde(default, deserialize_with = "explicit_null")]
     department_id: Option<Option<i32>>,
+    active: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UserFilters {
+    #[serde(rename = "type")]
+    kind: Option<UserType>,
+    department_id: Option<i32>,
+    active: Option<bool>,
 }
 
 fn explicit_null<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -96,10 +111,16 @@ struct UserWithRoles {
 async fn list_users(
     State(state): State<AppState>,
     caller: EmployeeAccess,
+    query: Result<Query<UserFilters>, QueryRejection>,
 ) -> Result<Json<Vec<User>>, AppError> {
+    let Query(filters) =
+        query.map_err(|_| AppError::InvalidRequest("Invalid user filters".into()))?;
+    if filters.department_id.is_some_and(|id| id <= 0) {
+        return Err(AppError::InvalidRequest("Invalid user filters".into()));
+    }
     let mut tx = state.database.begin().await.map_err(repo::db_error)?;
     let actor = Manager::lock(&mut tx, caller.user_id).await?;
-    let result = repo::list_users(&mut tx, actor.department).await?;
+    let result = repo::list_users(&mut tx, actor.department, &filters).await?;
     tx.commit().await.map_err(repo::db_error)?;
     Ok(Json(result))
 }
@@ -135,6 +156,9 @@ async fn create_user(
     body: Result<Json<NewUser>, JsonRejection>,
 ) -> Result<(StatusCode, Json<User>), AppError> {
     let Json(input) = body.map_err(|_| AppError::InvalidRequest("Invalid user request".into()))?;
+    if matches!(input.kind, UserType::Service) {
+        return Err(AppError::InvalidRequest("Invalid user request".into()));
+    }
     let mut user = User {
         id: 0,
         email: input.email.trim().to_ascii_lowercase(),
@@ -199,6 +223,7 @@ async fn edit_user(
             .unwrap_or_else(|| previous.last_name.clone()),
         phone: patch.phone.unwrap_or_else(|| previous.phone.clone()),
         department_id: patch.department_id.unwrap_or(previous.department_id),
+        active: patch.active.unwrap_or(previous.active),
         ..previous.clone()
     };
     actor.check_target(&user)?;
