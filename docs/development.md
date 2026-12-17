@@ -247,6 +247,12 @@ refresh cookie. The preview pages are `/preview/send`, `/preview/track` and
 `/preview/driver`; sample tracking codes go from `AMS-100001` to
 `AMS-100004`.
 
+The public tracking page is plain HTML, CSS and JavaScript in
+`web/public/track/`, with no build step. With `npm start` it opens at
+http://localhost:4200/track/ and reads `GET /api/v1/public/tracking/{code}`
+from the API; a link such as `/track/?code=AMS-000123` opens one shipment.
+Its tests run with the rest of the web tests (`npm test`).
+
 ### Live map
 
 The map opens `/ws/tracking` with the logged-in user's access token, so the
