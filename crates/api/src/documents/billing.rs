@@ -3,7 +3,8 @@
 //! "Invoices"), so the audit log and the document permissions apply to it as
 //! to any other file. It needs `billing.issue`, which belongs to the
 //! administration department (PO decision, 2026-12-16); the administrator
-//! passes as always.
+//! passes as always. A delivery note can name the order it delivers: then it
+//! is also recorded in `delivery_note`, one for each order (PED-01).
 
 use axum::{
     Json, Router,
@@ -71,6 +72,8 @@ pub(super) struct Form {
     /// VAT percentage, invoices only.
     tax_rate: Option<u8>,
     notes: Option<String>,
+    /// Delivery notes only: the order it delivers.
+    order_id: Option<i32>,
 }
 
 async fn create_delivery_note(
@@ -96,6 +99,10 @@ async fn create(
     kind: Kind,
 ) -> Result<(StatusCode, Json<Document>), AppError> {
     let Json(form) = body.map_err(|_| invalid("Invalid billing document request"))?;
+    let order_id = form.order_id;
+    if kind == Kind::Invoice && order_id.is_some() {
+        return Err(invalid("Invoices are not linked to an order"));
+    }
     let sheet = validate(form, kind)?;
     let file = pdf::render(&sheet);
 
@@ -119,6 +126,9 @@ async fn create(
             message: "A document with this number already exists",
         });
     }
+    if let Some(order) = order_id {
+        link_order(&mut tx, order, &sheet).await?;
+    }
 
     let upload = Upload {
         folder_id,
@@ -137,6 +147,10 @@ async fn create(
         }
     };
     // What was issued, beside the generic document entry.
+    let mut issued = sheet.to_json();
+    if let Some(order) = order_id {
+        issued["order_id"] = json!(order);
+    }
     audit::record(
         &mut tx,
         caller.user_id,
@@ -144,11 +158,69 @@ async fn create(
         kind.entity(),
         document.id,
         None,
-        Some(sheet.to_json()),
+        Some(issued),
     )
     .await?;
     tx.commit().await.map_err(database_error)?;
     Ok((StatusCode::CREATED, Json(document)))
+}
+
+/// Records the delivery note of an order. An order has one delivery note at
+/// most, and it must go to the order's customer, recognised by the tax ID.
+async fn link_order(tx: &mut Tx<'_>, order: i32, sheet: &pdf::Sheet) -> Result<(), AppError> {
+    let found: Option<(String, String, bool)> =
+        sqlx::query_as(&sql("SELECT CAST(o.status AS CHAR), c.tax_id,
+                EXISTS(SELECT 1 FROM {prefix}delivery_note d WHERE d.order_id=o.id)
+         FROM {prefix}customer_order o JOIN {prefix}customer c ON c.id=o.customer_id
+         WHERE o.id=? FOR UPDATE"))
+        .bind(order)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(database_error)?;
+    let Some((status, tax_id, has_note)) = found else {
+        return Err(AppError::NotFound("Order"));
+    };
+    if has_note {
+        return Err(AppError::Conflict {
+            code: "ORDER_HAS_DELIVERY_NOTE",
+            message: "This order already has a delivery note",
+        });
+    }
+    if status == "cancelled" {
+        return Err(AppError::Unprocessable {
+            code: "ORDER_CANCELLED",
+            message: "A cancelled order has no delivery note".into(),
+        });
+    }
+    if !tax_id.trim().eq_ignore_ascii_case(&sheet.tax_id) {
+        return Err(AppError::Unprocessable {
+            code: "ORDER_CUSTOMER_MISMATCH",
+            message: "The delivery note goes to another customer than the order".into(),
+        });
+    }
+    let result = sqlx::query(&sql(
+        "INSERT INTO {prefix}delivery_note (number,order_id,delivery_date,created_at)
+         VALUES (?,?,?,UTC_TIMESTAMP())",
+    ))
+    .bind(&sheet.number)
+    .bind(order)
+    .bind(sheet.date.to_string())
+    .execute(&mut **tx)
+    .await;
+    match result {
+        Ok(_) => Ok(()),
+        Err(error)
+            if error
+                .as_database_error()
+                .is_some_and(|error| error.is_unique_violation()) =>
+        {
+            Err(AppError::Conflict {
+                code: "DUPLICATE_NUMBER",
+                message: "A document with this number already exists",
+            })
+        }
+        Err(error) => Err(database_error(error)),
+    }
 }
 
 /// The shared top-level folder of the kind, created on first use. The
@@ -335,6 +407,7 @@ mod tests {
             }],
             tax_rate: invoice.then_some(21),
             notes: None,
+            order_id: None,
         }
     }
 

@@ -1,0 +1,70 @@
+.tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.payout-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.active-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.confirm {
+  margin-bottom: 1rem;
+}
+
+.confirm .actions {
+  margin-top: 0.75rem;
+}
+
+.payout-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.payout-list th,
+.payout-list td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.payout-list .amount {
+  text-align: right;
+  white-space: nowrap;
+}
+
+button.link {
+  padding: 0;
+  background: transparent;
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+button.link:hover {
+  background: transparent;
+  text-decoration: none;
+}
+
+.load-more {
+  margin-top: 1rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

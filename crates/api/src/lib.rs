@@ -1,5 +1,6 @@
 //! amasOn HTTP and WebSocket API.
 
+pub mod alerts;
 mod audit;
 pub mod auth;
 pub mod credentials;
@@ -11,6 +12,7 @@ mod login;
 pub mod mail;
 mod marketplace;
 mod master_data;
+mod orders;
 pub mod payments;
 mod pdf;
 mod registration;
@@ -36,6 +38,7 @@ pub fn app(state: AppState) -> Router {
         .merge(mail::routes())
         .merge(marketplace::routes())
         .merge(master_data::routes())
+        .merge(orders::routes())
         .merge(shipments::routes())
         .merge(routing::routes())
         .merge(users::routes())
@@ -43,6 +46,7 @@ pub fn app(state: AppState) -> Router {
         .merge(documents::routes())
         .merge(payments::routes())
         .merge(store::routes())
+        .merge(alerts::routes())
         .with_state(state.clone())
         // Outermost, so it sees the final status of every request.
         .layer(axum::middleware::from_fn_with_state(

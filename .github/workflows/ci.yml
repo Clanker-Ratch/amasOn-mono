@@ -194,7 +194,7 @@ jobs:
       - name: Run MariaDB integration tests
         env:
           AUTH_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3306/amason_auth_test
-        run: cargo +stable test -p api --locked --test credentials --test tracking --test collaborators --test store -- --ignored
+        run: cargo +stable test -p api --locked --test credentials --test tracking --test collaborators --test store --test alerts -- --ignored
 
       - name: Run shipment integration tests against MariaDB
         env:
@@ -234,6 +234,15 @@ jobs:
           docker exec "$FIXTURE_DB_CONTAINER" mariadb -uroot -pfixture_only \
             -e "CREATE DATABASE amason_payments_test; GRANT ALL ON amason_payments_test.* TO 'amason'@'%'"
           cargo +stable test -p api --locked --test payments -- --ignored
+
+      - name: Run order integration tests against MariaDB
+        env:
+          ORDERS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3308/amason_orders_test
+          FIXTURE_DB_CONTAINER: ${{ job.services.document-mariadb.id }}
+        run: |
+          docker exec "$FIXTURE_DB_CONTAINER" mariadb -uroot -pfixture_only \
+            -e "CREATE DATABASE amason_orders_test; GRANT ALL ON amason_orders_test.* TO 'amason'@'%'"
+          cargo +stable test -p api --locked --test orders -- --ignored
 
       - name: Run sales agreement integration tests against MariaDB
         env:

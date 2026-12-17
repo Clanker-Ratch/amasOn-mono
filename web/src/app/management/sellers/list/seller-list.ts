@@ -1,0 +1,80 @@
+import { Component, inject, signal, viewChild } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { errorMessage } from '../../../api/api-error';
+import {
+  AGREEMENT_STATUSES,
+  Agreement,
+  AgreementStatus,
+  SellersService,
+  STATUS_LABELS,
+} from '../sellers.service';
+import { TermsForm } from '../terms-form/terms-form';
+
+/**
+ * The sellers of the marketplace and their agreements (MKT-05): pending
+ * negotiations first, then every agreement with its status. Opening one
+ * shows its negotiation and the actions its status allows.
+ */
+@Component({
+  selector: 'app-seller-list',
+  imports: [RouterLink, TermsForm],
+  templateUrl: './seller-list.html',
+  styleUrl: '../sellers.css',
+})
+export class SellerList {
+  private readonly service = inject(SellersService);
+  private readonly router = inject(Router);
+  private readonly termsForm = viewChild(TermsForm);
+
+  protected readonly statuses = AGREEMENT_STATUSES;
+  protected readonly labels = STATUS_LABELS;
+  /** Pending negotiations are what administration acts on first. */
+  protected readonly status = signal<AgreementStatus | ''>('negotiating');
+  protected readonly agreements = signal<Agreement[] | null>(null);
+  protected readonly error = signal<string | null>(null);
+  protected readonly opening = signal(false);
+  protected readonly collaborator = signal('');
+  protected readonly openError = signal<string | null>(null);
+  protected readonly saving = signal(false);
+
+  constructor() {
+    void this.load();
+  }
+
+  protected filter(status: AgreementStatus | ''): void {
+    this.status.set(status);
+    void this.load();
+  }
+
+  /** Starts a negotiation with a seller and opens it. */
+  protected async open(): Promise<void> {
+    const id = Number(this.collaborator());
+    if (!Number.isInteger(id) || id < 1) {
+      this.openError.set('Enter the number of the seller.');
+      return;
+    }
+    const terms = this.termsForm()?.read();
+    if (!terms) return;
+    this.openError.set(null);
+    this.saving.set(true);
+    try {
+      const agreement = await this.service.open(id, terms);
+      await this.router.navigate(['/app/sellers', agreement.id]);
+    } catch (error) {
+      this.openError.set(errorMessage(error, 'Could not open the negotiation. Try again.'));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  private async load(): Promise<void> {
+    this.agreements.set(null);
+    this.error.set(null);
+    try {
+      this.agreements.set(await this.service.agreements(this.status() || undefined));
+    } catch (error) {
+      this.error.set(errorMessage(error, 'Could not load the agreements. Try again.'));
+      this.agreements.set([]);
+    }
+  }
+}

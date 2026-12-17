@@ -103,6 +103,15 @@ pub enum DomainEvent {
     /// The actor, a driver or a pickup point, handed the shipment over.
     #[serde(rename = "delivery.completed")]
     DeliveryCompleted { shipment_id: u64 },
+    /// A collaborator applied to work as a driver or a pickup point, and the
+    /// logistics manager has to review it.
+    #[serde(rename = "logistics_application.submitted")]
+    LogisticsApplicationSubmitted {
+        application_id: u64,
+        collaborator_id: u64,
+        /// `driver` or `pickup_point`, as in `logistics_application.service`.
+        service: String,
+    },
 }
 
 /// How a breakdown was reported.

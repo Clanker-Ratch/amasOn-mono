@@ -34,6 +34,8 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () => import('./driver/driver-home').then((m) => m.DriverHome),
   },
+  // Customer area of ADR 0009: the account page (PUB-03) already is it.
+  { path: 'customer', redirectTo: 'account' },
   {
     // Public map of the pickup points (PUB-02): no account needed.
     path: 'pickup-points',

@@ -95,6 +95,16 @@ describe('Login', () => {
     expect(navigate).toHaveBeenCalledWith('/driver');
   });
 
+  it.each(['/customer', '/send/ABC123'])('goes back to %s', async (returnUrl) => {
+    const { element, fixture, navigate } = await render(returnUrl);
+    fill(element, 'email', 'sales@amason.com');
+    fill(element, 'password', 'secret');
+
+    await submit(fixture, element);
+
+    expect(navigate).toHaveBeenCalledWith(returnUrl);
+  });
+
   it.each(['//evil.example/driver', '/driverx', '/preview/driver'])(
     'does not treat %s as the driver app',
     async (returnUrl) => {
