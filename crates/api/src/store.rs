@@ -292,7 +292,7 @@ fn featured_ids(value: &str) -> Vec<i32> {
 }
 
 /// Makes `%`, `_` and `\` match themselves inside a `LIKE` pattern.
-fn escape_like(text: &str) -> String {
+pub(crate) fn escape_like(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
         if matches!(character, '%' | '_' | '\\') {

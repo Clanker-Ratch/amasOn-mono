@@ -151,6 +151,26 @@ impl<R: MessageRepo> MailService<R> {
         })
     }
 
+    /// Sends a mail the system writes, such as the invoice of a manual order
+    /// (PED-03), to any address: unlike an employee's message it is not
+    /// limited to collaborators (PO, December 17) and is kept in no mailbox.
+    /// `sender` is the employee it comes from, who gets the replies.
+    pub async fn send_notice(&self, mail: OutgoingMail) -> Result<(), AppError> {
+        let Some(transport) = &self.transport else {
+            return Err(AppError::Unavailable {
+                code: "EXTERNAL_MAIL_UNAVAILABLE",
+                message: "external mail is not configured",
+            });
+        };
+        transport.send(mail).await.map_err(|error| {
+            eprintln!("notice mail failed: {}", error.0);
+            AppError::Unavailable {
+                code: "EXTERNAL_MAIL_FAILED",
+                message: "the message could not be sent",
+            }
+        })
+    }
+
     /// Delivers a message that arrived from outside to an internal mailbox
     /// (COM-04). Anyone may write in (PO, December 16), authenticated or not
     /// (issue 197). A sender without an account is stored with no sender id,

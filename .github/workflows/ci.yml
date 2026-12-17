@@ -253,6 +253,15 @@ jobs:
             -e "CREATE DATABASE amason_store_orders_test; GRANT ALL ON amason_store_orders_test.* TO 'amason'@'%'"
           cargo +stable test -p api --locked --test store_orders -- --ignored
 
+      - name: Run manual order integration tests against MariaDB
+        env:
+          MANUAL_ORDERS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3308/amason_manual_orders_test
+          FIXTURE_DB_CONTAINER: ${{ job.services.document-mariadb.id }}
+        run: |
+          docker exec "$FIXTURE_DB_CONTAINER" mariadb -uroot -pfixture_only \
+            -e "CREATE DATABASE amason_manual_orders_test; GRANT ALL ON amason_manual_orders_test.* TO 'amason'@'%'"
+          cargo +stable test -p api --locked --test manual_orders -- --ignored
+
       - name: Run sales agreement integration tests against MariaDB
         env:
           AGREEMENTS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3308/amason_agreements_test
