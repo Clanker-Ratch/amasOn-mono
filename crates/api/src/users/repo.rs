@@ -127,13 +127,23 @@ impl Role {
 pub(super) async fn list_users(
     tx: &mut Tx<'_>,
     department: Option<i32>,
+    filters: &super::UserFilters,
 ) -> Result<Vec<User>, AppError> {
+    let kind = filters.kind.map(super::UserType::as_str);
     sqlx::query_as(
         &sql("SELECT id, email, name, last_name, phone, CAST(type AS CHAR) AS kind, department_id, active
-         FROM {prefix}app_user WHERE (? IS NULL OR (department_id = ? AND type = 'employee')) ORDER BY id"),
+         FROM {prefix}app_user WHERE (? IS NULL OR (department_id = ? AND type = 'employee'))
+           AND (? IS NULL OR type = ?) AND (? IS NULL OR department_id = ?) AND (? IS NULL OR active = ?)
+         ORDER BY id"),
     )
     .bind(department)
     .bind(department)
+    .bind(kind)
+    .bind(kind)
+    .bind(filters.department_id)
+    .bind(filters.department_id)
+    .bind(filters.active)
+    .bind(filters.active)
     .fetch_all(&mut **tx)
     .await
     .map_err(db_error)
