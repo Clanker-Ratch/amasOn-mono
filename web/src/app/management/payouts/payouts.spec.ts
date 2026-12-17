@@ -13,6 +13,8 @@ import {
   PayoutsService,
   PendingPayout,
 } from './payouts.service';
+import { DashboardService } from '../home/dashboard.service';
+import { FakeDashboardService } from '../home/fake-dashboard.service';
 
 /** Answers from fixed lists and records every request. */
 class StubPayouts extends PayoutsService {
@@ -91,6 +93,7 @@ describe('Seller payouts page', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: DashboardService, useClass: FakeDashboardService },
         { provide: PayoutsService, useValue: stub },
       ],
     });

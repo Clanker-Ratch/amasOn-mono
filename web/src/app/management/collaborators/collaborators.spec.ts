@@ -10,6 +10,8 @@ import {
   CollaboratorApplication,
   CollaboratorApplicationsService,
 } from './collaborator-applications.service';
+import { DashboardService } from '../home/dashboard.service';
+import { FakeDashboardService } from '../home/fake-dashboard.service';
 
 function application(
   id: number,
@@ -79,6 +81,7 @@ describe('Collaborators page', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: DashboardService, useClass: FakeDashboardService },
         { provide: CollaboratorApplicationsService, useValue: stub },
       ],
     });

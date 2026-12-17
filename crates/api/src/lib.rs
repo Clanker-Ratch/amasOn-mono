@@ -5,6 +5,7 @@ mod applications;
 mod audit;
 pub mod auth;
 pub mod credentials;
+mod dashboard;
 mod documents;
 pub mod error;
 pub mod events;
@@ -51,6 +52,7 @@ pub fn app(state: AppState) -> Router {
         .merge(store::routes())
         .merge(alerts::routes())
         .merge(applications::routes())
+        .merge(dashboard::routes())
         .with_state(state.clone())
         // Outermost, so it sees the final status of every request.
         .layer(axum::middleware::from_fn_with_state(

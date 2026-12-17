@@ -10,6 +10,8 @@ import {
   ProductFilters,
   SellerWithdrawal,
 } from './marketplace.service';
+import { DashboardService } from '../home/dashboard.service';
+import { FakeDashboardService } from '../home/fake-dashboard.service';
 
 const SOL = {
   id: 20,
@@ -85,6 +87,7 @@ describe('Marketplace supervision page', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: DashboardService, useClass: FakeDashboardService },
         { provide: MarketplaceService, useValue: stub },
       ],
     });

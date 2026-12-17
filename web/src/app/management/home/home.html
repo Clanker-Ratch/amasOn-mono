@@ -1,0 +1,64 @@
+<h1>Today</h1>
+<p class="hint">You are logged in as {{ user()?.email }}.</p>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+  <button type="button" (click)="load()">Try again</button>
+}
+
+@if (dashboard(); as dashboard) {
+  <p class="hint">Summary of {{ dashboard.date }}.</p>
+
+  <div class="summaries">
+    @if (dashboard.shipments; as shipments) {
+      <section class="card" aria-labelledby="shipments-title">
+        <h2 id="shipments-title">Shipments</h2>
+        <dl>
+          <dt>Registered</dt>
+          <dd>{{ shipments.registered }}</dd>
+          <dt>Delivered</dt>
+          <dd>{{ shipments.delivered }}</dd>
+          <dt>Incidents</dt>
+          <dd [class.warning]="shipments.incidents > 0">{{ shipments.incidents }}</dd>
+        </dl>
+      </section>
+    }
+    @if (dashboard.invoices; as invoices) {
+      <section class="card" aria-labelledby="invoices-title">
+        <h2 id="invoices-title">Invoices</h2>
+        <dl>
+          <dt>Issued</dt>
+          <dd>{{ invoices.issued }}</dd>
+          <dt>Amount issued</dt>
+          <dd>{{ formatPrice(invoices.issued_cents) }}</dd>
+          <dt>Overdue</dt>
+          <dd [class.warning]="invoices.overdue > 0">{{ invoices.overdue }}</dd>
+        </dl>
+      </section>
+    }
+  </div>
+
+  <section aria-labelledby="pending-title">
+    <h2 id="pending-title">Pending</h2>
+    @if (nothingPending(dashboard)) {
+      <p class="hint">Nothing pending.</p>
+    } @else {
+      <ul class="pending">
+        @for (task of dashboard.pending; track task.task) {
+          @if (task.count > 0) {
+            <li>
+              @if (view(task).path; as path) {
+                <a class="label" [routerLink]="['/app', path]">{{ view(task).label }}</a>
+              } @else {
+                <span class="label">{{ view(task).label }}</span>
+              }
+              <span class="count">{{ task.count }}</span>
+            </li>
+          }
+        }
+      </ul>
+    }
+  </section>
+} @else if (!error()) {
+  <p class="hint">Loading…</p>
+}

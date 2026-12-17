@@ -1,0 +1,44 @@
+.summaries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.summaries .card {
+  min-width: 14rem;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+}
+
+.warning {
+  color: var(--danger);
+}
+
+.pending {
+  list-style: none;
+  padding: 0;
+}
+
+.pending li {
+  display: flex;
+  justify-content: space-between;
+  max-width: 28rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.count {
+  font-weight: 600;
+}

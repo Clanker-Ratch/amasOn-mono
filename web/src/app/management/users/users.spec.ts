@@ -16,6 +16,8 @@ import {
   UsersService,
   UserWithRoles,
 } from './users.service';
+import { DashboardService } from '../home/dashboard.service';
+import { FakeDashboardService } from '../home/fake-dashboard.service';
 
 /** A logged-in session the test sets directly. */
 class StubAuth extends AuthService {
@@ -134,6 +136,7 @@ describe('Users page', () => {
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useValue: auth },
         { provide: UsersService, useValue: stub },
+        { provide: DashboardService, useClass: FakeDashboardService },
       ],
     });
     harness = await RouterTestingHarness.create();

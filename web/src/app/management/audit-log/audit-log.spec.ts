@@ -13,6 +13,8 @@ import {
   AuditFilters,
   AuditLogService,
 } from './audit-log.service';
+import { DashboardService } from '../home/dashboard.service';
+import { FakeDashboardService } from '../home/fake-dashboard.service';
 
 /** Answers from a fixed list and records every request. */
 class StubAuditLog extends AuditLogService {
@@ -61,6 +63,7 @@ describe('Audit log page', () => {
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: auth },
         { provide: AuditLogService, useValue: stub },
+        { provide: DashboardService, useClass: FakeDashboardService },
       ],
     });
     harness = await RouterTestingHarness.create();

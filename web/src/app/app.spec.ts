@@ -6,6 +6,8 @@ import { AuthService } from './auth/auth.service';
 import { FakeAuthService } from './auth/fake-auth.service';
 import { FakePickupPointsService } from './public/pickup-points/fake-pickup-points.service';
 import { PickupPointsService } from './public/pickup-points/pickup-points.service';
+import { DashboardService } from './management/home/dashboard.service';
+import { FakeDashboardService } from './management/home/fake-dashboard.service';
 
 describe('App routes', () => {
   beforeEach(() => {
@@ -14,6 +16,7 @@ describe('App routes', () => {
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: AuthService, useClass: FakeAuthService },
+        { provide: DashboardService, useClass: FakeDashboardService },
         { provide: PickupPointsService, useClass: FakePickupPointsService },
       ],
     });
