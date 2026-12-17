@@ -99,12 +99,14 @@ route, users, audit and documents) and the real-time tracking WebSockets:
 
 - `/ws/positions`: the driver app and the simulator send positions.
 - `/ws/tracking`: the logistics panel receives them as they arrive.
+- `/ws/driver`: the driver app receives urgent alerts, such as a parcel of its
+  route cancelled during delivery.
 
-Both expect `{"token": "..."}` as the first message
+All of them expect `{"token": "..."}` as the first message
 ([ADR 0003](adr/0003-position-websocket-protocol.md)). Staff use their access
-JWT and need the `tracking.positions.send` permission on `/ws/positions` or
-`tracking.view` on `/ws/tracking`. The simulator JWT is accepted only on
-`/ws/positions`.
+JWT and need the `tracking.positions.send` permission on `/ws/positions`,
+`tracking.view` on `/ws/tracking` or `routes.drive` on `/ws/driver`. The
+simulator JWT is accepted only on `/ws/positions`.
 
 ### Employee login
 
