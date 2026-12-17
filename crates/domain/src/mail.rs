@@ -14,6 +14,76 @@ pub const MAX_BODY_CHARS: usize = 20_000;
 /// More than this is a mailing list, which internal mail is not.
 pub const MAX_RECIPIENTS: usize = 50;
 
+/// Most files one message carries (COM-09).
+pub const MAX_ATTACHMENTS: usize = 5;
+/// Largest attachment: the same 10 MiB as an uploaded document.
+pub const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
+/// Largest sum of a message's attachments. Base64 makes it about 20 MB in
+/// SMTP, under the 25 MB Gmail accepts.
+pub const MAX_ATTACHMENTS_TOTAL_BYTES: usize = 15 * 1024 * 1024;
+
+/// Media types an attachment may have, with the file extensions that stand
+/// for each when the client only says `application/octet-stream`.
+const ATTACHMENT_TYPES: &[(&str, &[&str])] = &[
+    ("application/pdf", &["pdf"]),
+    ("image/png", &["png"]),
+    ("image/jpeg", &["jpg", "jpeg"]),
+    ("image/gif", &["gif"]),
+    ("image/webp", &["webp"]),
+    ("text/plain", &["txt"]),
+    ("text/csv", &["csv"]),
+    (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        &["docx"],
+    ),
+    (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        &["xlsx"],
+    ),
+    ("application/vnd.oasis.opendocument.text", &["odt"]),
+    ("application/vnd.oasis.opendocument.spreadsheet", &["ods"]),
+];
+
+/// The accepted media type of a file, or `None` if it is not allowed.
+/// A generic or missing type is decided by the file's extension.
+pub fn attachment_type(declared: &str, file_name: &str) -> Option<&'static str> {
+    let declared = declared
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if let Some((mime, _)) = ATTACHMENT_TYPES.iter().find(|(mime, _)| *mime == declared) {
+        return Some(mime);
+    }
+    if !declared.is_empty() && declared != "application/octet-stream" {
+        return None;
+    }
+    let extension = file_name.rsplit_once('.')?.1.to_ascii_lowercase();
+    ATTACHMENT_TYPES
+        .iter()
+        .find(|(_, extensions)| extensions.contains(&extension.as_str()))
+        .map(|(mime, _)| *mime)
+}
+
+/// The file name to store: without any folder the client sent, trimmed, and
+/// within the `VARCHAR(255)` of `message_attachment.name`.
+pub fn attachment_name(raw: &str) -> Option<String> {
+    let name = raw.rsplit(['/', '\\']).next().unwrap_or_default().trim();
+    (!name.is_empty() && name.chars().count() <= 255 && !name.chars().any(char::is_control))
+        .then(|| name.to_owned())
+}
+
+/// One file of a message, as `GET /api/v1/messages/{id}` lists it. The bytes
+/// are at `/api/v1/messages/{id}/attachments/{attachment id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub id: u64,
+    pub name: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+}
+
 /// Body of `POST /api/v1/messages`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -111,6 +181,7 @@ pub struct Message {
     #[serde(flatten)]
     pub summary: MessageSummary,
     pub body: String,
+    pub attachments: Vec<Attachment>,
 }
 
 /// Body of `PATCH /api/v1/messages/{id}`.
@@ -199,6 +270,12 @@ mod tests {
                 read: Some(false),
             },
             body: "Can you collect it today?".to_owned(),
+            attachments: vec![Attachment {
+                id: 3,
+                name: "label.pdf".to_owned(),
+                mime_type: "application/pdf".to_owned(),
+                size_bytes: 1200,
+            }],
         };
 
         assert_eq!(
@@ -210,7 +287,10 @@ mod tests {
                 "subject": "Pickup",
                 "sent_at": "2026-12-11T11:46:00+01:00",
                 "read": false,
-                "body": "Can you collect it today?"
+                "body": "Can you collect it today?",
+                "attachments": [
+                    {"id": 3, "name": "label.pdf", "mime_type": "application/pdf", "size_bytes": 1200}
+                ]
             })
         );
     }
@@ -232,5 +312,46 @@ mod tests {
                 .get("read")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn only_listed_attachment_types_are_accepted() {
+        assert_eq!(
+            attachment_type("application/pdf", "a.pdf"),
+            Some("application/pdf")
+        );
+        assert_eq!(attachment_type("Image/PNG; x=1", "a"), Some("image/png"));
+        // A generic type is decided by the extension.
+        assert_eq!(
+            attachment_type("application/octet-stream", "Sheet.XLSX"),
+            Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        );
+        assert_eq!(attachment_type("", "photo.jpg"), Some("image/jpeg"));
+        assert_eq!(
+            attachment_type("application/octet-stream", "setup.exe"),
+            None
+        );
+        assert_eq!(
+            attachment_type("application/octet-stream", "noextension"),
+            None
+        );
+        // A declared type that is not allowed is not rescued by the name.
+        assert_eq!(attachment_type("text/html", "page.pdf"), None);
+        assert_eq!(attachment_type("application/zip", "files.zip"), None);
+    }
+
+    #[test]
+    fn attachment_names_lose_folders_and_bad_characters() {
+        assert_eq!(
+            attachment_name("C:\\docs\\offer.pdf").as_deref(),
+            Some("offer.pdf")
+        );
+        assert_eq!(
+            attachment_name("../../etc/passwd ").as_deref(),
+            Some("passwd")
+        );
+        assert_eq!(attachment_name("  "), None);
+        assert_eq!(attachment_name("bad\nname.pdf"), None);
+        assert_eq!(attachment_name(&"a".repeat(256)), None);
     }
 }

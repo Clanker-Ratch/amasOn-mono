@@ -63,6 +63,22 @@ that creates the tables. The administrator of the database server:
 Run the script again after adding a table or a view: until then the API cannot
 use it. Changes to the structure keep using the previous account.
 
+### Service accounts
+
+ADR 0009 gives each service its own account, limited to its tables. Nothing
+uses them until a service switches to its account in its own PR; until then
+the API keeps the account above. The administrator of the database server:
+
+1. Creates the six accounts listed at the top of
+   [`0008_add_service_database_users.sql`](database/0008_add_service_database_users.sql),
+   each with its own password.
+2. Runs that script on the shared database. The first result shows what each
+   account can do, and the second the tables and views no service can use.
+3. When a service moves to its account, puts it in that service's database URL
+   secret.
+
+Run the script again after adding a table or moving one to another service.
+
 ## dev and prod on Google Cloud
 
 Each VM (`vm_environments` in `infra/gcp/variables.tf`, `dev` and `prod`) runs Ubuntu 24.04 with a 30 GB disk and a static IP. Ports 80/443 TCP,

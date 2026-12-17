@@ -1,7 +1,7 @@
 //! Internal mail API (COM-01), driven through the router as a client would.
 
 use api::jwt::Purpose;
-use api::mail::{Delivery, InboundMail, IncomingMail, MailSink, RecordingTransport};
+use api::mail::{Delivery, InboundMail, IncomingMail, MailFile, MailSink, RecordingTransport};
 use api::{AppState, app};
 use axum::Router;
 use axum::body::Body;
@@ -91,6 +91,290 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
     checks_token_purpose_and_keeps_mail_with_its_account(state, fixture.fresh(state).await).await;
     external_mail_goes_only_to_active_collaborators(state, &fixture).await;
     incoming_mail_reaches_the_mailbox_in_its_plus_part(state, &fixture).await;
+    attachments_reach_only_the_people_of_their_message(state, &fixture).await;
+}
+
+const BOUNDARY: &str = "mail-test-boundary";
+
+/// A `multipart/form-data` body with the message and the given files.
+fn form(message: &Value, files: &[(&str, &str, &[u8])]) -> Vec<u8> {
+    let mut body = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n{message}\r\n"
+    )
+    .into_bytes();
+    for (name, mime, bytes) in files {
+        body.extend(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n"
+            )
+            .into_bytes(),
+        );
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend(format!("--{BOUNDARY}--\r\n").into_bytes());
+    body
+}
+
+async fn post_form(router: &MailFixture, user: &str, body: Vec<u8>) -> (StatusCode, Value) {
+    let response = router
+        .router
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/messages")
+                .header("authorization", format!("Bearer {}", router.tokens[user]))
+                .header(
+                    "content-type",
+                    format!("multipart/form-data; boundary={BOUNDARY}"),
+                )
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+async fn download(router: &MailFixture, uri: &str, user: &str) -> (StatusCode, Vec<u8>) {
+    let response = router
+        .router
+        .clone()
+        .oneshot(
+            Request::get(uri)
+                .header("authorization", format!("Bearer {}", router.tokens[user]))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    if status == StatusCode::OK {
+        assert_eq!(response.headers()["content-disposition"], "attachment");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    }
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, bytes.to_vec())
+}
+
+/// COM-09: files go out with the message, are kept in the document storage
+/// and only the sender and the recipients can download them.
+async fn attachments_reach_only_the_people_of_their_message(state: &AppState, base: &MailFixture) {
+    clear(state).await;
+    let root = std::env::temp_dir().join(format!("amason-mail-{}", std::process::id()));
+    let transport = Arc::new(RecordingTransport::default());
+    let shared = AppState::new(state.jwt.clone(), state.database.clone())
+        .with_document_root(root.clone())
+        .with_mail_transport(transport.clone());
+    // Earlier checks renamed LOGISTICS and ACCOUNTING, so use the two
+    // employees of the IMAP check: PURCHASING receives, SUPPORT is outside.
+    let mut tokens = base.tokens.clone();
+    for (id, email) in [(15, PURCHASING), (16, SUPPORT)] {
+        tokens.insert(email, state.jwt.issue(id, Purpose::Access).unwrap());
+    }
+    let router = MailFixture {
+        router: app(shared.clone()),
+        tokens,
+    };
+    let message = json!({ "to": [PURCHASING, PARTNER], "subject": "Offer", "body": "Attached" });
+
+    let (status, sent) = post_form(
+        &router,
+        SALES,
+        form(
+            &message,
+            &[
+                ("offer.pdf", "application/pdf", b"%PDF-1.4 offer"),
+                (
+                    "C:\\photos\\van.jpg",
+                    "application/octet-stream",
+                    b"jpeg bytes",
+                ),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sent}");
+    let files = sent["attachments"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0]["name"], "offer.pdf");
+    assert_eq!(files[0]["mime_type"], "application/pdf");
+    assert_eq!(files[0]["size_bytes"], 14);
+    // The folder the browser sent is dropped and the type comes from the name.
+    assert_eq!(files[1]["name"], "van.jpg");
+    assert_eq!(files[1]["mime_type"], "image/jpeg");
+    // The collaborator gets the files by SMTP.
+    let outgoing = transport.sent();
+    assert_eq!(outgoing.len(), 1);
+    assert_eq!(
+        outgoing[0].attachments[0],
+        MailFile {
+            name: "offer.pdf".to_owned(),
+            mime_type: "application/pdf".to_owned(),
+            bytes: b"%PDF-1.4 offer".to_vec(),
+        }
+    );
+
+    let message_uri = format!("/api/v1/messages/{}", sent["id"]);
+    let (_, opened) = call(&router, Method::GET, &message_uri, Some(PURCHASING), None).await;
+    assert_eq!(opened["attachments"], sent["attachments"]);
+    // Plain JSON messages keep working and have no attachments.
+    let plain = send(&router, SALES, &[PURCHASING], "No files").await;
+    assert_eq!(plain["attachments"], json!([]));
+
+    let file_uri = format!("{message_uri}/attachments/{}", files[0]["id"]);
+    for user in [SALES, PURCHASING] {
+        let (status, bytes) = download(&router, &file_uri, user).await;
+        assert_eq!(status, StatusCode::OK, "{user}");
+        assert_eq!(bytes, b"%PDF-1.4 offer");
+    }
+    // Someone outside the message, or the right file under another message,
+    // gets the same 404 as a file that does not exist.
+    let plain_uri = format!(
+        "/api/v1/messages/{}/attachments/{}",
+        plain["id"], files[0]["id"]
+    );
+    for (uri, user) in [
+        (file_uri.as_str(), SUPPORT),
+        (plain_uri.as_str(), PURCHASING),
+        (&format!("{message_uri}/attachments/999") as &str, SALES),
+    ] {
+        assert_eq!(
+            download(&router, uri, user).await.0,
+            StatusCode::NOT_FOUND,
+            "{uri}"
+        );
+    }
+    let audited: Vec<(i32, String, String, i64)> = sqlx::query_as(
+        "SELECT user_id, action, entity, entity_id FROM dev_audit_log
+         WHERE entity = 'message_attachment' ORDER BY id",
+    )
+    .fetch_all(&state.database)
+    .await
+    .unwrap();
+    let id = files[0]["id"].as_i64().unwrap();
+    assert_eq!(
+        audited,
+        [
+            (
+                10,
+                "download".to_owned(),
+                "message_attachment".to_owned(),
+                id
+            ),
+            (
+                15,
+                "download".to_owned(),
+                "message_attachment".to_owned(),
+                id
+            ),
+        ]
+    );
+
+    // The limits: type, size, number and total.
+    let refused = |files: Vec<(&'static str, &'static str, Vec<u8>)>| {
+        let router = &router;
+        let message = json!({ "to": [PURCHASING], "subject": "Files", "body": "x" });
+        async move {
+            let files: Vec<(&str, &str, &[u8])> = files
+                .iter()
+                .map(|(name, mime, bytes)| (*name, *mime, bytes.as_slice()))
+                .collect();
+            post_form(router, SALES, form(&message, &files)).await
+        }
+    };
+    let mib = 1024 * 1024;
+    let cases = [
+        (
+            vec![("run.exe", "application/octet-stream", vec![1])],
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ATTACHMENT_TYPE_NOT_ALLOWED",
+        ),
+        (
+            vec![("big.pdf", "application/pdf", vec![0; 10 * mib + 1])],
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "ATTACHMENT_TOO_LARGE",
+        ),
+        (
+            vec![("a.txt", "text/plain", vec![1]); 6],
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "TOO_MANY_ATTACHMENTS",
+        ),
+        (
+            vec![("a.pdf", "application/pdf", vec![0; 8 * mib]); 2],
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "ATTACHMENTS_TOO_LARGE",
+        ),
+        (
+            vec![("a.pdf", "application/pdf", vec![0; 9 * mib]); 3],
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "ATTACHMENTS_TOO_LARGE",
+        ),
+    ];
+    for (files, status, code) in cases {
+        let (got, error) = refused(files).await;
+        assert_eq!((got, error["code"].as_str().unwrap()), (status, code));
+    }
+    let (_, sent_folder) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages?folder=sent",
+        Some(SALES),
+        None,
+    )
+    .await;
+    assert_eq!(
+        sent_folder.as_array().unwrap().len(),
+        2,
+        "refused mail is not stored"
+    );
+
+    // Incoming mail keeps the files that fit the same limits.
+    let sink = IncomingMail {
+        service: shared.mail.clone(),
+        internal_domain: "amason.com".to_owned(),
+        storage: shared.document_storage.clone(),
+    };
+    let file = |name: &str, mime: &str, bytes: &[u8]| MailFile {
+        name: name.to_owned(),
+        mime_type: mime.to_owned(),
+        bytes: bytes.to_vec(),
+    };
+    let mail = InboundMail {
+        id: 2,
+        from: PARTNER.to_owned(),
+        recipients: vec!["amason.project+sales@gmail.com".to_owned()],
+        subject: "Invoice".to_owned(),
+        body: "Attached".to_owned(),
+        attachments: vec![
+            file("invoice.pdf", "application/pdf", b"%PDF invoice"),
+            file("macro.exe", "application/x-msdownload", b"MZ"),
+        ],
+        authenticated: true,
+        checks: "mx.google.com: dmarc=pass".to_owned(),
+    };
+    assert_eq!(
+        sink.deliver("sales", &mail).await.unwrap(),
+        Delivery::Delivered
+    );
+    let (_, inbox) = call(&router, Method::GET, "/api/v1/messages", Some(SALES), None).await;
+    let received = format!("/api/v1/messages/{}", inbox[0]["id"]);
+    let (_, received_mail) = call(&router, Method::GET, &received, Some(SALES), None).await;
+    let kept = received_mail["attachments"].as_array().unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0]["name"], "invoice.pdf");
+    let (status, bytes) = download(
+        &router,
+        &format!("{received}/attachments/{}", kept[0]["id"]),
+        SALES,
+    )
+    .await;
+    assert_eq!(
+        (status, bytes.as_slice()),
+        (StatusCode::OK, b"%PDF invoice".as_slice())
+    );
+    let _ = std::fs::remove_dir_all(root);
 }
 
 const PARTNER: &str = "partner@example.com";
@@ -597,6 +881,7 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
     let sink = IncomingMail {
         service: shared.mail.clone(),
         internal_domain: "amason.com".to_owned(),
+        storage: shared.document_storage.clone(),
     };
     // Two more employees: one whose address is forged, one who really writes.
     let mut tokens = base.tokens.clone();
@@ -622,6 +907,7 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
         recipients: vec!["amason.project+sales@gmail.com".to_owned()],
         subject: "Re: Offer".to_owned(),
         body: "Deal".to_owned(),
+        attachments: Vec::new(),
         authenticated,
         checks: "mx.google.com: dmarc=fail".to_owned(),
     };

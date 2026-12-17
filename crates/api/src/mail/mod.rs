@@ -13,10 +13,13 @@ mod service;
 
 pub use external::is_collaborator;
 pub use mail_service::{
-    Delivery, ImapConfig, ImapInbox, InboundMail, Inbox, InboxError, MailSink, MailTransport,
-    OutgoingMail, PollReport, RecordingTransport, SmtpConfig, SmtpTransport, TransportError,
-    mailbox_for, poll_once, spawn_poller,
+    Delivery, ImapConfig, ImapInbox, InboundMail, Inbox, InboxError, MailFile, MailSink,
+    MailTransport, OutgoingMail, PollReport, RecordingTransport, SmtpConfig, SmtpTransport,
+    TransportError, mailbox_for, poll_once, spawn_poller,
 };
-pub use repo::{InMemoryMessages, MariaDbMessages, MessageRepo, Recipient, StoredMessage};
+pub use repo::{
+    InMemoryMessages, MariaDbMessages, MessageRepo, NewAttachment, Recipient, StoredAttachment,
+    StoredMessage,
+};
 pub use routes::routes;
 pub use service::{IncomingMail, MailService};

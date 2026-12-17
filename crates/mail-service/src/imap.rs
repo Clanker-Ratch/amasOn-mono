@@ -5,11 +5,12 @@ use std::sync::Mutex;
 
 use async_imap::Session;
 use futures_util::TryStreamExt;
-use mail_parser::{Address, MessageParser};
+use mail_parser::{Address, MessageParser, MimeHeaders};
 use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsConnector, client::TlsStream};
 
+use crate::MailFile;
 use crate::inbound::{ImapConfig, InboundMail, Inbox, InboxError, InboxFuture, MAX_FAILURES};
 use domain::mail::{MAX_BODY_CHARS, MAX_SUBJECT_CHARS};
 
@@ -179,6 +180,19 @@ fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
         subject
     };
     let body = message.body_text(0).unwrap_or_default();
+    let attachments = message
+        .attachments()
+        .map(|part| MailFile {
+            name: part.attachment_name().unwrap_or("attachment").to_owned(),
+            mime_type: part
+                .content_type()
+                .map_or_else(String::new, |kind| match kind.subtype() {
+                    Some(subtype) => format!("{}/{subtype}", kind.ctype()),
+                    None => kind.ctype().to_owned(),
+                }),
+            bytes: part.contents().to_vec(),
+        })
+        .collect();
     // Gmail adds its verdict on top of the headers; any lower one may be the
     // sender's own and is not trusted.
     let verdict = message
@@ -197,6 +211,7 @@ fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
         } else {
             body.chars().take(MAX_BODY_CHARS).collect()
         },
+        attachments,
         authenticated,
         checks,
     })
@@ -323,6 +338,22 @@ mod tests {
         );
         assert_eq!(mail.subject, "Re: Offer");
         assert_eq!(mail.body.trim(), "Thanks!");
+        assert!(mail.attachments.is_empty());
+    }
+
+    #[test]
+    fn reads_attached_files_with_their_name_and_type() {
+        let raw = b"From: partner@example.com\r\nTo: amason.project+sales@gmail.com\r\nSubject: Invoice\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nSee attached.\r\n--b\r\nContent-Type: application/pdf; name=\"invoice.pdf\"\r\nContent-Disposition: attachment; filename=\"invoice.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQ=\r\n--b--\r\n";
+        let mail = parse(3, raw).unwrap();
+        assert_eq!(mail.body.trim(), "See attached.");
+        assert_eq!(
+            mail.attachments,
+            [MailFile {
+                name: "invoice.pdf".to_owned(),
+                mime_type: "application/pdf".to_owned(),
+                bytes: b"%PDF-1.4".to_vec(),
+            }]
+        );
     }
 
     const VERIFIED: &str = "Authentication-Results: mx.google.com;\r\n       dkim=pass header.i=@example.com header.s=s1;\r\n       spf=pass (google.com: domain of partner@example.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=partner@example.com;\r\n       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=example.com\r\n";

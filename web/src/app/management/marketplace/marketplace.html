@@ -1,0 +1,148 @@
+<h1>Marketplace</h1>
+<p class="hint">
+  Products that sellers publish. Search by seller and withdraw a product or a seller.
+</p>
+
+<form class="card marketplace-filters" (submit)="$event.preventDefault(); load()">
+  <label>
+    Search
+    <input
+      name="q"
+      type="search"
+      placeholder="Product, reference, seller or tax ID"
+      maxlength="150"
+      [value]="search()"
+      (input)="search.set($any($event.target).value)"
+    />
+  </label>
+  <label>
+    Seller
+    <select name="seller" (change)="selectSeller($any($event.target).value)">
+      <option value="" [selected]="sellerId() === null">All sellers</option>
+      @for (seller of sellers(); track seller.id) {
+        <option [value]="seller.id" [selected]="sellerId() === seller.id">{{ seller.name }}</option>
+      }
+    </select>
+  </label>
+  <label>
+    Status
+    <select name="status" (change)="selectStatus($any($event.target).value)">
+      <option value="active" [selected]="status() === 'active'">On the marketplace</option>
+      <option value="withdrawn" [selected]="status() === 'withdrawn'">Withdrawn</option>
+      <option value="all" [selected]="status() === 'all'">All</option>
+    </select>
+  </label>
+  <button type="submit">Search</button>
+  <button type="button" class="secondary" (click)="clearFilters()">Clear</button>
+</form>
+
+@if (notice(); as notice) {
+  <p class="success-text" role="status">{{ notice }}</p>
+}
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+}
+
+@if (pending(); as pending) {
+  <form class="card confirm" (submit)="$event.preventDefault(); confirm()">
+    @if (pending.kind === 'product') {
+      <p>
+        Withdraw <strong>{{ pending.product.name }}</strong> ({{ pending.product.reference }}) from
+        the marketplace?
+      </p>
+    } @else {
+      <p>
+        Withdraw the permissions of <strong>{{ pending.seller.name }}</strong>? Its agreement is
+        suspended and all its products leave the marketplace.
+      </p>
+    }
+    <label>
+      Reason{{ pending.kind === 'seller' ? '' : ' (optional)' }}
+      <textarea
+        name="reason"
+        rows="2"
+        [attr.maxlength]="maxReason"
+        [required]="pending.kind === 'seller'"
+        [value]="reason()"
+        (input)="reason.set($any($event.target).value)"
+      ></textarea>
+    </label>
+    <div class="actions">
+      <button type="submit" class="danger" [disabled]="!canConfirm()">
+        {{ saving() ? 'Withdrawing…' : 'Withdraw' }}
+      </button>
+      <button type="button" class="secondary" [disabled]="saving()" (click)="cancel()">
+        Cancel
+      </button>
+    </div>
+  </form>
+}
+
+<section aria-live="polite">
+  @if (products()) {
+    @for (group of groups(); track group.seller.id) {
+      <article class="card seller" [attr.data-seller]="group.seller.id">
+        <header>
+          <div>
+            <h2>{{ group.seller.name }}</h2>
+            <span class="hint">
+              {{ group.seller.tax_id }} ·
+              @switch (group.seller.agreement_status) {
+                @case ('agreed') {
+                  Agreement in force
+                }
+                @case ('suspended') {
+                  Agreement suspended
+                }
+                @default {
+                  No agreement in force
+                }
+              }
+            </span>
+          </div>
+          @if (group.seller.agreement_status === 'agreed') {
+            <button type="button" class="danger" (click)="askSeller(group.seller)">
+              Withdraw permissions
+            </button>
+          }
+        </header>
+        <table class="product-list">
+          <thead>
+            <tr>
+              <th>Reference</th>
+              <th>Product</th>
+              <th>Price</th>
+              <th>Stock</th>
+              <th>Status</th>
+              <th aria-label="Actions"></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (product of group.products; track product.id) {
+              <tr [attr.data-product]="product.id">
+                <td>{{ product.reference }}</td>
+                <td>{{ product.name }}</td>
+                <td>{{ price(product.price_cents) }}</td>
+                <td>{{ product.stock ?? '—' }}</td>
+                <td>{{ product.active ? 'On the marketplace' : 'Withdrawn' }}</td>
+                <td>
+                  @if (product.active) {
+                    <button type="button" class="danger" (click)="askProduct(product)">
+                      Withdraw
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </article>
+    } @empty {
+      @if (!error()) {
+        <p class="card hint">No products match these filters.</p>
+      }
+    }
+  } @else {
+    <p class="hint">Loading…</p>
+  }
+</section>

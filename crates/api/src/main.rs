@@ -139,6 +139,7 @@ async fn main() -> ExitCode {
             let sink = IncomingMail {
                 service: state.mail.clone(),
                 internal_domain: config.internal_domain.clone(),
+                storage: state.document_storage.clone(),
             };
             let account = config.username.to_lowercase();
             spawn_poller(

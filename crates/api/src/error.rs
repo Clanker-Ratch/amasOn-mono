@@ -32,6 +32,12 @@ pub enum AppError {
     /// Well-formed but breaks a business rule.
     #[error("{message}")]
     Unprocessable { code: &'static str, message: String },
+    /// The request carries more data than the API accepts.
+    #[error("{message}")]
+    TooLarge {
+        code: &'static str,
+        message: &'static str,
+    },
     /// An external service the request needs is off or failed.
     #[error("{message}")]
     Unavailable {
@@ -58,6 +64,7 @@ impl AppError {
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
             Self::Conflict { code, .. } => (StatusCode::CONFLICT, code),
             Self::Unprocessable { code, .. } => (StatusCode::UNPROCESSABLE_ENTITY, code),
+            Self::TooLarge { code, .. } => (StatusCode::PAYLOAD_TOO_LARGE, code),
             Self::Unavailable { code, .. } => (StatusCode::SERVICE_UNAVAILABLE, code),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
         }
