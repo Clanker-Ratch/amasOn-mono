@@ -13,10 +13,12 @@ use crate::{
 
 mod collaborator;
 mod customer;
+mod driver;
 mod permissions;
 
 pub use collaborator::CollaboratorAccess;
 pub use customer::{Account, CustomerAccess};
+pub use driver::{DRIVE_ROUTES, DriverAccess};
 pub use permissions::{EmployeeAccess, RequirePermission, RoutePermission};
 
 /// Identity plus the current email for HTTP services that display it.

@@ -139,6 +139,20 @@ pub async fn active_collaborator(database: &MySqlPool, user_id: i32) -> Result<b
     .await
 }
 
+/// Whether the collaborator account has an approved driver application, which
+/// makes it an outside driver (`v_collaborator.is_driver`).
+pub async fn approved_driver(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(&sql(
+        "SELECT EXISTS(SELECT 1 FROM {prefix}v_collaborator AS c
+         JOIN {prefix}app_user AS u ON u.id = c.user_id
+         WHERE u.id = ? AND u.active = 1 AND u.type = 'collaborator'
+           AND c.active = 1 AND c.is_driver <> 0)",
+    ))
+    .bind(user_id)
+    .fetch_one(database)
+    .await
+}
+
 /// The views of the PWA, besides management and the customer area, that an
 /// account may open: `driver` and `pickup_point` for a collaborator with an
 /// approved application, `seller` for one with an agreement in force (all from

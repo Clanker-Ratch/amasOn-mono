@@ -33,6 +33,9 @@ export abstract class DeliveryRoutesService {
 
   /** Every vehicle in the fleet except the decommissioned ones. */
   abstract vehicles(): Promise<Vehicle[]>;
+
+  /** Makes a vehicle available for routes or takes it out of them (FLT-05). */
+  abstract setAvailable(vehicleId: number, available: boolean): Promise<Vehicle>;
 }
 
 export interface VehicleChoice {
