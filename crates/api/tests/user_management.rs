@@ -66,6 +66,18 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
             .status(),
         StatusCode::FORBIDDEN
     );
+    let roles = call(&state, 1, Method::GET, "/api/v1/roles", None).await;
+    assert_eq!(roles.status(), StatusCode::OK);
+    assert_eq!(
+        body(roles).await,
+        json!([{"id":10,"name":"Sales","department_id":10}])
+    );
+    assert_eq!(
+        call(&state, 2, Method::GET, "/api/v1/roles", None)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
     let created = call(
         &state,
         1,
@@ -145,12 +157,63 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         StatusCode::NO_CONTENT
     );
     assert_eq!(
+        body(call(&state, 1, Method::GET, &path, None).await).await["role_ids"],
+        json!([])
+    );
+    assert_eq!(
         call(&state, 1, Method::DELETE, &path, None).await.status(),
         StatusCode::NO_CONTENT
     );
     assert_eq!(
         call(&state, id, Method::GET, &path, None).await.status(),
         StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        authenticate_employee(&pool, "new@amason.test", "test fixture password".into(), 15)
+            .await
+            .unwrap(),
+        None
+    );
+    let filtered = call(
+        &state,
+        1,
+        Method::GET,
+        "/api/v1/users?type=employee&department_id=10&active=false",
+        None,
+    )
+    .await;
+    assert_eq!(filtered.status(), StatusCode::OK);
+    let filtered = body(filtered).await;
+    assert_eq!(filtered.as_array().unwrap().len(), 1);
+    assert_eq!(filtered[0]["id"], id);
+    let outside = call(
+        &state,
+        1,
+        Method::GET,
+        "/api/v1/users?department_id=20",
+        None,
+    )
+    .await;
+    assert_eq!(outside.status(), StatusCode::OK);
+    assert_eq!(body(outside).await, json!([]));
+    let invalid = call(&state, 1, Method::GET, "/api/v1/users?type=unknown", None).await;
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    for (actor, expected) in [(2, StatusCode::FORBIDDEN), (1, StatusCode::OK)] {
+        let response = call(
+            &state,
+            actor,
+            Method::PATCH,
+            &path,
+            Some(json!({"active":true})),
+        )
+        .await;
+        assert_eq!(response.status(), expected);
+    }
+    assert_eq!(
+        authenticate_employee(&pool, "new@amason.test", "test fixture password".into(), 15)
+            .await
+            .unwrap(),
+        Some(id)
     );
 
     let entries: Vec<AuditEntry> = sqlx::query_as(
@@ -166,7 +229,8 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
             (1, "update", "user"),
             (1, "create", "user_role"),
             (1, "delete", "user_role"),
-            (1, "delete", "user")
+            (1, "delete", "user"),
+            (1, "update", "user")
         ]
     );
     assert!(
@@ -195,8 +259,8 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     let records = body(response).await;
     let records = records.as_array().unwrap();
     assert_eq!(records.len(), 2);
-    assert_eq!(records[0]["action"], "delete");
-    assert_eq!(records[1]["action"], "update");
+    assert_eq!(records[0]["action"], "update");
+    assert_eq!(records[1]["action"], "delete");
     assert!(records.iter().all(|record| record["user_id"] == 1
         && record["user_email"] == "manager@amason.test"
         && record.get("data_after").is_none()));
@@ -304,7 +368,7 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
             1,
             Method::PATCH,
             &path,
-            Some(json!({"name":"Rolled back"}))
+            Some(json!({"name":"Rolled back","active":false}))
         )
         .await
         .status(),
@@ -312,7 +376,7 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     );
     let current = body(call(&state, 1, Method::GET, &path, None).await).await;
     assert_eq!(current["name"], "Edited");
-    assert_eq!(current["active"], false);
+    assert_eq!(current["active"], true);
 }
 
 async fn call(

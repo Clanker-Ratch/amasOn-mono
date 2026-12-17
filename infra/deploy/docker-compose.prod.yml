@@ -100,6 +100,34 @@ services:
     depends_on: [api]
     logging: *logging
 
+  # ADR 0009, step 2. Both have no published port and sit behind no Caddy
+  # route. They only start with the "services" profile, because until the
+  # event bus exists they validate their settings and wait: the API still
+  # sends mail and stores documents in process.
+  mail-service:
+    image: ${IMAGE_PREFIX:?}/mail-service:${IMAGE_TAG:?}
+    profiles: [services]
+    restart: unless-stopped
+    env_file:
+      - api.env
+      - ${IMAGE_TAG:?}.env
+    depends_on: [nats]
+    logging: *logging
+
+  files-service:
+    image: ${IMAGE_PREFIX:?}/files-service:${IMAGE_TAG:?}
+    profiles: [services]
+    restart: unless-stopped
+    env_file:
+      - api.env
+      - ${IMAGE_TAG:?}.env
+    environment:
+      DOCUMENT_STORAGE_DIR: /var/lib/amason/documents
+    volumes:
+      - documents:/var/lib/amason/documents
+    depends_on: [nats]
+    logging: *logging
+
 volumes:
   caddy-data:
   caddy-config:
