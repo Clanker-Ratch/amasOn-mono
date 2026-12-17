@@ -32,4 +32,8 @@ describe('homeUrl', () => {
   it('opens the management web for the administrator, who holds every code', () => {
     expect(homeUrl(user(['routes.drive', 'shipments.manage'], 'admin'))).toBe('/app');
   });
+
+  it('opens the customer area for a customer account', () => {
+    expect(homeUrl(user([], 'customer'))).toBe('/customer');
+  });
 });

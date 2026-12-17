@@ -50,9 +50,9 @@ export class Login {
 }
 
 /**
- * Only management pages or the driver app: the query parameter must not send
+ * Only the app's own areas (management, driver, customer, send a parcel): the query parameter must not send
  * users elsewhere. Anything else is ignored and the user's home area opens.
  */
 function safeReturnUrl(url: string | undefined): string | undefined {
-  return url && /^\/(app|driver)(\/|$|\?)/.test(url) ? url : undefined;
+  return url && /^\/(app|driver|customer|send)(\/|$|\?)/.test(url) ? url : undefined;
 }

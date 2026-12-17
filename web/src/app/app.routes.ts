@@ -23,6 +23,13 @@ export const routes: Routes = [
     loadComponent: () => import('./driver/driver-home').then((m) => m.DriverHome),
   },
   {
+    // Customer area (ADR 0009): where a customer account lands after login.
+    path: 'customer',
+    title: 'My account · amaSón',
+    canActivate: [authGuard],
+    loadComponent: () => import('./customer/customer-home').then((m) => m.CustomerHome),
+  },
+  {
     // Public map of the pickup points (PUB-02): no account needed.
     path: 'pickup-points',
     title: 'Pickup points · amasOn',
