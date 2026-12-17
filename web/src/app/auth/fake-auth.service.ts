@@ -19,7 +19,7 @@ export const SAMPLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
     'tracking.view',
   ],
   logistics: ['shipments.manage', 'tracking.view', 'fleet.manage'],
-  delivery: [],
+  delivery: ['routes.drive'],
 };
 
 /** The sample head of department, who can read the audit log. */
