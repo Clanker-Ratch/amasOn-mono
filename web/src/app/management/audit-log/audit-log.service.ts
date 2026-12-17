@@ -1,35 +1,55 @@
 /**
- * The activity log of the user's department (AUD-01, AUD-02), in the shape of
+ * The log the administrator supervises the company with (AUD-01 to AUD-04),
+ * in the shape of
  * `GET /api/v1/audit-log` in `docs/specification.md`. Components depend on
  * this class only; `app.config.ts` decides which implementation runs.
  */
 export abstract class AuditLogService {
   /**
-   * One page of entries, newest first. The API only answers heads of
-   * department, and only with the activity of their own department.
+   * One page of entries, newest first. Only the administrator reads the log.
    */
   abstract entries(filters: AuditFilters): Promise<AuditEntry[]>;
 
   /**
-   * Every entry that matches, as one CSV or PDF file
+   * Every entry that matches, as one PDF file
    * (`GET /api/v1/audit-log/export`). The API refuses more than 5,000 entries
    * with `EXPORT_TOO_LARGE`, so the user narrows the filters.
    */
   abstract export(format: AuditExportFormat, filters: AuditCriteria): Promise<Blob>;
 }
 
-export type AuditExportFormat = 'csv' | 'pdf';
+export type AuditExportFormat = 'pdf';
+
+/** Completed actions on a record. */
+export const RECORD_ACTIONS = [
+  'create',
+  'update',
+  'delete',
+  'read',
+  'download',
+  'login',
+  'login_failed',
+] as const;
+
+/**
+ * What happened to a process. In these entries the entity is the block, such
+ * as `shipments`, and `process` names the process.
+ */
+export const PROCESS_ACTIONS = ['started', 'abandoned', 'failed'] as const;
+
+export type AuditAction = (typeof RECORD_ACTIONS)[number] | (typeof PROCESS_ACTIONS)[number];
 
 export interface AuditEntry {
   readonly id: number;
   readonly user_id: number;
   /** Who acted. */
   readonly user_email: string;
-  /** `create`, `update`, `delete`, `download`... */
-  readonly action: string;
-  /** Table of the record, such as `document` or `user`. */
+  readonly action: AuditAction;
+  /** Table of the record, such as `document`, or the block of a process. */
   readonly entity: string;
   readonly entity_id: number | null;
+  /** Name of the process in started, abandoned and failed entries. */
+  readonly process: string | null;
   /** ISO 8601 with the Madrid offset, such as `2026-12-11T11:46:00+01:00`. */
   readonly occurred_at: string;
 }
@@ -37,7 +57,9 @@ export interface AuditEntry {
 /** What to look for, without paging. */
 export interface AuditCriteria {
   readonly user?: number;
+  /** Table of the record, or block of the process. */
   readonly entity?: string;
+  readonly action?: AuditAction;
   /** ISO 8601 instant, inclusive. */
   readonly from?: string;
   /** ISO 8601 instant, exclusive. */
