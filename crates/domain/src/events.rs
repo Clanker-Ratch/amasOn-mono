@@ -51,6 +51,13 @@ pub enum DomainEvent {
     /// The actor downloaded a document.
     #[serde(rename = "document.downloaded")]
     DocumentDownloaded { document_id: u64 },
+    /// An authorised store order is ready to be passed to logistics.
+    #[serde(rename = "payment.confirmed")]
+    PaymentConfirmed {
+        order_id: i32,
+        payment_id: i32,
+        amount_cents: i32,
+    },
     #[serde(rename = "shipment.registered")]
     ShipmentRegistered {
         shipment_id: u64,

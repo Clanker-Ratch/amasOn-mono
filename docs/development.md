@@ -48,6 +48,7 @@ with `-- --ignored`:
 | `payments` | `PAYMENTS_TEST_DATABASE_URL` | `amason_payments_test` |
 | `prepaid` | `PREPAID_TEST_DATABASE_URL` | `amason_prepaid_test` |
 | `orders` | `ORDERS_TEST_DATABASE_URL` | `amason_orders_test` |
+| `store_orders` (store checkout) | `STORE_ORDERS_TEST_DATABASE_URL` | `amason_store_orders_test` |
 | `payouts` | `PAYOUTS_TEST_DATABASE_URL` | `amason_payouts_test` |
 
 For example, in PowerShell:
@@ -94,6 +95,17 @@ after Redsys posts a matching signed notification to
 `POST /api/v1/payments/redsys/notification`. The invoice status is calculated
 by the database view; the manual invoice screen and PDF generation are
 independent of this test.
+
+For store checkout, apply the database baseline and scripts through
+`0009_link_payments_to_store_orders.sql` in a disposable MariaDB database.
+Create a web order with its saved lines for a test customer. Call
+`POST /api/v1/store/orders/{id}/payment-link` with that customer's access
+token and no request body. Open the returned `url` and complete the sandbox
+payment. The signed notification moves the order from `registered` to
+`in_logistics` and adds `payment.confirmed` to the outbox in the same
+transaction. The checkout must keep the saved lines fixed while the link
+is pending. If a valid payment arrives after cancellation or an amount
+change, the payment stays recorded and the order does not enter logistics.
 
 ## Run the API
 
