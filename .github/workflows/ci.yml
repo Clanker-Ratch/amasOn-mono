@@ -118,7 +118,7 @@ jobs:
           MARIADB_PASSWORD: amason
           MARIADB_RANDOM_ROOT_PASSWORD: "1"
         ports:
-          - 3311:3306
+          - 3313:3306
         options: >-
           --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 5s
@@ -213,7 +213,7 @@ jobs:
 
       - name: Run route proposal integration tests against MariaDB
         env:
-          ROUTING_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3311/amason_routing_test
+          ROUTING_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3313/amason_routing_test
         run: cargo +stable test -p api --locked --test routing -- --ignored
 
       - name: Run master data integration tests against MariaDB
