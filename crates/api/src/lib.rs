@@ -10,6 +10,7 @@ pub mod jwt;
 mod login;
 pub mod mail;
 mod master_data;
+pub mod payments;
 mod pdf;
 mod shipments;
 pub mod state;
@@ -19,6 +20,7 @@ mod users;
 
 use axum::Router;
 
+pub use shipments::prepaid::confirm_payment;
 pub use state::AppState;
 
 /// Builds the router with every module's routes. Each feature module adds

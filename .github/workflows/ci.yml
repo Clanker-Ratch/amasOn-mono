@@ -82,6 +82,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      prepaid-mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: amason_prepaid_test
+          MARIADB_USER: amason
+          MARIADB_PASSWORD: amason
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        ports:
+          - 3311:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
       warehouse-mariadb:
         image: mariadb:11.8
         env:
@@ -158,6 +172,11 @@ jobs:
         env:
           SHIPMENTS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3307/amason_shipments_test
         run: cargo +stable test -p api --locked --test shipments -- --ignored
+
+      - name: Run prepaid shipment integration tests against MariaDB
+        env:
+          PREPAID_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3311/amason_prepaid_test
+        run: cargo +stable test -p api --locked --test prepaid -- --ignored
 
       - name: Run warehouse assignment integration tests against MariaDB
         env:

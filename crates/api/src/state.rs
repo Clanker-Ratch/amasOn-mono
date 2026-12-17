@@ -11,6 +11,7 @@ use tokio::sync::broadcast;
 use crate::events::EventBus;
 use crate::jwt::Jwt;
 use crate::mail::{InMemoryMessages, MailService, MailTransport};
+use crate::payments::{PaymentGateway, UnavailableGateway};
 use crate::tracking::DeviationWatch;
 
 /// Events kept for a panel that falls behind. At one position per van every
@@ -32,6 +33,8 @@ pub struct AppState {
     pub events: EventBus,
     /// Private storage for uploaded documents.
     pub document_storage: Storage,
+    /// Starts the payment of a prepaid shipment (ENV-05).
+    pub payments: Arc<dyn PaymentGateway>,
 }
 
 impl AppState {
@@ -48,6 +51,7 @@ impl AppState {
             jwt,
             events: EventBus::new(),
             document_storage: Storage::local_default(),
+            payments: Arc::new(UnavailableGateway),
         }
     }
 
@@ -57,6 +61,11 @@ impl AppState {
             MailService::new(InMemoryMessages::default(), self.database.clone())
                 .with_transport(transport),
         );
+        self
+    }
+
+    pub fn with_payment_gateway(mut self, gateway: Arc<dyn PaymentGateway>) -> Self {
+        self.payments = gateway;
         self
     }
 

@@ -106,6 +106,13 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let state = match api::payments::from_env(env::var("PAYMENT_GATEWAY").ok().as_deref()) {
+        Ok(gateway) => state.with_payment_gateway(gateway),
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
     let state = match SmtpConfig::from_env().and_then(|config| match config {
         Some(config) => {
             let transport = SmtpTransport::new(&config)?;

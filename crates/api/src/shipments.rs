@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod driver_route;
+pub(crate) mod prepaid;
 mod public_tracking;
 mod returns;
 mod status;
@@ -71,6 +72,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(status::routes())
         .merge(public_tracking::routes())
         .merge(returns::routes())
+        .merge(prepaid::routes())
         .merge(driver_route::routes())
         .merge(warehouse::routes())
         .route("/api/v1/shipments/{id}/label", get(label))
@@ -221,11 +223,19 @@ impl From<RateRow> for Rate {
 
 impl Rate {
     fn accepts(&self, input: &NewShipment) -> bool {
-        let mut sides = [input.length_cm, input.width_cm, input.height_cm];
+        self.fits(
+            input.weight_grams,
+            [input.length_cm, input.width_cm, input.height_cm],
+        )
+    }
+
+    /// The parcel fits when it weighs no more than the limit and each of its
+    /// sorted sides fits the matching sorted limit, so it can be turned.
+    fn fits(&self, weight_grams: i32, mut sides: [i16; 3]) -> bool {
         let mut limits = [self.max_length_cm, self.max_width_cm, self.max_height_cm];
         sides.sort_unstable();
         limits.sort_unstable();
-        input.weight_grams <= self.max_weight_grams
+        weight_grams <= self.max_weight_grams
             && sides
                 .into_iter()
                 .zip(limits)
@@ -353,7 +363,7 @@ async fn register(
             message: "No active rate fits this shipment".into(),
         })?;
 
-    let (id, tracking_code) = insert(&mut tx, caller.id, input, &rate, original_id).await?;
+    let (id, tracking_code) = insert(&mut tx, Some(caller.id), input, &rate, original_id).await?;
     sqlx::query(
         &sql("INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
                  VALUES (?,1,'registered',?,UTC_TIMESTAMP())"),
@@ -379,7 +389,7 @@ async fn register(
 
 async fn insert(
     tx: &mut Tx<'_>,
-    actor: i32,
+    actor: Option<i32>,
     input: &NewShipment,
     rate: &Rate,
     original_id: Option<i32>,
@@ -418,6 +428,20 @@ async fn insert(
     Err(AppError::Internal(
         "Could not assign a unique shipment code".into(),
     ))
+}
+
+/// Audit entry of an action that has no logged-in user (a guest prepayment
+/// or a payment confirmation), so `user_id` stays empty.
+async fn audit_guest(tx: &mut Tx<'_>, action: &str, id: i32, after: Value) -> Result<(), AppError> {
+    sqlx::query(&sql("INSERT INTO {prefix}audit_log (user_id, action, entity, entity_id, data_before, data_after, occurred_at)
+                 VALUES (NULL, ?, 'shipment', ?, NULL, ?, UTC_TIMESTAMP(3))"))
+        .bind(action)
+        .bind(i64::from(id))
+        .bind(after.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(database_error)?;
+    Ok(())
 }
 
 async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {

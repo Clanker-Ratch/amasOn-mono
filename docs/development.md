@@ -119,6 +119,19 @@ for a private CA's PEM bundle. See [ADR 0008](adr/0008-document-storage-over-ftp
 Set `DOCUMENTS_TEST_FTP=1` to run the document integration test against a
 dedicated FTPS test server and an empty disposable MariaDB database.
 
+## Payments
+
+Prepaid shipments (`/api/v1/public/shipments`) start their payment through a
+`PaymentGateway` (`crates/api/src/payments.rs`). Without `PAYMENT_GATEWAY` the
+API answers 503 `PAYMENT_UNAVAILABLE`, so no payment can be approved by
+mistake. `PAYMENT_GATEWAY=fake` approves every payment at once: use it only in
+local development. The Redsys sandbox gateway replaces it in PAG-01 (#53), and
+the notification calls `api::confirm_payment` with the order number.
+
+The prepaid shipment tests need an empty disposable MariaDB database named
+`amason_prepaid_test`: set `PREPAID_TEST_DATABASE_URL` and run
+`cargo test -p api --test prepaid -- --ignored`.
+
 ## Local mail capture
 
 Run `docker compose up -d --wait` to start Mailpit. Its SMTP port is `1025`
