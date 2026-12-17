@@ -86,7 +86,7 @@ export const routes: Routes = [
       {
         // The cart needs no login; placing the order does (PUB-07).
         path: 'cart',
-        title: 'Cart · amaSón',
+        title: $localize`Cart · amaSón`,
         loadComponent: () => import('./public/store/cart-page').then((m) => m.CartPage),
       },
     ],
