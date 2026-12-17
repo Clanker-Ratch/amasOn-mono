@@ -42,7 +42,18 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id));
          CREATE TABLE dev_document_permission (document_id INT,role_id INT,access_level ENUM('view','edit') NOT NULL DEFAULT 'view',PRIMARY KEY(document_id,role_id),
            FOREIGN KEY(document_id) REFERENCES dev_document(id) ON DELETE CASCADE, FOREIGN KEY(role_id) REFERENCES dev_role(id));
-         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
+         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
+         ALTER TABLE dev_app_user ADD name VARCHAR(80) NOT NULL DEFAULT 'Test', ADD last_name VARCHAR(120);
+         UPDATE dev_app_user SET name = 'Sara', last_name = 'Sales' WHERE id = 3;
+         ALTER TABLE dev_role ADD name VARCHAR(80) NOT NULL DEFAULT 'Role';
+         CREATE TABLE dev_department (id INT PRIMARY KEY, name VARCHAR(80));
+         INSERT INTO dev_department VALUES (10,'Sales'),(20,'Accounting');
+         CREATE TABLE dev_folder_grant (id INT PRIMARY KEY AUTO_INCREMENT, folder_id INT NOT NULL, scope ENUM('user','department','company') NOT NULL,
+           user_id INT, department_id INT, access_level ENUM('view','edit') NOT NULL DEFAULT 'view',
+           FOREIGN KEY(folder_id) REFERENCES dev_folder(id) ON DELETE CASCADE);
+         CREATE TABLE dev_document_grant (id INT PRIMARY KEY AUTO_INCREMENT, document_id INT NOT NULL, scope ENUM('user','department','company') NOT NULL,
+           user_id INT, department_id INT, access_level ENUM('view','edit') NOT NULL DEFAULT 'view',
+           FOREIGN KEY(document_id) REFERENCES dev_document(id) ON DELETE CASCADE);",
     ).execute(&pool).await.unwrap();
     let root = std::env::temp_dir().join(format!("amason-documents-{}", Uuid::new_v4()));
     let ftp = std::env::var("DOCUMENTS_TEST_FTP").as_deref() == Ok("1");
@@ -280,6 +291,8 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     }
 
     file_permissions_replace_the_folder_grants(&client, &state, &pool, child_id).await;
+    people_departments_and_the_company_open_folders_and_files(&client, &state, &pool, child_id)
+        .await;
 
     // Delivery notes and invoices: billing.issue, which belongs to department
     // 20, so user 3 (department 10) lacks it although role 11 grants it.
@@ -675,6 +688,229 @@ async fn file_permissions_replace_the_folder_grants(
             (2, "create".into(), true, false),
         ]
     );
+}
+
+/// Grants of #406 on the same folder of department 20. User 3 belongs to
+/// department 10 and sees nothing there through role 11; user 5 has only
+/// role 13, which the folder does not name.
+async fn people_departments_and_the_company_open_folders_and_files(
+    client: &Router,
+    state: &AppState,
+    pool: &MySqlPool,
+    folder_id: i64,
+) {
+    let send = async |user, method: &str, path: String, body: Value| {
+        call(
+            client,
+            state,
+            user,
+            method,
+            &path,
+            "application/json",
+            body.to_string(),
+        )
+        .await
+    };
+    let folder_grants = format!("/api/v1/folders/{folder_id}/grants");
+    let visible = async |user| -> Option<bool> {
+        let folders =
+            json_body(send(user, "GET", "/api/v1/folders".into(), Value::Null).await).await;
+        folders
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|folder| folder["id"].as_i64() == Some(folder_id))
+            .map(|folder| folder["can_edit"].as_bool().unwrap())
+    };
+
+    let listed = json_body(send(1, "GET", folder_grants.clone(), Value::Null).await).await;
+    let roles: Vec<(String, i64, String)> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|grant| {
+            (
+                grant["type"].as_str().unwrap().to_owned(),
+                grant["id"].as_i64().unwrap(),
+                grant["access_level"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            ("role".into(), 10, "edit".into()),
+            ("role".into(), 11, "view".into())
+        ]
+    );
+    assert_eq!(visible(3).await, None);
+    assert_eq!(visible(5).await, None);
+
+    let keep = json!([
+        {"type":"role","id":10,"access_level":"edit"},
+        {"type":"role","id":11,"access_level":"view"},
+    ]);
+    let with = |extra: Value| {
+        let mut list = keep.as_array().unwrap().clone();
+        list.extend(extra.as_array().unwrap().iter().cloned());
+        json!({ "grants": list })
+    };
+
+    // One person of another department.
+    let person = with(json!([{"type":"user","id":3,"access_level":"view"}]));
+    assert_eq!(
+        send(2, "PUT", folder_grants.clone(), person).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(visible(3).await, Some(false));
+    let named = json_body(send(2, "GET", folder_grants.clone(), Value::Null).await).await;
+    assert_eq!(named[2]["name"], "Sara Sales");
+    assert_eq!(named[2]["email"], "sales@amason.test");
+
+    // A head of department shares only with their own department.
+    let sales = with(json!([{"type":"department","id":10,"access_level":"edit"}]));
+    assert_eq!(
+        send(2, "PUT", folder_grants.clone(), sales.clone())
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(1, "PUT", folder_grants.clone(), sales).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(visible(3).await, Some(true));
+    assert_eq!(visible(5).await, None);
+
+    // The whole company.
+    let company = with(json!([{"type":"company","id":null,"access_level":"view"}]));
+    assert_eq!(
+        send(2, "PUT", folder_grants.clone(), company)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(visible(5).await, Some(false));
+    assert_eq!(visible(3).await, Some(false));
+
+    // Bad lists change nothing.
+    for (body, status) in [
+        (
+            with(
+                json!([{"type":"company","access_level":"view"},{"type":"company","access_level":"edit"}]),
+            ),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            with(json!([{"type":"user","id":999,"access_level":"view"}])),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            with(json!([{"type":"user","access_level":"view"}])),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    ] {
+        let response = send(2, "PUT", folder_grants.clone(), body).await;
+        assert!(
+            response.status() == status || response.status() == StatusCode::BAD_REQUEST,
+            "{}",
+            response.status()
+        );
+    }
+    assert_eq!(
+        send(4, "GET", folder_grants.clone(), Value::Null)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // A file of its own: only user 4, although the company sees the folder.
+    let form = format!(
+        "--fixture\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n{folder_id}\r\n--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"bonus.txt\"\r\nContent-Type: text/plain\r\n\r\nbonus\r\n--fixture--\r\n"
+    );
+    let upload = call(
+        client,
+        state,
+        2,
+        "POST",
+        "/api/v1/documents",
+        "multipart/form-data; boundary=fixture",
+        form,
+    )
+    .await;
+    assert_eq!(upload.status(), StatusCode::CREATED);
+    let id = json_body(upload).await["id"].as_i64().unwrap();
+    let download = async |user| {
+        send(
+            user,
+            "GET",
+            format!("/api/v1/documents/{id}/download"),
+            Value::Null,
+        )
+        .await
+        .status()
+    };
+    assert_eq!(download(5).await, StatusCode::OK);
+    let only_four = json!({"grants":[{"type":"user","id":4,"access_level":"view"}]});
+    assert_eq!(
+        send(
+            2,
+            "PUT",
+            format!("/api/v1/documents/{id}/grants"),
+            only_four
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(download(5).await, StatusCode::NOT_FOUND);
+    assert_eq!(download(4).await, StatusCode::OK);
+    assert_eq!(
+        send(
+            2,
+            "PUT",
+            format!("/api/v1/documents/{id}/grants"),
+            json!({"grants":[]})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(download(5).await, StatusCode::OK);
+
+    // People search, for those who set permissions.
+    let found = json_body(
+        send(
+            2,
+            "GET",
+            "/api/v1/documents/people?q=Sara".into(),
+            Value::Null,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(found[0]["email"], "sales@amason.test");
+    assert_eq!(found[0]["department"], "Sales");
+    assert_eq!(
+        send(
+            4,
+            "GET",
+            "/api/v1/documents/people?q=Sara".into(),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM dev_audit_log WHERE entity='folder_grant' AND entity_id=? ORDER BY id",
+    )
+    .bind(folder_id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(actions, ["update", "update", "update"]);
 }
 
 async fn call(

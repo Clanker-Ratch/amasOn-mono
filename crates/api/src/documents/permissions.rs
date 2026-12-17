@@ -24,14 +24,20 @@ use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql}
 
 /// Whether the user bound to the `?` may view the document `d`, once its
 /// folder is known to be visible to them. As with folders, a role scoped to a
-/// department only counts for an employee of that department.
+/// department only counts for an employee of that department. A document
+/// with rows in `document_permission` or `document_grant` (#406) uses only
+/// those.
 pub(super) const DOCUMENT_VISIBLE: &str = "EXISTS(
     SELECT 1 FROM {prefix}app_user u WHERE u.id = ? AND (u.type = 'admin'
-      OR NOT EXISTS(SELECT 1 FROM {prefix}document_permission dp WHERE dp.document_id = d.id)
+      OR (NOT EXISTS(SELECT 1 FROM {prefix}document_permission dp WHERE dp.document_id = d.id)
+        AND NOT EXISTS(SELECT 1 FROM {prefix}document_grant g WHERE g.document_id = d.id))
       OR EXISTS(SELECT 1 FROM {prefix}document_permission dp
         JOIN {prefix}user_role ur ON ur.role_id = dp.role_id AND ur.user_id = u.id
         JOIN {prefix}role r ON r.id = dp.role_id WHERE dp.document_id = d.id
-          AND (r.department_id IS NULL OR r.department_id = u.department_id))))";
+          AND (r.department_id IS NULL OR r.department_id = u.department_id))
+      OR EXISTS(SELECT 1 FROM {prefix}document_grant g WHERE g.document_id = d.id
+        AND (g.scope = 'company' OR (g.scope = 'user' AND g.user_id = u.id)
+          OR (g.scope = 'department' AND g.department_id = u.department_id)))))";
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new().route(

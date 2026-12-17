@@ -1,6 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { AuthService } from '../../auth/auth.service';
 import {
+  AccessGrant,
+  Department,
   DocumentGrant,
   DocumentNotFoundError,
   DocumentSummary,
@@ -8,7 +10,9 @@ import {
   Folder,
   FolderAccess,
   FolderNotEmptyError,
+  GrantTarget,
   NoPermissionError,
+  Person,
   Role,
 } from './documents.service';
 
@@ -109,6 +113,8 @@ export class FakeDocumentsService extends DocumentsService {
   }));
   /** Documents with grants of their own; the others use their folder's. */
   private readonly documentGrants = new Map<number, DocumentGrant[]>();
+  /** Grants to people, departments and the company, by `folder:1` or `document:2`. */
+  private readonly otherGrants = new Map<string, AccessGrant[]>();
   private readonly stored: StoredDocument[] = [
     sample(
       1,
@@ -280,6 +286,65 @@ export class FakeDocumentsService extends DocumentsService {
     else this.documentGrants.delete(documentId);
   }
 
+  async grants(target: GrantTarget): Promise<AccessGrant[]> {
+    this.requireManager();
+    if (target.kind === 'document') this.visibleDocument(target.id);
+    else this.folder(target.id);
+    const roles: AccessGrant[] =
+      target.kind === 'document'
+        ? (this.documentGrants.get(target.id) ?? []).map((grant) => ({
+            type: 'role',
+            id: grant.role_id,
+            name: ROLES.find((role) => role.id === grant.role_id)?.name ?? null,
+            access_level: grant.access_level,
+          }))
+        : Object.entries(this.folder(target.id).access).map(([name, access]) => ({
+            type: 'role',
+            id: ROLES.find((role) => role.name === name)?.id ?? null,
+            name,
+            access_level: access,
+          }));
+    return [...roles, ...(this.otherGrants.get(`${target.kind}:${target.id}`) ?? [])];
+  }
+
+  async setGrants(target: GrantTarget, grants: readonly AccessGrant[]): Promise<void> {
+    this.requireManager();
+    const keys = grants.map((grant) => `${grant.type}:${grant.id}`);
+    if (new Set(keys).size !== keys.length) throw new Error('Each one can appear only once.');
+    const roles = grants.filter((grant) => grant.type === 'role');
+    const others = grants.filter((grant) => grant.type !== 'role');
+    if (target.kind === 'document') {
+      await this.setDocumentPermissions(
+        target.id,
+        roles.map((grant) => ({ role_id: grant.id!, access_level: grant.access_level })),
+      );
+    } else {
+      const folder = this.folder(target.id);
+      const access: Record<string, FolderAccess> = {};
+      for (const grant of roles) access[grant.name ?? ''] = grant.access_level;
+      const index = this.sampleFolders.indexOf(folder);
+      this.sampleFolders[index] = { ...folder, access };
+    }
+    this.otherGrants.set(`${target.kind}:${target.id}`, [...others]);
+  }
+
+  async searchPeople(text: string): Promise<Person[]> {
+    this.requireManager();
+    const query = text.trim().toLowerCase();
+    return PEOPLE.filter(
+      (person) =>
+        person.name.toLowerCase().includes(query) || person.email.toLowerCase().includes(query),
+    );
+  }
+
+  async departments(): Promise<Department[]> {
+    this.requireManager();
+    const user = this.auth.user()!;
+    return DEPARTMENTS.filter(
+      (department) => user.type === 'admin' || department.name === user.department,
+    );
+  }
+
   private department(): string {
     const user = this.auth.user();
     if (!user) throw new Error('Not logged in.');
@@ -317,3 +382,15 @@ export class FakeDocumentsService extends DocumentsService {
     if (!user || (user.type !== 'admin' && !user.is_department_head)) throw new NoPermissionError();
   }
 }
+
+const PEOPLE: readonly Person[] = [
+  { id: 21, name: 'Ana Ruiz', email: 'ana.ruiz@amason.com', department: 'administration' },
+  { id: 22, name: 'Luis Gómez', email: 'luis.gomez@amason.com', department: 'logistics' },
+  { id: 23, name: 'Marta Sanz', email: 'marta.sanz@amason.com', department: 'accounting' },
+];
+
+const DEPARTMENTS: readonly Department[] = [
+  { id: 1, name: 'accounting' },
+  { id: 2, name: 'administration' },
+  { id: 3, name: 'logistics' },
+];

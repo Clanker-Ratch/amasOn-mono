@@ -18,6 +18,7 @@ use sqlx::{MySql, Transaction};
 use uuid::Uuid;
 
 pub(crate) mod billing;
+mod grants;
 mod organization;
 mod permissions;
 use files_service::{DocumentStorage, MAX_FILE_BYTES};
@@ -40,8 +41,10 @@ type Tx<'a> = Transaction<'a, MySql>;
 type FolderRow = (i32, Option<i32>, String, Option<i32>, i32);
 type DocumentRow = (i32, i32, String, String, i64, String, String, String);
 
-// Folder grants apply only through a role held by the employee. A folder or
-// role scoped to a department also requires the employee to belong to it.
+// Folder grants apply through a role held by the employee, where a folder or
+// role scoped to a department also requires the employee to belong to it, or
+// through `folder_grant` (#406): to the employee, their department or the
+// whole company, which also opens a folder of another department.
 // An administrator can edit every folder of every department, and whoever
 // may issue billing documents (`billing.issue`, with the same department
 // rules as `EmployeeAccess::allows`) can read the shared folders that
@@ -60,9 +63,17 @@ const FOLDER_ACCESS: &str = "SELECT f.id, f.parent_folder_id, f.name, f.departme
       COALESCE((SELECT MAX(CASE fp.access_level WHEN 'edit' THEN 2 WHEN 'view' THEN 1 ELSE 0 END)
       FROM {prefix}folder_permission fp JOIN {prefix}user_role ur ON ur.role_id = fp.role_id AND ur.user_id = u.id
       JOIN {prefix}role r ON r.id = fp.role_id WHERE fp.folder_id = f.id
-        AND (r.department_id IS NULL OR r.department_id = u.department_id)), 0)) END AS grant_level
+        AND (r.department_id IS NULL OR r.department_id = u.department_id)
+        AND (f.department_id IS NULL OR f.department_id = u.department_id)), 0),
+      COALESCE((SELECT MAX(CASE g.access_level WHEN 'edit' THEN 2 ELSE 1 END)
+      FROM {prefix}folder_grant g WHERE g.folder_id = f.id AND (g.scope = 'company'
+        OR (g.scope = 'user' AND g.user_id = u.id)
+        OR (g.scope = 'department' AND g.department_id = u.department_id))), 0)) END AS grant_level
     FROM {prefix}folder f JOIN {prefix}app_user u ON u.id = ? AND u.active = 1
-    WHERE (u.type = 'admin' OR f.department_id IS NULL OR f.department_id = u.department_id)";
+    WHERE (u.type = 'admin' OR f.department_id IS NULL OR f.department_id = u.department_id
+      OR EXISTS(SELECT 1 FROM {prefix}folder_grant g WHERE g.folder_id = f.id AND (g.scope = 'company'
+        OR (g.scope = 'user' AND g.user_id = u.id)
+        OR (g.scope = 'department' AND g.department_id = u.department_id))))";
 
 const DOCUMENT_COLUMNS: &str = "d.id, d.folder_id, d.name, d.mime_type, d.size_bytes,
     (SELECT u.email FROM {prefix}app_user u WHERE u.id = d.owner_id),
@@ -87,6 +98,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/documents/{id}/download", get(download))
         .merge(organization::routes())
         .merge(permissions::routes())
+        .merge(grants::routes())
         .merge(billing::routes())
 }
 

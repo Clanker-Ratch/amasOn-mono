@@ -13,7 +13,8 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import {
-  DocumentGrant,
+  AccessGrant,
+  Department,
   DocumentNotFoundError,
   DocumentSummary,
   DocumentsService,
@@ -21,7 +22,9 @@ import {
   FolderAccess,
   FolderNode,
   FolderNotEmptyError,
+  GrantTarget,
   NoPermissionError,
+  Person,
   Role,
   folderTree,
   formatSize,
@@ -101,15 +104,18 @@ export class Documents {
   protected readonly working = signal(false);
   /** The document whose row shows where to move it, if any. */
   protected readonly movingDocument = signal<number | null>(null);
-  /** The document whose own permissions are open in the panel, if any. */
-  protected readonly grantsDocument = signal<DocumentSummary | null>(null);
-  /** The unsaved list of that document's grants; null while it loads. */
-  protected readonly documentGrants = signal<DocumentGrant[] | null>(null);
-  /** Roles not in the list yet, the ones that can still be added. */
-  protected readonly rolesToAdd = computed(() => {
-    const listed = new Set((this.documentGrants() ?? []).map((grant) => grant.role_id));
-    return (this.roles() ?? []).filter((role) => !listed.has(role.id));
-  });
+  /** The folder or document whose access is open in the dialog, if any. */
+  protected readonly grantTarget = signal<GrantTarget | null>(null);
+  /** The unsaved list of its grants; null while it loads. */
+  protected readonly grantList = signal<AccessGrant[] | null>(null);
+  /** What the dialog adds: one person, a department or everyone. */
+  protected readonly addMode = signal<'user' | 'department' | 'company'>('user');
+  protected readonly people = signal<Person[] | null>(null);
+  protected readonly departmentOptions = signal<Department[] | null>(null);
+  protected readonly hasCompany = computed(() =>
+    (this.grantList() ?? []).some((grant) => grant.type === 'company'),
+  );
+  private searchTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly canManageFolders = computed(() => this.auth.hasPermission('folders.manage'));
   protected readonly isAdmin = computed(() => this.auth.user()?.type === 'admin');
   /** The API lets the administrator and heads of department grant folder access. */
@@ -268,61 +274,107 @@ export class Documents {
     this.notice.set(null);
     this.newFolderParent.set(panel === 'new-top-folder' ? null : (this.current()?.id ?? null));
     this.panel.set(panel);
-    if (panel === 'new-top-folder' || panel === 'new-folder' || panel === 'permissions') {
+    if (panel === 'new-top-folder' || panel === 'new-folder') {
       this.loadRoles();
     }
   }
 
-  /** Opens the panel with the document's own permissions, which replace its folder's. */
-  protected async openDocumentPermissions(document: DocumentSummary): Promise<void> {
-    this.openPanel('document-permissions');
-    this.grantsDocument.set(document);
-    this.documentGrants.set(null);
-    this.loadRoles();
+  /** Opens the access dialog of the open folder or of one of its documents. */
+  protected async openGrants(target: GrantTarget): Promise<void> {
+    this.openPanel('grants');
+    this.grantTarget.set(target);
+    this.grantList.set(null);
+    this.people.set(null);
+    this.addMode.set('user');
+    if (this.departmentOptions() === null) {
+      this.service.departments().then(
+        (departments) => this.departmentOptions.set(departments),
+        () => this.departmentOptions.set([]),
+      );
+    }
     try {
-      this.documentGrants.set(await this.service.documentPermissions(document.id));
+      this.grantList.set(await this.service.grants(target));
     } catch (error) {
       this.panel.set(null);
-      this.error.set(documentPermissionError(error, document.name));
+      this.error.set(grantsError(error, target.name));
     }
   }
 
-  protected roleName(roleId: number): string {
-    return this.roles()?.find((role) => role.id === roleId)?.name ?? `Role ${roleId}`;
+  /** Searches people a moment after the user stops typing. */
+  protected searchPeople(text: string): void {
+    clearTimeout(this.searchTimer);
+    if (!text.trim()) {
+      this.people.set(null);
+      return;
+    }
+    this.searchTimer = setTimeout(async () => {
+      try {
+        this.people.set(await this.service.searchPeople(text.trim()));
+      } catch (error) {
+        this.error.set(errorMessage(error, 'Could not search people. Try again.'));
+      }
+    }, 250);
   }
 
-  protected addGrant(roleId: string, access: string): void {
-    if (!roleId) return;
-    this.documentGrants.update((grants) => [
-      ...(grants ?? []),
-      { role_id: Number(roleId), access_level: access as FolderAccess },
-    ]);
+  protected isListed(type: AccessGrant['type'], id: number | null): boolean {
+    return (this.grantList() ?? []).some((grant) => grant.type === type && grant.id === id);
   }
 
-  protected changeGrant(roleId: number, access: string): void {
-    this.documentGrants.update((grants) =>
-      (grants ?? []).map((grant) =>
-        grant.role_id === roleId ? { ...grant, access_level: access as FolderAccess } : grant,
+  protected addPerson(person: Person): void {
+    this.addListed({ type: 'user', id: person.id, name: person.name, email: person.email });
+    this.people.set(null);
+  }
+
+  protected addDepartment(departmentId: string): void {
+    const department = this.departmentOptions()?.find((item) => item.id === Number(departmentId));
+    if (department)
+      this.addListed({ type: 'department', id: department.id, name: department.name });
+  }
+
+  protected addCompany(): void {
+    this.addListed({ type: 'company', id: null, name: null });
+  }
+
+  protected changeLevel(grant: AccessGrant, access: string): void {
+    this.grantList.update((grants) =>
+      (grants ?? []).map((item) =>
+        item === grant ? { ...item, access_level: access as FolderAccess } : item,
       ),
     );
   }
 
-  protected removeGrant(roleId: number): void {
-    this.documentGrants.update((grants) =>
-      (grants ?? []).filter((grant) => grant.role_id !== roleId),
-    );
+  protected removeListed(grant: AccessGrant): void {
+    this.grantList.update((grants) => (grants ?? []).filter((item) => item !== grant));
   }
 
-  /** Saves the whole list; an empty one returns the document to its folder's grants. */
-  protected async saveDocumentPermissions(grants: DocumentGrant[]): Promise<void> {
-    const document = this.grantsDocument();
-    if (!document) return;
+  protected grantLabel(grant: AccessGrant): string {
+    switch (grant.type) {
+      case 'company':
+        return 'Everyone in the company';
+      case 'department':
+        return `Everyone in ${grant.name ?? 'a department'}`;
+      case 'role':
+        return `Role: ${grant.name ?? grant.id}`;
+      default:
+        return grant.name ?? `Person ${grant.id}`;
+    }
+  }
+
+  /** Saves the whole list; an empty one returns a document to its folder's access. */
+  protected async saveGrants(grants: readonly AccessGrant[]): Promise<void> {
+    const target = this.grantTarget();
+    if (!target) return;
     await this.run(async () => {
-      await this.service.setDocumentPermissions(document.id, grants);
-      return grants.length
-        ? `Permissions of ${document.name} saved.`
-        : `${document.name} now uses the permissions of its folder.`;
-    }, `Could not save the permissions of ${document.name}. Try again.`);
+      await this.service.setGrants(target, grants);
+      return grants.length || target.kind === 'folder'
+        ? `Access to ${target.name} saved.`
+        : `${target.name} now uses the access of its folder.`;
+    }, `Could not save the access to ${target.name}. Try again.`);
+  }
+
+  private addListed(grant: Omit<AccessGrant, 'access_level'>): void {
+    if (this.isListed(grant.type, grant.id)) return;
+    this.grantList.update((grants) => [...(grants ?? []), { ...grant, access_level: 'view' }]);
   }
 
   private loadRoles(): void {
@@ -385,18 +437,6 @@ export class Documents {
     }, `Could not move ${document.name}. Try again.`);
     this.movingDocument.set(null);
     await this.loadDocuments(folder.id);
-  }
-
-  protected async savePermission(folder: Folder, roleId: string, access: string): Promise<void> {
-    if (!roleId) {
-      this.error.set('Pick a role.');
-      return;
-    }
-    const role = this.roles()?.find((candidate) => candidate.id === Number(roleId));
-    await this.run(async () => {
-      await this.service.setPermission(folder.id, Number(roleId), access as FolderAccess);
-      return `${role?.name ?? 'The role'} can now ${access} ${folder.name}.`;
-    }, 'Could not save the permission. Try again.');
   }
 
   /** Runs a folder action, closes its panel on success and shows the outcome. */
@@ -494,20 +534,14 @@ export function fileKind(document: Pick<DocumentSummary, 'name' | 'mime_type'>):
   return { label: (extension || 'file').slice(0, 4).toUpperCase(), kind: 'other' };
 }
 
-type FolderPanel =
-  | 'new-top-folder'
-  | 'new-folder'
-  | 'delete-folder'
-  | 'move-folder'
-  | 'permissions'
-  | 'document-permissions';
+type FolderPanel = 'new-top-folder' | 'new-folder' | 'delete-folder' | 'move-folder' | 'grants';
 
-function documentPermissionError(error: unknown, name: string): string {
+function grantsError(error: unknown, name: string): string {
   if (error instanceof NoPermissionError) {
-    return `Only the administrator and the head of its department can change who sees ${name}.`;
+    return `Only the administrator and the head of its department can change who opens ${name}.`;
   }
   if (error instanceof DocumentNotFoundError) return `${name} no longer exists.`;
-  return errorMessage(error, `Could not load the permissions of ${name}. Try again.`);
+  return errorMessage(error, `Could not load who can open ${name}. Try again.`);
 }
 
 function folderError(error: unknown, fallback: string): string {

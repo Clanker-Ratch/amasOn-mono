@@ -1,6 +1,6 @@
 # Data model
 
-The database of amaSón: 63 tables, 17 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amaSón: 65 tables, 17 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 **The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. Every table, view and trigger was checked on December 17, 2026 against an export of the database, kept in [`0000_baseline.sql`](database/0000_baseline.sql). The numbered scripts merged after it are described here too, also before the database team runs them.
 
@@ -93,8 +93,10 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`v_vehicle_maintenance`](#v_vehicle_maintenance) (view) | 16 | `vehicle_maintenance` |
 | [`folder`](#folder) | 8 | `app_user`, `customer`, `department`, `folder` |
 | [`folder_permission`](#folder_permission) | 3 | `folder`, `role` |
+| [`folder_grant`](#folder_grant) | 6 | `app_user`, `department`, `folder` |
 | [`document`](#document) | 12 | `app_user`, `customer_order`, `folder`, `shipment` |
 | [`document_permission`](#document_permission) | 3 | `document`, `role` |
+| [`document_grant`](#document_grant) | 6 | `app_user`, `department`, `document` |
 | [`complaint`](#complaint) | 12 | `app_user`, `customer`, `customer_order`, `document`, `shipment` |
 | [`alert`](#alert) | 9 | `app_user`, `department` |
 | [`collaborator`](#collaborator) | 16 | `app_user` |
@@ -1212,6 +1214,29 @@ the permission to no role by default.
 - Foreign key `fk_folder_permission_role_id`: (`role_id`) → `role` (`id`), on delete: cascade.
 - Index `fk_folder_permission_role_id` (`role_id`).
 
+### `folder_grant`
+
+Pending: added by `docs/database/0011_add_document_grants.sql` (#406), not yet run on the shared database.
+
+Access to a folder for one person, everyone in a department or everyone in the company, next to the role grants of `folder_permission`. The highest level any of them gives wins. `scope` says which column is set: `user` sets `user_id`, `department` sets `department_id`, and `company` sets neither and means every active employee. A grant here also opens a folder of another department. The API replaces the whole list of a folder at once and never writes the same grantee twice.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `folder_id` | `INT` | Yes |  | [`folder`](#folder)`.id` |
+|  | `scope` | `ENUM('user', 'department', 'company')` | Yes |  |  |
+| FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+| FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
+|  | `access_level` | `ENUM('view', 'edit')` | Yes | `'view'` |  |
+
+- Check `chk_folder_grant_scope`: `user` has only `user_id`, `department` only `department_id`, `company` neither.
+- Foreign key `fk_folder_grant_folder_id`: (`folder_id`) → `folder` (`id`), on delete: cascade.
+- Foreign key `fk_folder_grant_user_id`: (`user_id`) → `app_user` (`id`), on delete: cascade.
+- Foreign key `fk_folder_grant_department_id`: (`department_id`) → `department` (`id`), on delete: cascade.
+- Index `fk_folder_grant_folder_id` (`folder_id`).
+- Index `fk_folder_grant_user_id` (`user_id`).
+- Index `fk_folder_grant_department_id` (`department_id`).
+
 ### `document`
 
 | Key | Column | Type | Required | Default | References |
@@ -1240,7 +1265,7 @@ the permission to no role by default.
 
 ### `document_permission`
 
-The permissions of a single document. Without rows here, the document uses those of its folder in `folder_permission`. A role named here cannot be deleted: losing the last row would return the document to the permissions of its folder.
+The permissions of a single document. Without rows here or in [`document_grant`](#document_grant), the document uses those of its folder. A role named here cannot be deleted: losing the last row would return the document to the permissions of its folder.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -1252,6 +1277,29 @@ The permissions of a single document. Without rows here, the document uses those
 - Foreign key `fk_document_permission_document_id`: (`document_id`) → `document` (`id`), on delete: cascade.
 - Foreign key `fk_document_permission_role_id`: (`role_id`) → `role` (`id`).
 - Index `fk_document_permission_role_id` (`role_id`).
+
+### `document_grant`
+
+Pending: added by `docs/database/0011_add_document_grants.sql` (#406), not yet run on the shared database.
+
+Access to a document for one person, everyone in a department or everyone in the company, next to the role grants of `document_permission`. The highest level any of them gives wins. `scope` says which column is set: `user` sets `user_id`, `department` sets `department_id`, and `company` sets neither and means every active employee. A grant here also opens a document of another department. The API replaces the whole list of a document at once and never writes the same grantee twice.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `document_id` | `INT` | Yes |  | [`document`](#document)`.id` |
+|  | `scope` | `ENUM('user', 'department', 'company')` | Yes |  |  |
+| FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+| FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
+|  | `access_level` | `ENUM('view', 'edit')` | Yes | `'view'` |  |
+
+- Check `chk_document_grant_scope`: `user` has only `user_id`, `department` only `department_id`, `company` neither.
+- Foreign key `fk_document_grant_document_id`: (`document_id`) → `document` (`id`), on delete: cascade.
+- Foreign key `fk_document_grant_user_id`: (`user_id`) → `app_user` (`id`), on delete: cascade.
+- Foreign key `fk_document_grant_department_id`: (`department_id`) → `department` (`id`), on delete: cascade.
+- Index `fk_document_grant_document_id` (`document_id`).
+- Index `fk_document_grant_user_id` (`user_id`).
+- Index `fk_document_grant_department_id` (`department_id`).
 
 ### `complaint`
 

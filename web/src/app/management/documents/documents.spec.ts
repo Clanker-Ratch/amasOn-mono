@@ -325,22 +325,33 @@ describe('Documents page', () => {
       );
     });
 
-    it('lets a head of department grant a role access to a folder', async () => {
+    it('lets a head of department give a folder to one person found by name', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
       const service = TestBed.inject(DocumentsService);
-      const grant = vi.spyOn(service, 'setPermission');
+      const save = vi.spyOn(service, 'setGrants');
       const page = await openAs('administration@amason.com', '/app/documents?folder=1');
 
       await openMenu(page);
       await press(page, 'Permissions');
-      await vi.waitFor(() =>
-        expect(names(page, '.folder-panel option')).toContain('administration'),
-      );
+      await vi.waitFor(() => expect(page.querySelector('.grant-list')).not.toBeNull());
+      const search = page.querySelector<HTMLInputElement>('.person-search input')!;
+      search.value = 'ana';
+      search.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(300);
+      await vi.waitFor(() => expect(names(page, 'button.person span')).toEqual(['Ana Ruiz']));
+      page.querySelector<HTMLButtonElement>('button.person')!.click();
+      await harness.fixture.whenStable();
+      expect(names(page, '.grantee')).toContain('Ana Ruiz ana.ruiz@amason.com');
       await press(page, 'Save');
 
-      await vi.waitFor(() => expect(grant).toHaveBeenCalledExactlyOnceWith(1, 4, 'view'));
-      expect(page.querySelector('[role=status]')!.textContent).toContain(
-        'administration can now view Company.',
+      await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+      expect(save.mock.calls[0][1]).toContainEqual(
+        expect.objectContaining({ type: 'user', id: 21, access_level: 'view' }),
       );
+      expect(page.querySelector('[role=status]')!.textContent).toContain(
+        'Access to Company saved.',
+      );
+      vi.useRealTimers();
     });
   });
 
@@ -355,6 +366,12 @@ describe('Documents page', () => {
       await harness.fixture.whenStable();
     }
 
+    async function choose(page: HTMLElement, mode: string): Promise<void> {
+      const radio = page.querySelector<HTMLInputElement>(`.segmented input[value=${mode}]`)!;
+      radio.click();
+      await harness.fixture.whenStable();
+    }
+
     it('are offered only to heads of department and the administrator', async () => {
       const page = await openAs('sales@amason.com', '/app/documents?folder=3');
       await openMenu(page, 'Framework agreement.txt');
@@ -362,52 +379,61 @@ describe('Documents page', () => {
       expect(buttonLabelled(page, 'Permissions of Framework agreement.txt')).toBeNull();
     });
 
-    it('gives a document a role of its own and saves the whole list', async () => {
+    it('gives a document to a department and to everyone, and saves the whole list', async () => {
       const service = TestBed.inject(DocumentsService);
-      const save = vi.spyOn(service, 'setDocumentPermissions');
+      const save = vi.spyOn(service, 'setGrants');
       const page = await openAs('administration@amason.com', '/app/documents?folder=1');
 
       await openMenu(page, 'Holiday calendar 2027.txt');
       buttonLabelled(page, 'Permissions of Holiday calendar 2027.txt')!.click();
       await vi.waitFor(() =>
-        expect(page.querySelector('.folder-panel')!.textContent).toContain(
-          'It uses the permissions of its folder',
-        ),
+        expect(page.querySelector('.folder-panel')!.textContent).toContain('Same as its folder'),
       );
+      await choose(page, 'department');
       await vi.waitFor(() =>
         expect(names(page, '.folder-panel option')).toContain('administration'),
       );
-      await press(page, 'Add role');
-      expect(names(page, '.grant-list li > span')).toEqual(['administration']);
+      await press(page, 'Add department');
+      await choose(page, 'company');
+      await press(page, 'Add everyone in the company');
+      expect(names(page, '.grantee')).toEqual([
+        'Everyone in administration',
+        'Everyone in the company',
+      ]);
       await press(page, 'Save');
 
       await vi.waitFor(() =>
-        expect(save).toHaveBeenCalledExactlyOnceWith(1, [{ role_id: 4, access_level: 'view' }]),
+        expect(save).toHaveBeenCalledExactlyOnceWith(
+          { kind: 'document', id: 1, name: 'Holiday calendar 2027.txt' },
+          [
+            { type: 'department', id: 2, name: 'administration', access_level: 'view' },
+            { type: 'company', id: null, name: null, access_level: 'view' },
+          ],
+        ),
       );
       expect(page.querySelector('[role=status]')!.textContent).toContain(
-        'Permissions of Holiday calendar 2027.txt saved.',
+        'Access to Holiday calendar 2027.txt saved.',
       );
     });
 
-    it('returns a document to the permissions of its folder', async () => {
+    it('returns a document to the access of its folder', async () => {
       const service = TestBed.inject(DocumentsService);
       await TestBed.inject(AuthService).login('administration@amason.com', 'secret');
-      await service.setDocumentPermissions(1, [{ role_id: 4, access_level: 'edit' }]);
-      const save = vi.spyOn(service, 'setDocumentPermissions');
+      const target = { kind: 'document', id: 1, name: 'Holiday calendar 2027.txt' } as const;
+      await service.setGrants(target, [
+        { type: 'company', id: null, name: null, access_level: 'edit' },
+      ]);
+      const save = vi.spyOn(service, 'setGrants');
       const page = await openAs('administration@amason.com', '/app/documents?folder=1');
 
       await openMenu(page, 'Holiday calendar 2027.txt');
       buttonLabelled(page, 'Permissions of Holiday calendar 2027.txt')!.click();
-      await vi.waitFor(() =>
-        expect(names(page, '.grant-list li > span')).toEqual(['administration']),
-      );
-      await press(page, 'Remove');
-      expect(page.querySelector('.grant-list')).toBeNull();
-      await press(page, 'Use folder permissions');
+      await vi.waitFor(() => expect(names(page, '.grantee')).toEqual(['Everyone in the company']));
+      await press(page, 'Same as folder');
 
-      await vi.waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(1, []));
+      await vi.waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(target, []));
       expect(page.querySelector('[role=status]')!.textContent).toContain(
-        'Holiday calendar 2027.txt now uses the permissions of its folder.',
+        'Holiday calendar 2027.txt now uses the access of its folder.',
       );
     });
   });

@@ -82,6 +82,58 @@ export abstract class DocumentsService {
    * previous one. An empty list returns the document to its folder's grants.
    */
   abstract setDocumentPermissions(documentId: number, grants: DocumentGrant[]): Promise<void>;
+
+  /**
+   * `GET /{folders|documents}/{id}/grants`: who may open it, by role, person,
+   * department or the whole company (#406). The administrator, or a head of
+   * department for one of their department.
+   */
+  abstract grants(target: GrantTarget): Promise<AccessGrant[]>;
+
+  /**
+   * `PUT /{folders|documents}/{id}/grants` with the whole list. An empty
+   * list returns a document to its folder's permissions.
+   */
+  abstract setGrants(target: GrantTarget, grants: readonly AccessGrant[]): Promise<void>;
+
+  /** `GET /documents/people?q=`: active employees by name or email, at most 20. */
+  abstract searchPeople(text: string): Promise<Person[]>;
+
+  /** `GET /departments`: all for the administrator, their own for a head. */
+  abstract departments(): Promise<Department[]>;
+}
+
+/** A folder or a document whose access is being changed. */
+export interface GrantTarget {
+  readonly kind: 'folder' | 'document';
+  readonly id: number;
+  readonly name: string;
+}
+
+/** Who a grant is for. `company` means every employee. */
+export type GranteeType = 'role' | 'user' | 'department' | 'company';
+
+export interface AccessGrant {
+  readonly type: GranteeType;
+  /** Null for the company. */
+  readonly id: number | null;
+  /** The role, person or department; null for the company. */
+  readonly name: string | null;
+  /** Only for a person. */
+  readonly email?: string | null;
+  readonly access_level: FolderAccess;
+}
+
+export interface Person {
+  readonly id: number;
+  readonly name: string;
+  readonly email: string;
+  readonly department: string | null;
+}
+
+export interface Department {
+  readonly id: number;
+  readonly name: string;
 }
 
 export type FolderAccess = 'view' | 'edit';

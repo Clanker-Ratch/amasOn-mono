@@ -207,4 +207,35 @@ describe('ApiDocumentsService', () => {
 
     await expect(grants).rejects.toBeInstanceOf(type);
   });
+
+  it.each([
+    ['folder', '/api/v1/folders/2/grants'],
+    ['document', '/api/v1/documents/2/grants'],
+  ] as const)('replaces the grants of a %s with the whole list', async (kind, url) => {
+    const saved = documents.setGrants({ kind, id: 2, name: 'x' }, [
+      { type: 'user', id: 7, name: 'Ana Ruiz', email: 'ana@amason.com', access_level: 'edit' },
+      { type: 'company', id: null, name: null, access_level: 'view' },
+    ]);
+
+    const request = http.expectOne({ method: 'PUT', url });
+    expect(request.request.body).toEqual({
+      grants: [
+        { type: 'user', id: 7, access_level: 'edit' },
+        { type: 'company', id: null, access_level: 'view' },
+      ],
+    });
+    request.flush(null, { status: 204, statusText: '' });
+
+    await saved;
+  });
+
+  it('searches people by the text typed', async () => {
+    const people = documents.searchPeople('ana r');
+
+    const request = http.expectOne((req) => req.url === '/api/v1/documents/people');
+    expect(request.request.params.get('q')).toBe('ana r');
+    request.flush([{ id: 7, name: 'Ana Ruiz', email: 'ana@amason.com', department: null }]);
+
+    expect((await people)[0].name).toBe('Ana Ruiz');
+  });
 });

@@ -2,6 +2,8 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { ApiError, apiCall, hasStatus } from '../../api/api-error';
 import {
+  AccessGrant,
+  Department,
   DocumentGrant,
   DocumentNotFoundError,
   DocumentSummary,
@@ -9,7 +11,9 @@ import {
   Folder,
   FolderAccess,
   FolderNotEmptyError,
+  GrantTarget,
   NoPermissionError,
+  Person,
   Role,
 } from './documents.service';
 
@@ -103,6 +107,32 @@ export class ApiDocumentsService extends DocumentsService {
     const url = `${API_URL}/documents/${documentId}/permissions`;
     await withDocument(apiCall(this.http.put(url, { permissions: grants })));
   }
+
+  grants(target: GrantTarget): Promise<AccessGrant[]> {
+    return withDocument(apiCall(this.http.get<AccessGrant[]>(grantsUrl(target))));
+  }
+
+  async setGrants(target: GrantTarget, grants: readonly AccessGrant[]): Promise<void> {
+    const body = {
+      grants: grants.map(({ type, id, access_level }) => ({ type, id, access_level })),
+    };
+    await withDocument(apiCall(this.http.put(grantsUrl(target), body)));
+  }
+
+  searchPeople(text: string): Promise<Person[]> {
+    const params = { q: text };
+    return withPermission(
+      apiCall(this.http.get<Person[]>(`${API_URL}/documents/people`, { params })),
+    );
+  }
+
+  departments(): Promise<Department[]> {
+    return withPermission(apiCall(this.http.get<Department[]>(`${API_URL}/departments`)));
+  }
+}
+
+function grantsUrl(target: GrantTarget): string {
+  return `${API_URL}/${target.kind === 'folder' ? 'folders' : 'documents'}/${target.id}/grants`;
 }
 
 /** Like `withPermission`, and a 404 means the document is gone. */
