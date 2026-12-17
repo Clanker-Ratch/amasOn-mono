@@ -1,0 +1,45 @@
+import { Component, inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { BrandLogo } from '../brand/brand-logo';
+import { AuthService } from '../auth/auth.service';
+
+/**
+ * Customer account area (PUB-03). Shipment history and invoices wait for
+ * their API and for the PO's decision on what customers see of billing.
+ */
+@Component({
+  selector: 'app-account',
+  imports: [BrandLogo],
+  template: `
+    <main class="account">
+      <h1><app-brand-logo /></h1>
+      <p>
+        Logged in as <strong>{{ auth.user()?.email }}</strong>
+      </p>
+      <p class="hint">Your shipment history and invoices will appear here.</p>
+      <button type="button" (click)="logout()">Log out</button>
+    </main>
+  `,
+  styles: `
+    .account {
+      display: grid;
+      gap: 0.9rem;
+      width: min(100%, 32rem);
+      margin: 0 auto;
+      padding: 1.5rem 1rem;
+    }
+    h1 {
+      margin: 0;
+      color: var(--brand);
+    }
+  `,
+})
+export class Account {
+  protected readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+
+  protected async logout(): Promise<void> {
+    await this.auth.logout();
+    await this.router.navigateByUrl('/login');
+  }
+}

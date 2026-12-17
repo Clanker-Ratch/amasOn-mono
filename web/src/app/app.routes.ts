@@ -9,6 +9,18 @@ export const routes: Routes = [
     loadComponent: () => import('./auth/login/login').then((m) => m.Login),
   },
   {
+    path: 'register',
+    title: 'Create account · amaSón',
+    loadComponent: () => import('./auth/register/register').then((m) => m.Register),
+  },
+  {
+    // Customer account area (PUB-03).
+    path: 'account',
+    title: 'My account · amaSón',
+    canActivate: [authGuard],
+    loadComponent: () => import('./account/account').then((m) => m.Account),
+  },
+  {
     // Management web (WEB-01): every page needs a logged-in employee.
     path: 'app',
     canActivate: [authGuard],
@@ -35,6 +47,27 @@ export const routes: Routes = [
     title: 'Pickup points · amasOn',
     loadComponent: () =>
       import('./public/pickup-points/pickup-points-map').then((m) => m.PickupPointsMap),
+  },
+  {
+    // Store home, catalogue and product page (PUB-05): no account needed.
+    path: 'store',
+    children: [
+      {
+        path: '',
+        title: 'Store · amaSón',
+        loadComponent: () => import('./public/store/store-home').then((m) => m.StoreHome),
+      },
+      {
+        path: 'catalogue',
+        title: 'Catalogue · amaSón',
+        loadComponent: () => import('./public/store/store-catalogue').then((m) => m.StoreCatalogue),
+      },
+      {
+        path: 'products/:id',
+        title: 'Product · amaSón',
+        loadComponent: () => import('./public/store/product-page').then((m) => m.ProductPage),
+      },
+    ],
   },
   {
     // Send a parcel (PUB-08): needs a customer account (PO, December 17).

@@ -1,7 +1,7 @@
 <main class="login">
   <form class="card" [formGroup]="form" (ngSubmit)="submit()">
     <h1><app-brand-logo /></h1>
-    <p class="hint">Log in with your corporate email.</p>
+    <p class="hint">Log in with your email.</p>
 
     <label>
       Email
@@ -19,5 +19,11 @@
     }
 
     <button type="submit" [disabled]="busy()">Log in</button>
+    <p class="hint">
+      No account yet?
+      <a routerLink="/register" [queryParams]="returnUrl() ? { returnUrl: returnUrl() } : null"
+        >Create one</a
+      >
+    </p>
   </form>
 </main>

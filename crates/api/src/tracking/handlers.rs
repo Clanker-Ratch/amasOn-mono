@@ -12,7 +12,7 @@ use domain::tracking::{AuthMessage, TrackingEvent, VehiclePosition};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
-use super::deviation;
+use super::{deviation, driver_alerts};
 use crate::{
     AppState,
     auth::EmployeeAccess,
@@ -28,6 +28,8 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 const SEND_POSITIONS: &str = "tracking.positions.send";
 /// Permission an employee needs to receive the live map.
 const VIEW_TRACKING: &str = "tracking.view";
+/// Permission of the driver app, the same one as today's route.
+const DRIVE_ROUTES: &str = "routes.drive";
 
 /// Positions are small JSON objects; anything bigger is not a position.
 const MAX_MESSAGE_SIZE: usize = 4 * 1024;
@@ -42,6 +44,12 @@ pub async fn positions(ws: WebSocketUpgrade, State(state): State<AppState>) -> R
 pub async fn tracking(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
     ws.max_message_size(MAX_MESSAGE_SIZE)
         .on_upgrade(move |socket| send_tracking(socket, state))
+}
+
+/// `GET /ws/driver`: the driver app receives its urgent alerts (APP-04).
+pub async fn driver(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+    ws.max_message_size(MAX_MESSAGE_SIZE)
+        .on_upgrade(move |socket| send_driver_alerts(socket, state))
 }
 
 async fn receive_positions(mut socket: WebSocket, state: AppState) {
@@ -118,6 +126,51 @@ async fn send_tracking(mut socket: WebSocket, state: AppState) {
                 Err(RecvError::Closed) => return,
             },
             // Detects the panel closing; it sends nothing else after the token.
+            message = socket.recv() => match message {
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
+                Some(Ok(_)) => continue,
+            },
+        }
+    }
+}
+
+async fn send_driver_alerts(mut socket: WebSocket, state: AppState) {
+    let Some(session) = authenticate(&mut socket, &state, DRIVE_ROUTES, false).await else {
+        return;
+    };
+    let expiry = sleep(session.remaining());
+    tokio::pin!(expiry);
+    let mut events = state.events.subscribe();
+
+    loop {
+        tokio::select! {
+            () = &mut expiry => {
+                reject(&mut socket).await;
+                return;
+            }
+            event = events.recv() => match event {
+                Ok(envelope) => {
+                    let alert = match driver_alerts::alert_for(&state.database, session.user_id, &envelope).await {
+                        Ok(alert) => alert,
+                        // The app reloads its route on every reconnect, and the
+                        // cancelled stop is gone from it, so nothing is delivered by mistake.
+                        Err(error) => {
+                            eprintln!("driver alert for user {} failed: {error}", session.user_id);
+                            None
+                        }
+                    };
+                    let Some(alert) = alert else { continue };
+                    let json = serde_json::to_string(&alert).expect("driver alerts serialize to JSON");
+                    if socket.send(Message::text(json)).await.is_err() {
+                        return;
+                    }
+                }
+                // Cancellations are rare: missing some means a flood of other
+                // events, and the route the app reloads no longer has them.
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => return,
+            },
+            // Detects the app closing; it sends nothing else after the token.
             message = socket.recv() => match message {
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
                 Some(Ok(_)) => continue,

@@ -1,0 +1,65 @@
+<main class="page">
+  <p><a routerLink="/store">← Store home</a></p>
+  <h1>
+    @if (category(); as id) {
+      {{ categoryName(id) ?? 'Catalogue' }}
+    } @else {
+      Catalogue
+    }
+  </h1>
+
+  <form class="search" role="search" (ngSubmit)="search()">
+    <input
+      type="search"
+      name="q"
+      [(ngModel)]="text"
+      placeholder="Search products"
+      aria-label="Search products"
+    />
+    <button type="submit">Search</button>
+  </form>
+
+  @if (categories().length > 0) {
+    <nav aria-label="Categories">
+      <ul class="categories">
+        <li>
+          <a
+            routerLink="/store/catalogue"
+            [queryParams]="{ q: q() || null }"
+            [class.selected]="!category()"
+            >All products</a
+          >
+        </li>
+        @for (item of categories(); track item.id) {
+          <li>
+            <a
+              routerLink="/store/catalogue"
+              [queryParams]="{ q: q() || null, category: item.id }"
+              [class.selected]="category() === item.id"
+              [attr.aria-current]="category() === item.id ? 'page' : null"
+              >{{ item.name }}</a
+            >
+          </li>
+        }
+      </ul>
+    </nav>
+  }
+
+  @if (error(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  } @else if (products(); as products) {
+    <p class="hint" role="status">
+      {{ products.length === 1 ? '1 product' : products.length + ' products' }}
+    </p>
+    @if (products.length === 0) {
+      <p class="hint">No products match your search.</p>
+    }
+    <ul class="products">
+      @for (product of products; track product.id) {
+        <li><app-product-card [product]="product" /></li>
+      }
+    </ul>
+  } @else {
+    <p class="hint">Loading the products…</p>
+  }
+</main>

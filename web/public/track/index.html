@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Track your parcel · amaSón</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Check where your amaSón parcel is with its tracking code. No account needed."
+    />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="/brand/store-symbol.svg" />
+    <meta name="theme-color" content="#7b2d6b" />
+    <link rel="stylesheet" href="track.css" />
+    <script type="module" src="track.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <img src="/brand/store-logo.svg" alt="amaSón store" width="144" height="40" />
+    </header>
+
+    <main data-track-app>
+      <h1>Track your parcel</h1>
+      <p class="hint">
+        Enter the tracking code from your receipt or confirmation email. No account needed.
+      </p>
+
+      <form class="search" data-track-form novalidate>
+        <label for="tracking-code">Tracking code</label>
+        <div class="search-row">
+          <input
+            id="tracking-code"
+            name="code"
+            type="text"
+            placeholder="AMS-000000"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            maxlength="20"
+            required
+          />
+          <button type="submit">Track</button>
+        </div>
+      </form>
+
+      <section data-track-result aria-live="polite"></section>
+    </main>
+
+    <noscript>Please enable JavaScript to track your parcel.</noscript>
+  </body>
+</html>

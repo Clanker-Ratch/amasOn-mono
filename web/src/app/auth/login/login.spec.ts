@@ -41,6 +41,16 @@ describe('Login', () => {
     expect(navigate).toHaveBeenCalledWith('/app/mail');
   });
 
+  it('opens the page a customer was sent from', async () => {
+    const { element, fixture, navigate } = await render('/send');
+    fill(element, 'email', 'sales@amason.com');
+    fill(element, 'password', 'secret');
+
+    await submit(fixture, element);
+
+    expect(navigate).toHaveBeenCalledWith('/send');
+  });
+
   it('never redirects outside the management web', async () => {
     const { element, fixture, navigate } = await render('https://evil.example');
     fill(element, 'email', 'sales@amason.com');
