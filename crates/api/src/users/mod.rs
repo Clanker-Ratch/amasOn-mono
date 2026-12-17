@@ -18,7 +18,7 @@ use crate::{
 };
 
 mod repo;
-use repo::{Manager, Role, User};
+use repo::{Department, Manager, Role, User};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -32,6 +32,7 @@ pub(crate) fn routes() -> Router<AppState> {
             axum::routing::put(assign_role).delete(revoke_role),
         )
         .route("/api/v1/roles", get(list_roles))
+        .route("/api/v1/departments", get(list_departments))
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -148,6 +149,19 @@ async fn list_roles(
     let roles = repo::list_roles(&mut tx, actor.department).await?;
     tx.commit().await.map_err(repo::db_error)?;
     Ok(Json(roles))
+}
+
+/// The departments a manager can pick in the users screen: every one for the
+/// administrator, only their own for a head of department.
+async fn list_departments(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+) -> Result<Json<Vec<Department>>, AppError> {
+    let mut tx = state.database.begin().await.map_err(repo::db_error)?;
+    let actor = Manager::lock(&mut tx, caller.user_id).await?;
+    let departments = repo::list_departments(&mut tx, actor.department).await?;
+    tx.commit().await.map_err(repo::db_error)?;
+    Ok(Json(departments))
 }
 
 async fn create_user(

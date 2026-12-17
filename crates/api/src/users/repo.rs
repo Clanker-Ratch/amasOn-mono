@@ -161,6 +161,35 @@ pub(super) async fn list_roles(
         .map_err(db_error)
 }
 
+#[derive(Serialize)]
+pub(super) struct Department {
+    id: i32,
+    name: String,
+}
+
+impl FromRow<'_, MySqlRow> for Department {
+    fn from_row(row: &MySqlRow) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+        })
+    }
+}
+
+pub(super) async fn list_departments(
+    tx: &mut Tx<'_>,
+    department: Option<i32>,
+) -> Result<Vec<Department>, AppError> {
+    sqlx::query_as(&sql(
+        "SELECT id, name FROM {prefix}department WHERE (? IS NULL OR id = ?) ORDER BY name",
+    ))
+    .bind(department)
+    .bind(department)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db_error)
+}
+
 pub(super) async fn check_department(
     tx: &mut Tx<'_>,
     department: Option<i32>,

@@ -1,0 +1,260 @@
+<div class="heading">
+  <h1>Users</h1>
+  <button type="button" [disabled]="editing() !== null" (click)="startCreating()">New user</button>
+</div>
+<p class="hint">
+  @if (isAdmin()) {
+    Employees, collaborators and customers: create and edit them, activate or deactivate their
+    account and give them roles.
+  } @else {
+    The employees of your department: create and edit them, activate or deactivate their account and
+    give them the roles of your department.
+  }
+</p>
+
+@if (notice(); as notice) {
+  <p class="card success" role="status">{{ notice }}</p>
+}
+
+@if (editing(); as current) {
+  <form
+    class="card user-form"
+    role="dialog"
+    aria-labelledby="user-form-title"
+    (submit)="$event.preventDefault(); save()"
+  >
+    <h2 id="user-form-title">{{ current.id === null ? 'New user' : 'Edit user' }}</h2>
+    <div class="fields">
+      <label>
+        Email
+        <input
+          name="email"
+          type="email"
+          aria-required="true"
+          [attr.maxlength]="limits.email"
+          [value]="form().email"
+          (input)="setField('email', $any($event.target).value)"
+        />
+      </label>
+      <label>
+        Name
+        <input
+          name="name"
+          aria-required="true"
+          [attr.maxlength]="limits.name"
+          [value]="form().name"
+          (input)="setField('name', $any($event.target).value)"
+        />
+      </label>
+      <label>
+        Last name
+        <input
+          name="last_name"
+          [attr.maxlength]="limits.lastName"
+          [value]="form().lastName"
+          (input)="setField('lastName', $any($event.target).value)"
+        />
+      </label>
+      <label>
+        Phone
+        <input
+          name="phone"
+          type="tel"
+          [attr.maxlength]="limits.phone"
+          [value]="form().phone"
+          (input)="setField('phone', $any($event.target).value)"
+        />
+      </label>
+      @if (current.id === null) {
+        <label>
+          Type
+          <select
+            name="type"
+            [value]="form().type"
+            (change)="setField('type', $any($event.target).value)"
+          >
+            @for (type of creatableTypes(); track type) {
+              <option [value]="type" [selected]="type === form().type">
+                {{ typeLabels[type] }}
+              </option>
+            }
+          </select>
+        </label>
+      }
+      <label>
+        Department
+        <select
+          name="department"
+          [value]="form().department"
+          (change)="setField('department', $any($event.target).value)"
+        >
+          @if (isAdmin()) {
+            <option value="" [selected]="form().department === ''">None</option>
+          }
+          @for (department of departments(); track department.id) {
+            <option
+              [value]="department.id"
+              [selected]="String(department.id) === form().department"
+            >
+              {{ department.name }}
+            </option>
+          }
+        </select>
+      </label>
+      @if (current.id === null) {
+        <label>
+          Password
+          <input
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            aria-required="true"
+            [value]="form().password"
+            (input)="setField('password', $any($event.target).value)"
+          />
+          <small>At least {{ limits.minPassword }} characters.</small>
+        </label>
+      }
+    </div>
+    @if (formError(); as error) {
+      <p class="error" role="alert">{{ error }}</p>
+    }
+    <div class="actions">
+      <button type="submit" [disabled]="saving()">
+        {{ saving() ? 'Saving…' : current.id === null ? 'Create user' : 'Save' }}
+      </button>
+      <button type="button" class="secondary" [disabled]="saving()" (click)="cancelEditing()">
+        Cancel
+      </button>
+    </div>
+
+    @if (current.id !== null) {
+      <fieldset class="roles">
+        <legend>Roles and permissions</legend>
+        @if (eligibleRoles().length === 0) {
+          <p class="hint">No role can be given to this user.</p>
+        } @else {
+          <p class="hint">Each change is saved at once.</p>
+          @for (role of eligibleRoles(); track role.id) {
+            <label class="role">
+              <input
+                type="checkbox"
+                [checked]="hasRole(role.id)"
+                [disabled]="changingRole() !== null"
+                (change)="toggleRole(role, $any($event.target).checked)"
+              />
+              {{ role.name }}
+              @if (role.department_id !== null) {
+                <small>· {{ departmentName(role.department_id) }}</small>
+              }
+            </label>
+          }
+        }
+        @if (roleError(); as error) {
+          <p class="error" role="alert">{{ error }}</p>
+        }
+      </fieldset>
+    }
+  </form>
+}
+
+<form class="card user-filters" (submit)="$event.preventDefault(); search()">
+  @if (isAdmin()) {
+    <label>
+      Type
+      <select name="type-filter" (change)="typeFilter.set($any($event.target).value)">
+        <option value="" [selected]="typeFilter() === ''">Any</option>
+        @for (type of creatableTypes(); track type) {
+          <option [value]="type" [selected]="typeFilter() === type">{{ typeLabels[type] }}</option>
+        }
+        <option value="service" [selected]="typeFilter() === 'service'">
+          {{ typeLabels.service }}
+        </option>
+      </select>
+    </label>
+    <label>
+      Department
+      <select name="department-filter" (change)="departmentFilter.set($any($event.target).value)">
+        <option value="" [selected]="departmentFilter() === ''">Any</option>
+        @for (department of departments(); track department.id) {
+          <option [value]="department.id" [selected]="departmentFilter() === String(department.id)">
+            {{ department.name }}
+          </option>
+        }
+      </select>
+    </label>
+  }
+  <label>
+    Status
+    <select name="active-filter" (change)="activeFilter.set($any($event.target).value)">
+      <option value="" [selected]="activeFilter() === ''">Any</option>
+      <option value="true" [selected]="activeFilter() === 'true'">Active</option>
+      <option value="false" [selected]="activeFilter() === 'false'">Inactive</option>
+    </select>
+  </label>
+  <button type="submit">Search</button>
+  <button type="button" class="secondary" (click)="clearFilters()">Clear</button>
+</form>
+
+@if (listError(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+}
+
+<section class="card" aria-live="polite">
+  @if (users(); as rows) {
+    @if (rows.length === 0) {
+      @if (!listError()) {
+        <p class="hint">No user matches these filters.</p>
+      }
+    } @else {
+      <table class="user-list">
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Email</th>
+            <th scope="col">Type</th>
+            <th scope="col">Department</th>
+            <th scope="col">Status</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (user of rows; track user.id) {
+            <tr [class.inactive]="!user.active">
+              <td>
+                <strong>{{ fullName(user) }}</strong>
+                @if (user.phone) {
+                  <br /><small>{{ user.phone }}</small>
+                }
+              </td>
+              <td>{{ user.email }}</td>
+              <td>{{ typeLabels[user.type] }}</td>
+              <td>{{ departmentName(user.department_id) }}</td>
+              <td>{{ user.active ? 'Active' : 'Inactive' }}</td>
+              <td class="row-actions">
+                <button
+                  type="button"
+                  class="secondary"
+                  [disabled]="editing() !== null"
+                  (click)="startEditing(user)"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  class="secondary"
+                  [disabled]="toggling() !== null"
+                  (click)="setActive(user, !user.active)"
+                >
+                  {{ user.active ? 'Deactivate' : 'Activate' }}
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  } @else {
+    <p class="hint">Loading users…</p>
+  }
+</section>

@@ -69,6 +69,13 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: placeholder,
   },
   {
+    // Users and permissions (USR-07): the administrator and heads of department.
+    path: 'users',
+    label: 'Users',
+    access: { departmentHead: true },
+    loadComponent: () => import('./users/users').then((m) => m.Users),
+  },
+  {
     path: 'billing',
     label: 'Delivery notes and invoices',
     // The administration department issues them (PO decision); the administrator too.

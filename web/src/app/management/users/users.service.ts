@@ -1,0 +1,99 @@
+/**
+ * Users and roles (USR-07), in the shape of `/api/v1/users`, `/api/v1/roles`
+ * and `/api/v1/departments` in `docs/specification.md`. Components depend on
+ * this class only; `app.config.ts` decides which implementation runs.
+ */
+export abstract class UsersService {
+  abstract list(filters: UserFilters): Promise<User[]>;
+
+  /** The user and the ids of their roles. */
+  abstract get(id: number): Promise<UserWithRoles>;
+
+  abstract create(user: NewUser): Promise<User>;
+
+  /** Changes only the fields that are set; `active` activates or deactivates. */
+  abstract update(id: number, patch: UserPatch): Promise<User>;
+
+  /** The roles the caller manages: every one, or those of their department. */
+  abstract roles(): Promise<Role[]>;
+
+  /** The departments the caller manages: every one, or their own. */
+  abstract departments(): Promise<Department[]>;
+
+  abstract assignRole(userId: number, roleId: number): Promise<void>;
+
+  abstract revokeRole(userId: number, roleId: number): Promise<void>;
+}
+
+/** `service` accounts are created by the backend, never from this screen. */
+export type UserType = 'admin' | 'employee' | 'collaborator' | 'customer' | 'service';
+
+export interface User {
+  readonly id: number;
+  readonly email: string;
+  readonly name: string;
+  readonly last_name: string | null;
+  readonly phone: string | null;
+  readonly type: UserType;
+  readonly department_id: number | null;
+  readonly active: boolean;
+}
+
+export interface UserWithRoles extends User {
+  readonly role_ids: number[];
+}
+
+export interface UserFilters {
+  readonly type?: UserType;
+  readonly department_id?: number;
+  readonly active?: boolean;
+}
+
+export interface NewUser {
+  readonly email: string;
+  readonly name: string;
+  readonly last_name?: string;
+  readonly phone?: string;
+  readonly department_id?: number;
+  readonly type: Exclude<UserType, 'service'>;
+  readonly password: string;
+}
+
+/** `null` clears an optional field. */
+export interface UserPatch {
+  readonly email?: string;
+  readonly name?: string;
+  readonly last_name?: string | null;
+  readonly phone?: string | null;
+  readonly department_id?: number | null;
+  readonly active?: boolean;
+}
+
+export interface Role {
+  readonly id: number;
+  readonly name: string;
+  /** Null for a role that any department can hold. */
+  readonly department_id: number | null;
+}
+
+export interface Department {
+  readonly id: number;
+  readonly name: string;
+}
+
+/** The lengths the API accepts. */
+export const USER_LIMITS = {
+  email: 150,
+  name: 80,
+  lastName: 120,
+  phone: 20,
+  minPassword: 10,
+} as const;
+
+export const USER_TYPE_LABELS: Readonly<Record<UserType, string>> = {
+  admin: 'Administrator',
+  employee: 'Employee',
+  collaborator: 'Collaborator',
+  customer: 'Customer',
+  service: 'Service',
+};
