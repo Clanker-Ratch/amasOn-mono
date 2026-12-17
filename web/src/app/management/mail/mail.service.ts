@@ -1,3 +1,5 @@
+import { formatSize } from '../documents/documents.service';
+
 /**
  * Internal mail (WEB-02), in the shape of the API in #85
  * (`/api/v1/messages`). Components depend on this class only;
@@ -12,6 +14,7 @@ export abstract class MailService {
 
   abstract markAsRead(id: number): Promise<void>;
 
+  /** Sends the message with its `attachments`, if any (COM-09). */
   abstract send(message: NewMessage): Promise<void>;
 
   /**
@@ -23,6 +26,9 @@ export abstract class MailService {
 
   /** Addresses the user can write to, without their own. */
   abstract colleagues(): Promise<string[]>;
+
+  /** The file of one attachment of a message the user sent or received. */
+  abstract downloadAttachment(messageId: number, attachmentId: number): Promise<Blob>;
 }
 
 export interface MessageSummary {
@@ -38,17 +44,75 @@ export interface MessageSummary {
 
 export interface Message extends MessageSummary {
   readonly body: string;
+  /** Always present, empty when the message has none. */
+  readonly attachments: readonly Attachment[];
+}
+
+export interface Attachment {
+  readonly id: number;
+  readonly name: string;
+  readonly mime_type: string;
+  readonly size_bytes: number;
 }
 
 export interface NewMessage {
   readonly to: readonly string[];
   readonly subject: string;
   readonly body: string;
+  readonly attachments?: readonly File[];
 }
 
 /** Same limits as the API (`domain::mail`). */
 export const MAX_SUBJECT_LENGTH = 200;
 export const MAX_BODY_LENGTH = 20_000;
+
+/** Attachment limits of the API (`domain::mail`, COM-09). */
+export const MAX_ATTACHMENTS = 5;
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+export const MAX_ATTACHMENTS_TOTAL_BYTES = 15 * 1024 * 1024;
+/** The types the API accepts, by extension, for the file picker and the checks. */
+export const ATTACHMENT_EXTENSIONS: readonly string[] = [
+  'pdf',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'txt',
+  'csv',
+  'docx',
+  'xlsx',
+  'odt',
+  'ods',
+];
+
+/**
+ * Why these files cannot go with a message, or `null` if they can. The API
+ * checks again; this only saves the user an upload that would be refused.
+ */
+export function attachmentsProblem(files: readonly File[]): string | null {
+  if (files.length > MAX_ATTACHMENTS) {
+    return `A message can carry at most ${MAX_ATTACHMENTS} files.`;
+  }
+  const wrongType = files.find((file) => !ATTACHMENT_EXTENSIONS.includes(extension(file.name)));
+  if (wrongType) {
+    return `${wrongType.name} cannot be attached. Attach PDF, images, text, CSV or office documents.`;
+  }
+  const tooLarge = files.find((file) => file.size > MAX_ATTACHMENT_BYTES);
+  if (tooLarge) {
+    return `${tooLarge.name} is larger than ${formatSize(MAX_ATTACHMENT_BYTES)}.`;
+  }
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  if (total > MAX_ATTACHMENTS_TOTAL_BYTES) {
+    return `The files add up to more than ${formatSize(MAX_ATTACHMENTS_TOTAL_BYTES)}.`;
+  }
+  return null;
+}
+
+function extension(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot < 0 ? '' : name.slice(dot + 1).toLowerCase();
+}
 
 export class MessageNotFoundError extends Error {
   constructor() {
@@ -62,6 +126,14 @@ export class RecipientNotCollaboratorError extends Error {
   constructor(readonly recipients: readonly string[]) {
     super(`Not registered collaborators: ${recipients.join(', ')}.`);
     this.name = 'RecipientNotCollaboratorError';
+  }
+}
+
+/** The API answered 404: the attachment is gone or the message is not the user's. */
+export class AttachmentNotFoundError extends Error {
+  constructor() {
+    super('This attachment does not exist.');
+    this.name = 'AttachmentNotFoundError';
   }
 }
 

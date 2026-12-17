@@ -16,6 +16,29 @@
       </dd>
     </dl>
     <p class="message-body">{{ message.body }}</p>
+    @if (message.attachments.length) {
+      <section class="attachments">
+        <h2>Attachments</h2>
+        <ul>
+          @for (attachment of message.attachments; track attachment.id) {
+            <li>
+              <span>{{ attachment.name }} ({{ formatSize(attachment.size_bytes) }})</span>
+              <button
+                type="button"
+                class="secondary"
+                [attr.aria-label]="'Download ' + attachment.name"
+                (click)="download(message, attachment)"
+              >
+                Download
+              </button>
+            </li>
+          }
+        </ul>
+        @if (downloadError(); as error) {
+          <p class="error" role="alert">{{ error }}</p>
+        }
+      </section>
+    }
   </article>
 } @else {
   <p class="hint">Loading message…</p>

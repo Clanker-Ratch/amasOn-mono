@@ -64,6 +64,21 @@ describe('External mail pages', () => {
     await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/mail?sent=1'));
   });
 
+  it('sends attachments to a collaborator', async () => {
+    const send = vi.spyOn(TestBed.inject(MailService), 'sendExternal');
+    const page = await openAs('sales@amason.com', '/app/mail/new-external');
+    const input = page.querySelector<HTMLInputElement>('input[type=file]')!;
+    const file = new File(['%PDF'], 'route.pdf', { type: 'application/pdf' });
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change'));
+    await harness.fixture.whenStable();
+
+    await sendTo(page, 'driver@transportes-ruiz.es');
+
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/mail?sent=1'));
+    expect(send.mock.calls[0][0].attachments).toEqual([file]);
+  });
+
   it('says why an address that is not a collaborator was refused', async () => {
     const page = await openAs('sales@amason.com', '/app/mail/new-external');
 

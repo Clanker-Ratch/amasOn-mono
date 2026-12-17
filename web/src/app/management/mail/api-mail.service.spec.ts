@@ -3,7 +3,11 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { ApiError } from '../../api/api-error';
 import { ApiMailService } from './api-mail.service';
-import { MessageNotFoundError, RecipientNotCollaboratorError } from './mail.service';
+import {
+  AttachmentNotFoundError,
+  MessageNotFoundError,
+  RecipientNotCollaboratorError,
+} from './mail.service';
 
 describe('ApiMailService', () => {
   let mail: ApiMailService;
@@ -90,6 +94,41 @@ describe('ApiMailService', () => {
       );
 
     await expect(sent).rejects.toEqual(new RecipientNotCollaboratorError(['buyer@example.com']));
+  });
+
+  it('sends attachments as multipart, with the message as JSON in its own field', async () => {
+    const file = new File(['%PDF'], 'label.pdf', { type: 'application/pdf' });
+    const sent = mail.send({
+      to: ['sales@amason.com'],
+      subject: 'Label',
+      body: 'Hi',
+      attachments: [file],
+    });
+
+    const request = http.expectOne({ method: 'POST', url: '/api/v1/messages' });
+    const form = request.request.body as FormData;
+    expect(JSON.parse(form.get('message') as string)).toEqual({
+      to: ['sales@amason.com'],
+      subject: 'Label',
+      body: 'Hi',
+    });
+    expect((form.getAll('file') as File[]).map((part) => part.name)).toEqual(['label.pdf']);
+    request.flush({});
+    await sent;
+  });
+
+  it('downloads an attachment, and treats a 404 as one that does not exist', async () => {
+    const found = mail.downloadAttachment(4, 7);
+    const request = http.expectOne('/api/v1/messages/4/attachments/7');
+    expect(request.request.responseType).toBe('blob');
+    request.flush(new Blob(['%PDF']));
+    expect(await (await found).text()).toBe('%PDF');
+
+    const missing = mail.downloadAttachment(4, 8);
+    http
+      .expectOne('/api/v1/messages/4/attachments/8')
+      .flush(new Blob(['{}']), { status: 404, statusText: '' });
+    await expect(missing).rejects.toBeInstanceOf(AttachmentNotFoundError);
   });
 
   it('has no directory of colleagues: addresses are typed', async () => {

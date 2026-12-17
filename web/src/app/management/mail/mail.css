@@ -132,3 +132,21 @@
 .contacts p {
   margin: 0.25rem 0 0;
 }
+
+/* Attachments (COM-10). */
+.attachments ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attachments li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  overflow-wrap: anywhere;
+}

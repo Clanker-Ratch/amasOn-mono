@@ -1,0 +1,28 @@
+<fieldset class="card attachments">
+  <legend>Attachments</legend>
+  <p class="hint">{{ limits }}</p>
+  <label>
+    Attach files
+    <input #picker type="file" multiple [accept]="accept" (change)="onPick(picker)" />
+  </label>
+  @if (files().length) {
+    <ul>
+      @for (file of files(); track $index) {
+        <li>
+          <span>{{ file.name }} ({{ formatSize(file.size) }})</span>
+          <button
+            type="button"
+            class="secondary"
+            [attr.aria-label]="'Remove ' + file.name"
+            (click)="remove($index)"
+          >
+            Remove
+          </button>
+        </li>
+      }
+    </ul>
+  }
+  @if (problem(); as problem) {
+    <p class="error" role="alert">{{ problem }}</p>
+  }
+</fieldset>
