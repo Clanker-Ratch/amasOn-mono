@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::MySqlConnection;
 use uuid::Uuid;
 
-use crate::{AppState, auth::EmployeeAccess, error::AppError, tables::sql};
+use crate::{AppState, auth::EmployeeAccess, error::AppError, shipments::prepaid, tables::sql};
 
 mod redsys;
 pub use redsys::RedsysConfig;
@@ -200,14 +200,16 @@ async fn notification(
     let Form(form) = form.map_err(|_| redsys::invalid_notification())?;
     let notify = configured(&state)?.notification(&form)?;
     let mut transaction = state.database.begin().await.map_err(database_error)?;
-    let (amount, status): (i32, String) =
-        sqlx::query_as(&sql("SELECT amount_cents, status FROM {prefix}payment
-         WHERE redsys_reference = ? AND method = 'redsys' FOR UPDATE"))
-        .bind(&notify.reference)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(database_error)?
-        .ok_or(AppError::NotFound("Redsys payment"))?;
+    let mut paid_shipment = None;
+    let (amount, status, shipment): (i32, String, Option<i32>) = sqlx::query_as(&sql(
+        "SELECT amount_cents, status, shipment_id FROM {prefix}payment
+         WHERE redsys_reference = ? AND method = 'redsys' FOR UPDATE",
+    ))
+    .bind(&notify.reference)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Redsys payment"))?;
     if amount != notify.amount_cents {
         return Err(redsys::invalid_notification());
     }
@@ -226,9 +228,23 @@ async fn notification(
         .execute(&mut *transaction)
         .await
         .map_err(database_error)?;
+        // A collected prepaid shipment payment moves the shipment to `paid`.
+        if let Some(shipment_id) = shipment.filter(|_| notify.collected) {
+            paid_shipment = prepaid::mark_paid(&mut transaction, shipment_id)
+                .await?
+                .then_some(shipment_id);
+        }
     }
     transaction.commit().await.map_err(database_error)?;
+    if let Some(shipment_id) = paid_shipment {
+        prepaid::publish_paid(&state, shipment_id);
+    }
     Ok(StatusCode::OK)
+}
+
+/// Page that sends the customer to Redsys for the payment with `reference`.
+pub(crate) fn checkout_url(state: &AppState, reference: &str) -> Result<String, AppError> {
+    Ok(configured(state)?.checkout_url(reference))
 }
 
 fn configured(state: &AppState) -> Result<&RedsysConfig, AppError> {

@@ -46,6 +46,7 @@ with `-- --ignored`:
 | `shipments` | `SHIPMENTS_TEST_DATABASE_URL` | `amason_shipments_test` |
 | `documents` | `DOCUMENTS_TEST_DATABASE_URL` | `amason_documents_test` |
 | `payments` | `PAYMENTS_TEST_DATABASE_URL` | `amason_payments_test` |
+| `prepaid` | `PREPAID_TEST_DATABASE_URL` | `amason_prepaid_test` |
 
 For example, in PowerShell:
 

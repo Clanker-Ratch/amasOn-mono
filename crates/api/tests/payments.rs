@@ -48,7 +48,7 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
              installments TINYINT NOT NULL DEFAULT 1);
          INSERT INTO dev_invoice (id,total_cents,voided) VALUES (1,100,0);
          CREATE TABLE dev_payment (
-             id INT PRIMARY KEY AUTO_INCREMENT, invoice_id INT, amount_cents INT,
+             id INT PRIMARY KEY AUTO_INCREMENT, invoice_id INT, shipment_id INT, amount_cents INT,
              method VARCHAR(14), installment_number TINYINT, status VARCHAR(10) DEFAULT 'pending',
              redsys_reference VARCHAR(40), paid_at DATETIME, recorded_by INT,
              active_key TINYINT GENERATED ALWAYS AS (if(status in ('pending','collected'),1,NULL)),
