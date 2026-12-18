@@ -273,7 +273,8 @@ button.crumb:hover {
   text-overflow: ellipsis;
 }
 
-button.item-link {
+button.item-link,
+.trash-list .item-link {
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -295,7 +296,7 @@ button.item-link:hover span:last-child {
   text-decoration: underline;
 }
 
-.folder-row button.item-link {
+.folder-row .item-link {
   font-weight: 600;
 }
 
@@ -669,18 +670,6 @@ button.person small {
   text-decoration: underline;
 }
 
-/* The trash: name, when it was trashed and Restore. */
-.trash-list .item-link {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.3rem 0;
-}
-
-.trash-list .folder-row .item-link {
-  font-weight: 600;
-}
-
-.document-list.trash-list th:last-child {
+.trash-list th:last-child {
   width: 7rem;
 }
