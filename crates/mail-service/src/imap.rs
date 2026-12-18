@@ -416,4 +416,131 @@ mod tests {
     fn skips_a_message_without_sender() {
         assert!(parse(1, b"Subject: x\r\n\r\nbody").is_none());
     }
+
+    fn inbox(host: &str, port: u16) -> ImapInbox {
+        ImapInbox::new(ImapConfig {
+            host: host.into(),
+            port,
+            username: "amason.project@gmail.com".into(),
+            password: "app-password-secret".into(),
+            internal_domain: "amason.com".into(),
+        })
+    }
+
+    #[test]
+    fn a_message_that_keeps_failing_is_set_aside_after_the_limit() {
+        let inbox = inbox("localhost", 993);
+        for _ in 1..MAX_FAILURES {
+            inbox.note_failure(7);
+            assert!(!inbox.aside().contains(&7));
+        }
+        inbox.note_failure(7);
+        assert!(inbox.aside().contains(&7));
+        // Other messages are not affected, and the counter starts again.
+        assert!(!inbox.aside().contains(&8));
+        inbox.note_failure(7);
+        assert!(inbox.failures.lock().unwrap().contains_key(&7));
+    }
+
+    #[test]
+    fn set_aside_remembers_every_id() {
+        let inbox = inbox("localhost", 993);
+        inbox.set_aside(vec![1, 2, 3]);
+        inbox.set_aside(vec![3, 4]);
+        assert_eq!(inbox.aside().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn reading_and_marking_fail_cleanly_when_the_server_is_unreachable() {
+        // Nothing listens on port 1.
+        let inbox = inbox("127.0.0.1", 1);
+        let error = inbox.fetch_unread().await.unwrap_err();
+        assert!(error.0.starts_with("IMAP connection"), "{}", error.0);
+        let error = inbox.mark_read(vec![1]).await.unwrap_err();
+        assert!(error.0.starts_with("IMAP connection"), "{}", error.0);
+        // The password never reaches the error that is logged.
+        assert!(!error.0.contains("app-password-secret"));
+    }
+
+    #[tokio::test]
+    async fn an_invalid_host_name_is_refused_before_connecting() {
+        let error = inbox("not a host name", 993)
+            .fetch_unread()
+            .await
+            .unwrap_err();
+        assert!(error.0.starts_with("invalid IMAP host"), "{}", error.0);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_is_not_tls_fails_the_handshake() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.write_all(b"* OK plain IMAP, no TLS\r\n").await;
+        });
+        // "localhost" is a valid TLS name; the answer is not a TLS handshake.
+        let error = inbox("localhost", port).fetch_unread().await.unwrap_err();
+        assert!(error.0.starts_with("IMAP TLS"), "{}", error.0);
+    }
+
+    #[test]
+    fn a_message_without_subject_or_body_gets_placeholders() {
+        let mail = parse(1, b"From: a@example.com\r\nTo: b@example.com\r\n\r\n").unwrap();
+        assert_eq!(mail.subject, "(no subject)");
+        assert_eq!(mail.body, "(empty message)");
+    }
+
+    #[test]
+    fn long_subjects_and_bodies_are_cut() {
+        let raw = format!(
+            "From: a@example.com\r\nTo: b@example.com\r\nSubject: {}\r\n\r\n{}\r\n",
+            "s".repeat(MAX_SUBJECT_CHARS + 50),
+            "b".repeat(MAX_BODY_CHARS + 50)
+        );
+        let mail = parse(1, raw.as_bytes()).unwrap();
+        assert_eq!(mail.subject.chars().count(), MAX_SUBJECT_CHARS);
+        assert_eq!(mail.body.chars().count(), MAX_BODY_CHARS);
+    }
+
+    #[test]
+    fn recipients_are_lowercased_from_to_cc_and_delivered_to() {
+        let raw = b"From: A@Example.com\r\nTo: One@Example.com, Two@Example.com\r\nCc: Three@Example.com\r\nDelivered-To: Alias+Sales@Gmail.com\r\nSubject: x\r\n\r\nhi\r\n";
+        let mail = parse(1, raw).unwrap();
+        assert_eq!(mail.from, "a@example.com");
+        for expected in [
+            "one@example.com",
+            "two@example.com",
+            "three@example.com",
+            "alias+sales@gmail.com",
+        ] {
+            assert!(mail.recipients.contains(&expected.to_owned()), "{expected}");
+        }
+    }
+
+    #[test]
+    fn an_attachment_without_a_name_is_called_attachment() {
+        let raw = b"From: a@example.com\r\nTo: b@example.com\r\nSubject: x\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment\r\nContent-Transfer-Encoding: base64\r\n\r\nAQID\r\n--b--\r\n";
+        let mail = parse(1, raw).unwrap();
+        assert_eq!(mail.attachments.len(), 1);
+        assert_eq!(mail.attachments[0].name, "attachment");
+        assert_eq!(mail.attachments[0].bytes, [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_verdict_for_a_sender_without_a_domain_vouches_for_nobody() {
+        assert!(!vouches_for(
+            "mx.google.com; dmarc=pass header.from=example.com",
+            "nobody"
+        ));
+        assert!(!vouches_for("", "a@example.com"));
+        assert!(!vouches_for("mx.google.com", "a@example.com"));
+    }
+
+    #[test]
+    fn comments_are_removed_with_nesting_and_unbalanced_parentheses() {
+        assert_eq!(without_comments("a (b (c) d) e"), "a  e");
+        assert_eq!(without_comments("a ) b"), "a  b");
+    }
 }
