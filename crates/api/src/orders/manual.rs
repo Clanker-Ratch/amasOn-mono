@@ -217,8 +217,17 @@ pub(super) async fn place(
         .fetch_one(&mut *tx)
         .await
         .map_err(database_error)?;
+    // The shipment's event goes out only once the order is committed.
+    let event = state
+        .events
+        .stage(
+            &mut *tx,
+            Some(&sender),
+            store_order::registered_event(&shipment),
+        )
+        .await?;
     let document = billing::store_order_invoice(&state, tx, invoice).await?;
-    store_order::publish(&state, Some(&sender), &shipment);
+    state.events.dispatch(event);
 
     let invoice_emailed = match email.filter(|email| !email.trim().is_empty()) {
         Some(to) => state
