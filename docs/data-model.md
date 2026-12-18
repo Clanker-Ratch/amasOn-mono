@@ -1,6 +1,6 @@
 # Data model
 
-The database of amaSón: 67 tables, 17 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amaSón: 68 tables, 17 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 **The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. Every table, view and trigger was checked on December 17, 2026 against an export of the database, kept in [`0000_baseline.sql`](database/0000_baseline.sql). The numbered scripts merged after it are described here too, also before the database team runs them.
 
@@ -69,6 +69,7 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`warehouse`](#warehouse) | 8 | — |
 | [`warehouse_sector`](#warehouse_sector) | 6 | `warehouse` |
 | [`shipment`](#shipment) | 32 | `app_user`, `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `vehicle`, `warehouse_sector` |
+| [`shipment_reception`](#shipment_reception) | 11 | `app_user`, `pickup_point`, `shipment` |
 | [`v_shipment`](#v_shipment) (view) | 36 | `shipment` |
 | [`shipment_status_history`](#shipment_status_history) | 9 | `app_user`, `shipment` |
 | [`payment`](#payment) | 13 | `app_user`, `customer_order`, `invoice`, `shipment` |
@@ -763,6 +764,33 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 - Check `shipment_chk2`: `amount_cents >= 0`.
 - Check `shipment_chk3`: `destination_latitude is null = (destination_longitude is null) and (destination_latitude is null or destination_latitude between -90 and 90 and destination_longitude between -180 and 180)`.
 - Check `shipment_chk4`: `recipient_postal_code regexp '^[0-9]{5}$'`.
+
+### `shipment_reception`
+
+What a pickup point records when it receives a prepaid parcel: the weight and size it measured, next to the quoted ones in [`shipment`](#shipment), and, if the price changes, the new price and the customer's decision. One row per shipment; without a row the parcel is still awaiting drop-off. `customer_decision` is NULL when the price did not change. The payment of the difference is a second instalment in [`payment`](#payment) (`shipment_id` and `installment_number` 2). Script `0020_create_shipment_reception.sql` creates it.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `shipment_id` | `INT` | Yes |  | [`shipment`](#shipment)`.id` |
+| FK | `pickup_point_id` | `INT` | Yes |  | [`pickup_point`](#pickup_point)`.id` |
+| FK | `received_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `received_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+|  | `measured_weight_g` | `INT` | Yes |  |  |
+|  | `measured_length_cm` | `SMALLINT` | No |  |  |
+|  | `measured_width_cm` | `SMALLINT` | No |  |  |
+|  | `measured_height_cm` | `SMALLINT` | No |  |  |
+|  | `recalculated_amount_cents` | `INT` | No |  |  |
+|  | `customer_decision` | `ENUM('pending', 'accepted', 'rejected')` | No |  |  |
+|  | `decided_at` | `DATETIME` | No |  |  |
+
+- Foreign key `fk_shipment_reception_pickup_point_id`: (`pickup_point_id`) → `pickup_point` (`id`).
+- Foreign key `fk_shipment_reception_received_by`: (`received_by`) → `app_user` (`id`), on delete: set null.
+- Foreign key `fk_shipment_reception_shipment_id`: (`shipment_id`) → `shipment` (`id`).
+- Check `shipment_reception_chk1`: `measured_weight_g > 0`.
+- Check `shipment_reception_chk2`: each measured length, width and height is null or greater than 0.
+- Check `shipment_reception_chk3`: `recalculated_amount_cents is null or recalculated_amount_cents >= 0`.
+- Check `shipment_reception_chk4`: `recalculated_amount_cents is null = (customer_decision is null)`.
+- Check `shipment_reception_chk5`: `customer_decision in ('accepted', 'rejected') = (decided_at is not null)`.
 
 ### `v_shipment`
 
