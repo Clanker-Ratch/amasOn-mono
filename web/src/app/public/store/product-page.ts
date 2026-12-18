@@ -1,4 +1,5 @@
-import { LanguageSelector } from '../../language/language-selector';
+import { StoreHeader } from './store-header';
+import { StoreFooter } from './store-footer';
 import { Component, effect, inject, input, numberAttribute, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { formatPrice } from '../../management/shipments/shipments.service';
@@ -8,7 +9,7 @@ import { CatalogueProduct, CatalogueService, priceWithVat } from './catalogue.se
 /** Product page of the store (PUB-05), without login. */
 @Component({
   selector: 'app-product-page',
-  imports: [RouterLink, LanguageSelector],
+  imports: [RouterLink, StoreHeader, StoreFooter],
   templateUrl: './product-page.html',
   styleUrl: './store.css',
   styles: `
