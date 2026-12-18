@@ -37,7 +37,15 @@ describe('ApiMyApplicationsService', () => {
     const request = http.expectOne('/api/v1/collaborator-applications/mine');
     expect(request.request.method).toBe('GET');
     request.flush([APPLICATION]);
-    expect(await mine).toEqual([APPLICATION]);
+    expect(await mine).toEqual({ applications: [APPLICATION], hasCollaborator: true });
+  });
+
+  it('detects an imported collaborator before their first application', async () => {
+    const mine = service.mine();
+    http
+      .expectOne('/api/v1/collaborator-applications/mine')
+      .flush([], { headers: { 'X-Has-Collaborator': 'true' } });
+    expect(await mine).toEqual({ applications: [], hasCollaborator: true });
   });
 
   it('sends the service and, on the first application, the details', async () => {
