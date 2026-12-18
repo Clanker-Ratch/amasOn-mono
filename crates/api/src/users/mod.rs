@@ -250,6 +250,10 @@ async fn edit_user(
             repo::check_department_transfer(&mut tx, &user).await?;
         }
         repo::update_user(&mut tx, &user).await?;
+        if previous.active && !user.active {
+            // Their private drive goes to the head of their department (#427).
+            crate::documents::hand_over_drive(&mut tx, actor.id, id).await?;
+        }
         let event = if previous.active && !user.active {
             Some(DomainEvent::UserDisabled { user_id: id })
         } else if user.department_id != previous.department_id || user.active != previous.active {
@@ -296,6 +300,8 @@ async fn deactivate_user(
         let before = json!(user);
         user.active = false;
         repo::update_user(&mut tx, &user).await?;
+        // Their private drive goes to the head of their department (#427).
+        crate::documents::hand_over_drive(&mut tx, actor.id, id).await?;
         crate::audit::record_auth(
             &state,
             &mut tx,
