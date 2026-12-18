@@ -24,9 +24,9 @@ import { PositionSender, SenderStatus } from './position-sender.service';
 import { QrScanner } from './qr-scanner/qr-scanner';
 
 const STOP_TYPES: Readonly<Record<RouteStop['type'], string>> = {
-  delivery: 'Delivery',
-  pickup: 'Return pickup',
-  pickup_point: 'Pickup point',
+  delivery: $localize`Delivery`,
+  pickup: $localize`Return pickup`,
+  pickup_point: $localize`Pickup point`,
 };
 
 /** Words to close each type of stop. */
@@ -34,31 +34,35 @@ const CLOSING_TEXT: Readonly<
   Record<RouteStop['type'], { question: string; confirm: string; done: string }>
 > = {
   delivery: {
-    question: 'Deliver this parcel?',
-    confirm: 'Confirm delivery',
-    done: 'Delivered',
+    question: $localize`Deliver this parcel?`,
+    confirm: $localize`Confirm delivery`,
+    done: $localize`Delivered`,
   },
-  pickup: { question: 'Pick up this return?', confirm: 'Confirm pickup', done: 'Picked up' },
+  pickup: {
+    question: $localize`Pick up this return?`,
+    confirm: $localize`Confirm pickup`,
+    done: $localize`Picked up`,
+  },
   pickup_point: {
-    question: 'Leave this parcel here?',
-    confirm: 'Confirm drop-off',
-    done: 'Dropped off',
+    question: $localize`Leave this parcel here?`,
+    confirm: $localize`Confirm drop-off`,
+    done: $localize`Dropped off`,
   },
 };
 
 const FAILURE_REASONS: readonly { reason: FailureReason; text: string }[] = [
-  { reason: 'absent', text: 'Nobody was there' },
-  { reason: 'wrong_address', text: 'Wrong address' },
-  { reason: 'refused', text: 'The customer refused' },
+  { reason: 'absent', text: $localize`Nobody was there` },
+  { reason: 'wrong_address', text: $localize`Wrong address` },
+  { reason: 'refused', text: $localize`The customer refused` },
 ];
 
 const LOCATION_TEXT: Readonly<Record<SenderStatus, string>> = {
   off: '',
-  locating: 'Looking for your location…',
-  sending: 'Sending your location',
-  reconnecting: 'No connection. Your location is not being sent.',
-  blocked: 'Location is blocked. Allow it for this site in the browser settings.',
-  unauthorized: 'Your location is not being sent. Log out and log in again.',
+  locating: $localize`Looking for your location…`,
+  sending: $localize`Sending your location`,
+  reconnecting: $localize`No connection. Your location is not being sent.`,
+  blocked: $localize`Location is blocked. Allow it for this site in the browser settings.`,
+  unauthorized: $localize`Your location is not being sent. Log out and log in again.`,
 };
 
 /** Outcome of the last scan. */
@@ -99,6 +103,8 @@ export class DriverHome {
   protected readonly scanning = signal(false);
   protected readonly result = signal<ScanResult | null>(null);
   /** Notice on screen about the current stop: confirm it, or say why it cannot be done. */
+  protected readonly closeCamera = $localize`Close camera`;
+  protected readonly scanParcel = $localize`Scan parcel`;
   protected readonly closing = signal<'confirm' | 'reason' | null>(null);
   /** The oldest cancellation the driver has not acknowledged (APP-04). */
   protected readonly cancellation = computed(() => {
@@ -182,9 +188,10 @@ export class DriverHome {
     this.closing.set(null);
     if (this.error()) return;
     const done = closing.result === 'done';
+    const outcome = done ? CLOSING_TEXT[stop.type].done : $localize`Not completed`;
     this.result.set({
       right: done,
-      text: `Stop ${stop.order}: ${done ? CLOSING_TEXT[stop.type].done : 'Not completed'}.`,
+      text: $localize`Stop ${stop.order}:order:: ${outcome}:outcome:.`,
     });
   }
 
@@ -228,30 +235,30 @@ export class DriverHome {
       return {
         right: false,
         text: pickup
-          ? `${code} is a return to pick up at stop ${pickup.order}, not a parcel to load.`
-          : `${code} is not on your route. Do not load it.`,
+          ? $localize`${code}:code: is a return to pick up at stop ${pickup.order}:order:, not a parcel to load.`
+          : $localize`${code}:code: is not on your route. Do not load it.`,
       };
     }
     if (this.isChecked(stop)) {
-      return { right: true, text: `${code} was already checked.` };
+      return { right: true, text: $localize`${code}:code: was already checked.` };
     }
     this.checked.update((codes) => new Set(codes).add(code));
     saveScans(this.route()!.id, [...this.checked()]);
-    return { right: true, text: `${code} is on board.` };
+    return { right: true, text: $localize`${code}:code: is on board.` };
   }
 
   /** On the route: the parcel must be the one of the current stop. */
   private checkStop(code: string): ScanResult {
     const current = this.current();
     if (current?.qr_code === code) {
-      return { right: true, text: `${code} is the parcel for this stop.` };
+      return { right: true, text: $localize`${code}:code: is the parcel for this stop.` };
     }
     const other = this.route()?.stops.find(({ qr_code }) => qr_code === code);
     return {
       right: false,
       text: other
-        ? `Wrong parcel: ${code} is for stop ${other.order}.`
-        : `Wrong parcel: ${code} is not on your route.`,
+        ? $localize`Wrong parcel: ${code}:code: is for stop ${other.order}:order:.`
+        : $localize`Wrong parcel: ${code}:code: is not on your route.`,
     };
   }
 
@@ -268,8 +275,8 @@ export class DriverHome {
     } catch (error) {
       this.error.set(
         hasStatus(error, 403)
-          ? 'Your account has no driver role. Ask the logistics manager.'
-          : errorMessage(error, 'There is no connection with the server. Try again.'),
+          ? $localize`Your account has no driver role. Ask the logistics manager.`
+          : errorMessage(error, $localize`There is no connection with the server. Try again.`),
       );
     } finally {
       this.busy.set(false);
@@ -291,5 +298,5 @@ export class DriverHome {
 
 /** A cancelled parcel is never handed over, whatever the route still says. */
 function cancelledResult(code: string): ScanResult {
-  return { right: false, text: `${code} was cancelled. Do not deliver it.` };
+  return { right: false, text: $localize`${code}:code: was cancelled. Do not deliver it.` };
 }

@@ -1,6 +1,6 @@
 <header class="topbar">
-  <h1>Today's route</h1>
-  <button type="button" class="secondary" (click)="logout()">Log out</button>
+  <h1 i18n>Today's route</h1>
+  <button type="button" class="secondary" (click)="logout()" i18n>Log out</button>
 </header>
 
 <main>
@@ -9,29 +9,29 @@
   @if (error(); as text) {
     <section class="card" role="alert">
       <p class="error">{{ text }}</p>
-      <button type="button" [disabled]="busy()" (click)="load()">Try again</button>
+      <button type="button" [disabled]="busy()" (click)="load()" i18n>Try again</button>
     </section>
   }
 
   @if (route(); as route) {
     <section class="card summary">
-      <h2>Vehicle {{ route.vehicle }}</h2>
+      <h2 i18n>Vehicle {{ route.vehicle }}</h2>
       @if (route.status === 'confirmed') {
-        <p>
+        <p i18n>
           <strong>{{ parcels().length - missing().length }} of {{ parcels().length }}</strong>
           parcels on board
         </p>
         @if (missing().length) {
-          <p class="hint">Scan every parcel while you load the vehicle.</p>
+          <p class="hint" i18n>Scan every parcel while you load the vehicle.</p>
         } @else {
-          <button type="button" [disabled]="busy()" (click)="start()">Start route</button>
+          <button type="button" [disabled]="busy()" (click)="start()" i18n>Start route</button>
         }
       } @else {
         <p class="location" [class.error]="location().failed" role="status">
           {{ location().text }}
         </p>
         @if (!current()) {
-          <p>There are no stops left.</p>
+          <p i18n>There are no stops left.</p>
         }
       }
 
@@ -43,14 +43,14 @@
       }
       @if (canScan()) {
         <button type="button" [class.secondary]="scanning()" (click)="toggleScanner()">
-          {{ scanning() ? 'Close camera' : 'Scan parcel' }}
+          {{ scanning() ? closeCamera : scanParcel }}
         </button>
       } @else if (current(); as stop) {
         <!-- A stop without a parcel of its own has nothing to scan. -->
         <button type="button" (click)="ask('confirm')">{{ closingText[stop.type].confirm }}</button>
       }
       @if (current()) {
-        <button type="button" class="secondary" (click)="ask('reason')">
+        <button type="button" class="secondary" (click)="ask('reason')" i18n>
           Can't complete this stop
         </button>
       }
@@ -69,9 +69,9 @@
             @if (stop.status === 'done') {
               <span class="badge delivered">{{ closingText[stop.type].done }}</span>
             } @else if (stop.status === 'failed') {
-              <span class="badge incident">Not completed</span>
+              <span class="badge incident" i18n>Not completed</span>
             } @else if (route.status === 'confirmed' && isChecked(stop)) {
-              <span class="badge delivered">On board</span>
+              <span class="badge delivered" i18n>On board</span>
             } @else {
               <span class="badge">{{ stopTypes[stop.type] }}</span>
             }
@@ -84,7 +84,7 @@
             }
           </p>
           @if (stop === current() && stop.phone) {
-            <a href="tel:{{ stop.phone }}">Call {{ stop.phone }}</a>
+            <a href="tel:{{ stop.phone }}" i18n>Call {{ stop.phone }}</a>
           }
         </li>
       }
@@ -92,11 +92,13 @@
   } @else if (!error()) {
     <section class="card empty">
       @if (busy()) {
-        <p class="hint" role="status">Loading your route…</p>
+        <p class="hint" role="status" i18n>Loading your route…</p>
       } @else {
-        <h2>No route yet</h2>
-        <p class="hint">Your stops will appear here once the manager confirms today's route.</p>
-        <button type="button" class="secondary" (click)="load()">Check again</button>
+        <h2 i18n>No route yet</h2>
+        <p class="hint" i18n>
+          Your stops will appear here once the manager confirms today's route.
+        </p>
+        <button type="button" class="secondary" (click)="load()" i18n>Check again</button>
       }
     </section>
   }
@@ -119,7 +121,7 @@
         {{ closingText[stop.type].confirm }}
       </button>
     } @else if (closing() === 'reason') {
-      <h2 id="notice-title">Why can't you complete stop {{ stop.order }}?</h2>
+      <h2 id="notice-title" i18n>Why can't you complete stop {{ stop.order }}?</h2>
       <p>{{ stop.name }}</p>
       @for (item of failureReasons; track item.reason) {
         <button
@@ -132,7 +134,7 @@
       }
     }
   }
-  <button type="button" class="secondary" [disabled]="busy()" (click)="closing.set(null)">
+  <button type="button" class="secondary" [disabled]="busy()" (click)="closing.set(null)" i18n>
     Cancel
   </button>
 </dialog>
@@ -145,18 +147,18 @@
   (cancel)="$event.preventDefault()"
 >
   @if (cancellation(); as alert) {
-    <h2 id="alarm-title">Order cancelled</h2>
-    <p class="alarm-instruction">Do not deliver this parcel.</p>
+    <h2 id="alarm-title" i18n>Order cancelled</h2>
+    <p class="alarm-instruction" i18n>Do not deliver this parcel.</p>
     @if (alert.stop; as stop) {
       <p>
-        <strong>Stop {{ stop.order }}: {{ stop.name }}</strong>
+        <strong i18n>Stop {{ stop.order }}: {{ stop.name }}</strong>
       </p>
       <p>{{ stop.address }}, {{ stop.postal_code }} {{ stop.city }}</p>
     }
     @if (alert.qr_code) {
       <p class="alarm-code">{{ alert.qr_code }}</p>
     }
-    <p>Keep it in the vehicle and bring it back to the warehouse.</p>
-    <button type="button" [disabled]="busy()" (click)="acknowledge()">Understood</button>
+    <p i18n>Keep it in the vehicle and bring it back to the warehouse.</p>
+    <button type="button" [disabled]="busy()" (click)="acknowledge()" i18n>Understood</button>
   }
 </dialog>

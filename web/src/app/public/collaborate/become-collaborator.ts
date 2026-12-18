@@ -12,25 +12,36 @@ import {
 } from './my-applications.service';
 
 const SERVICE_LABELS: Record<ApplicantService, string> = {
-  driver: 'Driver',
-  pickup_point: 'Pickup point',
-  seller: 'Seller',
+  driver: $localize`Driver`,
+  pickup_point: $localize`Pickup point`,
+  seller: $localize`Seller`,
 };
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
-  pending: 'Pending review',
-  approved: 'Approved',
-  rejected: 'Rejected',
-  revoked: 'Revoked',
+  pending: $localize`Pending review`,
+  approved: $localize`Approved`,
+  rejected: $localize`Rejected`,
+  revoked: $localize`Revoked`,
+};
+
+const APPLY_LABELS: Record<ApplicantService, string> = {
+  driver: $localize`Apply to be a driver`,
+  pickup_point: $localize`Apply to be a pickup point`,
+  seller: $localize`Apply to be a seller`,
+};
+
+const SENT_LABELS: Record<ApplicantService, string> = {
+  driver: $localize`Your application to be a driver was sent. Logistics will review it.`,
+  pickup_point: $localize`Your application to be a pickup point was sent. Logistics will review it.`,
+  seller: $localize`Your application to be a seller was sent. Administration will review it.`,
 };
 
 // Our words for the API's conflicts; anything else shows the API's message.
 const CONFLICTS: Record<string, string> = {
-  APPLICATION_ALREADY_OPEN: 'You already have a pending or approved application for this service.',
-  TAX_ID_TAKEN: 'Another collaborator is already registered with this tax ID.',
-  COLLABORATOR_INACTIVE: 'Your collaborator account is deactivated. Contact amaSón.',
-  SELLER_APPLICATIONS_UNAVAILABLE:
-    'Seller applications are temporarily unavailable. Try again later or contact amaSón.',
+  APPLICATION_ALREADY_OPEN: $localize`You already have a pending or approved application for this service.`,
+  TAX_ID_TAKEN: $localize`Another collaborator is already registered with this tax ID.`,
+  COLLABORATOR_INACTIVE: $localize`Your collaborator account is deactivated. Contact amaSón.`,
+  SELLER_APPLICATIONS_UNAVAILABLE: $localize`Seller applications are temporarily unavailable. Try again later or contact amaSón.`,
 };
 
 /**
@@ -83,6 +94,8 @@ export class BecomeCollaborator {
 
   protected readonly serviceLabels = SERVICE_LABELS;
   protected readonly statusLabels = STATUS_LABELS;
+  protected readonly applyLabels = APPLY_LABELS;
+  protected readonly sending = $localize`Sending…`;
 
   constructor() {
     if (this.isCustomer()) void this.load();
@@ -108,12 +121,12 @@ export class BecomeCollaborator {
     if (service === null || this.applicationList() === null || this.busy()) return;
     if (this.needsDetails() && this.details.invalid) {
       this.details.markAllAsTouched();
-      this.error.set('Fill in the fields marked in red.');
+      this.error.set($localize`Fill in the fields marked in red.`);
       return;
     }
     // A returning collaborator confirms the saved details before anything is sent.
     if (!this.needsDetails() && !this.confirmed()) {
-      this.error.set('Confirm that your details are correct.');
+      this.error.set($localize`Confirm that your details are correct.`);
       return;
     }
     this.busy.set(true);
@@ -122,15 +135,12 @@ export class BecomeCollaborator {
       await this.applications.apply(
         this.needsDetails() ? { service, collaborator: this.detailsValue() } : { service },
       );
-      this.sent.set(
-        `Your application to be a ${SERVICE_LABELS[service].toLowerCase()} was sent. ` +
-          (service === 'seller' ? 'Administration will review it.' : 'Logistics will review it.'),
-      );
+      this.sent.set(SENT_LABELS[service]);
       this.offer.set(null);
       await this.load();
     } catch (error) {
       const known = error instanceof ApiError ? CONFLICTS[error.code] : undefined;
-      this.error.set(known ?? errorMessage(error, 'Something went wrong. Try again.'));
+      this.error.set(known ?? errorMessage(error, $localize`Something went wrong. Try again.`));
     } finally {
       this.busy.set(false);
     }
@@ -145,7 +155,7 @@ export class BecomeCollaborator {
     try {
       this.saved.set(await this.applications.details());
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load your details. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load your details. Try again.`));
     }
   }
 
@@ -153,7 +163,9 @@ export class BecomeCollaborator {
     try {
       this.applicationList.set(await this.applications.mine());
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load your applications. Reload the page.'));
+      this.error.set(
+        errorMessage(error, $localize`Could not load your applications. Reload the page.`),
+      );
     }
   }
 

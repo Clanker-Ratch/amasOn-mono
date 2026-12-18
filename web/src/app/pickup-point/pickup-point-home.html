@@ -1,17 +1,18 @@
 <header class="topbar no-print">
-  <h1>Pickup point</h1>
-  <button type="button" class="secondary" (click)="logout()">Log out</button>
+  <h1 i18n>Pickup point</h1>
+  <button type="button" class="secondary" (click)="logout()" i18n>Log out</button>
 </header>
 
 <main>
   <p class="account no-print">{{ user()?.email }}</p>
 
-  <nav class="mode no-print" aria-label="Pickup point tasks">
+  <nav class="mode no-print" aria-label="Pickup point tasks" i18n-aria-label>
     <button
       type="button"
       class="secondary"
       [attr.aria-pressed]="!receiving()"
       (click)="receiving.set(false)"
+      i18n
     >
       Handover
     </button>
@@ -20,6 +21,7 @@
       class="secondary"
       [attr.aria-pressed]="receiving()"
       (click)="scanning.set(false); receiving.set(true)"
+      i18n
     >
       Receive prepaid parcel
     </button>
@@ -31,17 +33,20 @@
     @if (error(); as text) {
       <section class="card" role="alert">
         <p class="error">{{ text }}</p>
-        <button type="button" [disabled]="busy()" (click)="load()">Try again</button>
+        <button type="button" [disabled]="busy()" (click)="load()" i18n>Try again</button>
       </section>
     }
 
     @if (parcels(); as parcels) {
       <section class="card summary">
-        <h2>Hand over a parcel</h2>
-        <p>
-          <strong>{{ parcels.length }}</strong>
-          {{ parcels.length === 1 ? 'parcel' : 'parcels' }} waiting to be collected
-        </p>
+        <h2 i18n>Hand over a parcel</h2>
+        @if (parcels.length === 1) {
+          <p i18n><strong>1</strong> parcel waiting to be collected</p>
+        } @else {
+          <p i18n>
+            <strong>{{ parcels.length }}</strong> parcels waiting to be collected
+          </p>
+        }
         @if (result(); as result) {
           <p class="result" [class.wrong]="!result.right" role="alert">{{ result.text }}</p>
         }
@@ -50,10 +55,10 @@
         }
         @if (parcels.length) {
           <button type="button" [class.secondary]="scanning()" (click)="toggleScanner()">
-            {{ scanning() ? 'Close camera' : 'Scan parcel' }}
+            {{ scanning() ? closeCamera : scanParcel }}
           </button>
         }
-        <button type="button" class="secondary" [disabled]="busy()" (click)="load()">
+        <button type="button" class="secondary" [disabled]="busy()" (click)="load()" i18n>
           Refresh
         </button>
       </section>
@@ -66,25 +71,24 @@
               <p class="hint">
                 {{ parcel.tracking_code }}
                 @if (parcel.arrived_at; as arrived) {
-                  · since {{ arrived.slice(8, 10) }}/{{ arrived.slice(5, 7) }}
-                  {{ arrived.slice(11, 16) }}
+                  · {{ sinceText(arrived) }}
                 }
               </p>
               @if (parcel.recipient_phone; as phone) {
-                <a href="tel:{{ phone }}">Call {{ phone }}</a>
+                <a href="tel:{{ phone }}" i18n>Call {{ phone }}</a>
               }
             </li>
           }
         </ul>
       } @else {
         <section class="card empty">
-          <h2>No parcels waiting</h2>
-          <p class="hint">Parcels appear here when a driver leaves them at the point.</p>
+          <h2 i18n>No parcels waiting</h2>
+          <p class="hint" i18n>Parcels appear here when a driver leaves them at the point.</p>
         </section>
       }
     } @else if (!error()) {
       <section class="card empty">
-        <p class="hint" role="status">Loading the parcels…</p>
+        <p class="hint" role="status" i18n>Loading the parcels…</p>
       </section>
     }
   }
@@ -92,14 +96,14 @@
 
 <dialog #notice aria-labelledby="notice-title" (close)="handing.set(null)">
   @if (handing(); as parcel) {
-    <h2 id="notice-title">Hand over this parcel?</h2>
+    <h2 id="notice-title" i18n>Hand over this parcel?</h2>
     <p>
       <strong>{{ parcel.recipient_name }}</strong>
     </p>
     <p class="hint">{{ parcel.tracking_code }}</p>
-    <button type="button" [disabled]="busy()" (click)="handover()">Confirm handover</button>
+    <button type="button" [disabled]="busy()" (click)="handover()" i18n>Confirm handover</button>
   }
-  <button type="button" class="secondary" [disabled]="busy()" (click)="handing.set(null)">
+  <button type="button" class="secondary" [disabled]="busy()" (click)="handing.set(null)" i18n>
     Cancel
   </button>
 </dialog>

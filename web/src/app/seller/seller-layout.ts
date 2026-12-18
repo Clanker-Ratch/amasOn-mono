@@ -9,13 +9,13 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
   selector: 'app-seller-layout',
   imports: [RouterLink, RouterLinkActive, RouterOutlet],
   template: `
-    <nav class="tabs" aria-label="Seller panel">
-      <a routerLink="." routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"
+    <nav class="tabs" aria-label="Seller panel" i18n-aria-label>
+      <a routerLink="." routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" i18n
         >My products</a
       >
-      <a routerLink="sales" routerLinkActive="active">Sales</a>
-      <a routerLink="payouts" routerLinkActive="active">Payouts</a>
-      <a routerLink="agreement" routerLinkActive="active">Agreement</a>
+      <a routerLink="sales" routerLinkActive="active" i18n>Sales</a>
+      <a routerLink="payouts" routerLinkActive="active" i18n>Payouts</a>
+      <a routerLink="agreement" routerLinkActive="active" i18n>Agreement</a>
     </nav>
     <router-outlet />
   `,

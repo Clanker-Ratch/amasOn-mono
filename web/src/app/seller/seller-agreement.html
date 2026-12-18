@@ -1,66 +1,70 @@
 <main class="page">
-  <h1>My agreement</h1>
+  <h1 i18n>My agreement</h1>
 
   @if (error(); as message) {
     <p class="error" role="alert">{{ message }}</p>
   }
 
   @if (agreement(); as a) {
-    <section class="card summary" aria-label="Current agreement">
+    <section class="card summary" aria-label="Current agreement" i18n-aria-label>
       <div>
-        <small>Status</small>
+        <small i18n>Status</small>
         <strong>{{ statusText(a.status) }}</strong>
         @if (a.status === 'agreed') {
-          <small>{{ a.in_force ? 'In force today' : 'Not in force yet' }}</small>
+          @if (a.in_force) {
+            <small i18n>In force today</small>
+          } @else {
+            <small i18n>Not in force yet</small>
+          }
         }
       </div>
       <div>
-        <small>Commission</small>
+        <small i18n>Commission</small>
         <strong>{{ a.commission_pct ?? '—' }} %</strong>
       </div>
       <div>
-        <small>Payout day</small>
+        <small i18n>Payout day</small>
         <strong>{{ a.payout_day ?? '—' }}</strong>
       </div>
       <div>
-        <small>Start date</small>
+        <small i18n>Start date</small>
         <strong>{{ a.start_date ?? '—' }}</strong>
         @if (a.end_date) {
-          <small>Ends {{ a.end_date }}</small>
+          <small i18n>Ends {{ a.end_date }}</small>
         }
       </div>
     </section>
 
     @if (a.status_reason) {
-      <p class="card">Reason: {{ a.status_reason }}</p>
+      <p class="card" i18n>Reason: {{ a.status_reason }}</p>
     }
     @if (a.status === 'negotiating') {
-      <p class="hint">
+      <p class="hint" i18n>
         Administration is negotiating these terms with you. You can sell once the agreement is
         agreed and starts.
       </p>
     }
     @if (a.status === 'suspended') {
-      <p class="hint">Your products are off sale while the agreement is suspended.</p>
+      <p class="hint" i18n>Your products are off sale while the agreement is suspended.</p>
     }
 
-    <h2>Negotiation</h2>
+    <h2 i18n>Negotiation</h2>
     <table>
       <thead>
         <tr>
           <th scope="col">#</th>
-          <th scope="col">Proposed by</th>
-          <th scope="col">Commission</th>
-          <th scope="col">Payout day</th>
-          <th scope="col">Start</th>
-          <th scope="col">Comment</th>
+          <th scope="col" i18n>Proposed by</th>
+          <th scope="col" i18n>Commission</th>
+          <th scope="col" i18n>Payout day</th>
+          <th scope="col" i18n>Start</th>
+          <th scope="col" i18n>Comment</th>
         </tr>
       </thead>
       <tbody>
         @for (step of a.steps; track step.sequence) {
           <tr>
             <td>{{ step.sequence }}</td>
-            <td>{{ step.proposed_by === 'amason' ? 'amaSón' : 'You' }}</td>
+            <td>{{ step.proposed_by === 'amason' ? 'amaSón' : you }}</td>
             <td>{{ step.commission_pct }} %</td>
             <td>{{ step.payout_day }}</td>
             <td>{{ step.start_date }}</td>
@@ -70,10 +74,10 @@
       </tbody>
     </table>
   } @else if (none()) {
-    <p class="hint">
+    <p class="hint" i18n>
       You have no sales agreement yet. Administration will contact you to negotiate one.
     </p>
   } @else if (!error()) {
-    <p class="hint">Loading your agreement…</p>
+    <p class="hint" i18n>Loading your agreement…</p>
   }
 </main>

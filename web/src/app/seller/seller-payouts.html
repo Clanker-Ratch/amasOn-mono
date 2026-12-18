@@ -1,33 +1,35 @@
 <main class="page">
-  <h1>My payouts</h1>
-  <p class="hint">You receive the sale minus the commission of your agreement, by bank transfer.</p>
+  <h1 i18n>My payouts</h1>
+  <p class="hint" i18n>
+    You receive the sale minus the commission of your agreement, by bank transfer.
+  </p>
 
   @if (pending(); as owed) {
-    <section class="card summary" aria-label="Owed to you">
+    <section class="card summary" aria-label="Owed to you" i18n-aria-label>
       <div>
-        <small>Owed to you</small>
+        <small i18n>Owed to you</small>
         <strong>{{ formatPrice(owed.amount_cents) }}</strong>
-        <small>{{ owed.sales_count }} delivered sales not paid yet</small>
+        <small i18n>{{ owed.sales_count }} delivered sales not paid yet</small>
       </div>
       <div>
-        <small>Sales</small>
+        <small i18n>Sales</small>
         <strong>{{ formatPrice(owed.sales_cents) }}</strong>
-        <small>Commission {{ formatPrice(owed.commission_cents) }}</small>
+        <small i18n>Commission {{ formatPrice(owed.commission_cents) }}</small>
       </div>
       <div>
-        <small>Next payout</small>
+        <small i18n>Next payout</small>
         <strong>{{ owed.next_payout_date ?? '—' }}</strong>
         @if (owed.payout_day) {
-          <small>Payout day: {{ owed.payout_day }}</small>
+          <small i18n>Payout day: {{ owed.payout_day }}</small>
         }
       </div>
     </section>
   }
 
-  <h2>Payouts made</h2>
+  <h2 i18n>Payouts made</h2>
   <form class="card filters" (submit)="$event.preventDefault(); search()">
     <label>
-      From
+      <span i18n>From</span>
       <input
         name="from"
         type="date"
@@ -36,11 +38,11 @@
       />
     </label>
     <label>
-      To
+      <span i18n>To</span>
       <input name="to" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
     </label>
-    <button type="submit">Search</button>
-    <button type="button" class="secondary" (click)="clear()">Clear</button>
+    <button type="submit" i18n>Search</button>
+    <button type="button" class="secondary" (click)="clear()" i18n>Clear</button>
   </form>
 
   @if (error(); as message) {
@@ -49,17 +51,17 @@
 
   @if (payouts(); as rows) {
     @if (rows.length === 0) {
-      <p class="hint">No payouts found.</p>
+      <p class="hint" i18n>No payouts found.</p>
     } @else {
       <table>
         <thead>
           <tr>
-            <th scope="col">Paid</th>
-            <th scope="col">Transfer</th>
-            <th scope="col">Sales</th>
-            <th scope="col" class="amount">Sale</th>
-            <th scope="col" class="amount">Commission</th>
-            <th scope="col" class="amount">Received</th>
+            <th scope="col" i18n>Paid</th>
+            <th scope="col" i18n>Transfer</th>
+            <th scope="col" i18n>Sales</th>
+            <th scope="col" class="amount" i18n>Sale</th>
+            <th scope="col" class="amount" i18n>Commission</th>
+            <th scope="col" class="amount" i18n>Received</th>
           </tr>
         </thead>
         <tbody>
@@ -81,12 +83,18 @@
         </tbody>
       </table>
       @if (hasMore()) {
-        <button type="button" class="secondary" [disabled]="loadingMore()" (click)="loadMore()">
+        <button
+          type="button"
+          class="secondary"
+          [disabled]="loadingMore()"
+          (click)="loadMore()"
+          i18n
+        >
           Load more
         </button>
       }
     }
   } @else {
-    <p class="hint">Loading your payouts…</p>
+    <p class="hint" i18n>Loading your payouts…</p>
   }
 </main>
