@@ -1,0 +1,35 @@
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.notes {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.notes th,
+.notes td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.notes .amount {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.invoice {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.filter {
+  display: inline-grid;
+  margin-bottom: 0.75rem;
+}
