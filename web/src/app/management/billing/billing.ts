@@ -155,7 +155,6 @@ export class Billing {
     }
     const optional = (value: string) => value.trim() || undefined;
     return {
-      number: this.number().trim(),
       date: this.date(),
       customer: {
         name: this.customerName().trim(),
@@ -166,7 +165,7 @@ export class Billing {
       notes: optional(this.notes()),
       ...(invoice
         ? { due_date: optional(this.dueDate()), tax_rate: Number(this.taxRate()) }
-        : { delivery_address: optional(this.deliveryAddress()) }),
+        : { number: this.number().trim(), delivery_address: optional(this.deliveryAddress()) }),
     };
   }
 

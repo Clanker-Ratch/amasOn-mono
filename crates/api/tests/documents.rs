@@ -42,7 +42,8 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id));
          CREATE TABLE dev_document_permission (document_id INT,role_id INT,access_level ENUM('view','edit') NOT NULL DEFAULT 'view',PRIMARY KEY(document_id,role_id),
            FOREIGN KEY(document_id) REFERENCES dev_document(id) ON DELETE CASCADE, FOREIGN KEY(role_id) REFERENCES dev_role(id));
-         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
+         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
+         CREATE TABLE dev_setting (setting_key VARCHAR(80) PRIMARY KEY,setting_value VARCHAR(500) NOT NULL,description VARCHAR(255),updated_by INT,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);",
     ).execute(&pool).await.unwrap();
     let root = std::env::temp_dir().join(format!("amason-documents-{}", Uuid::new_v4()));
     let ftp = std::env::var("DOCUMENTS_TEST_FTP").as_deref() == Ok("1");
@@ -284,7 +285,7 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     // Delivery notes and invoices: billing.issue, which belongs to department
     // 20, so user 3 (department 10) lacks it although role 11 grants it.
     let invoice = json!({
-        "number": "F-1", "date": "2026-12-16", "tax_rate": 21,
+        "date": "2026-12-16", "tax_rate": 21,
         "customer": {"name": "Ferretería Núñez", "tax_id": "B12345678", "address": "Calle Mayor 1"},
         "lines": [{"description": "Screws", "quantity": 3, "unit_price_cents": 1250}]
     })
@@ -300,13 +301,15 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     let issued = post(2, "/api/v1/invoices", invoice.clone()).await;
     assert_eq!(issued.status(), StatusCode::CREATED);
     let issued = json_body(issued).await;
-    assert_eq!(issued["name"], "Invoice F-1.pdf");
+    // The API numbers invoices: the 2026 series starts at F26-0000.
+    assert_eq!(issued["name"], "Invoice F26-0000.pdf");
     assert_eq!(issued["mime_type"], "application/pdf");
+    let typed = invoice.replace(r#""date""#, r#""number":"F-1","date""#);
     assert_eq!(
-        post(2, "/api/v1/invoices", invoice.clone()).await.status(),
-        StatusCode::CONFLICT
+        post(2, "/api/v1/invoices", typed).await.status(),
+        StatusCode::BAD_REQUEST
     );
-    assert_eq!(issued["csv"]["name"], "Invoice F-1.csv");
+    assert_eq!(issued["csv"]["name"], "Invoice F26-0000.csv");
     assert_eq!(issued["csv"]["mime_type"], "text/csv");
     assert_eq!(issued["csv"]["folder_id"], issued["folder_id"]);
     let billing_folder_id = issued["folder_id"].as_i64().unwrap();
@@ -315,6 +318,8 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     assert_eq!(listed.status(), StatusCode::OK);
     let listed = json_body(listed).await;
     assert_eq!(listed.as_array().unwrap().len(), 2);
+    let next = json_body(post(2, "/api/v1/invoices", invoice.clone()).await).await;
+    assert_eq!(next["name"], "Invoice F26-0001.pdf");
     assert!(listed.as_array().unwrap().contains(&issued["csv"]));
 
     let csv_id = issued["csv"]["id"].as_i64().unwrap();
@@ -332,16 +337,21 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     );
     let pdf_id = issued["id"].as_i64().unwrap();
     let issued_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM dev_document WHERE name IN ('Invoice F-1.pdf','Invoice F-1.csv') AND active=1",
+        "SELECT COUNT(*) FROM dev_document WHERE name IN ('Invoice F26-0000.pdf','Invoice F26-0000.csv') AND active=1",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
     assert_eq!(issued_count, 2);
 
-    // A surviving CSV on its own still reserves the document number.
+    // A surviving CSV on its own still reserves the document number, even if
+    // the counter were set back by hand.
     sqlx::query("UPDATE dev_document SET active=0 WHERE id=?")
         .bind(pdf_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM dev_setting WHERE setting_key='invoice_number_2026'")
         .execute(&pool)
         .await
         .unwrap();
@@ -349,6 +359,12 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         post(2, "/api/v1/invoices", invoice.clone()).await.status(),
         StatusCode::CONFLICT
     );
+    sqlx::query(
+        "INSERT INTO dev_setting (setting_key,setting_value) VALUES ('invoice_number_2026','1')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query("UPDATE dev_document SET active=1 WHERE id=?")
         .bind(pdf_id)
         .execute(&pool)
@@ -359,7 +375,7 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     sqlx::raw_sql(
         "CREATE TRIGGER fixture_fail_csv BEFORE INSERT ON dev_document FOR EACH ROW
          BEGIN
-           IF NEW.name = 'Invoice F-2.csv' THEN
+           IF NEW.name = 'Invoice F26-0002.csv' THEN
              SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture rejects CSV';
            END IF;
          END",
@@ -367,9 +383,8 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     .execute(&pool)
     .await
     .unwrap();
-    let failed_invoice = invoice.replace("F-1", "F-2");
     assert_eq!(
-        post(2, "/api/v1/invoices", failed_invoice).await.status(),
+        post(2, "/api/v1/invoices", invoice.clone()).await.status(),
         StatusCode::INTERNAL_SERVER_ERROR
     );
     sqlx::query("DROP TRIGGER fixture_fail_csv")
@@ -377,12 +392,15 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         .await
         .unwrap();
     let failed_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM dev_document WHERE name IN ('Invoice F-2.pdf','Invoice F-2.csv')",
+        "SELECT COUNT(*) FROM dev_document WHERE name IN ('Invoice F26-0002.pdf','Invoice F26-0002.csv')",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
     assert_eq!(failed_count, 0);
+    // The failed invoice gave its number back.
+    let after = json_body(post(2, "/api/v1/invoices", invoice.clone()).await).await;
+    assert_eq!(after["name"], "Invoice F26-0002.pdf");
     let pdf_url = format!("/api/v1/documents/{pdf_id}/download");
     let pdf = call(&client, &state, 2, "GET", &pdf_url, "", String::new()).await;
     assert_eq!(pdf.status(), StatusCode::OK);
@@ -471,7 +489,12 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     .unwrap();
     assert_eq!(
         issued_entries,
-        [(2, "invoice".into()), (1, "delivery_note".into())]
+        [
+            (2, "invoice".into()),
+            (2, "invoice".into()),
+            (2, "invoice".into()),
+            (1, "delivery_note".into())
+        ]
     );
     let empty = request(
         2,

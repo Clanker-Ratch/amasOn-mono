@@ -13,7 +13,7 @@ use axum::{
     http::StatusCode,
     routing::post,
 };
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -61,7 +61,8 @@ pub(super) struct Line {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Form {
-    number: String,
+    /// Delivery notes only: invoices are numbered by the API.
+    number: Option<String>,
     /// `YYYY-MM-DD`.
     date: String,
     /// Invoices only, `YYYY-MM-DD`.
@@ -117,6 +118,10 @@ async fn create(
         return Err(AppError::Forbidden);
     }
     let mut tx = state.database.begin().await.map_err(database_error)?;
+    let mut sheet = sheet;
+    if kind == Kind::Invoice {
+        sheet.number = next_invoice_number(&mut tx, sheet.date).await?;
+    }
     let pending = write(&mut tx, caller.user_id, &sheet, order_id).await?;
     let (pdf, csv) = store(&state, tx, pending).await?;
     Ok((StatusCode::CREATED, Json(IssuedDocuments { pdf, csv })))
@@ -125,7 +130,6 @@ async fn create(
 /// The invoice of a manual order (PED-03), drawn from the order's lines and
 /// its shipping, with the VAT of each line.
 pub(crate) struct OrderInvoice {
-    pub number: String,
     pub date: NaiveDate,
     pub due_date: NaiveDate,
     pub customer_name: String,
@@ -174,7 +178,7 @@ pub(crate) async fn write_order_invoice(
 ) -> Result<PendingInvoice, AppError> {
     let sheet = pdf::Sheet {
         kind: Kind::Invoice,
-        number: invoice.number,
+        number: next_invoice_number(tx, invoice.date).await?,
         date: invoice.date,
         due_date: Some(invoice.due_date),
         customer_name: invoice.customer_name,
@@ -215,6 +219,44 @@ pub(crate) async fn store_order_invoice(
     store(state, tx, invoice.documents)
         .await
         .map(|(pdf, _)| pdf)
+}
+
+/// Invoices are numbered by the API, never by hand (PO, December 18, 2026):
+/// one series a year, `F26-0000`, `F26-0001`… and `F27-0000` in 2027. The
+/// last number of each year is kept in `setting` and locked until the
+/// caller's transaction ends, so two invoices never share a number and a
+/// failed one gives its number back.
+pub(crate) async fn next_invoice_number(
+    tx: &mut Tx<'_>,
+    date: NaiveDate,
+) -> Result<String, AppError> {
+    let year = date.year();
+    let key = format!("invoice_number_{year}");
+    sqlx::query(&sql(
+        "INSERT INTO {prefix}setting (setting_key,setting_value,description)
+         VALUES (?,'0','Last invoice number of the year, given by the API')
+         ON DUPLICATE KEY UPDATE setting_value=CAST(setting_value AS UNSIGNED)+1",
+    ))
+    .bind(&key)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    let value: String = sqlx::query_scalar(&sql(
+        "SELECT setting_value FROM {prefix}setting WHERE setting_key=? FOR UPDATE",
+    ))
+    .bind(&key)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    let number: u32 = value
+        .parse()
+        .map_err(|_| AppError::Internal("Invalid invoice counter in settings".into()))?;
+    Ok(invoice_number(year, number))
+}
+
+/// 2026 and 7 → `F26-0007`.
+fn invoice_number(year: i32, number: u32) -> String {
+    format!("F{:02}-{number:04}", year.rem_euclid(100))
 }
 
 /// The rows of a billing document, written but with their files not yet stored.
@@ -446,18 +488,29 @@ async fn billing_folder(tx: &mut Tx<'_>, user: i32, kind: Kind) -> Result<i32, A
     Ok(id)
 }
 
+/// An invoice comes back with an empty number: the API gives it one when
+/// it is issued.
 fn validate(form: Form, kind: Kind) -> Result<pdf::Sheet, AppError> {
-    let number = form.number.trim().to_owned();
-    if number.is_empty()
-        || number.len() > 20
-        || !number
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-    {
-        return Err(invalid(
-            "The number has 1 to 20 letters, digits, '-', '_' or '.'",
-        ));
-    }
+    let number = match (kind, form.number.as_deref().map(str::trim)) {
+        (Kind::Invoice, None) => String::new(),
+        (Kind::Invoice, Some(_)) => {
+            return Err(invalid("Invoice numbers are given by the system"));
+        }
+        (Kind::DeliveryNote, Some(number))
+            if !number.is_empty()
+                && number.len() <= 20
+                && number
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) =>
+        {
+            number.to_owned()
+        }
+        (Kind::DeliveryNote, _) => {
+            return Err(invalid(
+                "The number has 1 to 20 letters, digits, '-', '_' or '.'",
+            ));
+        }
+    };
     let date = day(&form.date)?;
     let due_date = form.due_date.as_deref().map(day).transpose()?;
     let customer_name = text(&form.customer.name, "customer name", 1, 100)?;
@@ -577,7 +630,7 @@ mod tests {
     pub(super) fn form(kind: Kind) -> Form {
         let invoice = kind == Kind::Invoice;
         Form {
-            number: "F-2026.001".into(),
+            number: (!invoice).then(|| "A-2026.001".into()),
             date: "2026-12-16".into(),
             due_date: None,
             customer: Customer {
@@ -595,6 +648,13 @@ mod tests {
             notes: None,
             order_id: None,
         }
+    }
+
+    #[test]
+    fn invoice_numbers_have_a_series_per_year() {
+        assert_eq!(invoice_number(2026, 0), "F26-0000");
+        assert_eq!(invoice_number(2026, 42), "F26-0042");
+        assert_eq!(invoice_number(2027, 12345), "F27-12345");
     }
 
     #[test]
@@ -625,8 +685,12 @@ mod tests {
 
     #[test]
     fn rejects_bad_forms() {
-        let mut bad_number = form(Kind::Invoice);
-        bad_number.number = "F/1".into();
+        let mut bad_number = form(Kind::DeliveryNote);
+        bad_number.number = Some("A/1".into());
+        let mut typed_invoice_number = form(Kind::Invoice);
+        typed_invoice_number.number = Some("F26-0001".into());
+        let mut missing_note_number = form(Kind::DeliveryNote);
+        missing_note_number.number = None;
         let mut no_price = form(Kind::Invoice);
         no_price.lines[0].unit_price_cents = None;
         let mut priced_note = form(Kind::DeliveryNote);
@@ -641,7 +705,9 @@ mod tests {
         zero.lines[0].quantity = 0;
 
         for (bad, kind) in [
-            (bad_number, Kind::Invoice),
+            (bad_number, Kind::DeliveryNote),
+            (typed_invoice_number, Kind::Invoice),
+            (missing_note_number, Kind::DeliveryNote),
             (no_price, Kind::Invoice),
             (priced_note, Kind::DeliveryNote),
             (no_lines, Kind::Invoice),

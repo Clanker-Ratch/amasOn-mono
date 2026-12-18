@@ -16,17 +16,19 @@
 <form class="card billing-form" (submit)="$event.preventDefault(); submit()">
   <fieldset>
     <legend>Document</legend>
-    <label>
-      Number
-      <input
-        name="number"
-        required
-        maxlength="20"
-        [placeholder]="isInvoice() ? 'F-2026-0001' : 'A-2026-0001'"
-        [value]="number()"
-        (input)="number.set($any($event.target).value)"
-      />
-    </label>
+    @if (!isInvoice()) {
+      <label>
+        Number
+        <input
+          name="number"
+          required
+          maxlength="20"
+          placeholder="A-2026-0001"
+          [value]="number()"
+          (input)="number.set($any($event.target).value)"
+        />
+      </label>
+    }
     <label>
       Date
       <input
