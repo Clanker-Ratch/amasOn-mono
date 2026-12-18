@@ -39,6 +39,7 @@ pub(super) fn routes() -> Router<AppState> {
             get(list_document_grants).put(replace_document_grants),
         )
         .route("/api/v1/documents/people", get(search_people))
+        .route("/api/v1/documents/departments", get(list_departments))
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -200,18 +201,11 @@ async fn replace(
     }
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let department = lock_managed(&mut tx, caller.user_id, id, target).await?;
-    let (admin, own_department) = caller_scope(&mut tx, caller.user_id).await?;
     for &(kind, grantee) in after.keys() {
         match kind {
             Kind::Role => check_role(&mut tx, grantee, department).await?,
             Kind::User => check_person(&mut tx, grantee).await?,
-            Kind::Department => {
-                check_department(&mut tx, grantee).await?;
-                // A head of department shares only with their own department.
-                if !admin && own_department != Some(grantee) {
-                    return Err(AppError::Forbidden);
-                }
-            }
+            Kind::Department => check_department(&mut tx, grantee).await?,
             Kind::Company => {}
         }
     }
@@ -254,8 +248,8 @@ struct Person {
 }
 
 /// Active employees whose name or email contains the text, for the grant
-/// dialog. Only those who may set permissions (the administrator and heads of
-/// department) can search.
+/// dialog. Any employee can share what they own or edit (#427), so any
+/// employee can search.
 async fn search_people(
     State(state): State<AppState>,
     caller: EmployeeAccess,
@@ -267,18 +261,8 @@ async fn search_people(
         return Err(invalid("Write between 1 and 100 characters"));
     }
     let pattern = format!("%{}%", escape_like(text));
+    let _ = caller;
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    let (admin, _) = caller_scope(&mut tx, caller.user_id).await?;
-    let head: bool = sqlx::query_scalar(&sql(
-        "SELECT is_department_head = 1 AND department_id IS NOT NULL FROM {prefix}app_user WHERE id = ?",
-    ))
-    .bind(caller.user_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(database_error)?;
-    if !admin && !head {
-        return Err(AppError::Forbidden);
-    }
     let rows: Vec<(i32, String, String, Option<String>)> = sqlx::query_as(&sql(
         "SELECT u.id, CONCAT_WS(' ', u.name, u.last_name) AS name, u.email, d.name AS department
          FROM {prefix}app_user u LEFT JOIN {prefix}department d ON d.id = u.department_id
@@ -312,7 +296,9 @@ fn escape_like(text: &str) -> String {
 }
 
 /// Locks the folder (and the document) and returns the folder's department.
-/// Only those who may set the permissions of the folder pass.
+/// Whoever can edit the folder may share it, as in Google Drive (#427): the
+/// owner of a private drive, its editors, and in a shared drive also the
+/// administrator and the head of its department.
 async fn lock_managed(
     tx: &mut Tx<'_>,
     user: i32,
@@ -324,19 +310,47 @@ async fn lock_managed(
         Target::Document => load_document(tx, id).await?.0.folder_id,
     };
     let department = lock_folder(tx, folder).await?;
+    let access = super::access::load(tx, user).await?;
+    if access.level(folder) == 2 {
+        return Ok(department);
+    }
+    let private = access
+        .folders
+        .get(&access.root(folder))
+        .is_some_and(|root| root.drive_owner.is_some());
+    if private {
+        return Err(if access.level(folder) == 0 {
+            AppError::NotFound("Folder")
+        } else {
+            AppError::Forbidden
+        });
+    }
     require_folder_manager(tx, user, department).await?;
     Ok(department)
 }
 
-async fn caller_scope(tx: &mut Tx<'_>, user: i32) -> Result<(bool, Option<i32>), AppError> {
-    sqlx::query_as(&sql(
-        "SELECT type = 'admin', department_id FROM {prefix}app_user WHERE id = ? AND active = 1",
+#[derive(Serialize)]
+struct DepartmentView {
+    id: i32,
+    name: String,
+}
+
+/// Every department, to share with one of them.
+async fn list_departments(
+    State(state): State<AppState>,
+    _caller: EmployeeAccess,
+) -> Result<Json<Vec<DepartmentView>>, AppError> {
+    let rows: Vec<(i32, String)> = sqlx::query_as(&sql(
+        "SELECT id, name FROM {prefix}department ORDER BY name",
     ))
-    .bind(user)
-    .fetch_optional(&mut **tx)
+    .fetch_all(&state.database)
     .await
-    .map_err(database_error)?
-    .ok_or(AppError::Unauthenticated)
+    .map_err(database_error)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(id, name)| DepartmentView { id, name })
+            .collect(),
+    ))
 }
 
 async fn check_person(tx: &mut Tx<'_>, user: i32) -> Result<(), AppError> {

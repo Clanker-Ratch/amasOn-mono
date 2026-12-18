@@ -42,7 +42,10 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
            user_id INT, role_id INT, assigned_by INT NOT NULL, assigned_at DATETIME NOT NULL, PRIMARY KEY (user_id,role_id));
          CREATE TABLE dev_audit_log (
            id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
-           entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3) NOT NULL);",
+           entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3) NOT NULL);
+         CREATE TABLE dev_folder (
+           id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(150) NOT NULL, parent_folder_id INT, department_id INT,
+           owner_id INT NOT NULL, drive_owner_id INT, created_at DATETIME NOT NULL, UNIQUE (parent_folder_id, name));",
     ).execute(&pool).await.unwrap();
     let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
 
@@ -170,10 +173,39 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         body(call(&state, 1, Method::GET, &path, None).await).await["role_ids"],
         json!([])
     );
+    // Their private drive, with a folder inside, goes to the head (#427).
+    sqlx::query(
+        "INSERT INTO dev_folder (id, name, parent_folder_id, owner_id, drive_owner_id, created_at)
+         VALUES (100, 'new@amason.test', NULL, ?, ?, UTC_TIMESTAMP()),
+                (101, 'Notes', 100, ?, ?, UTC_TIMESTAMP())",
+    )
+    .bind(id)
+    .bind(id)
+    .bind(id)
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         call(&state, 1, Method::DELETE, &path, None).await.status(),
         StatusCode::NO_CONTENT
     );
+    let handed: Vec<(i32, Option<i32>, String, Option<i32>)> = sqlx::query_as(
+        "SELECT id, parent_folder_id, name, drive_owner_id FROM dev_folder ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let head_root = handed
+        .iter()
+        .find(|folder| folder.2 == "manager@amason.test")
+        .unwrap()
+        .0;
+    assert!(
+        handed.contains(&(100, Some(head_root), "Edited".into(), Some(1))),
+        "{handed:?}"
+    );
+    assert!(handed.contains(&(101, Some(100), "Notes".into(), Some(1))));
     assert_eq!(
         call(&state, id, Method::GET, &path, None).await.status(),
         StatusCode::UNAUTHORIZED

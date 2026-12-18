@@ -248,6 +248,9 @@ async fn edit_user(
             repo::check_department_transfer(&mut tx, &user).await?;
         }
         repo::update_user(&mut tx, &user).await?;
+        if previous.active && !user.active {
+            crate::documents::hand_over_drive(&mut tx, actor.id, id).await?;
+        }
         crate::audit::record(
             &mut tx,
             actor.id,
@@ -276,6 +279,8 @@ async fn deactivate_user(
         let before = json!(user);
         user.active = false;
         repo::update_user(&mut tx, &user).await?;
+        // Their private drive goes to the head of their department (#427).
+        crate::documents::hand_over_drive(&mut tx, actor.id, id).await?;
         crate::audit::record(
             &mut tx,
             actor.id,

@@ -17,63 +17,20 @@ use serde_json::json;
 use sqlx::{MySql, Transaction};
 use uuid::Uuid;
 
+mod access;
 pub(crate) mod billing;
 mod grants;
 mod organization;
 mod permissions;
+mod trash;
+pub(crate) use access::hand_over_drive;
 use files_service::{DocumentStorage, MAX_FILE_BYTES};
 use permissions::DOCUMENT_VISIBLE;
 
-use crate::{
-    AppState, audit,
-    auth::{EmployeeAccess, RequirePermission, RoutePermission},
-    error::AppError,
-    tables::sql,
-};
-
-struct ManageFolders;
-
-impl RoutePermission for ManageFolders {
-    const CODE: &'static str = "folders.manage";
-}
+use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
 
 type Tx<'a> = Transaction<'a, MySql>;
-type FolderRow = (i32, Option<i32>, String, Option<i32>, i32);
 type DocumentRow = (i32, i32, String, String, i64, String, String, String);
-
-// Folder grants apply through a role held by the employee, where a folder or
-// role scoped to a department also requires the employee to belong to it, or
-// through `folder_grant` (#406): to the employee, their department or the
-// whole company, which also opens a folder of another department.
-// An administrator can edit every folder of every department, and whoever
-// may issue billing documents (`billing.issue`, with the same department
-// rules as `EmployeeAccess::allows`) can read the shared folders that
-// `billing` fills.
-const FOLDER_ACCESS: &str = "SELECT f.id, f.parent_folder_id, f.name, f.department_id,
-    CASE WHEN u.type = 'admin' THEN 2 ELSE GREATEST(
-      CASE WHEN f.parent_folder_id IS NULL AND f.department_id IS NULL
-        AND f.name IN ('Delivery notes', 'Invoices') AND EXISTS(
-          SELECT 1 FROM {prefix}user_role bur JOIN {prefix}role br ON br.id = bur.role_id
-          JOIN {prefix}role_permission brp ON brp.role_id = br.id
-          JOIN {prefix}permission bp ON bp.id = brp.permission_id
-          WHERE bur.user_id = u.id AND bp.code = 'billing.issue'
-            AND (br.department_id IS NULL OR br.department_id = u.department_id)
-            AND (bp.department_id IS NULL OR bp.department_id = u.department_id))
-        THEN 1 ELSE 0 END,
-      COALESCE((SELECT MAX(CASE fp.access_level WHEN 'edit' THEN 2 WHEN 'view' THEN 1 ELSE 0 END)
-      FROM {prefix}folder_permission fp JOIN {prefix}user_role ur ON ur.role_id = fp.role_id AND ur.user_id = u.id
-      JOIN {prefix}role r ON r.id = fp.role_id WHERE fp.folder_id = f.id
-        AND (r.department_id IS NULL OR r.department_id = u.department_id)
-        AND (f.department_id IS NULL OR f.department_id = u.department_id)), 0),
-      COALESCE((SELECT MAX(CASE g.access_level WHEN 'edit' THEN 2 ELSE 1 END)
-      FROM {prefix}folder_grant g WHERE g.folder_id = f.id AND (g.scope = 'company'
-        OR (g.scope = 'user' AND g.user_id = u.id)
-        OR (g.scope = 'department' AND g.department_id = u.department_id))), 0)) END AS grant_level
-    FROM {prefix}folder f JOIN {prefix}app_user u ON u.id = ? AND u.active = 1
-    WHERE (u.type = 'admin' OR f.department_id IS NULL OR f.department_id = u.department_id
-      OR EXISTS(SELECT 1 FROM {prefix}folder_grant g WHERE g.folder_id = f.id AND (g.scope = 'company'
-        OR (g.scope = 'user' AND g.user_id = u.id)
-        OR (g.scope = 'department' AND g.department_id = u.department_id))))";
 
 const DOCUMENT_COLUMNS: &str = "d.id, d.folder_id, d.name, d.mime_type, d.size_bytes,
     (SELECT u.email FROM {prefix}app_user u WHERE u.id = d.owner_id),
@@ -99,6 +56,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(organization::routes())
         .merge(permissions::routes())
         .merge(grants::routes())
+        .merge(trash::routes())
         .merge(billing::routes())
 }
 
@@ -108,6 +66,11 @@ struct Folder {
     parent_id: Option<i32>,
     name: String,
     can_edit: bool,
+    /// `mine` (the caller's private drive), `shared` (a shared drive) or
+    /// `other` (someone else's private drive, shared with the caller).
+    drive: &'static str,
+    /// The owner of a private drive that is not the caller's.
+    owner: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -117,7 +80,9 @@ struct NewFolder {
     name: String,
     department_id: Option<i32>,
     customer_id: Option<i32>,
-    editor_role_id: i32,
+    /// Gets edit access to the new folder. Optional: the folder already
+    /// inherits the grants of its parent.
+    editor_role_id: Option<i32>,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
@@ -177,99 +142,114 @@ async fn list_folders(
     State(state): State<AppState>,
     caller: EmployeeAccess,
 ) -> Result<Json<Vec<Folder>>, AppError> {
-    let query = sql(&format!(
-        "SELECT * FROM ({FOLDER_ACCESS}) visible WHERE grant_level > 0 ORDER BY name, id"
-    ));
-    let rows = sqlx::query_as::<_, FolderRow>(&query)
-        .bind(caller.user_id)
-        .fetch_all(&state.database)
-        .await
-        .map_err(database_error)?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|(id, parent_id, name, _, level)| Folder {
-                id,
-                parent_id,
-                name,
-                can_edit: level == 2,
-            })
-            .collect(),
+    let mut tx = state.database.begin().await.map_err(database_error)?;
+    access::ensure_drive(&mut tx, caller.user_id).await?;
+    let access = access::load(&mut tx, caller.user_id).await?;
+    let owners: Vec<(i32, String)> = sqlx::query_as(&sql(
+        "SELECT id, CONCAT_WS(' ', name, last_name) FROM {prefix}app_user",
     ))
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    tx.commit().await.map_err(database_error)?;
+    let owners: std::collections::HashMap<i32, String> = owners.into_iter().collect();
+    let mut folders: Vec<Folder> = access
+        .folders
+        .iter()
+        .filter(|(id, _)| access.level(**id) > 0)
+        .map(|(&id, info)| folder_view(&access, id, info, &owners))
+        .collect();
+    folders.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    Ok(Json(folders))
+}
+
+fn folder_view(
+    access: &access::Access,
+    id: i32,
+    info: &access::FolderInfo,
+    owners: &std::collections::HashMap<i32, String>,
+) -> Folder {
+    let drive_owner = access
+        .folders
+        .get(&access.root(id))
+        .and_then(|root| root.drive_owner)
+        .or(info.drive_owner);
+    let (drive, owner) = match drive_owner {
+        Some(owner) if owner == access.user => ("mine", None),
+        Some(owner) => ("other", owners.get(&owner).cloned()),
+        None => ("shared", None),
+    };
+    Folder {
+        id,
+        parent_id: info.parent,
+        name: info.name.clone(),
+        can_edit: access.level(id) == 2,
+        drive,
+        owner,
+    }
 }
 
 async fn create_folder(
     State(state): State<AppState>,
-    access: RequirePermission<ManageFolders>,
+    caller: EmployeeAccess,
     body: Result<Json<NewFolder>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Folder>), AppError> {
-    let caller = access.employee;
     let Json(input) = body.map_err(|_| invalid("Invalid folder request"))?;
     let name = input.name.trim();
     if name.is_empty()
         || name.chars().count() > 150
         || name.chars().any(char::is_control)
-        || input.editor_role_id <= 0
+        || input.editor_role_id.is_some_and(|role| role <= 0)
     {
         return Err(invalid("Invalid folder details"));
     }
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let admin = is_admin(&mut tx, caller.user_id).await?;
-    let department = if let Some(parent_id) = input.parent_id {
+    let (department, drive_owner) = if let Some(parent_id) = input.parent_id {
         let department = lock_folder(&mut tx, parent_id).await?;
         if input.department_id.is_some() && department != input.department_id {
             return Err(invalid("Subfolders must use their parent's department"));
         }
-        if !admin {
-            require_folder(&mut tx, caller.user_id, parent_id, true).await?;
-            let holds_parent_grant: bool = sqlx::query_scalar(&sql(
-                "SELECT EXISTS(SELECT 1 FROM {prefix}folder_permission fp
-                 JOIN {prefix}user_role ur ON ur.role_id = fp.role_id AND ur.user_id = ?
-                 WHERE fp.folder_id = ? AND fp.role_id = ? AND fp.access_level = 'edit')",
-            ))
-            .bind(caller.user_id)
-            .bind(parent_id)
-            .bind(input.editor_role_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(database_error)?;
-            if !holds_parent_grant {
-                return Err(AppError::Forbidden);
-            }
-        }
-        department
+        // Anyone who can edit a folder creates folders in it (#427).
+        require_folder(&mut tx, caller.user_id, parent_id, true).await?;
+        let drive_owner: Option<i32> = sqlx::query_scalar(&sql(
+            "SELECT drive_owner_id FROM {prefix}folder WHERE id = ?",
+        ))
+        .bind(parent_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        (department, drive_owner)
     } else {
+        // Top-level folders are shared drives, created by the administrator.
         if !admin {
             return Err(AppError::Forbidden);
         }
-        input.department_id
+        (input.department_id, None)
     };
-    check_role(&mut tx, input.editor_role_id, department).await?;
+    if let Some(role) = input.editor_role_id {
+        check_role(&mut tx, role, department).await?;
+    }
 
-    let result = sqlx::query(&sql("INSERT INTO {prefix}folder (name,parent_folder_id,department_id,customer_id,owner_id,created_at)
-                              VALUES (?,?,?,?,?,UTC_TIMESTAMP())"))
-        .bind(name).bind(input.parent_id).bind(department).bind(input.customer_id).bind(caller.user_id)
+    let result = sqlx::query(&sql("INSERT INTO {prefix}folder (name,parent_folder_id,department_id,customer_id,owner_id,drive_owner_id,created_at)
+                              VALUES (?,?,?,?,?,?,UTC_TIMESTAMP())"))
+        .bind(name).bind(input.parent_id).bind(department).bind(input.customer_id).bind(caller.user_id).bind(drive_owner)
         .execute(&mut *tx).await.map_err(write_error)?;
     let id = record_id(result.last_insert_id())?;
-    save_permission(
-        &mut tx,
-        caller.user_id,
-        id,
-        input.editor_role_id,
-        Grant::Edit,
-    )
-    .await?;
+    if let Some(role) = input.editor_role_id {
+        save_permission(&mut tx, caller.user_id, id, role, Grant::Edit).await?;
+    }
     audit::record(&mut tx, caller.user_id, "create", "folder", id, None,
         Some(json!({"name":name,"parent_id":input.parent_id,"customer_id":input.customer_id,"department_id":department}))).await?;
-    let can_edit = folder_level(&mut tx, caller.user_id, id).await? == 2;
+    let access = access::load(&mut tx, caller.user_id).await?;
     tx.commit().await.map_err(database_error)?;
+    let info = access
+        .folders
+        .get(&id)
+        .ok_or(AppError::Internal("Created folder not found".into()))?;
     Ok((
         StatusCode::CREATED,
-        Json(Folder {
-            id,
-            parent_id: input.parent_id,
-            name: name.into(),
-            can_edit,
-        }),
+        Json(folder_view(&access, id, info, &Default::default())),
     ))
 }
 
@@ -301,7 +281,8 @@ async fn list_documents(
     require_folder(&mut tx, caller.user_id, id, false).await?;
     let query = sql(&format!(
         "SELECT {DOCUMENT_COLUMNS} FROM {{prefix}}document d
-        WHERE d.folder_id=? AND d.active=1 AND {DOCUMENT_VISIBLE} ORDER BY d.name,d.id"
+        WHERE d.folder_id=? AND d.active=1 AND d.trashed_at IS NULL AND {DOCUMENT_VISIBLE}
+        ORDER BY d.name,d.id"
     ));
     let rows = sqlx::query_as::<_, DocumentRow>(&query)
         .bind(id)
@@ -421,8 +402,11 @@ async fn download(
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let (document, key) = load_document(&mut tx, id).await?;
     lock_folder(&mut tx, document.folder_id).await?;
-    require_folder(&mut tx, caller.user_id, document.folder_id, false).await?;
-    permissions::require_visible(&mut tx, caller.user_id, id).await?;
+    // A file shared on its own opens without its folder, as in Google Drive.
+    if !trash::shared_directly(&mut tx, caller.user_id, id).await? {
+        require_folder(&mut tx, caller.user_id, document.folder_id, false).await?;
+        permissions::require_visible(&mut tx, caller.user_id, id).await?;
+    }
     let key = Uuid::parse_str(&key)
         .map_err(|_| AppError::Internal("Invalid stored document key".into()))?;
     let expected = usize::try_from(document.size)
@@ -474,9 +458,12 @@ async fn delete_document(
     let (document, _) = load_document(&mut tx, id).await?;
     lock_folder(&mut tx, document.folder_id).await?;
     require_folder(&mut tx, caller.user_id, document.folder_id, true).await?;
+    // To the trash: it is gone for good after `TRASH_DAYS` (#427).
     sqlx::query(&sql(
-        "UPDATE {prefix}document SET active=0, updated_at=UTC_TIMESTAMP() WHERE id=?",
+        "UPDATE {prefix}document SET trashed_at=UTC_TIMESTAMP(), trashed_by=?, updated_at=UTC_TIMESTAMP()
+         WHERE id=?",
     ))
+    .bind(caller.user_id)
     .bind(id)
     .execute(&mut *tx)
     .await
@@ -488,7 +475,7 @@ async fn delete_document(
         "document",
         id,
         Some(json!(document)),
-        Some(json!({"active":false})),
+        Some(json!({"trashed":true})),
     )
     .await?;
     tx.commit().await.map_err(database_error)?;
@@ -507,14 +494,7 @@ async fn lock_folder(tx: &mut Tx<'_>, id: i32) -> Result<Option<i32>, AppError> 
 }
 
 async fn folder_level(tx: &mut Tx<'_>, user: i32, id: i32) -> Result<i32, AppError> {
-    let query = sql(&format!("{FOLDER_ACCESS} AND f.id = ?"));
-    Ok(sqlx::query_as::<_, FolderRow>(&query)
-        .bind(user)
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(database_error)?
-        .map_or(0, |row| row.4))
+    Ok(access::load(tx, user).await?.level(id))
 }
 
 async fn require_folder(tx: &mut Tx<'_>, user: i32, id: i32, edit: bool) -> Result<(), AppError> {
@@ -635,7 +615,7 @@ async fn insert_document(
 async fn load_document(tx: &mut Tx<'_>, id: i32) -> Result<(Document, String), AppError> {
     let query = sql(&format!(
         "SELECT {DOCUMENT_COLUMNS} FROM {{prefix}}document d
-        WHERE d.id=? AND d.active=1 FOR UPDATE"
+        WHERE d.id=? AND d.active=1 AND d.trashed_at IS NULL FOR UPDATE"
     ));
     let row = sqlx::query_as::<_, DocumentRow>(&query)
         .bind(id)
