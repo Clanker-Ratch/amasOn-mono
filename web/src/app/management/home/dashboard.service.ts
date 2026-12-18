@@ -16,6 +16,8 @@ export interface Dashboard {
   readonly invoices?: InvoiceSummary;
   /** The tasks the caller can act on, also those with nothing left. */
   readonly pending: readonly PendingTask[];
+  /** Parts the API could not compute: `shipments`, `invoices` or a task code. */
+  readonly unavailable?: readonly string[];
 }
 
 /** Shipments that reached each status today. */

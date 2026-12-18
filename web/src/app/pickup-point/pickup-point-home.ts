@@ -35,6 +35,14 @@ export class PickupPointHome {
   protected readonly error = signal<string | null>(null);
   protected readonly scanning = signal(false);
   protected readonly receiving = signal(false);
+  protected readonly closeCamera = $localize`Close camera`;
+  protected readonly scanParcel = $localize`Scan parcel`;
+
+  /** "since dd/mm hh:mm" from the stored `YYYY-MM-DD HH:MM:SS`. */
+  protected sinceText(arrived: string): string {
+    const day = `${arrived.slice(8, 10)}/${arrived.slice(5, 7)}`;
+    return $localize`since ${day}:day: ${arrived.slice(11, 16)}:time:`;
+  }
   protected readonly result = signal<Result | null>(null);
   /** The scanned parcel, waiting for the point to confirm the handover. */
   protected readonly handing = signal<PointParcel | null>(null);
@@ -69,7 +77,10 @@ export class PickupPointHome {
   protected onScanned(code: string): void {
     const parcel = this.parcels()?.find(({ qr_code }) => qr_code === code);
     if (!parcel) {
-      this.result.set({ right: false, text: `${code} is not waiting at this point.` });
+      this.result.set({
+        right: false,
+        text: $localize`${code}:code: is not waiting at this point.`,
+      });
       return;
     }
     // The camera must not read another parcel behind the notice.
@@ -84,7 +95,7 @@ export class PickupPointHome {
     this.busy.set(true);
     try {
       await this.point.handover(parcel.qr_code);
-      this.result.set({ right: true, text: `${parcel.tracking_code} handed over.` });
+      this.result.set({ right: true, text: $localize`${parcel.tracking_code}:code: handed over.` });
       this.parcels.update((list) => list?.filter(({ id }) => id !== parcel.id) ?? null);
     } catch (error) {
       // Another device may have handed it over already: the list is read again.
@@ -105,8 +116,8 @@ export class PickupPointHome {
 
 function failure(error: unknown): string {
   if (hasStatus(error, 403)) {
-    return 'Your account is not the user of an active pickup point. Ask the logistics manager.';
+    return $localize`Your account is not the user of an active pickup point. Ask the logistics manager.`;
   }
-  if (hasStatus(error, 404)) return 'That parcel is not waiting at this point.';
-  return errorMessage(error, 'There is no connection with the server. Try again.');
+  if (hasStatus(error, 404)) return $localize`That parcel is not waiting at this point.`;
+  return errorMessage(error, $localize`There is no connection with the server. Try again.`);
 }

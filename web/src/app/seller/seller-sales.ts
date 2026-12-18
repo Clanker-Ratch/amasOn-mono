@@ -7,11 +7,11 @@ const PAGE_SIZE = 50;
 
 /** What each order status means for the seller: only a delivered sale is owed. */
 const STATUS: Record<string, string> = {
-  registered: 'Being prepared',
-  in_logistics: 'On its way',
-  delivered: 'Delivered',
-  cancelled: 'Cancelled',
-  returned: 'Returned',
+  registered: $localize`Being prepared`,
+  in_logistics: $localize`On its way`,
+  delivered: $localize`Delivered`,
+  cancelled: $localize`Cancelled`,
+  returned: $localize`Returned`,
 };
 
 /** The seller's sales (SEL-02): each order line with its commission. */
@@ -36,13 +36,13 @@ export class SellerSales {
   }
 
   protected status(sale: Sale): string {
-    if (sale.payout_id !== null) return 'Paid';
+    if (sale.payout_id !== null) return $localize`Paid`;
     return STATUS[sale.order_status] ?? sale.order_status;
   }
 
   protected async search(): Promise<void> {
     if (this.from() && this.to() && this.from() > this.to()) {
-      this.error.set('The start date must be on or before the end date.');
+      this.error.set($localize`The start date must be on or before the end date.`);
       return;
     }
     this.sales.set(null);
@@ -74,7 +74,7 @@ export class SellerSales {
       this.sales.set([...(offset ? (this.sales() ?? []) : []), ...page]);
       this.hasMore.set(page.length === PAGE_SIZE);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load your sales. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load your sales. Try again.`));
       if (!offset) this.sales.set([]);
     }
   }

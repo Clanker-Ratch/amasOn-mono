@@ -81,6 +81,41 @@
           </select>
         </label>
       }
+      @if (current.id === null && form().type === 'collaborator') {
+        <label>
+          Collaborator is
+          <select
+            name="collaborator_kind"
+            (change)="setField('collaboratorKind', $any($event.target).value)"
+          >
+            <option value="individual" [selected]="form().collaboratorKind === 'individual'">
+              A person
+            </option>
+            <option value="company" [selected]="form().collaboratorKind === 'company'">
+              A company
+            </option>
+          </select>
+        </label>
+        <label>
+          Tax ID
+          <input
+            name="tax_id"
+            aria-required="true"
+            autocomplete="off"
+            [value]="form().taxId"
+            (input)="setField('taxId', $any($event.target).value)"
+          />
+        </label>
+        <label>
+          Legal name
+          <input
+            name="legal_name"
+            [value]="form().legalName"
+            (input)="setField('legalName', $any($event.target).value)"
+          />
+          <small>Leave empty to use the name above.</small>
+        </label>
+      }
       <label>
         Department
         <select
@@ -134,7 +169,10 @@
         @if (eligibleRoles().length === 0) {
           <p class="hint">No role can be given to this user.</p>
         } @else {
-          <p class="hint">Each change is saved at once.</p>
+          <p class="hint">
+            Each change is saved at once. A company driver is an employee with a role that holds the
+            driver permission (<code>routes.drive</code>).
+          </p>
           @for (role of eligibleRoles(); track role.id) {
             <label class="role">
               <input
