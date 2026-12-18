@@ -1,4 +1,5 @@
-import { LanguageSelector } from '../../language/language-selector';
+import { StoreHeader } from './store-header';
+import { StoreFooter } from './store-footer';
 import { Component, effect, inject, input, numberAttribute, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -11,7 +12,7 @@ import { ProductCard } from './product-card';
  */
 @Component({
   selector: 'app-store-catalogue',
-  imports: [FormsModule, RouterLink, ProductCard, LanguageSelector],
+  imports: [FormsModule, RouterLink, ProductCard, StoreHeader, StoreFooter],
   templateUrl: './store-catalogue.html',
   styleUrl: './store.css',
   host: { class: 'brand-store' },

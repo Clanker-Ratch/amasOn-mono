@@ -214,7 +214,8 @@ pub(super) async fn place(
         .fetch_one(&mut *tx)
         .await
         .map_err(database_error)?;
-    // The shipment's event goes out only once the order is committed.
+    // Staged in the same transaction as the order, as the store checkout does,
+    // so the event is only sent if the order is saved.
     let event = state
         .events
         .stage(
