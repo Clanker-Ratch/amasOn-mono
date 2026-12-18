@@ -81,6 +81,6 @@ describe('employeeGuard', () => {
   it('sends a customer or a collaborator to their own view', async () => {
     expect(await land('/app', account('customer', []))).toBe('/account');
     expect(await land('/app', account('collaborator', ['seller']))).toBe('/seller');
-    expect(await land('/app', account('collaborator', []))).toBe('/store');
+    expect(await land('/app', account('collaborator', []))).toBe('/account');
   });
 });

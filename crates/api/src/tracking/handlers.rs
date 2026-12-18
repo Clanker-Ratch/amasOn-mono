@@ -209,8 +209,8 @@ async fn authenticate(
     if let Some(session) = candidate {
         match session.purpose {
             Purpose::Access if !state.events.revocations().rejects(&session) => {
-                let allowed = if session.account == AccountKind::Collaborator {
-                    // An outside driver has no roles: its approved driver
+                let allowed = if session.account != AccountKind::Employee {
+                    // An outside driver (collaborator or customer) has no roles: its approved driver
                     // application stands for the driver app's permissions.
                     matches!(permission, SEND_POSITIONS | DRIVE_ROUTES)
                         && matches!(

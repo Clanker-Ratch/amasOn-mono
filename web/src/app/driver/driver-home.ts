@@ -212,8 +212,8 @@ export class DriverHome {
 
   protected async logout(): Promise<void> {
     await this.auth.logout();
-    // Back to the driver app after the next login, not to the management web.
-    await this.router.navigate(['/login'], { queryParams: { returnUrl: '/driver' } });
+    // No returnUrl: the next login, maybe by another account, opens its own home.
+    await this.router.navigate(['/login']);
   }
 
   /** Before leaving: every parcel of the route must be on board, and no other. */

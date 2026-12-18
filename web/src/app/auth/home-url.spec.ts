@@ -1,4 +1,4 @@
-import { homeUrl } from './home-url';
+import { canOpen, homeUrl } from './home-url';
 import { SessionUser } from './session-user';
 
 function user(
@@ -60,12 +60,36 @@ describe('homeUrl', () => {
     expect(homeUrl(user(['shipments.manage'], 'employee', ['pickup_point']))).toBe('/pickup-point');
   });
 
-  it('opens the store for a collaborator with no service yet', () => {
-    expect(homeUrl(user([], 'collaborator'))).toBe('/store');
+  it('opens the account area for a collaborator with no service yet', () => {
+    expect(homeUrl(user([], 'collaborator'))).toBe('/account');
   });
 
   it('works with an answer that has no services', () => {
     const { services: _, ...older } = user(['shipments.manage']);
     expect(homeUrl(older)).toBe('/app/shipments');
+  });
+});
+
+describe('canOpen', () => {
+  it('lets a driver, a pickup point and a seller open their views only', () => {
+    expect(canOpen(user([], 'collaborator', ['driver']), '/driver')).toBe(true);
+    expect(canOpen(user([], 'collaborator', ['driver']), '/pickup-point')).toBe(false);
+    expect(canOpen(user([], 'collaborator', ['pickup_point']), '/pickup-point')).toBe(true);
+    expect(canOpen(user([], 'collaborator', ['seller']), '/seller/products')).toBe(true);
+    expect(canOpen(user([], 'customer'), '/driver')).toBe(false);
+  });
+
+  it('lets an employee with the driving permission open the driver app', () => {
+    expect(canOpen(user(['routes.drive']), '/driver')).toBe(true);
+    expect(canOpen(user([]), '/driver')).toBe(false);
+  });
+
+  it('keeps the management web for employees and the administrator', () => {
+    expect(canOpen(user([], 'admin'), '/app/users')).toBe(true);
+    expect(canOpen(user([], 'collaborator', ['driver']), '/app')).toBe(false);
+  });
+
+  it('does not restrict other views', () => {
+    expect(canOpen(user([], 'customer'), '/send/ABC123')).toBe(true);
   });
 });

@@ -98,8 +98,8 @@ export class PickupPointHome {
 
   protected async logout(): Promise<void> {
     await this.auth.logout();
-    // Back to this view after the next login, not to the management web.
-    await this.router.navigate(['/login'], { queryParams: { returnUrl: '/pickup-point' } });
+    // No returnUrl: the next login, maybe by another account, opens its own home.
+    await this.router.navigate(['/login']);
   }
 }
 
