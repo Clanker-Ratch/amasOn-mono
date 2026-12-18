@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { errorMessage, hasStatus } from '../api/api-error';
 import { AuthService } from '../auth/auth.service';
 import { QrScanner } from '../driver/qr-scanner/qr-scanner';
+import { PickupPointReception } from './pickup-point-reception';
 import { PickupPointService, PointParcel } from './pickup-point.service';
 
 /** Outcome of the last scan or handover. */
@@ -13,12 +14,12 @@ interface Result {
 
 /**
  * Pickup point view (PTO-03): the parcels waiting to be collected, and their
- * handover to the recipient by scanning the parcel's QR code. Receiving a
- * prepaid parcel waits for its API (#243).
+ * handover to the recipient by scanning the parcel's QR code, and reception
+ * of prepaid parcels.
  */
 @Component({
   selector: 'app-pickup-point-home',
-  imports: [QrScanner],
+  imports: [QrScanner, PickupPointReception],
   templateUrl: './pickup-point-home.html',
   styleUrl: './pickup-point-home.css',
 })
@@ -33,6 +34,7 @@ export class PickupPointHome {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly scanning = signal(false);
+  protected readonly receiving = signal(false);
   protected readonly result = signal<Result | null>(null);
   /** The scanned parcel, waiting for the point to confirm the handover. */
   protected readonly handing = signal<PointParcel | null>(null);
@@ -96,8 +98,8 @@ export class PickupPointHome {
 
   protected async logout(): Promise<void> {
     await this.auth.logout();
-    // Back to this view after the next login, not to the management web.
-    await this.router.navigate(['/login'], { queryParams: { returnUrl: '/pickup-point' } });
+    // No returnUrl: the next login, maybe by another account, opens its own home.
+    await this.router.navigate(['/login']);
   }
 }
 

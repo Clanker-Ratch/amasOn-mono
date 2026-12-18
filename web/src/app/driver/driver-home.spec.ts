@@ -378,12 +378,12 @@ describe('DriverHome', () => {
     expect(element.textContent).not.toContain('No route yet');
   });
 
-  it('logs out and opens the login page, ready to come back to the driver app', async () => {
+  it('logs out and opens the login page without a returnUrl', async () => {
     await render(null);
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     await press('Log out');
 
     expect(TestBed.inject(AuthService).user()).toBeNull();
-    expect(navigate).toHaveBeenCalledWith(['/login'], { queryParams: { returnUrl: '/driver' } });
+    expect(navigate).toHaveBeenCalledWith(['/login']);
   });
 });

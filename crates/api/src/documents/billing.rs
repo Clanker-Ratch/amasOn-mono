@@ -11,7 +11,7 @@ use axum::{
     body::Bytes,
     extract::{State, rejection::JsonRejection},
     http::StatusCode,
-    routing::post,
+    routing::{get, post},
 };
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,7 @@ use super::{
 use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
 
 mod csv;
+mod grouped;
 mod pdf;
 
 use pdf::Kind;
@@ -38,7 +39,12 @@ const MAX_UNIT_PRICE_CENTS: i64 = 100_000_000;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/delivery-notes", post(create_delivery_note))
-        .route("/api/v1/invoices", post(create_invoice))
+        .route("/api/v1/delivery-notes/unbilled", get(grouped::unbilled))
+        .route("/api/v1/invoices", post(create_invoice).get(grouped::list))
+        .route(
+            "/api/v1/invoices/from-delivery-notes",
+            post(grouped::create),
+        )
 }
 
 #[derive(Deserialize)]

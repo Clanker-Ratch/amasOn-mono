@@ -101,6 +101,14 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./billing/billing').then((m) => m.Billing),
   },
   {
+    // One invoice for several delivery notes of a customer, and the invoice list (PED-02).
+    path: 'invoices',
+    label: 'Invoice list',
+    area: 'administration',
+    access: { permission: 'billing.issue' },
+    loadComponent: () => import('./invoices/invoices').then((m) => m.Invoices),
+  },
+  {
     // Agreements with marketplace sellers (MKT-05) and the supervision of
     // their products (MKT-06), for administration.
     path: 'sellers',

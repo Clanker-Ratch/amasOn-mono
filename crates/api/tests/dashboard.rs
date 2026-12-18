@@ -139,6 +139,28 @@ async fn each_role_sees_the_summary_and_tasks_of_its_sections() {
         "{other_department}"
     );
 
+    // A broken part leaves the rest of the Home working and is named.
+    sqlx::raw_sql("DROP TEMPORARY TABLE dev_v_invoice; DROP TEMPORARY TABLE dev_v_order_line;")
+        .execute(&database)
+        .await
+        .unwrap();
+    let (status, degraded) = call(&api, &state, 1).await;
+    assert_eq!(status, StatusCode::OK, "{degraded}");
+    assert!(degraded.get("invoices").is_none(), "{degraded}");
+    assert_eq!(degraded["shipments"]["registered"], 2);
+    assert_eq!(
+        degraded["unavailable"],
+        json!(["invoices", "seller_payouts"])
+    );
+    assert_eq!(
+        degraded["pending"],
+        json!([
+            {"task": "unread_alerts", "count": 0},
+            {"task": "collaborator_applications", "count": 2},
+            {"task": "agreements_negotiating", "count": 1},
+        ])
+    );
+
     let unauthenticated = api
         .clone()
         .oneshot(

@@ -113,3 +113,15 @@ dialog p {
   margin: 0.5rem 0 0;
   overflow-wrap: anywhere;
 }
+
+.mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.mode button[aria-pressed='true'] {
+  background: var(--brand);
+  color: #fff;
+}

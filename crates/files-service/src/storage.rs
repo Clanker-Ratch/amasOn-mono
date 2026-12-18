@@ -338,3 +338,172 @@ fn io_error(error: std::io::Error) -> StorageError {
         storage_error()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A private directory under the system temp folder, removed on drop.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            Self(env::temp_dir().join(format!("amason-files-test-{}", Uuid::new_v4())))
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn stores_reads_and_removes_a_document() {
+        let dir = TempDir::new();
+        // The directory does not exist yet: storing creates it.
+        let storage = Storage::local(dir.0.join("nested"));
+        let key = Uuid::new_v4();
+
+        storage.store(key, b"hello").await.unwrap();
+        assert_eq!(storage.read(key, 5).await.unwrap(), b"hello");
+
+        storage.remove(key).await.unwrap();
+        assert_eq!(storage.read(key, 5).await, Err(StorageError::NotFound));
+    }
+
+    #[tokio::test]
+    async fn the_file_is_named_after_the_uuid_only() {
+        let dir = TempDir::new();
+        let storage = Storage::local(dir.0.clone());
+        let key = Uuid::new_v4();
+        storage.store(key, b"x").await.unwrap();
+
+        let names: Vec<_> = std::fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, [key.to_string()]);
+    }
+
+    #[tokio::test]
+    async fn storing_twice_under_one_key_never_overwrites() {
+        let dir = TempDir::new();
+        let storage = Storage::local(dir.0.clone());
+        let key = Uuid::new_v4();
+        storage.store(key, b"first").await.unwrap();
+
+        assert!(storage.store(key, b"second").await.is_err());
+        assert_eq!(storage.read(key, 5).await.unwrap(), b"first");
+    }
+
+    #[tokio::test]
+    async fn an_empty_document_can_be_stored_and_read() {
+        let dir = TempDir::new();
+        let storage = Storage::local(dir.0.clone());
+        let key = Uuid::new_v4();
+        storage.store(key, b"").await.unwrap();
+        assert_eq!(storage.read(key, 0).await.unwrap(), Vec::<u8>::new());
+    }
+
+    #[tokio::test]
+    async fn reading_checks_the_size_recorded_in_the_database() {
+        let dir = TempDir::new();
+        let storage = Storage::local(dir.0.clone());
+        let key = Uuid::new_v4();
+        storage.store(key, b"hello").await.unwrap();
+
+        for expected in [0, 4, 6] {
+            assert_eq!(
+                storage.read(key, expected).await,
+                Err(StorageError::Failed("Stored document size does not match")),
+                "expected {expected}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_over_the_limit_is_never_returned() {
+        let dir = TempDir::new();
+        let storage = Storage::local(dir.0.clone());
+        let key = Uuid::new_v4();
+        storage
+            .store(key, &vec![0; MAX_FILE_BYTES + 1])
+            .await
+            .unwrap();
+        // Even if the caller claims the right size, the reader stops at the limit.
+        assert!(storage.read(key, MAX_FILE_BYTES + 1).await.is_err());
+
+        let exact = Uuid::new_v4();
+        storage
+            .store(exact, &vec![0; MAX_FILE_BYTES])
+            .await
+            .unwrap();
+        assert_eq!(
+            storage.read(exact, MAX_FILE_BYTES).await.unwrap().len(),
+            MAX_FILE_BYTES
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_a_missing_document_is_not_an_error() {
+        let dir = TempDir::new();
+        let storage = Storage::local(dir.0.clone());
+        storage.remove(Uuid::new_v4()).await.unwrap();
+        // Also when the directory itself was never created.
+        Storage::local(dir.0.join("never-created"))
+            .remove(Uuid::new_v4())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn documents_do_not_leak_between_keys() {
+        let dir = TempDir::new();
+        let storage = Storage::local(dir.0.clone());
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        storage.store(a, b"aaa").await.unwrap();
+        storage.store(b, b"bbbb").await.unwrap();
+
+        storage.remove(a).await.unwrap();
+        assert_eq!(storage.read(a, 3).await, Err(StorageError::NotFound));
+        assert_eq!(storage.read(b, 4).await.unwrap(), b"bbbb");
+    }
+
+    #[tokio::test]
+    async fn a_storage_path_that_is_a_file_fails_without_leaking_the_path() {
+        let dir = TempDir::new();
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let file = dir.0.join("not-a-directory");
+        std::fs::write(&file, b"x").unwrap();
+
+        let error = Storage::local(file)
+            .store(Uuid::new_v4(), b"data")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            StorageError::Failed("Document storage operation failed")
+        );
+    }
+
+    #[test]
+    fn checked_size_accepts_only_the_exact_size_within_the_limit() {
+        assert_eq!(checked_size(vec![1, 2, 3], 3), Ok(vec![1, 2, 3]));
+        assert!(checked_size(vec![1, 2, 3], 2).is_err());
+        assert!(checked_size(vec![0; MAX_FILE_BYTES + 1], MAX_FILE_BYTES + 1).is_err());
+    }
+
+    #[test]
+    fn io_errors_map_to_not_found_or_a_generic_failure() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(
+            io_error(Error::from(ErrorKind::NotFound)),
+            StorageError::NotFound
+        );
+        assert_eq!(
+            io_error(Error::from(ErrorKind::PermissionDenied)),
+            StorageError::Failed("Document storage operation failed")
+        );
+    }
+}

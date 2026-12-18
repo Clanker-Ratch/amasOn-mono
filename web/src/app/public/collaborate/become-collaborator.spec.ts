@@ -5,7 +5,7 @@ import { AuthService } from '../../auth/auth.service';
 import { SessionUser } from '../../auth/session-user';
 import { CollaboratorApplication } from '../../management/collaborators/collaborator-applications.service';
 import { BecomeCollaborator } from './become-collaborator';
-import { MyApplicationsService } from './my-applications.service';
+import { MyApplication, MyApplicationsService } from './my-applications.service';
 
 const CUSTOMER: SessionUser = {
   email: 'ana@example.com',
@@ -28,10 +28,25 @@ const DRIVER: CollaboratorApplication = {
 };
 
 describe('BecomeCollaborator', () => {
-  async function setUp(mine: CollaboratorApplication[] = [], user: SessionUser | null = CUSTOMER) {
+  async function setUp(
+    mine: MyApplication[] = [],
+    user: SessionUser | null = CUSTOMER,
+    hasCollaborator = mine.length > 0,
+  ) {
     const applications = {
-      mine: vi.fn().mockResolvedValue(mine),
+      mine: vi.fn().mockResolvedValue({ applications: mine, hasCollaborator }),
       apply: vi.fn().mockResolvedValue({ ...DRIVER, status: 'pending', reason: null }),
+      details: vi.fn().mockResolvedValue({
+        type: 'individual',
+        tax_id: '12345678Z',
+        legal_name: 'Ana López',
+        trade_name: null,
+        email: 'ana@example.com',
+        phone: null,
+        address: null,
+        postal_code: null,
+        city: 'Málaga',
+      }),
     };
     TestBed.configureTestingModule({
       providers: [
@@ -54,7 +69,13 @@ describe('BecomeCollaborator', () => {
       button(text).click();
       await fixture.whenStable();
     };
-    return { fixture, page, applications, type, button, press };
+    const confirm = async () => {
+      const box = page.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+      box.checked = true;
+      box.dispatchEvent(new Event('change'));
+      await fixture.whenStable();
+    };
+    return { fixture, page, applications, type, button, press, confirm };
   }
 
   it('asks for a customer account to anyone else', async () => {
@@ -110,14 +131,35 @@ describe('BecomeCollaborator', () => {
     expect(page.querySelector('[role="alert"]')!.textContent).toContain('marked in red');
   });
 
-  it('sends only the service once the customer is a collaborator', async () => {
-    const { page, applications, press } = await setUp([DRIVER]);
+  it('shows the saved details and sends only the service once they are confirmed', async () => {
+    const { page, applications, press, confirm } = await setUp([DRIVER]);
 
     await press('Pickup point');
     expect(page.querySelector('[formcontrolname="tax_id"]')).toBeNull();
-    await press('Apply to be a pickup point');
+    expect(page.textContent).toContain('12345678Z');
+    expect(page.textContent).toContain('Ana López');
 
+    await press('Apply to be a pickup point');
+    expect(applications.apply).not.toHaveBeenCalled();
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('Confirm that');
+
+    await confirm();
+    await press('Apply to be a pickup point');
     expect(applications.apply).toHaveBeenCalledWith({ service: 'pickup_point' });
+  });
+
+  it('explains when seller applications are unavailable', async () => {
+    const { page, applications, type, press } = await setUp([]);
+    applications.apply.mockRejectedValue(
+      new ApiError(503, 'SELLER_APPLICATIONS_UNAVAILABLE', 'raw'),
+    );
+
+    await press('Seller');
+    await type('tax_id', '12345678Z');
+    await type('legal_name', 'Ana López');
+    await press('Apply to be a seller');
+
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('temporarily unavailable');
   });
 
   it('does not offer a service with a pending or approved application', async () => {
@@ -127,13 +169,47 @@ describe('BecomeCollaborator', () => {
     expect(button('Pickup point').disabled).toBe(false);
   });
 
-  it('says seller applications are not open yet', async () => {
-    const { page, press } = await setUp([]);
+  it('sends a seller application and identifies who reviews it', async () => {
+    const { page, applications, type, press } = await setUp([]);
+    applications.mine.mockResolvedValueOnce({
+      applications: [{ ...DRIVER, service: 'seller', status: 'pending', reason: null }],
+      hasCollaborator: true,
+    });
 
     await press('Seller');
+    await type('tax_id', '12345678Z');
+    await type('legal_name', 'Ana López');
+    await press('Apply to be a seller');
 
-    expect(page.textContent).toContain('Seller applications are not open yet');
-    expect(page.querySelector('form')).toBeNull();
+    expect(applications.apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        service: 'seller',
+        collaborator: expect.objectContaining({ legal_name: 'Ana López' }),
+      }),
+    );
+    expect(page.textContent).toContain('Administration will review it');
+    expect(page.querySelector('tbody tr')?.textContent).toContain('Pending review');
+    expect(page.querySelector('tbody tr')?.textContent).toContain('Seller');
+  });
+
+  it('lets an imported collaborator request seller access without repeating details', async () => {
+    const { page, applications, press, confirm } = await setUp([], CUSTOMER, true);
+    await press('Seller');
+    expect(page.querySelector('[formcontrolname="tax_id"]')).toBeNull();
+    await confirm();
+    await press('Apply to be a seller');
+    expect(applications.apply).toHaveBeenCalledWith({ service: 'seller' });
+  });
+
+  it('keeps seller and logistics applications that share an ID', async () => {
+    const { page, button } = await setUp([
+      DRIVER,
+      { ...DRIVER, service: 'seller', status: 'approved', reason: null },
+    ]);
+    expect(page.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(page.textContent).toContain('No driving licence');
+    expect(button('Seller').disabled).toBe(true);
+    expect(button('Driver').disabled).toBe(false);
   });
 
   it('explains a taken tax ID in our words', async () => {

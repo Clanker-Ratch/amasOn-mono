@@ -1,8 +1,7 @@
 //! Collaborator applications (MKT-01): a customer applies to work with
 //! amaSón as a driver or a pickup point, and logistics approves, rejects or
 //! later revokes the application (specification, "Marketplace and
-//! collaborators"). Seller applications have no table yet, so only the
-//! logistics services exist here.
+//! collaborators"). Seller applications have a separate admission queue.
 
 use axum::{
     Json, Router,
@@ -10,7 +9,7 @@ use axum::{
         Path, Query, State,
         rejection::{JsonRejection, PathRejection, QueryRejection},
     },
-    http::StatusCode,
+    http::{HeaderMap, HeaderValue, StatusCode},
     routing::{get, post},
 };
 use domain::events::DomainEvent;
@@ -37,6 +36,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/collaborator-applications", get(list).post(apply))
         .route("/api/v1/collaborator-applications/mine", get(mine))
+        .route("/api/v1/collaborator-applications/details", get(details))
         .route(
             "/api/v1/collaborator-applications/{id}/approve",
             post(approve),
@@ -90,7 +90,7 @@ fn required(text: String, max: usize, name: &str) -> Result<String, AppError> {
 /// sizes are those of `collaborator` in docs/data-model.md.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NewCollaborator {
+pub(crate) struct NewCollaborator {
     #[serde(rename = "type")]
     kind: String,
     tax_id: String,
@@ -103,7 +103,7 @@ struct NewCollaborator {
     city: Option<String>,
 }
 
-struct ValidCollaborator {
+pub(crate) struct ValidCollaborator {
     kind: &'static str,
     tax_id: String,
     legal_name: String,
@@ -115,8 +115,15 @@ struct ValidCollaborator {
     city: Option<String>,
 }
 
+impl ValidCollaborator {
+    /// Uses `email` as the contact email when none was given.
+    pub(crate) fn default_email(&mut self, email: &str) {
+        self.email.get_or_insert_with(|| email.to_owned());
+    }
+}
+
 impl NewCollaborator {
-    fn validate(self) -> Result<ValidCollaborator, AppError> {
+    pub(crate) fn validate(self) -> Result<ValidCollaborator, AppError> {
         let kind = match self.kind.as_str() {
             "individual" => "individual",
             "company" => "company",
@@ -219,8 +226,33 @@ const APPLICATION_SELECT: &str = "SELECT a.id, a.collaborator_id,
     CAST(a.reviewed_at AS CHAR) AS reviewed_at, a.reason
   FROM {prefix}logistics_application a JOIN {prefix}collaborator c ON c.id = a.collaborator_id";
 
+const SELLER_SELECT: &str = "SELECT a.id, a.collaborator_id,
+    COALESCE(c.trade_name, c.legal_name) AS collaborator_name,
+    'seller' AS service, CAST(a.status AS CHAR) AS status,
+    CAST(a.requested_at AS CHAR) AS requested_at, a.reviewed_by,
+    CAST(a.reviewed_at AS CHAR) AS reviewed_at, a.reason
+  FROM {prefix}seller_application a JOIN {prefix}collaborator c ON c.id = a.collaborator_id";
+
+async fn seller_applications_available(database: &sqlx::MySqlPool) -> Result<bool, AppError> {
+    sqlx::query_scalar(&sql(
+        "SELECT EXISTS(SELECT 1 FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{prefix}seller_application')",
+    ))
+    .fetch_one(database)
+    .await
+    .map_err(database_error)
+}
+
 async fn fetch(tx: &mut Tx<'_>, id: i32) -> Result<ApplicationRow, AppError> {
-    let row = sqlx::query(&sql(&format!("{APPLICATION_SELECT} WHERE a.id = ?")))
+    fetch_application(tx, id, APPLICATION_SELECT).await
+}
+
+async fn fetch_application(
+    tx: &mut Tx<'_>,
+    id: i32,
+    select: &str,
+) -> Result<ApplicationRow, AppError> {
+    let row = sqlx::query(&sql(&format!("{select} WHERE a.id = ?")))
         .bind(id)
         .fetch_optional(&mut **tx)
         .await
@@ -229,7 +261,7 @@ async fn fetch(tx: &mut Tx<'_>, id: i32) -> Result<ApplicationRow, AppError> {
     ApplicationRow::from_row(&row).map_err(database_error)
 }
 
-/// A customer applies for a logistics service. The first application also
+/// A customer applies for a logistics service or to sell in the marketplace. The first application also
 /// registers the customer as a collaborator.
 async fn apply(
     State(state): State<AppState>,
@@ -237,14 +269,24 @@ async fn apply(
     body: Result<Json<Application>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ApplicationRow>), AppError> {
     let Json(input) = body?;
-    let service = service(&input.service)?;
+    let service = if input.service == "seller" {
+        if !seller_applications_available(&state.database).await? {
+            return Err(AppError::Unavailable {
+                code: "SELLER_APPLICATIONS_UNAVAILABLE",
+                message: "Seller applications are temporarily unavailable",
+            });
+        }
+        "seller"
+    } else {
+        service(&input.service)?
+    };
     let new_collaborator = input
         .collaborator
         .map(NewCollaborator::validate)
         .transpose()?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let email: String = sqlx::query_scalar(&sql(
-        "SELECT email FROM {prefix}app_user WHERE id = ? AND active = 1",
+        "SELECT email FROM {prefix}app_user WHERE id = ? AND active = 1 FOR UPDATE",
     ))
     .bind(customer.user_id)
     .fetch_optional(&mut *tx)
@@ -278,26 +320,42 @@ async fn apply(
         }
         (None, Some(data)) => insert_collaborator(&mut tx, customer.user_id, &data).await?,
     };
-    let id = sqlx::query(&sql(
-        "INSERT INTO {prefix}logistics_application (collaborator_id, service) VALUES (?, ?)",
-    ))
-    .bind(collaborator_id)
-    .bind(service)
-    .execute(&mut *tx)
-    .await
-    .map_err(|error| {
-        // `open_key` allows one pending or approved application per service.
-        if is_unique_violation(&error) {
-            AppError::Conflict {
-                code: "APPLICATION_ALREADY_OPEN",
-                message: "There is already a pending or approved application for this service",
+    let (result, select) = if service == "seller" {
+        let result = sqlx::query(&sql(
+            "INSERT INTO {prefix}seller_application (collaborator_id) VALUES (?)",
+        ))
+        .bind(collaborator_id)
+        .execute(&mut *tx)
+        .await;
+        (result, SELLER_SELECT)
+    } else {
+        let result = sqlx::query(&sql(
+            "INSERT INTO {prefix}logistics_application (collaborator_id, service) VALUES (?, ?)",
+        ))
+        .bind(collaborator_id)
+        .bind(service)
+        .execute(&mut *tx)
+        .await;
+        (result, APPLICATION_SELECT)
+    };
+    let id = result
+        .map_err(|error| {
+            if is_unique_violation(&error) {
+                AppError::Conflict {
+                    code: "APPLICATION_ALREADY_OPEN",
+                    message: "There is already a pending or approved application for this service",
+                }
+            } else {
+                database_error(error)
             }
-        } else {
-            database_error(error)
-        }
-    })?
-    .last_insert_id() as i32;
-    let row = fetch(&mut tx, id).await?;
+        })?
+        .last_insert_id() as i32;
+    let row = fetch_application(&mut tx, id, select).await?;
+    if service == "seller" {
+        tx.commit().await.map_err(database_error)?;
+        return Ok((StatusCode::CREATED, Json(row)));
+    }
+
     let event = state
         .events
         .stage(
@@ -315,7 +373,7 @@ async fn apply(
     Ok((StatusCode::CREATED, Json(row)))
 }
 
-async fn insert_collaborator(
+pub(crate) async fn insert_collaborator(
     tx: &mut Tx<'_>,
     user_id: i32,
     data: &ValidCollaborator,
@@ -354,19 +412,96 @@ async fn insert_collaborator(
 async fn mine(
     State(state): State<AppState>,
     customer: CustomerAccess,
-) -> Result<Json<Vec<ApplicationRow>>, AppError> {
-    let rows = sqlx::query(&sql(&format!(
-        "{APPLICATION_SELECT} WHERE c.user_id = ? ORDER BY a.requested_at DESC, a.id DESC"
-    )))
+) -> Result<(HeaderMap, Json<Vec<ApplicationRow>>), AppError> {
+    let mut rows = applications_of(&state.database, customer.user_id, APPLICATION_SELECT).await?;
+    if seller_applications_available(&state.database).await? {
+        rows.extend(applications_of(&state.database, customer.user_id, SELLER_SELECT).await?);
+    }
+    rows.sort_unstable_by(|a, b| {
+        b.requested_at
+            .cmp(&a.requested_at)
+            .then_with(|| b.id.cmp(&a.id))
+            .then_with(|| a.service.cmp(&b.service))
+    });
+
+    // A customer can already be a collaborator without any applications,
+    // such as an imported seller. Keep the existing array response and tell
+    // the form whether it needs the customer's registration details.
+    let registered: bool = sqlx::query_scalar(&sql(
+        "SELECT EXISTS(SELECT 1 FROM {prefix}collaborator WHERE user_id = ?)",
+    ))
     .bind(customer.user_id)
-    .fetch_all(&state.database)
+    .fetch_one(&state.database)
+    .await
+    .map_err(database_error)?;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "x-has-collaborator",
+        HeaderValue::from_static(if registered { "true" } else { "false" }),
+    );
+    Ok((headers, Json(rows)))
+}
+
+/// What is saved of the caller as a collaborator, so a later application
+/// shows it for the customer to confirm instead of asking again.
+#[derive(Serialize)]
+struct CollaboratorDetails {
+    #[serde(rename = "type")]
+    kind: String,
+    tax_id: String,
+    legal_name: String,
+    trade_name: Option<String>,
+    email: Option<String>,
+    phone: Option<String>,
+    address: Option<String>,
+    postal_code: Option<String>,
+    city: Option<String>,
+}
+
+async fn details(
+    State(state): State<AppState>,
+    customer: CustomerAccess,
+) -> Result<Json<CollaboratorDetails>, AppError> {
+    let row = sqlx::query(&sql(
+        "SELECT CAST(type AS CHAR) AS type, tax_id, legal_name, trade_name, email, phone,
+                address, postal_code, city
+         FROM {prefix}collaborator WHERE user_id = ?",
+    ))
+    .bind(customer.user_id)
+    .fetch_optional(&state.database)
     .await
     .map_err(database_error)?
-    .iter()
-    .map(ApplicationRow::from_row)
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(database_error)?;
-    Ok(Json(rows))
+    .ok_or(AppError::NotFound("Collaborator"))?;
+    let read = || -> Result<CollaboratorDetails, sqlx::Error> {
+        Ok(CollaboratorDetails {
+            kind: row.try_get("type")?,
+            tax_id: row.try_get("tax_id")?,
+            legal_name: row.try_get("legal_name")?,
+            trade_name: row.try_get("trade_name")?,
+            email: row.try_get("email")?,
+            phone: row.try_get("phone")?,
+            address: row.try_get("address")?,
+            postal_code: row.try_get("postal_code")?,
+            city: row.try_get("city")?,
+        })
+    };
+    read().map(Json).map_err(database_error)
+}
+
+async fn applications_of(
+    database: &sqlx::MySqlPool,
+    user_id: i32,
+    select: &str,
+) -> Result<Vec<ApplicationRow>, AppError> {
+    sqlx::query(&sql(&format!("{select} WHERE c.user_id = ?")))
+        .bind(user_id)
+        .fetch_all(database)
+        .await
+        .map_err(database_error)?
+        .iter()
+        .map(ApplicationRow::from_row)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(database_error)
 }
 
 #[derive(Deserialize)]
@@ -536,6 +671,18 @@ mod tests {
         assert_eq!(valid.legal_name, "Bar Pepe SL");
         assert_eq!(valid.trade_name, None);
         assert_eq!(valid.kind, "company");
+    }
+
+    #[test]
+    fn an_admin_created_collaborator_uses_the_account_email_unless_it_has_one() {
+        let mut valid = collaborator("B12345678").validate().unwrap();
+        valid.default_email("ana@example.com");
+        assert_eq!(valid.email.as_deref(), Some("ana@example.com"));
+        let mut own = collaborator("B12345678");
+        own.email = Some("shop@example.com".into());
+        let mut valid = own.validate().unwrap();
+        valid.default_email("ana@example.com");
+        assert_eq!(valid.email.as_deref(), Some("shop@example.com"));
     }
 
     #[test]

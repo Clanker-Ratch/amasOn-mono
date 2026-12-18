@@ -41,9 +41,6 @@ use crate::{
     tables::sql,
 };
 
-/// Shipping is charged with the general VAT rate, 21%.
-const SHIPPING_VAT_HUNDREDTHS: u32 = 2100;
-
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 enum Channel {
@@ -187,7 +184,7 @@ pub(super) async fn place(
         description: format!("Shipping, tracking code {}", shipment.tracking_code),
         quantity: 1,
         unit_price_cents: i64::from(shipment.amount_cents),
-        tax_hundredths: SHIPPING_VAT_HUNDREDTHS,
+        tax_hundredths: store_order::SHIPPING_VAT_HUNDREDTHS,
     });
     let invoice = billing::write_order_invoice(
         &mut tx,

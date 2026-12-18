@@ -26,7 +26,7 @@ amaSón is a single web application. It works in any modern browser on a compute
 
 1. Open the address of the environment.
 2. Type your corporate email and your password, and press **Log in**.
-3. You land on the **Home** page. The menu on the left lists the sections you can open.
+3. You land on the **Home** page. The menu on the left lists the sections you can open. If one part of Home cannot be loaded (for example the invoices), the page still shows the rest and names the part that failed above the summaries.
 
 If the email or the password is wrong, the page says so. After several failed attempts the account is locked for a while: wait and try again, or ask the administrator.
 
@@ -181,6 +181,14 @@ The current stop is highlighted; the others are locked until you finish it. If t
 
 When there are no stops left, the route is finished. If no route appears, the manager has not confirmed it yet: press **Check again** later.
 
+## Pickup point staff
+
+Sign in with the account of the pickup point. Open **Handover** to scan the parcel's QR and confirm its handover to the recipient. For a customer dropping off a prepaid parcel, open **Receive prepaid parcel** instead.
+
+1. Scan the drop-off QR from the customer's receipt or enter its code. Measure the parcel and enter its weight in grams and its length, width and height in centimetres.
+2. Press **Check measurements**. If the price changes, show the customer the recalculated total and select **Customer accepts** or **Customer declines**. The app asks again if the tariff has changed since that quote.
+3. After the parcel is received, open the Redsys payment link if there is an additional amount, or tell the customer the refund amount shown. Press **Print label** to print the address and QR for logistics.
+
 ## 7. Public pages
 
 These pages need no account.
@@ -189,7 +197,16 @@ These pages need no account.
 
 ### Become a collaborator
 
-Log in with your customer account and open **Become a collaborator** from **My account** (`/collaborate`). Choose **Driver** or **Pickup point** and press **Apply**. The first time, the page also asks for your details or those of your company: the tax ID and the legal name are required. Logistics reviews each application. **My applications** shows every application with its status (pending review, approved, rejected or revoked) and the reason of a rejection or a revocation. You cannot apply again for a service that is pending or approved; after a rejection or a revocation you can. Seller applications are not open yet.
+Log in with your customer account and open **Become a collaborator** from **My account** (`/collaborate`). Choose **Driver** or **Pickup point** and press **Apply**. The first time, the page also asks for your details or those of your company: the tax ID and the legal name are required. Logistics reviews each application. **My applications** shows every application with its status (pending review, approved, rejected or revoked) and the reason of a rejection or a revocation. You cannot apply again for a service that is pending or approved; after a rejection or a revocation you can. Seller applications go to administration; if the service is temporarily unavailable the page says so, and you can try again later. When you are already a collaborator, the page shows your saved details instead of asking again: tick **These details are correct** to send the application. To change them, contact amaSón.
+
+### Users
+
+Open **Users** to create and edit accounts. Press **New user** and choose the type:
+
+- **Employee**: needs a department. When you press **Create user**, the form stays open on the new employee so you can tick their roles at once.
+- **Company driver**: create an employee in the logistics department and tick a role that holds the driver permission (`routes.drive`). At the next login they open **Today's route**.
+- **Collaborator**: the form also asks whether it is a person or a company, the tax ID and the legal name (empty means the user's name). The collaborator record is created with the account, so it appears in the collaborators lists.
+- **Admin** and **Customer**: only the basic details and a password.
 
 ## 8. Not available yet
 
@@ -198,6 +215,5 @@ These parts of the product are planned but not finished on `dev`. Their menu ent
 - Fleet (vehicles).
 - Shipments and pickup points from the database (the screens show sample data).
 - The public store, sending a parcel without an account and its tracking page.
-- Applying to be a seller, and the seller's products and payouts.
+- The seller's products and payouts.
 - Mail attachments, and mail kept after a server restart.
-- The pickup point view of the app.

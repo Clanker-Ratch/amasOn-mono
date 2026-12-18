@@ -85,6 +85,7 @@ class StubPanel extends SellerPanelService {
   payoutData: PayoutsData = PAYOUTS;
   agreementData: AgreementData | Error = AGREEMENT;
   failSales = false;
+  failPayouts = false;
   readonly saleRequests: SaleFilters[] = [];
   readonly payoutRequests: PayoutFilters[] = [];
 
@@ -96,6 +97,7 @@ class StubPanel extends SellerPanelService {
 
   async payouts(filters: PayoutFilters): Promise<PayoutsData> {
     this.payoutRequests.push(filters);
+    if (this.failPayouts) throw new ApiError(500, 'INTERNAL', 'boom');
     return this.payoutData;
   }
 
@@ -194,6 +196,76 @@ describe('seller panel', () => {
       const root = await open(SellerPayouts);
       expect(root.querySelector('.summary')!.textContent).toContain('—');
       expect(root.textContent).toContain('No payouts found.');
+    });
+    async function typeDates(root: HTMLElement, from: string, to: string) {
+      for (const [name, value] of [
+        ['from', from],
+        ['to', to],
+      ]) {
+        const field = root.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+        field.value = value;
+        field.dispatchEvent(new Event('input'));
+      }
+    }
+
+    it('makes the end date inclusive when it filters', async () => {
+      const root = await open(SellerPayouts);
+      await typeDates(root, '2026-12-01', '2026-12-31');
+      root.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+      await fixture.whenStable();
+      const { from, before, offset } = panel.payoutRequests.at(-1)!;
+      expect(offset).toBe(0);
+      // The form's last day (31 December) is included: the API gets 1 January.
+      const day = 24 * 60 * 60 * 1000;
+      expect(new Date(before!).getTime() - new Date(from!).getTime()).toBe(31 * day);
+    });
+
+    it('refuses a start date after the end date without asking the API', async () => {
+      const root = await open(SellerPayouts);
+      const requests = panel.payoutRequests.length;
+      await typeDates(root, '2026-12-31', '2026-12-01');
+      root.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(root.querySelector('[role="alert"]')!.textContent).toContain('start date');
+      expect(panel.payoutRequests).toHaveLength(requests);
+    });
+
+    it('clears the dates and searches again', async () => {
+      const root = await open(SellerPayouts);
+      await typeDates(root, '2026-12-01', '2026-12-31');
+      root.querySelector<HTMLButtonElement>('button.secondary')!.click();
+      await fixture.whenStable();
+      expect(panel.payoutRequests.at(-1)!.from).toBeUndefined();
+      expect(panel.payoutRequests.at(-1)!.before).toBeUndefined();
+    });
+
+    it('loads the next page after a full one', async () => {
+      panel.payoutData = {
+        ...PAYOUTS,
+        payouts: Array.from({ length: 50 }, (_, i) => ({ ...PAYOUTS.payouts[0], id: i + 1 })),
+      };
+      const root = await open(SellerPayouts);
+      expect(root.querySelectorAll('tbody tr')).toHaveLength(50);
+      const more = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((button) =>
+        button.textContent!.includes('Load more'),
+      )!;
+      more.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(panel.payoutRequests.at(-1)!.offset).toBe(50);
+      expect(root.querySelectorAll('tbody tr')).toHaveLength(100);
+    });
+
+    it('does not offer more when the page is not full', async () => {
+      const root = await open(SellerPayouts);
+      expect(root.textContent).not.toContain('Load more');
+    });
+
+    it('shows the error instead of an empty list', async () => {
+      panel.failPayouts = true;
+      const root = await open(SellerPayouts);
+      expect(root.querySelector('[role="alert"]')).not.toBeNull();
     });
   });
 

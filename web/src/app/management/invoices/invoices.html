@@ -1,0 +1,152 @@
+<h1>Invoice delivery notes</h1>
+<p class="hint">
+  Group the unbilled delivery notes of one customer in a single invoice. Its lines are the lines of
+  each order, with the price and VAT they kept.
+</p>
+
+@if (error()) {
+  <p class="error" role="alert">{{ error() }}</p>
+}
+
+<form class="card search" (submit)="$event.preventDefault(); search()">
+  <label>
+    Customer ID
+    <input
+      name="customer"
+      inputmode="numeric"
+      required
+      [value]="customerId()"
+      (input)="customerId.set($any($event.target).value)"
+    />
+  </label>
+  <button type="submit" [disabled]="busy()">Find delivery notes</button>
+</form>
+
+@if (notes(); as list) {
+  @if (list.length === 0) {
+    <p class="empty">This customer has no unbilled delivery notes.</p>
+  } @else {
+    <form class="card" (submit)="$event.preventDefault(); issue()">
+      <table class="notes">
+        <thead>
+          <tr>
+            <th></th>
+            <th>Delivery note</th>
+            <th>Order</th>
+            <th>Date</th>
+            <th class="amount">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (note of list; track note.id) {
+            <tr>
+              <td>
+                <input
+                  type="checkbox"
+                  [attr.aria-label]="'Pick ' + note.number"
+                  [checked]="selected().has(note.id)"
+                  (change)="toggle(note)"
+                />
+              </td>
+              <td>{{ note.number }}</td>
+              <td>{{ note.order_number }}</td>
+              <td>{{ note.delivery_date ?? '' }}</td>
+              <td class="amount">{{ money(note.total_cents) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <p class="total">
+        Picked total: <strong>{{ money(total()) }}</strong>
+      </p>
+      <fieldset class="invoice">
+        <legend>Invoice</legend>
+        <label>
+          Date
+          <input
+            name="date"
+            type="date"
+            required
+            [value]="date()"
+            (input)="date.set($any($event.target).value)"
+          />
+        </label>
+        <label>
+          Due date
+          <input
+            name="due"
+            type="date"
+            [value]="dueDate()"
+            (input)="dueDate.set($any($event.target).value)"
+          />
+        </label>
+        <label>
+          Instalments
+          <select name="installments" (change)="installments.set($any($event.target).value)">
+            @for (n of [1, 2, 3]; track n) {
+              <option [value]="n" [selected]="installments() === '' + n">{{ n }}</option>
+            }
+          </select>
+        </label>
+        <label>
+          Notes
+          <input
+            name="notes"
+            maxlength="300"
+            [value]="text()"
+            (input)="text.set($any($event.target).value)"
+          />
+        </label>
+      </fieldset>
+      <button type="submit" [disabled]="busy() || selected().size === 0">Issue invoice</button>
+    </form>
+  }
+}
+
+@if (issued(); as done) {
+  <p class="done" role="status">
+    Invoice issued.
+    <button type="button" class="link" (click)="download(done)">Download {{ done.name }}</button>
+  </p>
+}
+
+<h2>Invoices</h2>
+<label class="filter">
+  Status
+  <select name="status" (change)="setFilter($any($event.target).value)">
+    <option value="">All</option>
+    @for (status of statuses; track status) {
+      <option [value]="status">{{ status }}</option>
+    }
+  </select>
+</label>
+@if (rows().length === 0) {
+  <p class="empty">No invoices.</p>
+} @else {
+  <table class="notes">
+    <thead>
+      <tr>
+        <th>Number</th>
+        <th>Customer</th>
+        <th>Issued</th>
+        <th>Due</th>
+        <th>Notes</th>
+        <th class="amount">Total</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.id) {
+        <tr>
+          <td>{{ row.number }}</td>
+          <td>{{ row.customer_name }}</td>
+          <td>{{ row.issue_date }}</td>
+          <td>{{ row.due_date }}</td>
+          <td>{{ row.delivery_notes }}</td>
+          <td class="amount">{{ money(row.total_cents) }}</td>
+          <td>{{ row.status }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+}

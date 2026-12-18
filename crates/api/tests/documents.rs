@@ -34,16 +34,27 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
          INSERT INTO dev_permission VALUES (1,'billing.issue',20),(2,'folders.manage',NULL);
          CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
          INSERT INTO dev_role_permission VALUES (10,1),(11,1),(10,2);
-         CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,created_at DATETIME,
+         CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,drive_owner_id INT,created_at DATETIME,trashed_at DATETIME,trashed_by INT,
            UNIQUE(parent_folder_id,name), FOREIGN KEY(parent_folder_id) REFERENCES dev_folder(id) ON DELETE SET NULL);
          CREATE TABLE dev_folder_permission (folder_id INT,role_id INT,access_level ENUM('view','edit'),PRIMARY KEY(folder_id,role_id),
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id) ON DELETE CASCADE);
-         CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,
+         CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,trashed_at DATETIME,trashed_by INT,
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id));
          CREATE TABLE dev_document_permission (document_id INT,role_id INT,access_level ENUM('view','edit') NOT NULL DEFAULT 'view',PRIMARY KEY(document_id,role_id),
            FOREIGN KEY(document_id) REFERENCES dev_document(id) ON DELETE CASCADE, FOREIGN KEY(role_id) REFERENCES dev_role(id));
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
-         CREATE TABLE dev_setting (setting_key VARCHAR(80) PRIMARY KEY,setting_value VARCHAR(500) NOT NULL,description VARCHAR(255),updated_by INT,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);",
+         CREATE TABLE dev_setting (setting_key VARCHAR(80) PRIMARY KEY,setting_value VARCHAR(500) NOT NULL,description VARCHAR(255),updated_by INT,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);
+         ALTER TABLE dev_app_user ADD name VARCHAR(80) NOT NULL DEFAULT 'Test', ADD last_name VARCHAR(120);
+         UPDATE dev_app_user SET name = 'Sara', last_name = 'Sales' WHERE id = 3;
+         ALTER TABLE dev_role ADD name VARCHAR(80) NOT NULL DEFAULT 'Role';
+         CREATE TABLE dev_department (id INT PRIMARY KEY, name VARCHAR(80));
+         INSERT INTO dev_department VALUES (10,'Sales'),(20,'Accounting');
+         CREATE TABLE dev_folder_grant (id INT PRIMARY KEY AUTO_INCREMENT, folder_id INT NOT NULL, scope ENUM('user','department','company') NOT NULL,
+           user_id INT, department_id INT, access_level ENUM('view','edit') NOT NULL DEFAULT 'view',
+           FOREIGN KEY(folder_id) REFERENCES dev_folder(id) ON DELETE CASCADE);
+         CREATE TABLE dev_document_grant (id INT PRIMARY KEY AUTO_INCREMENT, document_id INT NOT NULL, scope ENUM('user','department','company') NOT NULL,
+           user_id INT, department_id INT, access_level ENUM('view','edit') NOT NULL DEFAULT 'view',
+           FOREIGN KEY(document_id) REFERENCES dev_document(id) ON DELETE CASCADE);",
     ).execute(&pool).await.unwrap();
     let root = std::env::temp_dir().join(format!("amason-documents-{}", Uuid::new_v4()));
     let ftp = std::env::var("DOCUMENTS_TEST_FTP").as_deref() == Ok("1");
@@ -155,11 +166,43 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         .status(),
         StatusCode::BAD_REQUEST
     );
+    // Deleting a folder with content moves it to the trash, where whoever
+    // trashed it can restore it (#427).
     assert_eq!(
         request(2, "DELETE", path.clone(), Value::Null)
             .await
             .status(),
-        StatusCode::CONFLICT
+        StatusCode::NO_CONTENT
+    );
+    let trash = json_body(request(2, "GET", "/api/v1/trash".into(), Value::Null).await).await;
+    assert_eq!(trash["folders"][0]["id"].as_i64(), Some(folder_id));
+    assert_eq!(
+        request(2, "GET", format!("{path}/documents"), Value::Null)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(
+            4,
+            "POST",
+            format!("/api/v1/trash/folders/{folder_id}/restore"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(
+            2,
+            "POST",
+            format!("/api/v1/trash/folders/{folder_id}/restore"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
     );
     assert_eq!(
         json_body(
@@ -174,8 +217,13 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
             )
             .await
         )
-        .await,
-        json!([])
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|folder| folder["drive"] != "mine")
+        .count(),
+        0
     );
 
     let form = format!(
@@ -281,6 +329,8 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     }
 
     file_permissions_replace_the_folder_grants(&client, &state, &pool, child_id).await;
+    people_departments_and_the_company_open_folders_and_files(&client, &state, &pool, child_id)
+        .await;
 
     // Delivery notes and invoices: billing.issue, which belongs to department
     // 20, so user 3 (department 10) lacks it although role 11 grants it.
@@ -459,8 +509,14 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
             .all(|folder| folder["id"] != shared)
     );
     // The administrator edits every folder of every department.
+    // Their own private drive is listed too and is left out here.
     let admin_folders = folders(1).await;
-    let admin_folders = admin_folders.as_array().unwrap();
+    let admin_folders: Vec<_> = admin_folders
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|folder| folder["drive"] != "mine")
+        .collect();
     assert_eq!(admin_folders.len(), 3);
     assert!(
         admin_folders
@@ -538,7 +594,7 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         )
         .await
         .status(),
-        StatusCode::CONFLICT
+        StatusCode::NO_CONTENT
     );
     if !ftp {
         tokio::fs::remove_dir_all(root).await.unwrap();
@@ -648,7 +704,8 @@ async fn file_permissions_replace_the_folder_grants(
         assert_eq!(download(user).await, status);
     }
 
-    // They never open a document whose folder the employee cannot view.
+    // As in Google Drive, a file shared on its own also opens for those who
+    // cannot open its folder (#427): users 3 and 5 hold roles 11 and 13.
     let shared = json!([
         {"role_id":10,"access_level":"view"},
         {"role_id":11,"access_level":"edit"},
@@ -658,7 +715,9 @@ async fn file_permissions_replace_the_folder_grants(
     assert_eq!(json_body(get(1, &permissions).await).await, shared);
     assert_eq!(download(4).await, StatusCode::OK);
     for user in [3, 5] {
-        assert_eq!(download(user).await, StatusCode::NOT_FOUND);
+        assert_eq!(download(user).await, StatusCode::OK);
+        let shared_with_me = json_body(get(user, "/api/v1/documents/shared").await).await;
+        assert_eq!(shared_with_me[0]["id"].as_i64(), Some(id));
     }
 
     // Deleting depends on the folder: role 11 only views it, although it may
@@ -698,6 +757,426 @@ async fn file_permissions_replace_the_folder_grants(
             (2, "create".into(), true, false),
         ]
     );
+}
+
+/// Grants of #406 on the same folder of department 20. User 3 belongs to
+/// department 10 and sees nothing there through role 11; user 5 has only
+/// role 13, which the folder does not name.
+async fn people_departments_and_the_company_open_folders_and_files(
+    client: &Router,
+    state: &AppState,
+    pool: &MySqlPool,
+    folder_id: i64,
+) {
+    let send = async |user, method: &str, path: String, body: Value| {
+        call(
+            client,
+            state,
+            user,
+            method,
+            &path,
+            "application/json",
+            body.to_string(),
+        )
+        .await
+    };
+    let folder_grants = format!("/api/v1/folders/{folder_id}/grants");
+    let visible = async |user| -> Option<bool> {
+        let folders =
+            json_body(send(user, "GET", "/api/v1/folders".into(), Value::Null).await).await;
+        folders
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|folder| folder["id"].as_i64() == Some(folder_id))
+            .map(|folder| folder["can_edit"].as_bool().unwrap())
+    };
+
+    let listed = json_body(send(1, "GET", folder_grants.clone(), Value::Null).await).await;
+    let roles: Vec<(String, i64, String)> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|grant| {
+            (
+                grant["type"].as_str().unwrap().to_owned(),
+                grant["id"].as_i64().unwrap(),
+                grant["access_level"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            ("role".into(), 10, "edit".into()),
+            ("role".into(), 11, "view".into())
+        ]
+    );
+    assert_eq!(visible(3).await, None);
+    assert_eq!(visible(5).await, None);
+
+    let keep = json!([
+        {"type":"role","id":10,"access_level":"edit"},
+        {"type":"role","id":11,"access_level":"view"},
+    ]);
+    let with = |extra: Value| {
+        let mut list = keep.as_array().unwrap().clone();
+        list.extend(extra.as_array().unwrap().iter().cloned());
+        json!({ "grants": list })
+    };
+
+    // One person of another department.
+    let person = with(json!([{"type":"user","id":3,"access_level":"view"}]));
+    assert_eq!(
+        send(2, "PUT", folder_grants.clone(), person).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(visible(3).await, Some(false));
+    let named = json_body(send(2, "GET", folder_grants.clone(), Value::Null).await).await;
+    assert_eq!(named[2]["name"], "Sara Sales");
+    assert_eq!(named[2]["email"], "sales@amason.test");
+
+    // Any department, by whoever may share it; not by someone who only views it.
+    let sales = with(json!([{"type":"department","id":10,"access_level":"edit"}]));
+    assert_eq!(
+        send(4, "PUT", folder_grants.clone(), sales.clone())
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(2, "PUT", folder_grants.clone(), sales).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(visible(3).await, Some(true));
+    assert_eq!(visible(5).await, None);
+
+    // The whole company.
+    let company = with(json!([{"type":"company","id":null,"access_level":"view"}]));
+    assert_eq!(
+        send(2, "PUT", folder_grants.clone(), company)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(visible(5).await, Some(false));
+    assert_eq!(visible(3).await, Some(false));
+
+    // Bad lists are refused with their own status and change nothing.
+    let before = json_body(send(2, "GET", folder_grants.clone(), Value::Null).await).await;
+    for (body, status) in [
+        (
+            with(
+                json!([{"type":"company","access_level":"view"},{"type":"company","access_level":"edit"}]),
+            ),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            with(json!([{"type":"user","id":999,"access_level":"view"}])),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            with(json!([{"type":"user","access_level":"view"}])),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let response = send(2, "PUT", folder_grants.clone(), body).await;
+        assert_eq!(response.status(), status);
+    }
+    assert_eq!(
+        json_body(send(2, "GET", folder_grants.clone(), Value::Null).await).await,
+        before
+    );
+    assert_eq!(
+        send(4, "GET", folder_grants.clone(), Value::Null)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // A file of its own: only user 4, although the company sees the folder.
+    let form = format!(
+        "--fixture\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n{folder_id}\r\n--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"bonus.txt\"\r\nContent-Type: text/plain\r\n\r\nbonus\r\n--fixture--\r\n"
+    );
+    let upload = call(
+        client,
+        state,
+        2,
+        "POST",
+        "/api/v1/documents",
+        "multipart/form-data; boundary=fixture",
+        form,
+    )
+    .await;
+    assert_eq!(upload.status(), StatusCode::CREATED);
+    let id = json_body(upload).await["id"].as_i64().unwrap();
+    let download = async |user| {
+        send(
+            user,
+            "GET",
+            format!("/api/v1/documents/{id}/download"),
+            Value::Null,
+        )
+        .await
+        .status()
+    };
+    assert_eq!(download(5).await, StatusCode::OK);
+    let only_four = json!({"grants":[{"type":"user","id":4,"access_level":"view"}]});
+    assert_eq!(
+        send(
+            2,
+            "PUT",
+            format!("/api/v1/documents/{id}/grants"),
+            only_four
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(download(5).await, StatusCode::NOT_FOUND);
+    assert_eq!(download(4).await, StatusCode::OK);
+    assert_eq!(
+        send(
+            2,
+            "PUT",
+            format!("/api/v1/documents/{id}/grants"),
+            json!({"grants":[]})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(download(5).await, StatusCode::OK);
+
+    // People search, for those who set permissions.
+    let found = json_body(
+        send(
+            2,
+            "GET",
+            "/api/v1/documents/people?q=Sara".into(),
+            Value::Null,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(found[0]["email"], "sales@amason.test");
+    assert_eq!(found[0]["department"], "Sales");
+    assert_eq!(
+        send(
+            4,
+            "GET",
+            "/api/v1/documents/people?q=Sara".into(),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM dev_audit_log WHERE entity='folder_grant' AND entity_id=? ORDER BY id",
+    )
+    .bind(folder_id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(actions, ["update", "update", "update"]);
+
+    private_drives_work_like_google_drive(client, state, &send).await;
+}
+
+/// #427: user 4's private drive, invisible to the administrator, shared
+/// with user 3 folder by folder, and its trash.
+async fn private_drives_work_like_google_drive<F, R>(client: &Router, state: &AppState, send: &F)
+where
+    F: Fn(i32, &'static str, String, Value) -> R,
+    R: std::future::Future<Output = axum::response::Response>,
+{
+    let folders = async |user| -> Vec<Value> {
+        json_body(send(user, "GET", "/api/v1/folders".into(), Value::Null).await)
+            .await
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let mine = folders(4).await;
+    let root = mine
+        .iter()
+        .find(|folder| folder["drive"] == "mine" && folder["parent_id"].is_null())
+        .unwrap();
+    assert_eq!(root["can_edit"], true);
+    let root = root["id"].as_i64().unwrap();
+
+    // Anyone creates folders in their drive, without folders.manage.
+    let created = send(
+        4,
+        "POST",
+        "/api/v1/folders".into(),
+        json!({"parent_id":root,"name":"Projects"}),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let projects = json_body(created).await["id"].as_i64().unwrap();
+    let twice = send(
+        4,
+        "POST",
+        "/api/v1/folders".into(),
+        json!({"parent_id":root,"name":"Projects"}),
+    )
+    .await;
+    assert_eq!(twice.status(), StatusCode::CONFLICT);
+    assert_eq!(json_body(twice).await["code"], "FOLDER_NAME_CONFLICT");
+    let inner = send(
+        4,
+        "POST",
+        "/api/v1/folders".into(),
+        json!({"parent_id":projects,"name":"2027"}),
+    )
+    .await;
+    let inner = json_body(inner).await["id"].as_i64().unwrap();
+    let form = format!(
+        "--fixture\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n{inner}\r\n--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"plan.txt\"\r\nContent-Type: text/plain\r\n\r\nplan\r\n--fixture--\r\n"
+    );
+    let upload = call(
+        client,
+        state,
+        4,
+        "POST",
+        "/api/v1/documents",
+        "multipart/form-data; boundary=fixture",
+        form,
+    )
+    .await;
+    assert_eq!(upload.status(), StatusCode::CREATED);
+    let file = json_body(upload).await["id"].as_i64().unwrap();
+    let download = async |user| {
+        send(
+            user,
+            "GET",
+            format!("/api/v1/documents/{file}/download"),
+            Value::Null,
+        )
+        .await
+        .status()
+    };
+
+    // Not even the administrator sees it.
+    let ids = |list: &[Value]| -> Vec<i64> {
+        list.iter()
+            .map(|folder| folder["id"].as_i64().unwrap())
+            .collect()
+    };
+    for user in [1, 3] {
+        let seen = ids(&folders(user).await);
+        assert!(!seen.contains(&root) && !seen.contains(&projects) && !seen.contains(&inner));
+        assert_eq!(download(user).await, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(
+        send(
+            1,
+            "DELETE",
+            format!("/api/v1/folders/{projects}"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // Shared with user 3, the folder and everything inside it open for them.
+    let grants = json!({"grants":[{"type":"user","id":3,"access_level":"view"}]});
+    assert_eq!(
+        send(
+            4,
+            "PUT",
+            format!("/api/v1/folders/{projects}/grants"),
+            grants
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    let theirs = folders(3).await;
+    let shared = theirs
+        .iter()
+        .find(|folder| folder["id"].as_i64() == Some(projects))
+        .unwrap();
+    assert_eq!(shared["drive"], "other");
+    assert_eq!(shared["can_edit"], false);
+    assert!(ids(&theirs).contains(&inner));
+    assert_eq!(download(3).await, StatusCode::OK);
+    assert_eq!(download(1).await, StatusCode::NOT_FOUND);
+    // Viewing is not enough to share it further or to trash it.
+    assert_eq!(
+        send(
+            3,
+            "GET",
+            format!("/api/v1/folders/{projects}/grants"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            3,
+            "DELETE",
+            format!("/api/v1/documents/{file}"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // The trash: trashed, it disappears for everyone; restored, it is back.
+    assert_eq!(
+        send(4, "DELETE", format!("/api/v1/folders/{root}"), Value::Null)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            4,
+            "DELETE",
+            format!("/api/v1/documents/{file}"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(download(3).await, StatusCode::NOT_FOUND);
+    let trash = json_body(send(4, "GET", "/api/v1/trash".into(), Value::Null).await).await;
+    assert_eq!(trash["documents"][0]["id"].as_i64(), Some(file));
+    assert_eq!(trash["documents"][0]["name"], "plan.txt");
+    assert_eq!(
+        send(
+            4,
+            "POST",
+            format!("/api/v1/trash/documents/{file}/restore"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(download(3).await, StatusCode::OK);
+    assert_eq!(
+        send(
+            4,
+            "DELETE",
+            format!("/api/v1/folders/{projects}"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert!(!ids(&folders(3).await).contains(&inner));
+    assert_eq!(download(3).await, StatusCode::NOT_FOUND);
 }
 
 async fn call(

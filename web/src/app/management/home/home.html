@@ -8,6 +8,14 @@
 
 @if (dashboard(); as dashboard) {
   <p class="hint">Summary of {{ dashboard.date }}.</p>
+  @if (unavailableParts(dashboard); as parts) {
+    @if (parts.length) {
+      <p class="error" role="alert">
+        Some parts could not be loaded: {{ parts.join(', ') }}. The rest is up to date; reload to
+        try again.
+      </p>
+    }
+  }
 
   <div class="summaries">
     @if (dashboard.shipments; as shipments) {

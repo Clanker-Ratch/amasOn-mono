@@ -49,6 +49,8 @@ struct Receive {
     height_cm: i16,
     /// The customer's answer when the price changed; absent on the first call.
     customer_agrees: Option<bool>,
+    /// A price confirmed by clients that display an explicit customer decision.
+    accepted_price_cents: Option<i32>,
 }
 
 type ParcelRow = (
@@ -144,38 +146,38 @@ async fn receive(
     let sides = [request.length_cm, request.width_cm, request.height_cm];
     let rate = prepaid::rate_for(&mut *tx, &kind, request.weight_grams, sides).await?;
     let difference = rate.price_cents - quoted_cents;
-    if difference != 0 {
-        match request.customer_agrees {
-            // Nothing is stored: the point shows the new price and asks.
-            None => {
-                return Ok(Json(json!({
-                    "result": "price_changed",
-                    "tracking_code": tracking_code,
-                    "quoted_cents": quoted_cents,
-                    "real_cents": rate.price_cents,
-                    "difference_cents": difference,
-                })));
-            }
-            Some(false) => {
-                audit::record(
-                    &mut tx,
-                    user_id,
-                    "update",
-                    "shipment",
-                    id,
-                    None,
-                    Some(json!({"reception":"declined","quoted_cents":quoted_cents,
-                        "real_cents":rate.price_cents})),
-                )
-                .await?;
-                tx.commit().await.map_err(database_error)?;
-                return Ok(Json(json!({
-                    "result": "declined",
-                    "tracking_code": tracking_code,
-                })));
-            }
-            Some(true) => {}
-        }
+    // The tariff can change while the operator asks the customer. Request a
+    // new decision whenever the amount they accepted is no longer current.
+    let price_changed_since_confirmation = request.customer_agrees == Some(true)
+        && request
+            .accepted_price_cents
+            .is_some_and(|accepted| accepted != rate.price_cents);
+    if price_changed_since_confirmation || (difference != 0 && request.customer_agrees.is_none()) {
+        return Ok(Json(json!({
+            "result": "price_changed",
+            "tracking_code": tracking_code,
+            "quoted_cents": quoted_cents,
+            "real_cents": rate.price_cents,
+            "difference_cents": difference,
+        })));
+    }
+    if request.customer_agrees == Some(false) {
+        audit::record(
+            &mut tx,
+            user_id,
+            "update",
+            "shipment",
+            id,
+            None,
+            Some(json!({"reception":"declined","quoted_cents":quoted_cents,
+                "real_cents":rate.price_cents})),
+        )
+        .await?;
+        tx.commit().await.map_err(database_error)?;
+        return Ok(Json(json!({
+            "result": "declined",
+            "tracking_code": tracking_code,
+        })));
     }
 
     let (old_weight, old_length, old_width, old_height): (i32, i16, i16, i16) = sqlx::query_as(
@@ -211,6 +213,29 @@ async fn receive(
             "width_cm":request.width_cm,"height_cm":request.height_cm,"amount_cents":rate.price_cents})),
     )
     .await?;
+
+    // What the point measured stays apart from the quote that the shipment
+    // keeps, with the customer's agreement when the price changed. The primary
+    // key also stops two receptions of the same parcel.
+    sqlx::query(&sql(
+        "INSERT INTO {prefix}shipment_reception
+           (shipment_id,pickup_point_id,received_by,received_at,measured_weight_g,measured_length_cm,
+            measured_width_cm,measured_height_cm,recalculated_amount_cents,customer_decision,decided_at)
+         SELECT ?,pickup_point_id,?,UTC_TIMESTAMP(),?,?,?,?,?,?,IF(? IS NULL,NULL,UTC_TIMESTAMP()) FROM {prefix}shipment WHERE id=?",
+    ))
+    .bind(id)
+    .bind(user_id)
+    .bind(request.weight_grams)
+    .bind(request.length_cm)
+    .bind(request.width_cm)
+    .bind(request.height_cm)
+    .bind((difference != 0).then_some(rate.price_cents))
+    .bind((difference != 0).then_some("accepted"))
+    .bind((difference != 0).then_some("accepted"))
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
 
     // The customer pays only what is still missing.
     let payment_url = if difference > 0 {

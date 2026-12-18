@@ -1,8 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { apiCall } from '../../api/api-error';
-import { CollaboratorApplication } from '../../management/collaborators/collaborator-applications.service';
-import { ApplicationRequest, MyApplicationsService } from './my-applications.service';
+import {
+  ApplicationRequest,
+  CollaboratorDetails,
+  MyApplication,
+  MyApplicationList,
+  MyApplicationsService,
+} from './my-applications.service';
 
 const BASE = '/api/v1/collaborator-applications';
 
@@ -11,11 +16,23 @@ const BASE = '/api/v1/collaborator-applications';
 export class ApiMyApplicationsService extends MyApplicationsService {
   private readonly http = inject(HttpClient);
 
-  mine(): Promise<CollaboratorApplication[]> {
-    return apiCall(this.http.get<CollaboratorApplication[]>(`${BASE}/mine`));
+  async mine(): Promise<MyApplicationList> {
+    const response = await apiCall(
+      this.http.get<MyApplication[]>(`${BASE}/mine`, { observe: 'response' }),
+    );
+    const applications = response.body ?? [];
+    const registered = response.headers.get('x-has-collaborator');
+    return {
+      applications,
+      hasCollaborator: registered === null ? applications.length > 0 : registered === 'true',
+    };
   }
 
-  apply(request: ApplicationRequest): Promise<CollaboratorApplication> {
-    return apiCall(this.http.post<CollaboratorApplication>(BASE, request));
+  apply(request: ApplicationRequest): Promise<MyApplication> {
+    return apiCall(this.http.post<MyApplication>(BASE, request));
+  }
+
+  details(): Promise<CollaboratorDetails> {
+    return apiCall(this.http.get<CollaboratorDetails>(`${BASE}/details`));
   }
 }

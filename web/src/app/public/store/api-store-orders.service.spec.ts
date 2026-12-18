@@ -28,10 +28,11 @@ describe('ApiStoreOrdersService', () => {
     request.flush({
       order: { id: 5, number: 'W-ABC', status: 'registered', total_cents: 2420 },
       shipment: { tracking_code: 'AMS-1', amount_cents: 290 },
-      total_cents: 2710,
+      shipping_cents: 351,
+      total_cents: 2771,
     });
 
-    expect((await placed).total_cents).toBe(2710);
+    expect((await placed).total_cents).toBe(2771);
   });
 
   it('turns a refusal into an ApiError with its code', async () => {

@@ -77,6 +77,21 @@ describe('Home', () => {
     expect(page.textContent).toContain('Nothing pending.');
   });
 
+  it('shows the rest of the page and names the parts that failed', async () => {
+    stub.answer = {
+      date: '2026-12-17',
+      pending: [{ task: 'unread_alerts', count: 1 }],
+      unavailable: ['invoices', 'seller_payouts'],
+    };
+
+    const page = await render();
+
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain(
+      'Invoices, Sellers waiting for a payout',
+    );
+    expect(page.textContent).toContain('Unread alerts');
+  });
+
   it('shows the error and tries again', async () => {
     stub.answer = new ApiError(500, 'INTERNAL', 'Dashboard query failed');
     const fixture = TestBed.createComponent(Home);

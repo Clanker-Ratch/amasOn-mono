@@ -24,6 +24,11 @@ interface UserForm {
   department: string;
   type: Exclude<UserType, 'service'>;
   password: string;
+  /** Only for a new collaborator. */
+  collaboratorKind: 'individual' | 'company';
+  taxId: string;
+  /** Empty means the user's own name. */
+  legalName: string;
 }
 
 const EMPTY_FORM: UserForm = {
@@ -34,6 +39,9 @@ const EMPTY_FORM: UserForm = {
   department: '',
   type: 'employee',
   password: '',
+  collaboratorKind: 'individual',
+  taxId: '',
+  legalName: '',
 };
 
 /** The user being created (`id` null) or edited, and their roles. */
@@ -163,6 +171,9 @@ export class Users {
         department: details.department_id === null ? '' : String(details.department_id),
         type: details.type === 'service' ? 'employee' : details.type,
         password: '',
+        collaboratorKind: 'individual',
+        taxId: '',
+        legalName: '',
       });
       this.editing.set({
         id: details.id,
@@ -197,6 +208,15 @@ export class Users {
       if (editing.id === null) {
         const created = await this.service.create(newUser(form));
         this.notice.set(`User ${created.email} created.`);
+        if (created.type === 'employee') {
+          // Roles come after the account exists, so the form stays open on
+          // the new employee: a company driver is an employee with a role
+          // that holds `routes.drive`.
+          this.form.set({ ...form, password: '' });
+          this.editing.set({ id: created.id, departmentId: created.department_id, roleIds: [] });
+          await this.search();
+          return;
+        }
       } else {
         const updated = await this.service.update(editing.id, patch(form));
         this.notice.set(`User ${updated.email} saved.`);
@@ -280,6 +300,12 @@ function validate(form: UserForm, creating: boolean): string | null {
   if (form.type === 'employee' && !form.department) {
     return 'Choose the department of the employee.';
   }
+  if (creating && form.type === 'collaborator') {
+    const taxId = form.taxId.replace(/[\s-]/g, '');
+    if (!/^[A-Za-z0-9]{1,15}$/.test(taxId)) {
+      return 'Enter the tax ID of the collaborator: up to 15 letters and digits.';
+    }
+  }
   if (creating && form.password.length < USER_LIMITS.minPassword) {
     return `The password needs at least ${USER_LIMITS.minPassword} characters.`;
   }
@@ -299,6 +325,14 @@ function newUser(form: UserForm): NewUser {
     department_id: form.department ? Number(form.department) : undefined,
     type: form.type,
     password: form.password,
+    collaborator:
+      form.type === 'collaborator'
+        ? {
+            type: form.collaboratorKind,
+            tax_id: form.taxId.trim(),
+            legal_name: form.legalName.trim() || `${form.name} ${form.lastName}`.trim(),
+          }
+        : undefined,
   };
 }
 

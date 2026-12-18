@@ -72,6 +72,12 @@ async fn setup() -> MySqlPool {
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0020_create_shipment_reception.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
     pool
 }
 
@@ -541,11 +547,26 @@ async fn pickup_point_receives_prepaid_parcels(
     let (_, body) = call(api, Some(&point), "POST", RECEIVE, Some(refused)).await;
     assert_eq!(body["result"], "declined");
     assert_eq!(status_of(pool, &heavy).await, "paid");
+    let refused_rows: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_shipment_reception r JOIN dev_shipment s ON s.id=r.shipment_id WHERE s.tracking_code=?",
+    )
+    .bind(&heavy)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(refused_rows, 0, "a refusal stores nothing");
     let waiting: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_payment p JOIN dev_shipment s ON s.id=p.shipment_id WHERE s.tracking_code=? AND p.installment_number=2")
         .bind(&heavy).fetch_one(pool).await.unwrap();
     assert_eq!(waiting, 0);
     let mut agreed = measured(&heavy, 1500);
     agreed["customer_agrees"] = json!(true);
+    agreed["accepted_price_cents"] = json!(580);
+    let (status, repriced) = call(api, Some(&point), "POST", RECEIVE, Some(agreed.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{repriced}");
+    assert_eq!(repriced["result"], "price_changed");
+    assert_eq!(repriced["real_cents"], 590);
+    assert_eq!(status_of(pool, &heavy).await, "paid");
+    agreed["accepted_price_cents"] = json!(590);
     let (status, done) = call(api, Some(&point), "POST", RECEIVE, Some(agreed)).await;
     assert_eq!(status, StatusCode::OK, "{done}");
     assert_eq!(
@@ -564,6 +585,27 @@ async fn pickup_point_receives_prepaid_parcels(
             .await
             .unwrap();
     assert_eq!(stored, (1500, 590));
+    // The reception keeps what the point measured and the customer's agreement.
+    let reception: (i32, Option<i32>, Option<String>, bool) = sqlx::query_as(
+        "SELECT r.measured_weight_g,r.recalculated_amount_cents,CAST(r.customer_decision AS CHAR),
+                r.decided_at IS NOT NULL
+         FROM dev_shipment_reception r JOIN dev_shipment s ON s.id=r.shipment_id WHERE s.tracking_code=?",
+    )
+    .bind(&heavy)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(reception, (1500, Some(590), Some("accepted".into()), true));
+    // A parcel that matched its quote has no new price and no decision.
+    let same_reception: (Option<i32>, Option<String>) = sqlx::query_as(
+        "SELECT r.recalculated_amount_cents,CAST(r.customer_decision AS CHAR)
+         FROM dev_shipment_reception r JOIN dev_shipment s ON s.id=r.shipment_id WHERE s.tracking_code=?",
+    )
+    .bind(&same)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(same_reception, (None, None));
     // Paying the difference does not move the shipment again.
     assert_eq!(
         notify(api, &reference, 300, "0000", false).await,
