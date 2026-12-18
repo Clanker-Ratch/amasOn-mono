@@ -1,5 +1,8 @@
 <main class="page">
   <app-store-header />
+  @if (pending()) {
+    <p class="pending" role="status" i18n>Your application is pending.</p>
+  }
   <section class="banner">
     <h1 i18n>amaSón store</h1>
     <p i18n>Products from local sellers, delivered by amaSón.</p>
