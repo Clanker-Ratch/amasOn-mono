@@ -27,7 +27,9 @@ struct Dashboard {
     /// Every task the caller can act on, also those with nothing to do.
     pending: Vec<PendingTask>,
     /// Parts that could not be computed (`shipments`, `invoices` or a task
-    /// code). One broken query must not take the whole Home down.
+    /// code). One broken query must not take the whole Home down. Left out
+    /// when everything worked, so the usual answer keeps its shape.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     unavailable: Vec<&'static str>,
 }
 
