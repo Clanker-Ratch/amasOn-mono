@@ -72,6 +72,12 @@ async fn setup() -> MySqlPool {
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0020_create_shipment_reception.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
     pool
 }
 
@@ -571,6 +577,36 @@ async fn pickup_point_receives_prepaid_parcels(
             .await
             .unwrap();
     assert_eq!(stored, (1500, 590));
+    // The reception keeps what the point measured and the customer's agreement.
+    let reception: (i32, Option<i32>, Option<String>, bool) = sqlx::query_as(
+        "SELECT r.measured_weight_g,r.recalculated_amount_cents,CAST(r.customer_decision AS CHAR),
+                r.decided_at IS NOT NULL
+         FROM dev_shipment_reception r JOIN dev_shipment s ON s.id=r.shipment_id WHERE s.tracking_code=?",
+    )
+    .bind(&heavy)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(reception, (1500, Some(590), Some("accepted".into()), true));
+    // A parcel that matched its quote has no new price and no decision.
+    let same_reception: (Option<i32>, Option<String>) = sqlx::query_as(
+        "SELECT r.recalculated_amount_cents,CAST(r.customer_decision AS CHAR)
+         FROM dev_shipment_reception r JOIN dev_shipment s ON s.id=r.shipment_id WHERE s.tracking_code=?",
+    )
+    .bind(&same)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(same_reception, (None, None));
+    // A refusal stores nothing.
+    let refused_rows: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_shipment_reception r JOIN dev_shipment s ON s.id=r.shipment_id WHERE s.tracking_code=? AND s.weight_g<>1500",
+    )
+    .bind(&heavy)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(refused_rows, 0);
     // Paying the difference does not move the shipment again.
     assert_eq!(
         notify(api, &reference, 300, "0000", false).await,

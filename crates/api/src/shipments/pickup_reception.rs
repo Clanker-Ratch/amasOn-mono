@@ -214,6 +214,29 @@ async fn receive(
     )
     .await?;
 
+    // What the point measured stays apart from the quote that the shipment
+    // keeps, with the customer's agreement when the price changed. The primary
+    // key also stops two receptions of the same parcel.
+    sqlx::query(&sql(
+        "INSERT INTO {prefix}shipment_reception
+           (shipment_id,pickup_point_id,received_by,received_at,measured_weight_g,measured_length_cm,
+            measured_width_cm,measured_height_cm,recalculated_amount_cents,customer_decision,decided_at)
+         SELECT ?,pickup_point_id,?,UTC_TIMESTAMP(),?,?,?,?,?,?,IF(? IS NULL,NULL,UTC_TIMESTAMP()) FROM {prefix}shipment WHERE id=?",
+    ))
+    .bind(id)
+    .bind(user_id)
+    .bind(request.weight_grams)
+    .bind(request.length_cm)
+    .bind(request.width_cm)
+    .bind(request.height_cm)
+    .bind((difference != 0).then_some(rate.price_cents))
+    .bind((difference != 0).then_some("accepted"))
+    .bind((difference != 0).then_some("accepted"))
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
+
     // The customer pays only what is still missing.
     let payment_url = if difference > 0 {
         let reference = prepaid::insert_payment(&mut tx, id, difference, 2).await?;
