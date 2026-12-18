@@ -535,6 +535,49 @@ async fn customers_apply_and_logistics_decides() {
     assert_eq!(list.len(), 4);
     assert!(list.contains(&also_sells));
 
+    // A collaborator reads their saved details to confirm them in a later
+    // application; a customer who is not one gets 404 and an employee 403.
+    let (status, saved) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "GET",
+        "/api/v1/collaborator-applications/details",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["tax_id"], "B12345678");
+    assert_eq!(saved["legal_name"], "Bar Pepe SL");
+    assert_eq!(saved["type"], "company");
+    sqlx::raw_sql(
+        "INSERT INTO dev_app_user VALUES (9,'new@example.com',1,'customer',NULL);
+         INSERT INTO dev_customer VALUES (90,9,1);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, _) = customer(
+        &client,
+        &state,
+        9,
+        "GET",
+        "/api/v1/collaborator-applications/details",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "GET",
+        "/api/v1/collaborator-applications/details",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
     // A deactivated collaborator cannot apply.
     sqlx::query("UPDATE dev_collaborator SET active = 0")
         .execute(&pool)

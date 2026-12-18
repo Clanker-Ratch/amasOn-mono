@@ -18,6 +18,9 @@ export abstract class MyApplicationsService {
    * application and refused by the API afterwards.
    */
   abstract apply(request: ApplicationRequest): Promise<MyApplication>;
+
+  /** The details saved for the customer as a collaborator, to confirm them. */
+  abstract details(): Promise<CollaboratorDetails>;
 }
 
 export type ApplicantService = CollaboratorService | 'seller';

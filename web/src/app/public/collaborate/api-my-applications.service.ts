@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { apiCall } from '../../api/api-error';
 import {
   ApplicationRequest,
+  CollaboratorDetails,
   MyApplication,
   MyApplicationList,
   MyApplicationsService,
@@ -29,5 +30,9 @@ export class ApiMyApplicationsService extends MyApplicationsService {
 
   apply(request: ApplicationRequest): Promise<MyApplication> {
     return apiCall(this.http.post<MyApplication>(BASE, request));
+  }
+
+  details(): Promise<CollaboratorDetails> {
+    return apiCall(this.http.get<CollaboratorDetails>(`${BASE}/details`));
   }
 }

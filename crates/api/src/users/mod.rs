@@ -13,6 +13,7 @@ use serde_json::json;
 
 use crate::{
     AppState,
+    applications::{NewCollaborator, insert_collaborator},
     auth::EmployeeAccess,
     credentials::{acceptable_new_password, hash_password},
     error::AppError,
@@ -70,6 +71,10 @@ struct NewUser {
     #[serde(default, rename = "type")]
     kind: UserType,
     password: String,
+    /// The collaborator record of a `collaborator` user, which the accounts
+    /// of this type need to show in the collaborator lists. Refused for any
+    /// other type.
+    collaborator: Option<NewCollaborator>,
 }
 
 #[derive(Deserialize)]
@@ -185,6 +190,20 @@ async fn create_user(
         active: true,
     };
     validate(&user)?;
+    let collaborator = match (input.kind, input.collaborator) {
+        (UserType::Collaborator, Some(data)) => Some(data.validate()?),
+        (UserType::Collaborator, None) => {
+            return Err(AppError::InvalidRequest(
+                "A collaborator needs its tax ID, type and legal name".into(),
+            ));
+        }
+        (_, Some(_)) => {
+            return Err(AppError::InvalidRequest(
+                "Only a collaborator user takes collaborator details".into(),
+            ));
+        }
+        (_, None) => None,
+    };
     if !acceptable_new_password(&input.password) {
         return Err(AppError::InvalidRequest(
             "The password needs at least 10 characters".into(),
@@ -200,6 +219,11 @@ async fn create_user(
         .map_err(|_| AppError::Internal("Password hashing failed".into()))?;
 
     user.id = repo::insert_user(&mut tx, &user, &hash).await?;
+    if let Some(mut data) = collaborator {
+        // The account's email is the contact one unless another is given.
+        data.default_email(&user.email);
+        insert_collaborator(&mut tx, user.id, &data).await?;
+    }
     crate::audit::record_auth(
         &state,
         &mut tx,

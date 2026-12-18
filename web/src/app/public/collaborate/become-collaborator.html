@@ -100,6 +100,43 @@
               </label>
             </div>
           </fieldset>
+        } @else if (saved(); as details) {
+          <fieldset class="card">
+            <legend i18n>Your saved details</legend>
+            <dl class="saved">
+              <dt i18n>Tax ID</dt>
+              <dd>{{ details.tax_id }}</dd>
+              <dt i18n>Legal name</dt>
+              <dd>{{ details.legal_name }}</dd>
+              @if (details.trade_name) {
+                <dt i18n>Trade name</dt>
+                <dd>{{ details.trade_name }}</dd>
+              }
+              @if (details.email) {
+                <dt i18n>Email</dt>
+                <dd>{{ details.email }}</dd>
+              }
+              @if (details.phone) {
+                <dt i18n>Phone</dt>
+                <dd>{{ details.phone }}</dd>
+              }
+              @if (details.address || details.city) {
+                <dt i18n>Address</dt>
+                <dd>
+                  {{ addressOf(details) }}
+                </dd>
+              }
+            </dl>
+            <label class="confirm">
+              <input
+                type="checkbox"
+                [checked]="confirmed()"
+                (change)="confirmed.set($any($event.target).checked)"
+              />
+              <span i18n>These details are correct</span>
+            </label>
+            <p class="hint" i18n>To change them, contact amaSón.</p>
+          </fieldset>
         }
         <div class="actions">
           <button type="submit" [disabled]="busy() || mine() === null">
