@@ -70,7 +70,7 @@ uses them until a service switches to its account in its own PR; until then
 the API keeps the account above. The administrator of the database server:
 
 1. Creates the six accounts listed at the top of
-   [`0008_add_service_database_users.sql`](database/0008_add_service_database_users.sql),
+   [`0011_add_service_database_users.sql`](database/0011_add_service_database_users.sql),
    each with its own password.
 2. Runs that script on the shared database. The first result shows what each
    account can do, and the second the tables and views no service can use.

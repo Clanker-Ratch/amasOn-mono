@@ -97,7 +97,7 @@ The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembl
 | `files-service` | Crate and container exist; the container validates its settings and waits. The API calls the storage library in process | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
 | NATS client, event envelope and outbox | Available in the current API with a durable alert consumer; the in-process adapter is the default | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
 | `monitoring` | Not built | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
-| A database user per service | Done: script `0008` and its check in CI | [#287](https://github.com/Clanker-Ratch/amasOn-mono/issues/287) (closed) |
+| A database user per service | Done: script `0011` and its check in CI | [#287](https://github.com/Clanker-Ratch/amasOn-mono/issues/287) (closed) |
 
 Where ADR 0009 names parts that the PO took out of scope on December 16 (suppliers, items, daily assignment, rescue and fleet), [Functional scope](#functional-scope) wins: no service owns them.
 
