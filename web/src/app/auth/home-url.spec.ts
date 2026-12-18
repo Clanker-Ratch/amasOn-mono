@@ -60,8 +60,8 @@ describe('homeUrl', () => {
     expect(homeUrl(user(['shipments.manage'], 'employee', ['pickup_point']))).toBe('/pickup-point');
   });
 
-  it('opens the account area for a collaborator with no service yet', () => {
-    expect(homeUrl(user([], 'collaborator'))).toBe('/account');
+  it('opens the store for a collaborator with no service yet', () => {
+    expect(homeUrl(user([], 'collaborator'))).toBe('/store');
   });
 
   it('works with an answer that has no services', () => {

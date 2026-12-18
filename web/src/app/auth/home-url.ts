@@ -8,7 +8,8 @@ import { SessionUser } from './session-user';
  * logistics panel and the management web. The administrator holds every code,
  * so it is sent to the management web first. An outside account (customer or
  * collaborator) opens the driver, pickup point or seller view it is approved
- * for, or else the account area, also for a collaborator that has no service yet. Department names are not used: the codes are the
+ * for, or else the customer's account area, or the store for a collaborator
+ * that has no service yet. Department names are not used: the codes are the
  * ones the catalogue fixes.
  * This is only a convenience: the guards and the API still decide.
  */
@@ -19,7 +20,7 @@ export function homeUrl(user: SessionUser): string {
   if (services.includes('pickup_point')) return '/pickup-point';
   if (services.includes('seller')) return '/seller';
   if (user.type === 'customer') return '/account';
-  if (user.type === 'collaborator') return '/account';
+  if (user.type === 'collaborator') return '/store';
   if (user.permissions.includes('shipments.manage')) return '/app/shipments';
   return '/app';
 }
