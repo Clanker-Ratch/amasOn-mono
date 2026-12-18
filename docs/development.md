@@ -238,7 +238,8 @@ against the disposable database of `AUTH_TEST_DATABASE_URL`.
 
 ## Fleet simulator
 
-The simulator drives 10 vans on fixed routes in Málaga and sends one position
+The simulator drives vans on fixed routes in Málaga, or on the day's confirmed
+routes, and sends one position
 per van every 5 seconds, in the format of
 [ADR 0003](adr/0003-position-websocket-protocol.md).
 
@@ -249,6 +250,15 @@ cargo run -p simulator -- --stdout
 # Send them to the API WebSocket, 10 times faster than real time
 cargo run -p simulator -- --url ws://localhost:3000/ws/positions --speed 10
 ```
+
+```text
+# Drive today's confirmed routes, read from the API (needs SIMULATOR_TOKEN)
+cargo run -p simulator -- --api-url http://localhost:3000 --vehicles 5
+```
+
+With `--api-url` (or `SIMULATOR_API_URL`) the vans take the plate of each
+confirmed route and follow its path; without it the 10 fixed routes are used.
+The simulator stops with an error if the day has no confirmed routes.
 
 `SIMULATOR_WS_URL` overrides the default URL, and the token is read from
 `SIMULATOR_TOKEN` in the simulator's environment. If the API is unreachable,

@@ -50,6 +50,7 @@ impl Van {
             // between two messages sent in real time.
             speed: self.speed_kmh * speed,
             timestamp,
+            simulated: true,
         }
     }
 }

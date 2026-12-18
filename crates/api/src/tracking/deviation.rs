@@ -152,7 +152,7 @@ async fn load_route(
 /// (`{"coordinates": [[lon, lat], ...]}`, as OSRM returns it) or just its
 /// list of `[lon, lat]` pairs. Returns `None` for anything else, so a bad
 /// geometry disables the alarm of that route instead of breaking the socket.
-fn parse_geometry(text: &str) -> Option<Vec<Point>> {
+pub(crate) fn parse_geometry(text: &str) -> Option<Vec<Point>> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let coordinates = match &value {
         serde_json::Value::Array(_) => &value,
