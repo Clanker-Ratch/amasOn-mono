@@ -1,6 +1,9 @@
 -- =====================================================================
 -- amasOn: permissions of customer service and accounting in dev
 --
+-- Superseded: 0023 merges Contabilidad and Comercial into Administración
+-- (#481). Do not run this script again: it would create Contabilidad.
+--
 -- The API accepts a permission only if it has no department or it is the
 -- department of the employee. This script makes the data follow the
 -- "Department rule" of docs/specification.md:

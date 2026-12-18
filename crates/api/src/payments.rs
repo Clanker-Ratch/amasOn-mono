@@ -49,14 +49,12 @@ async fn invoice_link(
     path: Result<Path<i32>, axum::extract::rejection::PathRejection>,
 ) -> Result<Json<PaymentLink>, AppError> {
     let Path(id) = path?;
-    // The specification grants links to Sales and Administration. The
-    // billing.issue permission covers issuing documents in Administration.
-    let allowed: bool = sqlx::query_scalar(&sql(
-        "SELECT EXISTS(SELECT 1 FROM {prefix}app_user u
+    // The specification grants links to Administration, which includes sales
+    // and accounting.
+    let allowed: bool = sqlx::query_scalar(&sql("SELECT EXISTS(SELECT 1 FROM {prefix}app_user u
          LEFT JOIN {prefix}department d ON u.department_id = d.id
          WHERE u.id = ? AND u.active = 1 AND
-         (u.type = 'admin' OR (u.type = 'employee' AND d.name IN ('Comercial', 'Administración'))))",
-    ))
+         (u.type = 'admin' OR (u.type = 'employee' AND d.name = 'Administración')))"))
     .bind(employee.user_id)
     .fetch_one(&state.database)
     .await

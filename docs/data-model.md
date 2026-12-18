@@ -126,6 +126,8 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 
 ### `department`
 
+Sales and accounting belong to Administración, not to departments of their own: `docs/database/0023_merge_sales_and_accounting_into_administration.sql` (#481) moves everything of "Comercial", "Ventas" and "Contabilidad" there and deletes them. Pending: not yet run on the shared database.
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |

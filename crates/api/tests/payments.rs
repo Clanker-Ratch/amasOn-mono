@@ -59,9 +59,11 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
     ).execute(&pool).await.unwrap();
 
     let jwt = Jwt::new(&[1; 32]).unwrap();
-    let sales = jwt.issue(1, Purpose::Access).unwrap();
+    // Only Administration sends payment links; sales and accounting are part
+    // of it, so an employee of any other department is refused.
+    let other_department = jwt.issue(1, Purpose::Access).unwrap();
     let logistics = jwt.issue(2, Purpose::Access).unwrap();
-    let accounting = jwt.issue(3, Purpose::Access).unwrap();
+    let administration = jwt.issue(3, Purpose::Access).unwrap();
     let customer = jwt
         .issue_for(4, Purpose::Access, AccountKind::Customer)
         .unwrap();
@@ -80,15 +82,17 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
         call(&router, "POST", INVOICE, None, "").await.status(),
         StatusCode::UNAUTHORIZED
     );
-    assert_eq!(
-        call(&router, "POST", INVOICE, Some(&logistics), "")
-            .await
-            .status(),
-        StatusCode::FORBIDDEN
-    );
+    for refused in [&logistics, &other_department] {
+        assert_eq!(
+            call(&router, "POST", INVOICE, Some(refused), "")
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
     let (a, b) = tokio::join!(
-        call(&router, "POST", INVOICE, Some(&sales), ""),
-        call(&router, "POST", INVOICE, Some(&sales), ""),
+        call(&router, "POST", INVOICE, Some(&administration), ""),
+        call(&router, "POST", INVOICE, Some(&administration), ""),
     );
     let link = payment_link(a).await;
     assert_eq!(link, payment_link(b).await);
@@ -178,7 +182,7 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
             .unwrap();
     assert_eq!(result, ("collected".into(), true));
     assert_eq!(
-        call(&router, "POST", INVOICE, Some(&sales), "")
+        call(&router, "POST", INVOICE, Some(&administration), "")
             .await
             .status(),
         StatusCode::CONFLICT
@@ -213,7 +217,7 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
             &router,
             "POST",
             "/api/v1/invoices/2/payment-link",
-            Some(&sales),
+            Some(&administration),
             ""
         )
         .await
@@ -225,7 +229,7 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
             &router,
             "POST",
             "/api/v1/invoices/3/payment-link",
-            Some(&sales),
+            Some(&administration),
             ""
         )
         .await
@@ -244,7 +248,7 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
             &router,
             "POST",
             "/api/v1/invoices/4/payment-link",
-            Some(&accounting),
+            Some(&administration),
             "",
         )
         .await,
