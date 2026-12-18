@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use serde::Serialize;
+use domain::http::ApiErrorBody;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -49,12 +49,6 @@ pub enum AppError {
     Internal(String),
 }
 
-#[derive(Serialize)]
-struct ErrorBody<'a> {
-    code: &'a str,
-    message: String,
-}
-
 impl AppError {
     fn status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
@@ -77,7 +71,7 @@ impl IntoResponse for AppError {
             eprintln!("internal error: {detail}");
         }
         let (status, code) = self.status_and_code();
-        let body = ErrorBody {
+        let body = ApiErrorBody {
             code,
             message: self.to_string(),
         };

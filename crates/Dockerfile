@@ -16,7 +16,12 @@ RUN cargo build --release --locked -p "$BINARY" \
 
 # cc: glibc and libgcc, which Rust binaries link against; includes CA
 # certificates for the TLS connection to MariaDB.
-FROM gcr.io/distroless/cc-debian12:nonroot
+FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
 COPY --from=build /app /app
 COPY --from=build --chown=65532:65532 /data /var/lib/amason
 ENTRYPOINT ["/app"]
+
+FROM runtime AS auth-service
+ENTRYPOINT ["/app", "--auth-service"]
+
+FROM runtime AS default

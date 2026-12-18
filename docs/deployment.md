@@ -205,7 +205,7 @@ scripts 0004 and 0010 and refreshes the API account's grants. Set
 `NATS_URL=nats://nats:4222` and `NATS_ENV=dev` in the API's effective
 environment. Choose `prod` only when it has its own unprefixed database
 tables. While both environments share the dev tables, enable only one relay.
-Leave `NATS_URL` unset to use the original in-process adapter.
+Leave `NATS_URL` unset to use the original in-process adapter. Enable `AUTH_JETSTREAM_REGISTRATION=true` only after the database team has applied script 0016 and the API account has read and write access to `auth_registration`. Keep the flag off during the migration. Once enabled, keep the workers running until all pending requests have reached an outcome before switching back.
 
 The relay scans the outbox after startup and marks records only after
 JetStream acknowledges them. The alert consumer writes its receipt together
@@ -415,3 +415,14 @@ The Angular build still uses a sample employee login and a fixed development
 token for the map (#147). A real login and map session must succeed before
 recording the browser tracking step as passed. For a failed step, record the
 expected and actual result, commit, test environment and owning issue.
+
+### Authentication service cutover
+
+The default is the modular monolith. To enable the split:
+
+1. Apply database scripts `0016_create_auth_registration.sql` and `0017_create_auth_customer_access.sql` after the outbox and receipts scripts. Grant the auth account access to its existing account and role tables, the two new tables, the outbox and event receipts. The existing API account also needs outbox, receipt and audit access to run the Management bridge.
+2. Run `infra/gcp/setup.sh` to configure the `auth-database-url` secret with the restricted authentication user's connection. Set the environment entry in the Terraform `auth_split` map to `warmup`. The update script writes a private `auth.env` on the VM. It runs the auth and bridge processes while Caddy still selects the monolith.
+3. Check that the auth service starts and finishes loading the access projection. Verify login, customer registration, refresh and user/role reads before setting `auth_split` to `on`. Caddy then routes the same auth, users, roles and departments paths to the auth process.
+4. To roll back, first set the environment to `warmup` so traffic returns to the monolith while pending registrations finish. Set it to `off` once they have an outcome. Keep the two tables until rollback verification is complete.
+
+The API supplies access snapshots during the transition because the services that own customer, collaborator and pickup-point data still run there. The snapshots carry only the account ID and access flags. The auth process reads those flags locally and sends account audit events to the bridge. It does not get the API's mail, payment or FTP credentials.

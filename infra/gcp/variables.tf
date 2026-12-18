@@ -49,3 +49,14 @@ variable "machine_type" {
     error_message = "Only e2-micro, e2-small or e2-medium: the trial credit must last."
   }
 }
+
+variable "auth_split" {
+  type        = map(string)
+  default     = {}
+  description = "Auth cutover per environment. warmup runs the service with legacy routing, on changes Caddy, off is the monolith."
+
+  validation {
+    condition     = alltrue([for mode in values(var.auth_split) : contains(["off", "warmup", "on"], mode)])
+    error_message = "Auth cutover mode must be off, warmup or on."
+  }
+}
