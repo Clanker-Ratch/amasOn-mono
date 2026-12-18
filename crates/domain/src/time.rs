@@ -5,7 +5,7 @@
 //! and `+02:00` in summer. Values are kept as UTC inside the code, so only
 //! the wire format depends on the zone.
 
-use chrono::{DateTime, NaiveDate, NaiveTime, SecondsFormat, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, SecondsFormat, Utc};
 use chrono_tz::Europe::Madrid;
 use serde::{Deserialize, Deserializer, Serializer};
 
@@ -14,6 +14,12 @@ pub fn to_madrid_string(value: &DateTime<Utc>) -> String {
     value
         .with_timezone(&Madrid)
         .to_rfc3339_opts(SecondsFormat::Secs, false)
+}
+
+/// Formats a MariaDB timestamp read as UTC using the API's Madrid offset.
+pub fn database_to_madrid(value: &str) -> Result<String, chrono::ParseError> {
+    NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f")
+        .map(|instant| to_madrid_string(&instant.and_utc()))
 }
 
 /// The calendar day of an instant in Madrid: what "today" means for a route,

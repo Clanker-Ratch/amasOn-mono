@@ -1,13 +1,47 @@
+//! Public shipment tracking owned by the shipments service.
+
 use axum::{
     Json, Router,
     extract::{Path, State, rejection::PathRejection},
+    http::StatusCode,
     http::header,
+    response::{IntoResponse, Response},
     routing::get,
 };
 use serde::Serialize;
 
-use super::{ShipmentStatus, database_error, wire_time};
-use crate::{AppState, error::AppError, tables::sql};
+use domain::{http::ApiErrorBody, shipment::ShipmentStatus, tables::sql, time::database_to_madrid};
+use sqlx::MySqlPool;
+
+#[derive(Debug)]
+enum TrackingError {
+    NotFound,
+    Internal,
+}
+
+impl IntoResponse for TrackingError {
+    fn into_response(self) -> Response {
+        let (status, code, message) = match self {
+            Self::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND", "Shipment not found"),
+            Self::Internal => {
+                eprintln!("internal error: public shipment tracking failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "INTERNAL_ERROR",
+                    "internal error",
+                )
+            }
+        };
+        (
+            status,
+            Json(ApiErrorBody {
+                code,
+                message: message.to_owned(),
+            }),
+        )
+            .into_response()
+    }
+}
 
 type TrackingRow = (i32, String, String, Option<String>, String, Option<String>);
 
@@ -27,15 +61,17 @@ struct PublicChange {
     location: Option<String>,
 }
 
-pub(super) fn routes() -> Router<AppState> {
-    Router::new().route("/api/v1/public/tracking/{code}", get(track))
+pub fn public_tracking<S: Clone + Send + Sync + 'static>(database: MySqlPool) -> Router<S> {
+    Router::new()
+        .route("/api/v1/public/tracking/{code}", get(track))
+        .with_state(database)
 }
 
 async fn track(
-    State(state): State<AppState>,
+    State(database): State<MySqlPool>,
     code: Result<Path<String>, PathRejection>,
-) -> Result<([(header::HeaderName, &'static str); 1], Json<Tracking>), AppError> {
-    let Path(code) = code.map_err(|_| AppError::NotFound("Shipment"))?;
+) -> Result<([(header::HeaderName, &'static str); 1], Json<Tracking>), TrackingError> {
+    let Path(code) = code.map_err(|_| TrackingError::NotFound)?;
     let code = code.trim().to_ascii_uppercase();
     if code.len() > 20
         || code.is_empty()
@@ -43,15 +79,18 @@ async fn track(
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
     {
-        return Err(AppError::NotFound("Shipment"));
+        return Err(TrackingError::NotFound);
     }
 
-    let mut tx = state.database.begin().await.map_err(database_error)?;
+    let mut tx = database
+        .begin()
+        .await
+        .map_err(|_| TrackingError::Internal)?;
     // Select only the public shipment fields and the locality names.
     let (id, tracking_code, status, estimated, destination, pickup): TrackingRow = sqlx::query_as(
         &sql("SELECT s.id,s.tracking_code,CAST(s.status AS CHAR),CAST(s.estimated_time AS CHAR),s.recipient_city,p.city
          FROM {prefix}v_shipment s LEFT JOIN {prefix}pickup_point p ON p.id=s.pickup_point_id WHERE s.tracking_code=? AND s.status IS NOT NULL"),
-    ).bind(code).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment"))?;
+    ).bind(code).fetch_optional(&mut *tx).await.map_err(|_| TrackingError::Internal)?.ok_or(TrackingError::NotFound)?;
 
     let changes = sqlx::query_as::<_, (String, String)>(&sql(
         "SELECT CAST(status AS CHAR),CAST(changed_at AS CHAR)
@@ -60,26 +99,34 @@ async fn track(
     .bind(id)
     .fetch_all(&mut *tx)
     .await
-    .map_err(database_error)?;
-    tx.commit().await.map_err(database_error)?;
+    .map_err(|_| TrackingError::Internal)?;
+    tx.commit().await.map_err(|_| TrackingError::Internal)?;
 
-    let status = ShipmentStatus::from_database(status)?;
+    let status = status
+        .parse::<ShipmentStatus>()
+        .map_err(|_| TrackingError::Internal)?;
     let location = |status| public_location(status, &destination, pickup.as_deref());
     let history = changes
         .into_iter()
         .map(|(status, at)| {
-            let status = ShipmentStatus::from_database(status)?;
+            let status = status
+                .parse::<ShipmentStatus>()
+                .map_err(|_| TrackingError::Internal)?;
             Ok(PublicChange {
                 status,
-                at: wire_time(&at)?,
+                at: database_to_madrid(&at).map_err(|_| TrackingError::Internal)?,
                 location: location(status),
             })
         })
-        .collect::<Result<Vec<_>, AppError>>()?;
+        .collect::<Result<Vec<_>, TrackingError>>()?;
     let result = Tracking {
         tracking_code,
         status,
-        estimated_delivery: estimated.as_deref().map(wire_time).transpose()?,
+        estimated_delivery: estimated
+            .as_deref()
+            .map(database_to_madrid)
+            .transpose()
+            .map_err(|_| TrackingError::Internal)?,
         approximate_location: location(status),
         history,
     };

@@ -13,6 +13,7 @@ pub mod mail;
 #[cfg(feature = "jwt")]
 pub mod revocations;
 pub mod routing;
+pub mod shipment;
 pub mod tables;
 pub mod time;
 pub mod tracking;

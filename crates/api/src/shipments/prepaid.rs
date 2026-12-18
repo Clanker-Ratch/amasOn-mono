@@ -314,7 +314,7 @@ pub(crate) async fn mark_paid(
     .fetch_one(&mut *tx)
     .await
     .map_err(database_error)?;
-    let moved = ShipmentStatus::from_database(current)? == ShipmentStatus::Registered;
+    let moved = super::stored_status(&current)? == ShipmentStatus::Registered;
     if moved {
         sqlx::query(&sql(
             "INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
@@ -419,7 +419,7 @@ async fn receipt(
         point_postal_code,
         point_city,
     ) = row;
-    let status = ShipmentStatus::from_database(status)?;
+    let status = super::stored_status(&status)?;
     let Some(paid_at) = paid_at.filter(|_| status != ShipmentStatus::Registered) else {
         return Err(AppError::Conflict {
             code: "PAYMENT_PENDING",

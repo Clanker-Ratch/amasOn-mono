@@ -105,6 +105,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "shipments-api",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -2840,6 +2841,18 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "digest 0.10.7",
+]
+
+[[package]]
+name = "shipments-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "domain",
+ "dotenvy",
+ "serde",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]

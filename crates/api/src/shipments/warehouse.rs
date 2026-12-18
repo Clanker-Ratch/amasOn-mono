@@ -281,7 +281,7 @@ fn scanned(row: ShipmentRow) -> Result<Scanned, AppError> {
         shipment: ScannedShipment {
             id,
             tracking_code,
-            status: ShipmentStatus::from_database(status)?,
+            status: super::stored_status(&status)?,
             weight_grams: weight,
             recipient_city: city,
             assigned_vehicle_id: vehicle,

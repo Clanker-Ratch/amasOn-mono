@@ -8,8 +8,8 @@ use axum::{
     response::Html,
     routing::get,
 };
-use chrono::{DateTime, NaiveDateTime, Utc};
-use domain::events::DomainEvent;
+
+use domain::{events::DomainEvent, shipment::ShipmentStatus};
 use qrcode::{QrCode, render::svg};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -27,7 +27,6 @@ mod driver_route;
 mod pickup_point;
 mod pickup_reception;
 pub(crate) mod prepaid;
-mod public_tracking;
 mod returns;
 mod status;
 pub(crate) mod store_order;
@@ -75,7 +74,6 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/shipments", get(list).post(create))
         .route("/api/v1/shipments/{id}", get(get_one))
         .merge(status::routes())
-        .merge(public_tracking::routes())
         .merge(returns::routes())
         .merge(prepaid::routes())
         .merge(driver_route::routes())
@@ -101,44 +99,16 @@ impl ShipmentType {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum ShipmentStatus {
-    Registered,
-    Paid,
-    InWarehouse,
-    Assigned,
-    OutForDelivery,
-    Delivered,
-    AtPickupPoint,
-    Cancelled,
-    Incident,
+fn stored_status(value: &str) -> Result<ShipmentStatus, AppError> {
+    value
+        .parse()
+        .map_err(|_| AppError::Internal("Invalid stored shipment status".into()))
 }
 
-impl ShipmentStatus {
-    fn from_database(status: String) -> Result<Self, AppError> {
-        serde_json::from_value(Value::String(status))
-            .map_err(|_| AppError::Internal("Invalid stored shipment status".into()))
-    }
-
-    fn from_query(status: &str) -> Result<Self, AppError> {
-        serde_json::from_value(Value::String(status.to_owned()))
-            .map_err(|_| AppError::InvalidRequest("Invalid shipment status".into()))
-    }
-
-    fn value(self) -> &'static str {
-        match self {
-            Self::Registered => "registered",
-            Self::Paid => "paid",
-            Self::InWarehouse => "in_warehouse",
-            Self::Assigned => "assigned",
-            Self::OutForDelivery => "out_for_delivery",
-            Self::Delivered => "delivered",
-            Self::AtPickupPoint => "at_pickup_point",
-            Self::Cancelled => "cancelled",
-            Self::Incident => "incident",
-        }
-    }
+fn query_status(value: &str) -> Result<ShipmentStatus, AppError> {
+    value
+        .parse()
+        .map_err(|_| AppError::InvalidRequest("Invalid shipment status".into()))
 }
 
 #[derive(Deserialize)]
@@ -302,7 +272,7 @@ async fn list(
     let (status, awaiting_drop_off) = match query.status.as_deref() {
         None => (None, false),
         Some(prepaid::AWAITING_DROP_OFF) => (Some(ShipmentStatus::Paid), true),
-        Some(value) => (Some(ShipmentStatus::from_query(value)?), false),
+        Some(value) => (Some(query_status(value)?), false),
     };
     let status = status.map(ShipmentStatus::value);
     let rows: Vec<String> = sqlx::query_scalar(&sql(&format!(
@@ -594,10 +564,8 @@ fn decode(row: &str) -> Result<Value, AppError> {
 }
 
 pub(crate) fn wire_time(value: &str) -> Result<String, AppError> {
-    let instant: DateTime<Utc> = NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f")
-        .map_err(|_| AppError::Internal("Invalid shipment timestamp".into()))?
-        .and_utc();
-    Ok(domain::time::to_madrid_string(&instant))
+    domain::time::database_to_madrid(value)
+        .map_err(|_| AppError::Internal("Invalid shipment timestamp".into()))
 }
 
 pub(super) async fn current_user(tx: &mut Tx<'_>, id: i32) -> Result<CurrentUser, AppError> {

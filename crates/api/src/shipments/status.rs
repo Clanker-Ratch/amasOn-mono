@@ -61,25 +61,6 @@ impl StatusUpdate {
     }
 }
 
-impl ShipmentStatus {
-    fn allows(self, next: Self) -> bool {
-        use ShipmentStatus::*;
-        matches!(
-            (self, next),
-            (Registered, Paid | Cancelled | Incident)
-                | (Paid, InWarehouse | Cancelled | Incident)
-                | (InWarehouse, Assigned | Cancelled | Incident)
-                | (Assigned, OutForDelivery | Cancelled | Incident)
-                | (
-                    OutForDelivery,
-                    Delivered | AtPickupPoint | Cancelled | Incident
-                )
-                | (AtPickupPoint, Delivered | Cancelled | Incident)
-                | (Incident, Cancelled)
-        )
-    }
-}
-
 async fn update(
     State(state): State<AppState>,
     access: RequirePermission<ManageShipments>,
@@ -166,7 +147,7 @@ pub(super) async fn move_to(
     let (sequence, raw): (i32,String) = sqlx::query_as(&sql("SELECT sequence,CAST(status AS CHAR)
         FROM {prefix}shipment_status_history WHERE shipment_id=? ORDER BY sequence DESC LIMIT 1 FOR UPDATE"))
         .bind(id).fetch_optional(&mut **tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment history"))?;
-    let previous = ShipmentStatus::from_database(raw)?;
+    let previous = super::stored_status(&raw)?;
     if previous == update.status {
         return Ok(Vec::new());
     }
