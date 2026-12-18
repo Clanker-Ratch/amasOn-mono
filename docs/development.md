@@ -64,7 +64,7 @@ cargo test -p api --test credentials -- --ignored
 Each service may only use the tables its database account can use ([ADR
 0009](adr/0009-event-driven-service-split.md)). The grants are listed in the
 `service_grant` rows of
-[`0008_add_service_database_users.sql`](database/0008_add_service_database_users.sql),
+[`0011_add_service_database_users.sql`](database/0011_add_service_database_users.sql),
 and the CI job "Table ownership" fails if a service crate names (`{prefix}name`)
 a table it has no grant for, or writes a table it may only read. The `api`
 crate is skipped until it becomes `management-api`. To run it locally, with

@@ -1,6 +1,12 @@
 -- =====================================================================
 -- amasOn: one database account per service (#287, ADR 0009 step 6)
 --
+-- Until December 18 this script was 0008 (PR #352). Issue #287 was
+-- misunderstood: it asked for a test account of the web for each area, so
+-- 0008 now loads those accounts, and this script moved here. Only this note is
+-- new: the grants are the same, so if it already ran as 0008, running it again
+-- changes nothing.
+--
 -- Each service of ADR 0009 connects with its own account, with privileges
 -- only on the tables it owns (annex "Table ownership" of the ADR):
 --

@@ -1,12 +1,39 @@
 -- =====================================================================
--- amasOn: demo data for the final demo (#264)
+-- amasOn: test accounts for each area of the web, and the demo data they
+-- work on (#287, #264)
+--
+-- Why this script changed: issue #287 was misunderstood. The first version
+-- of 0008 (PR #352) created one database user per service, but what #287
+-- needed was a test account of the web for each area, so that every view can
+-- be opened and checked. That first version was not lost: it moved to
+-- 0011_add_service_database_users.sql with the same grants, and the table
+-- ownership check of CI still reads it. The demo data of 0009_load_demo_data
+-- (#264) is now loaded here too, so that each account opens a view with
+-- something in it: one script, run once, leaves the demo ready.
 --
 -- THIS SCRIPT LOADS TEST DATA. Everything in it is invented: names, tax IDs,
--- addresses, plates and e-mails (all `@amason.test`) are not real, and the
--- addresses and coordinates are only streets and squares of Madrid.
+-- addresses, plates and e-mails are not real, and the addresses and
+-- coordinates are only streets and squares of Madrid.
 --
--- It creates NO accounts, roles or permissions and does not need any. It
--- loads, with the `dev_` prefix:
+-- The accounts, and what each one sees after logging in:
+--
+--   demo.gestion@amason.com     employee of Administración, role Administrativo  -> /app
+--   demo.logistica@amason.com   employee of Logística, role Gestor de logística  -> /app/shipments
+--   demo.repartidor@amason.com  employee of Logística, role Repartidor, driver   -> /driver
+--                               with licence B and the route of today (van DEMO-V01, 3 deliveries
+--                               and 1 stop at amaSón Demo Central)
+--   demo.punto@amason.com       employee, account of "amaSón Demo Central"       -> /pickup-point
+--                               (one parcel waiting to be collected, one more coming in today's route)
+--   demo.vendedor@amason.test   account of the seller "Tienda Demo Norte"        -> /seller
+--                               (DEMO-B0001: agreement in force, 4 products, lines in 2 orders)
+--   demo.cliente@amason.test    account of the customer "Clara Demo Cliente"     -> /account
+--                               (DEMO-C0001: 1 order and 3 shipments)
+--
+-- No password is written here: every account starts with the password of
+-- logistica@amason.com, whose hash is copied. A second run keeps the password
+-- each account has by then.
+--
+-- The demo data, with the `dev_` prefix:
 --
 --   - 6 sellers with an agreement in force, and 24 of their products in 6
 --     categories (with the 6 categories and the featured products of the
@@ -16,28 +43,24 @@
 --   - 5 pickup points (2 own, 3 outside ones) with their opening hours.
 --   - 6 customers, 6 orders with their lines (what is owed to the sellers),
 --     and 14 shipments in every status, with their history.
---   - The route of TODAY: one van, three deliveries and one stop at a pickup
---     point, with their parcels in the status `assigned`.
+--   - The route of TODAY for demo.repartidor: one van, three deliveries and
+--     one stop at amaSón Demo Central, with their parcels in `assigned`.
 --
--- What it takes from the accounts that already exist, and what it does when
--- there is none (it never creates one and never stops for it):
+-- It needs, and checks before changing anything (the name of the constraint
+-- in the error says what is missing): an active administrator (the author of
+-- the folder, the contracts, the agreements and the approvals), the account
+-- logistica@amason.com, the departments Administración and Logística, the
+-- roles Administrativo, Gestor de logística and Repartidor in them, and that
+-- the accounts, DEMO-B0001, DEMO-C0001 and amaSón Demo Central are not linked
+-- to anything else. Run it after 0001 to 0007.
 --
---   - An administrator: the first active one is the author of the folder, the
---     contracts, the agreements and the approvals of the pickup points, whose
---     columns cannot be empty. Without one, the sellers (with no agreement,
---     so no products and no orders), the outside pickup points and their
---     contracts are not loaded; the rest is.
---   - A driver: the first available row of `dev_driver`. Without one, the
---     route of today is not loaded; the parcels are, with their status.
---
--- The last queries of the script show what was loaded and what was skipped.
---
--- Why it is safe to run again: every row is found by its natural key (tax
--- ID, plate, reference, tracking code, order number), so a second run
+-- Why it is safe to run again: every row is found by its natural key (email,
+-- tax ID, plate, reference, tracking code, order number), so a second run
 -- updates what the first one loaded and adds nothing twice. It also puts the
--- demo back in its starting point: it restores a suspended agreement, and
--- deletes and creates again the routes of the demo vehicles and the history
--- of the demo parcels, dated today (day of Europe/Madrid). Run it the evening
+-- demo back in its starting point: it activates and unlocks the accounts,
+-- makes the driver available, restores a suspended agreement, and deletes
+-- and creates again the routes of the demo vehicles and the history of the
+-- demo parcels, dated today (day of Europe/Madrid). Run it the evening
 -- before the demo, or the morning of it, to have a route dated that day.
 --
 -- It does not change the schema and it never touches a row that does not
@@ -45,20 +68,36 @@
 -- featured products) is left as it is: only what is missing is created. It
 -- uses the `dev_` tables: the demo is not loaded in production.
 --
--- Run it with "stop on error" on, with the connection in utf8mb4 (the names
--- have accents) and after 0001 to 0007. It is one transaction: if it stops
--- before the end, close the connection and nothing is changed.
+-- Run it with "stop on error" on and with the connection in utf8mb4 (the
+-- names have accents). It is one transaction: if it stops before the end,
+-- close the connection and nothing is changed.
 --
---   mariadb --default-character-set=utf8mb4 ... < 0009_load_demo_data.sql
+--   mariadb --default-character-set=utf8mb4 ... < 0008_load_test_accounts_and_demo_data.sql
 --
 -- The contracts of the sellers are records of documents without a file.
 --
--- Rollback: there is no script that removes the demo, on purpose: deleting
--- sellers and agreements must be a conscious decision. Make a backup first.
--- The demo rows are the ones with a tax ID that starts with `DEMO`, a
--- reference that contains `-DEMO-`, a plate that starts with `DEMO-`, a
--- tracking code that starts with `AMDEMO` and an order number that starts
--- with `DEMO-`.
+-- Rollback: make a backup first. The accounts can be removed; the demo data
+-- is removed only by hand, on purpose (deleting sellers and agreements must
+-- be a conscious decision). To remove the accounts, the demo rows go back to
+-- having no account and the route of today goes with the driver:
+--
+--   SET @accounts = 'demo.gestion@amason.com,demo.logistica@amason.com,demo.repartidor@amason.com,demo.punto@amason.com,demo.vendedor@amason.test,demo.cliente@amason.test';
+--   UPDATE dev_pickup_point SET user_id = NULL WHERE user_id IN (SELECT id FROM dev_app_user WHERE FIND_IN_SET(email, @accounts));
+--   UPDATE dev_collaborator SET user_id = NULL WHERE user_id IN (SELECT id FROM dev_app_user WHERE FIND_IN_SET(email, @accounts));
+--   UPDATE dev_customer SET user_id = NULL WHERE user_id IN (SELECT id FROM dev_app_user WHERE FIND_IN_SET(email, @accounts));
+--   DELETE s FROM dev_route_stop s JOIN dev_route r ON r.id = s.route_id JOIN dev_vehicle_assignment a ON a.id = r.assignment_id JOIN dev_driver d ON d.id = a.driver_id JOIN dev_app_user u ON u.id = d.user_id WHERE FIND_IN_SET(u.email, @accounts);
+--   DELETE r FROM dev_route r JOIN dev_vehicle_assignment a ON a.id = r.assignment_id JOIN dev_driver d ON d.id = a.driver_id JOIN dev_app_user u ON u.id = d.user_id WHERE FIND_IN_SET(u.email, @accounts);
+--   DELETE a FROM dev_vehicle_assignment a JOIN dev_driver d ON d.id = a.driver_id JOIN dev_app_user u ON u.id = d.user_id WHERE FIND_IN_SET(u.email, @accounts);
+--   DELETE d FROM dev_driver d JOIN dev_app_user u ON u.id = d.user_id WHERE FIND_IN_SET(u.email, @accounts);
+--   DELETE r FROM dev_user_role r JOIN dev_app_user u ON u.id = r.user_id WHERE FIND_IN_SET(u.email, @accounts);
+--   DELETE FROM dev_app_user WHERE FIND_IN_SET(email, @accounts);
+--
+-- Rows that other records point to since then (orders placed from the web,
+-- deliveries, audit log) stop the deletes: those accounts are no longer only
+-- test data. The demo rows are the ones with a tax ID that starts with
+-- `DEMO`, a reference that contains `-DEMO-`, a plate that starts with
+-- `DEMO-`, a tracking code that starts with `AMDEMO` and an order number that
+-- starts with `DEMO-`.
 -- =====================================================================
 
 -- USE your_database;
@@ -72,15 +111,112 @@ SET @today = DATE(IFNULL(
   CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', 'Europe/Madrid'),
   UTC_TIMESTAMP() + INTERVAL 1 HOUR));
 
+-- The accounts, and the demo row that each one is linked to (`link_kind`
+-- says in which table).
+DROP TEMPORARY TABLE IF EXISTS test_account;
+CREATE TEMPORARY TABLE test_account (
+  email VARCHAR(150) NOT NULL PRIMARY KEY,
+  name VARCHAR(80) NOT NULL,
+  type VARCHAR(20) NOT NULL,
+  department VARCHAR(80) NULL,
+  role VARCHAR(60) NULL,
+  link_kind VARCHAR(20) NULL,
+  link_key VARCHAR(150) NULL
+) DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+INSERT INTO test_account VALUES
+  ('demo.gestion@amason.com', 'Gestión', 'employee', 'Administración', 'Administrativo', NULL, NULL),
+  ('demo.logistica@amason.com', 'Logística', 'employee', 'Logística', 'Gestor de logística', NULL, NULL),
+  ('demo.repartidor@amason.com', 'Repartidor', 'employee', 'Logística', 'Repartidor', NULL, NULL),
+  ('demo.punto@amason.com', 'Punto de recogida', 'employee', NULL, NULL, 'pickup_point', 'amaSón Demo Central'),
+  ('demo.vendedor@amason.test', 'Vendedor', 'collaborator', NULL, NULL, 'collaborator', 'DEMO-B0001'),
+  ('demo.cliente@amason.test', 'Cliente', 'customer', NULL, NULL, 'customer', 'DEMO-C0001');
+
+-- 1. Check. The name of the constraint in the error says what is missing.
+--    `links_taken` counts the demo rows linked to another account, and the
+--    accounts linked to another row: the script would have to move a link
+--    that someone made on purpose.
+DROP TEMPORARY TABLE IF EXISTS test_account_precheck;
+CREATE TEMPORARY TABLE test_account_precheck (
+  administrators INT NOT NULL,
+  password_sources INT NOT NULL,
+  missing_departments INT NOT NULL,
+  missing_roles INT NOT NULL,
+  wrong_pickup_points INT NOT NULL,
+  links_taken INT NOT NULL,
+  emails_of_other_accounts INT NOT NULL,
+  CONSTRAINT test_account_precheck_administrator_missing CHECK (administrators > 0),
+  CONSTRAINT test_account_precheck_logistica_account_missing CHECK (password_sources = 1),
+  CONSTRAINT test_account_precheck_department_missing CHECK (missing_departments = 0),
+  CONSTRAINT test_account_precheck_role_missing CHECK (missing_roles = 0),
+  CONSTRAINT test_account_precheck_demo_pickup_point_not_own CHECK (wrong_pickup_points = 0),
+  CONSTRAINT test_account_precheck_link_taken_by_another_account CHECK (links_taken = 0),
+  CONSTRAINT test_account_precheck_email_used_by_another_kind_of_account CHECK (emails_of_other_accounts = 0)
+);
+INSERT INTO test_account_precheck SELECT
+  (SELECT COUNT(*) FROM dev_app_user WHERE type = 'admin' AND active = 1),
+  (SELECT COUNT(*) FROM dev_app_user WHERE email = 'logistica@amason.com'),
+  (SELECT COUNT(*) FROM test_account t WHERE t.department IS NOT NULL
+    AND (SELECT COUNT(*) FROM dev_department d WHERE d.name = t.department) <> 1),
+  (SELECT COUNT(*) FROM test_account t WHERE t.role IS NOT NULL
+    AND (SELECT COUNT(*) FROM dev_role r JOIN dev_department d ON d.id = r.department_id
+         WHERE r.name = t.role AND d.name = t.department) <> 1),
+  -- The point of demo.punto is created below as an own point; one with that
+  -- name that is not own cannot be given to an employee.
+  (SELECT COUNT(*) FROM dev_pickup_point
+    WHERE name = 'amaSón Demo Central' AND (type <> 'own' OR collaborator_id IS NOT NULL)),
+  (SELECT COUNT(*) FROM dev_pickup_point p JOIN test_account t ON t.link_kind = 'pickup_point'
+     LEFT JOIN dev_app_user u ON u.id = p.user_id
+     WHERE (p.name = t.link_key AND p.user_id IS NOT NULL AND u.email <> t.email)
+        OR (p.name <> t.link_key AND u.email = t.email))
+  + (SELECT COUNT(*) FROM dev_collaborator c JOIN test_account t ON t.link_kind = 'collaborator'
+     LEFT JOIN dev_app_user u ON u.id = c.user_id
+     WHERE (c.tax_id = t.link_key AND c.user_id IS NOT NULL AND u.email <> t.email)
+        OR (c.tax_id <> t.link_key AND u.email = t.email))
+  + (SELECT COUNT(*) FROM dev_customer c JOIN test_account t ON t.link_kind = 'customer'
+     LEFT JOIN dev_app_user u ON u.id = c.user_id
+     WHERE (c.tax_id = t.link_key AND c.user_id IS NOT NULL AND u.email <> t.email)
+        OR (c.tax_id <> t.link_key AND u.email = t.email)),
+  (SELECT COUNT(*) FROM dev_app_user u JOIN test_account t ON t.email = u.email
+    WHERE CAST(u.type AS CHAR) <> t.type);
+DROP TEMPORARY TABLE test_account_precheck;
+
 START TRANSACTION;
 
--- The accounts that already exist (see the header). NULL when there is none.
 SET @admin = (SELECT MIN(id) FROM dev_app_user WHERE type = 'admin' AND active = 1);
-SET @driver = (SELECT MIN(d.id) FROM dev_driver d JOIN dev_app_user u ON u.id = d.user_id
-               WHERE d.available = 1 AND u.active = 1);
+SET @password_hash = (SELECT password_hash FROM dev_app_user WHERE email = 'logistica@amason.com');
 
 -- ---------------------------------------------------------------------
--- Customers (they have no account)
+-- 2. The accounts. A second run activates and unlocks them, and keeps their
+--    password. They are linked to the demo rows at the end, once those exist.
+-- ---------------------------------------------------------------------
+
+INSERT INTO dev_app_user (email, password_hash, name, last_name, type, department_id)
+SELECT t.email, @password_hash, t.name, 'Demo', t.type,
+  (SELECT d.id FROM dev_department d WHERE d.name = t.department)
+FROM test_account t
+ON DUPLICATE KEY UPDATE name = VALUES(name), last_name = VALUES(last_name),
+  department_id = VALUES(department_id), active = 1, failed_attempts = 0, locked_until = NULL;
+
+INSERT IGNORE INTO dev_user_role (user_id, role_id, assigned_by)
+SELECT u.id, r.id, @admin
+FROM test_account t
+JOIN dev_app_user u ON u.email = t.email
+JOIN dev_department d ON d.name = t.department
+JOIN dev_role r ON r.name = t.role AND r.department_id = d.id;
+
+-- The driver, available, with the licence of a van (the route of today is in
+-- one).
+SET @driver_user = (SELECT id FROM dev_app_user WHERE email = 'demo.repartidor@amason.com');
+INSERT INTO dev_driver (user_id, available)
+SELECT @driver_user, 1 FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM dev_driver WHERE user_id = @driver_user);
+UPDATE dev_driver SET available = 1, unavailable_reason = NULL
+WHERE user_id = @driver_user AND available = 0;
+SET @driver = (SELECT id FROM dev_driver WHERE user_id = @driver_user);
+INSERT IGNORE INTO dev_driver_license (driver_id, license) VALUES (@driver, 'B');
+
+-- ---------------------------------------------------------------------
+-- Customers (DEMO-C0001 gets the account demo.cliente at the end)
 -- ---------------------------------------------------------------------
 
 INSERT INTO dev_customer (type, tax_id, name, email, phone, address, postal_code, city, latitude, longitude)
@@ -94,7 +230,8 @@ VALUES
 ON DUPLICATE KEY UPDATE name = VALUES(name), active = 1;
 
 -- ---------------------------------------------------------------------
--- Collaborators: 6 sellers and 3 owners of outside pickup points (no account)
+-- Collaborators: 6 sellers and 3 owners of outside pickup points
+-- (DEMO-B0001 gets the account demo.vendedor at the end)
 -- ---------------------------------------------------------------------
 
 INSERT INTO dev_collaborator (type, tax_id, legal_name, trade_name, email, phone, address, postal_code, city, iban)
@@ -340,7 +477,8 @@ ON DUPLICATE KEY UPDATE type = VALUES(type), model_id = VALUES(model_id), max_lo
   max_volume_m3 = VALUES(max_volume_m3), status = VALUES(status);
 
 -- ---------------------------------------------------------------------
--- Pickup points and their opening hours (they have no account)
+-- Pickup points and their opening hours (amaSón Demo Central gets the
+-- account demo.punto at the end)
 -- ---------------------------------------------------------------------
 
 -- An outside point needs its collaborator to be approved, which needs an
@@ -427,7 +565,6 @@ SET @rate_price = (SELECT price_cents FROM dev_rate WHERE id = @rate);
 
 SET @vehicle = (SELECT id FROM dev_vehicle WHERE plate_number = 'DEMO-V01');
 SET @point = (SELECT id FROM dev_pickup_point WHERE name = 'amaSón Demo Central');
-SET @outside_point = (SELECT id FROM dev_pickup_point WHERE name = 'Papelería Demo Centro');
 
 -- Clean the previous demo day: the stops and routes of the demo vehicles, the
 -- deliveries and the history of the demo parcels. Nothing else is touched.
@@ -477,9 +614,9 @@ INSERT INTO demo_shipment (tracking_code, customer_tax_id, recipient_name, recip
   ('AMDEMO0008', 'DEMO-C0004', 'Pedro Demo Receptor', 'Calle de Segovia 15', '28005', 40.413800, -3.713900, 700, 'registered,paid,in_warehouse,assigned,out_for_delivery,delivered', 52, 'amason8@receptor.amason.test', 8),
   ('AMDEMO0009', 'DEMO-C0005', 'Nuria Demo Receptora', 'Calle de Alcalá 400', '28027', 40.440300, -3.638700, 3200, 'registered,paid,in_warehouse,assigned,out_for_delivery,delivered', 76, 'amason9@receptor.amason.test', 9),
   ('AMDEMO0010', 'DEMO-C0005', 'Óscar Demo Receptor', 'Calle de Atocha 25', '28012', 40.412300, -3.699500, 1100, 'registered,cancelled', 30, 'amason10@receptor.amason.test', 10),
-  ('AMDEMO0011', 'DEMO-C0006', 'Rosa Demo Receptora', 'Calle de Fuencarral 70', '28004', 40.427600, -3.700500, 600, 'registered,paid,in_warehouse,assigned,out_for_delivery,at_pickup_point', 54, 'amason11@receptor.amason.test', 11),
+  ('AMDEMO0011', 'DEMO-C0006', 'Rosa Demo Receptora', 'Calle de Goya 20', '28001', 40.424700, -3.683500, 600, 'registered,paid,in_warehouse,assigned,out_for_delivery,at_pickup_point', 54, 'amason11@receptor.amason.test', 11),
   ('AMDEMO0012', 'DEMO-C0006', 'Tomás Demo Receptor', 'Calle de Embajadores 100', '28045', 40.398500, -3.699800, 2100, 'registered,paid,in_warehouse,assigned,out_for_delivery,incident', 31, 'amason12@receptor.amason.test', 12),
-  ('AMDEMO0013', 'DEMO-C0001', 'Papelería Demo Centro', 'Calle de Fuencarral 70', '28004', 40.427600, -3.700500, 1200, 'registered,paid,in_warehouse,assigned', 20, 'amason13@receptor.amason.test', 13),
+  ('AMDEMO0013', 'DEMO-C0001', 'Samuel Demo Receptor', 'Calle de Goya 20', '28001', 40.424700, -3.683500, 1200, 'registered,paid,in_warehouse,assigned', 20, 'amason13@receptor.amason.test', 13),
   ('AMDEMO0014', 'DEMO-C0002', 'Valeria Demo Receptora', 'Calle de Goya 60', '28001', 40.425200, -3.677000, 850, 'registered,paid,in_warehouse', 6, 'amason14@receptor.amason.test', 14);
 
 INSERT INTO dev_shipment
@@ -494,8 +631,9 @@ FROM demo_shipment d
 JOIN dev_customer c ON c.tax_id = d.customer_tax_id
 WHERE NOT EXISTS (SELECT 1 FROM dev_shipment s WHERE s.tracking_code = d.tracking_code);
 
--- Two parcels go to a pickup point.
-UPDATE dev_shipment SET pickup_point_id = IFNULL(@outside_point, @point)
+-- Two parcels go to the point of demo.punto: one waits there to be
+-- collected, the other one arrives with the route of today.
+UPDATE dev_shipment SET pickup_point_id = @point
 WHERE tracking_code IN ('AMDEMO0011', 'AMDEMO0013');
 
 -- The ids go to the temporary table first: a trigger of the history updates
@@ -515,7 +653,7 @@ JOIN (SELECT 1 AS sequence UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELEC
 
 DROP TEMPORARY TABLE demo_shipment;
 
--- The route of today needs a driver: without one, only the parcels remain.
+-- The route of today is driven by demo.repartidor.
 INSERT INTO dev_vehicle_assignment (vehicle_id, driver_id, assignment_date, source, status, confirmed_by)
 SELECT @vehicle, @driver, @today, 'manual', 'confirmed', @admin FROM DUAL
 WHERE @vehicle IS NOT NULL AND @driver IS NOT NULL;
@@ -529,7 +667,7 @@ SET @route = (SELECT id FROM dev_route WHERE assignment_id = @assignment);
 INSERT INTO dev_route_stop (route_id, stop_order, type, shipment_id, pickup_point_id, estimated_time)
 SELECT @route, o.stop_order, o.type,
   (SELECT id FROM dev_shipment WHERE tracking_code = o.tracking_code),
-  IF(o.type = 'pickup_point', IFNULL(@outside_point, @point), NULL),
+  IF(o.type = 'pickup_point', @point, NULL),
   TIMESTAMP(@today, o.estimated_time)
 FROM (
   SELECT 1 AS stop_order, 'delivery' AS type, 'AMDEMO0004' AS tracking_code, '09:30:00' AS estimated_time
@@ -539,16 +677,60 @@ FROM (
 ) o
 WHERE @route IS NOT NULL;
 
+-- ---------------------------------------------------------------------
+-- 3. Each account gets its demo row. They point to the same rows on every
+--    run (the check above stops if a row has another account).
+-- ---------------------------------------------------------------------
+
+UPDATE dev_pickup_point p JOIN test_account t ON t.link_kind = 'pickup_point' AND p.name = t.link_key
+JOIN dev_app_user u ON u.email = t.email
+SET p.user_id = u.id, p.row_version = p.row_version + 1
+WHERE p.user_id IS NULL;
+
+UPDATE dev_collaborator c JOIN test_account t ON t.link_kind = 'collaborator' AND c.tax_id = t.link_key
+JOIN dev_app_user u ON u.email = t.email
+SET c.user_id = u.id
+WHERE c.user_id IS NULL;
+
+UPDATE dev_customer c JOIN test_account t ON t.link_kind = 'customer' AND c.tax_id = t.link_key
+JOIN dev_app_user u ON u.email = t.email
+SET c.user_id = u.id
+WHERE c.user_id IS NULL;
+
 COMMIT;
 
 -- ---------------------------------------------------------------------
--- Result: what the demo has now. A row of `skipped` with a 0 is a part that
--- needed an administrator or a driver that does not exist (see the header).
+-- 4. Result. First the accounts: every column after the type must be 1,
+--    and `has_data` says that the view does not open empty.
 -- ---------------------------------------------------------------------
 
-SELECT 'administrator found' AS item, IF(@admin IS NULL, 0, 1) AS total
-UNION ALL SELECT 'driver found', IF(@driver IS NULL, 0, 1)
-UNION ALL SELECT 'customers', COUNT(*) FROM dev_customer WHERE tax_id LIKE 'DEMO-C%'
+SELECT t.email, CAST(u.type AS CHAR) AS type,
+  u.active,
+  (t.role IS NULL OR EXISTS (SELECT 1 FROM dev_user_role ur JOIN dev_role r ON r.id = ur.role_id
+     WHERE ur.user_id = u.id AND r.name = t.role)) AS has_role,
+  CASE t.email
+    WHEN 'demo.repartidor@amason.com' THEN EXISTS (SELECT 1 FROM dev_driver WHERE user_id = u.id AND available = 1)
+    WHEN 'demo.punto@amason.com' THEN EXISTS (SELECT 1 FROM dev_pickup_point WHERE user_id = u.id AND active = 1)
+    WHEN 'demo.cliente@amason.test' THEN EXISTS (SELECT 1 FROM dev_customer WHERE user_id = u.id AND active = 1)
+    WHEN 'demo.vendedor@amason.test' THEN EXISTS (SELECT 1 FROM dev_v_collaborator WHERE user_id = u.id AND is_seller <> 0)
+    ELSE 1 END AS view_ready,
+  CASE t.email
+    WHEN 'demo.repartidor@amason.com' THEN EXISTS (SELECT 1 FROM dev_vehicle_assignment a
+      JOIN dev_driver d ON d.id = a.driver_id JOIN dev_route r ON r.assignment_id = a.id
+      WHERE d.user_id = u.id AND a.assignment_date = @today)
+    WHEN 'demo.punto@amason.com' THEN EXISTS (SELECT 1 FROM dev_shipment s
+      JOIN dev_pickup_point p ON p.id = s.pickup_point_id WHERE p.user_id = u.id)
+    WHEN 'demo.cliente@amason.test' THEN EXISTS (SELECT 1 FROM dev_customer_order o
+      JOIN dev_customer c ON c.id = o.customer_id WHERE c.user_id = u.id)
+    WHEN 'demo.vendedor@amason.test' THEN EXISTS (SELECT 1 FROM dev_product p
+      JOIN dev_collaborator c ON c.id = p.collaborator_id WHERE c.user_id = u.id AND p.active = 1)
+    ELSE 1 END AS has_data
+FROM test_account t
+JOIN dev_app_user u ON u.email = t.email
+ORDER BY t.email;
+
+-- What the demo has now.
+SELECT 'customers' AS item, COUNT(*) AS total FROM dev_customer WHERE tax_id LIKE 'DEMO-C%'
 UNION ALL SELECT 'sellers with an agreement in force', COUNT(*) FROM dev_v_collaborator WHERE tax_id LIKE 'DEMO-B%' AND is_seller = 1
 UNION ALL SELECT 'suppliers', COUNT(*) FROM dev_supplier WHERE tax_id LIKE 'DEMO-S%'
 UNION ALL SELECT 'products', COUNT(*) FROM dev_product WHERE reference LIKE '%-DEMO-%'
@@ -565,11 +747,15 @@ UNION ALL SELECT 'stops of the route of today', COUNT(*) FROM dev_route_stop WHE
 SELECT status, COUNT(*) AS parcels FROM dev_v_shipment WHERE tracking_code LIKE 'AMDEMO%' GROUP BY status ORDER BY status;
 
 -- The route of today.
-SELECT a.assignment_date, v.plate_number, r.status AS route_status,
+SELECT a.assignment_date, v.plate_number, u.email AS driver, r.status AS route_status,
   s.stop_order, s.type, s.status AS stop_status, s.estimated_time
 FROM dev_vehicle_assignment a
 JOIN dev_vehicle v ON v.id = a.vehicle_id
+JOIN dev_driver d ON d.id = a.driver_id
+JOIN dev_app_user u ON u.id = d.user_id
 JOIN dev_route r ON r.assignment_id = a.id
 JOIN dev_route_stop s ON s.route_id = r.id
 WHERE v.plate_number LIKE 'DEMO-%' AND a.assignment_date = @today
 ORDER BY s.stop_order;
+
+DROP TEMPORARY TABLE test_account;
