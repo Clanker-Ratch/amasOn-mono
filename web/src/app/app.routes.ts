@@ -131,10 +131,5 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./public/collaborate/become-collaborator').then((m) => m.BecomeCollaborator),
   },
-  {
-    // Client preview (WEB-00): public sample pages.
-    path: 'preview',
-    loadChildren: () => import('./preview/preview.routes').then((m) => m.previewRoutes),
-  },
   { path: '**', redirectTo: homeRedirect },
 ];

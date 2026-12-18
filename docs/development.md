@@ -299,13 +299,10 @@ Open http://localhost:4200. The dev server forwards `/api` and `/ws` to the
 API on `localhost:3000` (`proxy.conf.json`), so [run the API](#run-the-api)
 first and log in with an employee of the development database. The menu shows
 the sections the user's permissions allow (see the permission catalogue in the
-[specification](specification.md#permission-catalogue)). Login, internal mail
-and documents use the API; shipments still use sample
-data kept in the browser tab until their screens are connected. The access
-token is kept only in memory: after a reload the web gets a new one with the
-refresh cookie. The preview pages are `/preview/send`, `/preview/track` and
-`/preview/driver`; sample tracking codes go from `AMS-100001` to
-`AMS-100004`.
+[specification](specification.md#permission-catalogue)). Every section reads
+and writes through the API, so it shows only what the database holds. The
+access token is kept only in memory: after a reload the web gets a new one
+with the refresh cookie.
 
 `npm start` serves the English source texts without a language prefix. The
 store and the customer area are also built in Spanish (ADR 0009); to work on
