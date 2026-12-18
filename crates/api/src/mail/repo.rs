@@ -224,7 +224,7 @@ impl MariaDbMessages {
         Ok(present)
     }
 
-    /// Loads the messages ilter selects, newest first, with their recipients.
+    /// Loads the messages `filter` selects, newest first, with their recipients.
     /// `filter` is a condition on `m` and binds `value`.
     async fn load(&self, filter: &str, value: i64) -> Result<Vec<StoredMessage>, AppError> {
         // A message without an account keeps its address in `sender_email`;

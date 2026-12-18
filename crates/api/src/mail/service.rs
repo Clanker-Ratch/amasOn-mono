@@ -215,8 +215,8 @@ impl<R: MessageRepo> MailService<R> {
         } else if internal_address || registered.is_some() {
             InboundOrigin::UnverifiedIdentity
         } else {
-            // Former employees and registered customers are not eligible for
-            // attribution, but an unauthenticated From can still imitate them.
+            // registered only covers active accounts eligible for attribution.
+            // This lookup also detects imitation of former employees and customers.
             let known: bool = sqlx::query_scalar(&sql(
                 "SELECT EXISTS(SELECT 1 FROM {prefix}app_user WHERE email = ?)",
             ))

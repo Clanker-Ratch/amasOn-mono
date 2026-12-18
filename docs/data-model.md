@@ -409,8 +409,8 @@ A message has `sender_id` if it comes from an account. If not, or if outside mai
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `sender_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
-|  | sender_email | VARCHAR(254) | No |  |  |
-|  | inbound_origin | ENUM('verified', 'unverified', 'unverified_identity') | No | NULL | IMAP verdict; identity means the From imitates a registered account or the internal domain |
+|  | `sender_email` | `VARCHAR(254)` | No |  |  |
+|  | `inbound_origin` | `ENUM('verified', 'unverified', 'unverified_identity')` | No | `NULL` | Stored IMAP verdict. `unverified_identity` indicates a known account or the internal domain. The API derives `unknown` for older external messages without a stored verdict. |
 | FK | `reply_to_id` | `BIGINT` | No |  | [`message`](#message)`.id` |
 |  | `subject` | `VARCHAR(200)` | Yes |  |  |
 |  | `body` | `MEDIUMTEXT` | Yes |  |  |
