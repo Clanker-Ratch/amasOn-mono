@@ -52,7 +52,7 @@ variable "machine_type" {
 
 variable "auth_split" {
   type        = map(string)
-  default     = {}
+  default     = { dev = "warmup" }
   description = "Auth cutover per environment. warmup runs the service with legacy routing, on changes Caddy, off is the monolith."
 
   validation {
