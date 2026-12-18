@@ -4,9 +4,15 @@ pub mod assignment;
 pub mod deviation;
 pub mod events;
 pub mod geo;
+pub mod http;
 #[cfg(feature = "jetstream")]
 pub mod jetstream;
+#[cfg(feature = "jwt")]
+pub mod jwt;
 pub mod mail;
+#[cfg(feature = "jwt")]
+pub mod revocations;
 pub mod routing;
+pub mod tables;
 pub mod time;
 pub mod tracking;

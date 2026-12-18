@@ -40,11 +40,18 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
          INSERT INTO dev_role VALUES (10,'Sales',10),(20,'Accounting',20),(30,'Shared',NULL);
          CREATE TABLE dev_user_role (
            user_id INT, role_id INT, assigned_by INT NOT NULL, assigned_at DATETIME NOT NULL, PRIMARY KEY (user_id,role_id));
+         CREATE TABLE dev_event (id BIGINT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(64) NOT NULL,
+           data JSON NOT NULL, actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40));
          CREATE TABLE dev_audit_log (
            id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
-           entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3) NOT NULL);",
+           entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3) NOT NULL);
+         CREATE TABLE dev_folder (
+           id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(150) NOT NULL, parent_folder_id INT, department_id INT,
+           owner_id INT NOT NULL, drive_owner_id INT, created_at DATETIME NOT NULL, UNIQUE (parent_folder_id, name));",
     ).execute(&pool).await.unwrap();
-    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+    let mut state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+    state.events = state.events.with_outbox();
+    let mut delivered = state.events.subscribe();
 
     let create = json!({"email":"NEW@amason.test", "name":"New User", "phone":"5551234",
         "password":"test fixture password", "department_id":10});
@@ -170,10 +177,39 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         body(call(&state, 1, Method::GET, &path, None).await).await["role_ids"],
         json!([])
     );
+    // Their private drive, with a folder inside, goes to the head (#427).
+    sqlx::query(
+        "INSERT INTO dev_folder (id, name, parent_folder_id, owner_id, drive_owner_id, created_at)
+         VALUES (100, 'new@amason.test', NULL, ?, ?, UTC_TIMESTAMP()),
+                (101, 'Notes', 100, ?, ?, UTC_TIMESTAMP())",
+    )
+    .bind(id)
+    .bind(id)
+    .bind(id)
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         call(&state, 1, Method::DELETE, &path, None).await.status(),
         StatusCode::NO_CONTENT
     );
+    let handed: Vec<(i32, Option<i32>, String, Option<i32>)> = sqlx::query_as(
+        "SELECT id, parent_folder_id, name, drive_owner_id FROM dev_folder ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let head_root = handed
+        .iter()
+        .find(|folder| folder.2 == "manager@amason.test")
+        .unwrap()
+        .0;
+    assert!(
+        handed.contains(&(100, Some(head_root), "Edited".into(), Some(1))),
+        "{handed:?}"
+    );
+    assert!(handed.contains(&(101, Some(100), "Notes".into(), Some(1))));
     assert_eq!(
         call(&state, id, Method::GET, &path, None).await.status(),
         StatusCode::UNAUTHORIZED
@@ -225,6 +261,38 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
             .unwrap(),
         Some(id)
     );
+
+    // Mutations stage events in the same transaction. Repeating an assignment,
+    // a forbidden change and editing contact data must not stage revocations.
+    let events: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT type, CAST(data AS CHAR), actor FROM dev_event ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let subjects = [
+        "permissions.changed",
+        "permissions.changed",
+        "user.disabled",
+        "permissions.changed",
+    ];
+    assert_eq!(events.len(), subjects.len());
+    for ((subject, data, actor), expected) in events.iter().zip(subjects) {
+        assert_eq!(subject, expected);
+        assert_eq!(
+            serde_json::from_str::<Value>(data).unwrap(),
+            json!({"user_id": id})
+        );
+        assert_eq!(actor, "manager@amason.test");
+        let dispatched = delivered.try_recv().unwrap();
+        assert_eq!(
+            serde_json::to_value(&dispatched.event).unwrap()["type"],
+            expected
+        );
+    }
+    assert!(matches!(
+        delivered.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    ));
 
     let entries: Vec<AuditEntry> = sqlx::query_as(
         "SELECT user_id, action, entity, data_before, data_after FROM dev_audit_log WHERE entity_id = ? ORDER BY id",

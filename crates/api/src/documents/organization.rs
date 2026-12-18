@@ -12,15 +12,8 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{
-    ManageFolders, Tx, database_error, invalid, load_document, lock_folder, require_folder,
-};
-use crate::{
-    AppState, audit,
-    auth::{EmployeeAccess, RequirePermission},
-    error::AppError,
-    tables::sql,
-};
+use super::{Tx, database_error, invalid, load_document, lock_folder, require_folder};
+use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -35,37 +28,36 @@ struct Destination {
     folder_id: i32,
 }
 
+/// Moves the folder, with everything inside, to the trash (#427). Anyone who
+/// can edit it may; a private drive itself cannot be trashed.
 async fn delete_folder(
     State(state): State<AppState>,
-    access: RequirePermission<ManageFolders>,
+    caller: EmployeeAccess,
     path: Result<Path<i32>, PathRejection>,
 ) -> Result<StatusCode, AppError> {
     let Path(id) = path?;
-    let user = access.employee.user_id;
+    let user = caller.user_id;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     lock_folder(&mut tx, id).await?;
     require_folder(&mut tx, user, id, true).await?;
-    // Inactive documents still reference their folder and retain their history.
-    let occupied: bool = sqlx::query_scalar(&sql(
-        "SELECT EXISTS(SELECT 1 FROM {prefix}document WHERE folder_id=?)
-            OR EXISTS(SELECT 1 FROM {prefix}folder WHERE parent_folder_id=?)",
+    let drive_root: bool = sqlx::query_scalar(&sql(
+        "SELECT parent_folder_id IS NULL AND drive_owner_id IS NOT NULL FROM {prefix}folder WHERE id=?",
     ))
-    .bind(id)
     .bind(id)
     .fetch_one(&mut *tx)
     .await
     .map_err(database_error)?;
-    if occupied {
-        return Err(AppError::Conflict {
-            code: "FOLDER_NOT_EMPTY",
-            message: "Only an empty folder can be deleted",
-        });
+    if drive_root {
+        return Err(AppError::Forbidden);
     }
-    sqlx::query(&sql("DELETE FROM {prefix}folder WHERE id=?"))
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(database_error)?;
+    sqlx::query(&sql(
+        "UPDATE {prefix}folder SET trashed_at=UTC_TIMESTAMP(), trashed_by=? WHERE id=?",
+    ))
+    .bind(user)
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
     audit::record(
         &mut tx,
         user,
@@ -73,7 +65,7 @@ async fn delete_folder(
         "folder",
         id,
         Some(json!({"id":id})),
-        None,
+        Some(json!({"trashed":true})),
     )
     .await?;
     tx.commit().await.map_err(database_error)?;
@@ -134,6 +126,18 @@ async fn move_folder(
     require_folder(&mut tx, caller.user_id, target, true).await?;
     if department != target_department {
         return Err(invalid("Folders must stay within their department"));
+    }
+    let drives: (Option<i32>, Option<i32>) = sqlx::query_as(&sql(
+        "SELECT (SELECT drive_owner_id FROM {prefix}folder WHERE id=?),
+                (SELECT drive_owner_id FROM {prefix}folder WHERE id=?)",
+    ))
+    .bind(id)
+    .bind(target)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    if drives.0 != drives.1 {
+        return Err(invalid("Folders must stay within their drive"));
     }
     // Lock the ancestry while checking it so competing moves cannot create a cycle.
     let mut ancestor = Some(target);

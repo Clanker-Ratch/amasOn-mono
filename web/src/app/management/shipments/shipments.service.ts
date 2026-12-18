@@ -1,7 +1,26 @@
-import { ShipmentStatus, STATUS_LABELS } from '../../preview/shipment-store';
+/** Shipment states proposed in the technical specification. */
+export type ShipmentStatus =
+  | 'registered'
+  | 'paid'
+  | 'in_warehouse'
+  | 'assigned'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'at_pickup_point'
+  | 'cancelled'
+  | 'incident';
 
-export { STATUS_LABELS } from '../../preview/shipment-store';
-export type { ShipmentStatus } from '../../preview/shipment-store';
+export const STATUS_LABELS: Record<ShipmentStatus, string> = {
+  registered: 'Registered',
+  paid: 'Paid',
+  in_warehouse: 'In the warehouse',
+  assigned: 'Assigned to a van',
+  out_for_delivery: 'Out for delivery',
+  delivered: 'Delivered',
+  at_pickup_point: 'At a pickup point',
+  cancelled: 'Cancelled',
+  incident: 'Incident',
+};
 
 /**
  * Shipments (ENV-01, ENV-02), in the shape of the `rate`, `shipment` and

@@ -12,6 +12,19 @@ export const authGuard: CanActivateFn = (_route, state) => {
 };
 
 /**
+ * Lets only employees and the administrator into the management web. A
+ * customer or a collaborator who types its URL, or follows a link to it, goes
+ * to their own view instead (PO). The API refuses them too.
+ */
+export const employeeGuard: CanActivateFn = () => {
+  const user = inject(AuthService).user();
+  if (!user) return inject(Router).createUrlTree(['/login']);
+  return user.type === 'employee' || user.type === 'admin'
+    ? true
+    : inject(Router).parseUrl(homeUrl(user));
+};
+
+/**
  * Lets the route open only when the user meets the rule, or one of the rules
  * of a list. The menu hides what the user cannot open; this also stops a
  * typed URL. The API checks again.

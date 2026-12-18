@@ -24,6 +24,11 @@ pub struct VehiclePosition {
     /// keeps the original instant when a device sends stored positions later.
     #[serde(with = "crate::time::madrid")]
     pub timestamp: DateTime<Utc>,
+    /// Sent by the simulator. The API also sets it for a position that arrives
+    /// with the simulator's token, whatever the message says, so the panel
+    /// can tell a demo van from a real one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub simulated: bool,
 }
 
 /// Longest vehicle identifier accepted, to keep untrusted input bounded.
@@ -169,6 +174,7 @@ mod tests {
             lon: -4.4214,
             speed: 32.5,
             timestamp: Utc.with_ymd_and_hms(2026, 12, 11, 10, 46, 0).unwrap(),
+            simulated: false,
         }
     }
 

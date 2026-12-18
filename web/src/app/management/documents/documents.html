@@ -14,26 +14,6 @@
     aria-labelledby="dialog-title"
   >
     @switch (action) {
-      @case ('delete-folder') {
-        @if (current(); as folder) {
-          <h2 id="dialog-title">Delete folder</h2>
-          <p>
-            Delete the folder <strong>{{ folder.name }}</strong>? Only an empty folder can be
-            deleted.
-          </p>
-          <div class="row-actions">
-            <button
-              type="button"
-              class="danger"
-              [disabled]="working()"
-              (click)="deleteFolder(folder)"
-            >
-              Delete folder
-            </button>
-            <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
-          </div>
-        }
-      }
       @case ('move-folder') {
         @if (current(); as folder) {
           <h2 id="dialog-title">Move folder</h2>
@@ -41,7 +21,7 @@
             Move <strong>{{ folder.name }}</strong> into
             <select #target>
               @for (option of folderTargets(); track option.id) {
-                <option [value]="option.id">{{ option.name }}</option>
+                <option [value]="option.id">{{ label(option) }}</option>
               }
             </select>
           </label>
@@ -53,74 +33,45 @@
           </div>
         }
       }
-      @case ('permissions') {
-        @if (current(); as folder) {
-          <h2 id="dialog-title">Permissions of {{ folder.name }}</h2>
-          <p class="hint">
-            Choose a role and what it can do in this folder. Edit also lets it upload, delete and
-            move files.
-          </p>
-          <div class="panel-fields">
-            <label>
-              Role
-              <select #role [disabled]="roles() === null">
-                @for (option of roles() ?? []; track option.id) {
-                  <option [value]="option.id">{{ option.name }}</option>
-                }
-              </select>
-            </label>
-            <label>
-              Access
-              <select #access>
-                <option value="view">View</option>
-                <option value="edit">Edit</option>
-              </select>
-            </label>
-          </div>
-          <div class="row-actions">
-            <button
-              type="button"
-              [disabled]="working() || roles() === null"
-              (click)="savePermission(folder, role.value, access.value)"
-            >
-              Save
-            </button>
-            <button type="button" class="secondary" (click)="closeDialog()">Close</button>
-          </div>
-        }
-      }
-      @case ('document-permissions') {
-        @if (grantsDocument(); as document) {
-          <h2 id="dialog-title">Permissions of {{ document.name }}</h2>
-          @if (documentGrants(); as grants) {
+      @case ('grants') {
+        @if (grantTarget(); as target) {
+          <h2 id="dialog-title">Share {{ target.name }}</h2>
+          @if (grantList(); as grants) {
             @if (grants.length === 0) {
               <p class="hint">
-                It uses the permissions of its folder. Add a role to give it permissions of its own.
+                {{
+                  target.kind === 'document'
+                    ? 'Same as its folder.'
+                    : current()?.drive === 'shared'
+                      ? 'Only the administrator.'
+                      : 'Only the owner.'
+                }}
               </p>
             } @else {
-              <p class="hint">
-                Only these roles see it, among those who can view its folder. Moving and deleting it
-                still depend on the folder.
-              </p>
               <ul class="grant-list">
-                @for (grant of grants; track grant.role_id) {
+                @for (grant of grants; track grant.type + grant.id) {
                   <li>
-                    <span>{{ roleName(grant.role_id) }}</span>
+                    <span class="grantee">
+                      {{ grantLabel(grant) }}
+                      @if (grant.email) {
+                        <small class="hint">{{ grant.email }}</small>
+                      }
+                    </span>
                     <label>
-                      <span class="visually-hidden">Access of {{ roleName(grant.role_id) }}</span>
+                      <span class="visually-hidden">Access of {{ grantLabel(grant) }}</span>
                       <select
                         [value]="grant.access_level"
-                        (change)="changeGrant(grant.role_id, $any($event.target).value)"
+                        (change)="changeLevel(grant, $any($event.target).value)"
                       >
-                        <option value="view">View</option>
-                        <option value="edit">Edit</option>
+                        <option value="view">Can view</option>
+                        <option value="edit">Can edit</option>
                       </select>
                     </label>
                     <button
                       type="button"
-                      class="secondary"
-                      [attr.aria-label]="'Remove ' + roleName(grant.role_id)"
-                      (click)="removeGrant(grant.role_id)"
+                      class="secondary remove"
+                      [attr.aria-label]="'Remove ' + grantLabel(grant)"
+                      (click)="removeListed(grant)"
                     >
                       Remove
                     </button>
@@ -128,127 +79,159 @@
                 }
               </ul>
             }
-            @if (rolesToAdd().length) {
-              <div class="panel-fields">
-                <label>
-                  Role
-                  <select #grantRole>
-                    @for (option of rolesToAdd(); track option.id) {
-                      <option [value]="option.id">{{ option.name }}</option>
-                    }
-                  </select>
+
+            <fieldset class="add-grant">
+              <legend>Add</legend>
+              <div class="segmented" role="radiogroup" aria-label="Add">
+                <label [class.selected]="addMode() === 'user'">
+                  <input
+                    type="radio"
+                    name="add-mode"
+                    value="user"
+                    [checked]="addMode() === 'user'"
+                    (change)="addMode.set('user')"
+                  />
+                  A person
                 </label>
-                <label>
-                  Access
-                  <select #grantAccess>
-                    <option value="view">View</option>
-                    <option value="edit">Edit</option>
-                  </select>
+                <label [class.selected]="addMode() === 'department'">
+                  <input
+                    type="radio"
+                    name="add-mode"
+                    value="department"
+                    [checked]="addMode() === 'department'"
+                    (change)="addMode.set('department')"
+                  />
+                  A department
                 </label>
+                <label [class.selected]="addMode() === 'company'">
+                  <input
+                    type="radio"
+                    name="add-mode"
+                    value="company"
+                    [checked]="addMode() === 'company'"
+                    (change)="addMode.set('company')"
+                  />
+                  Everyone
+                </label>
+              </div>
+              @switch (addMode()) {
+                @case ('user') {
+                  <label class="person-search">
+                    <span class="visually-hidden">Search a person</span>
+                    <input
+                      #personSearch
+                      type="search"
+                      placeholder="Type a name or email"
+                      autocomplete="off"
+                      maxlength="100"
+                      (input)="searchPeople(personSearch.value)"
+                    />
+                  </label>
+                  @if (people(); as found) {
+                    <ul class="people" aria-label="People found">
+                      @for (person of found; track person.id) {
+                        <li>
+                          <button
+                            type="button"
+                            class="person"
+                            [disabled]="isListed('user', person.id)"
+                            (click)="addPerson(person); personSearch.value = ''"
+                          >
+                            <span>{{ person.name }}</span>
+                            <small class="hint"
+                              >{{ person.email
+                              }}{{ person.department ? ' · ' + person.department : '' }}</small
+                            >
+                          </button>
+                        </li>
+                      } @empty {
+                        <li class="hint">Nobody found.</li>
+                      }
+                    </ul>
+                  }
+                }
+                @case ('department') {
+                  <div class="panel-fields">
+                    <label>
+                      <span class="visually-hidden">Department</span>
+                      <select #department [disabled]="!departmentOptions()?.length">
+                        @for (option of departmentOptions() ?? []; track option.id) {
+                          <option [value]="option.id">{{ option.name }}</option>
+                        }
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      class="secondary"
+                      [disabled]="!departmentOptions()?.length"
+                      (click)="addDepartment(department.value)"
+                    >
+                      Add department
+                    </button>
+                  </div>
+                }
+                @case ('company') {
+                  <button
+                    type="button"
+                    class="secondary"
+                    [disabled]="hasCompany()"
+                    (click)="addCompany()"
+                  >
+                    Add everyone in the company
+                  </button>
+                }
+              }
+            </fieldset>
+
+            <div class="row-actions">
+              @if (target.kind === 'document' && grants.length) {
                 <button
                   type="button"
                   class="secondary"
-                  (click)="addGrant(grantRole.value, grantAccess.value)"
+                  [disabled]="working()"
+                  (click)="saveGrants([])"
                 >
-                  Add role
+                  Same as folder
                 </button>
-              </div>
-            }
-            <div class="row-actions">
-              <button
-                type="button"
-                [disabled]="working()"
-                (click)="saveDocumentPermissions(grants)"
-              >
+              }
+              <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
+              <button type="button" [disabled]="working()" (click)="saveGrants(grants)">
                 Save
               </button>
-              <button
-                type="button"
-                class="secondary"
-                [disabled]="working()"
-                (click)="saveDocumentPermissions([])"
-              >
-                Use folder permissions
-              </button>
-              <button type="button" class="secondary" (click)="closeDialog()">Close</button>
             </div>
           } @else {
-            <p class="hint">Loading permissions…</p>
+            <p class="hint">Loading…</p>
           }
         }
       }
       @default {
         <h2 id="dialog-title">
-          {{ newFolderParent() === null ? 'New folder' : 'New folder in ' + current()?.name }}
+          @if (newFolderParent() === null) {
+            New shared drive
+          } @else if (current(); as parent) {
+            New folder in {{ label(parent) }}
+          }
         </h2>
         <div class="panel-fields">
           <label>
             Name
-            <input #folderName type="text" maxlength="150" />
-          </label>
-          <label>
-            Role that can edit it
-            <select #editor [disabled]="roles() === null">
-              @for (option of roles() ?? []; track option.id) {
-                <option [value]="option.id">{{ option.name }}</option>
-              }
-            </select>
+            <input
+              #folderName
+              type="text"
+              maxlength="150"
+              (keydown.enter)="createFolder(folderName.value)"
+            />
           </label>
         </div>
         <div class="row-actions">
-          <button
-            type="button"
-            [disabled]="working() || roles() === null"
-            (click)="createFolder(folderName.value, editor.value)"
-          >
+          <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
+          <button type="button" [disabled]="working()" (click)="createFolder(folderName.value)">
             Create
           </button>
-          <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
         </div>
       }
     }
   </section>
-}
-
-@if (confirming(); as documentId) {
-  @for (document of documents() ?? []; track document.id) {
-    @if (document.id === documentId) {
-      <div class="backdrop" (click)="deleting() || closeDialog()"></div>
-      <section
-        class="card dialog confirm-delete"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="dialog-title"
-      >
-        <h2 id="dialog-title">Delete file</h2>
-        <p>
-          <span
-            >Delete <strong>{{ document.name }}</strong>?</span
-          >
-          It disappears from the folder for everyone; the audit log keeps a record.
-        </p>
-        <div class="row-actions">
-          <button
-            type="button"
-            class="secondary"
-            [disabled]="deleting()"
-            (click)="confirming.set(null)"
-          >
-            Cancel
-          </button>
-          <button
-            #confirmDelete
-            type="button"
-            class="danger"
-            [disabled]="deleting()"
-            (click)="delete(document)"
-          >
-            Delete
-          </button>
-        </div>
-      </section>
-    }
-  }
 }
 
 @if (movingDocument(); as documentId) {
@@ -267,7 +250,7 @@
           Move <strong>{{ document.name }}</strong> to
           <select #documentTarget>
             @for (option of documentTargets(); track option.id) {
-              <option [value]="option.id">{{ option.name }}</option>
+              <option [value]="option.id">{{ label(option) }}</option>
             }
           </select>
         </label>
@@ -287,26 +270,71 @@
 }
 
 <div class="card file-manager">
-  <nav class="folder-tree" aria-label="Folders">
-    <button
-      type="button"
-      class="folder root"
-      [class.open]="current() === null"
-      [attr.aria-current]="current() === null ? 'page' : null"
-      (click)="open(null)"
-    >
-      <ng-container *ngTemplateOutlet="folderIcon" />
-      All folders
-    </button>
+  <nav class="folder-tree" aria-label="Drives">
+    @if (myDrive(); as drive) {
+      <div class="tree-row">
+        <ng-container *ngTemplateOutlet="twisty; context: { $implicit: drive }" />
+        <button
+          type="button"
+          class="folder section"
+          [class.open]="current()?.id === drive.id"
+          [attr.aria-current]="current()?.id === drive.id ? 'page' : null"
+          (click)="open(null)"
+        >
+          <ng-container *ngTemplateOutlet="driveIcon" />
+          My drive
+        </button>
+      </div>
+      @if (drive.children.length && expanded().has(drive.id)) {
+        <ng-container *ngTemplateOutlet="branch; context: { $implicit: drive.children }" />
+      }
+    }
+    <div class="tree-row">
+      <span class="twisty-space"></span>
+      <button
+        type="button"
+        class="folder section"
+        [class.open]="section() === 'shared'"
+        [attr.aria-current]="section() === 'shared' && !current() ? 'page' : null"
+        (click)="openView('shared')"
+      >
+        <ng-container *ngTemplateOutlet="peopleIcon" />
+        Shared with me
+      </button>
+    </div>
+    <div class="tree-row">
+      <span class="twisty-space"></span>
+      <button
+        type="button"
+        class="folder section"
+        [class.open]="section() === 'drives' && !current()"
+        [attr.aria-current]="section() === 'drives' && !current() ? 'page' : null"
+        (click)="openView('drives')"
+      >
+        <ng-container *ngTemplateOutlet="drivesIcon" />
+        Shared drives
+      </button>
+    </div>
     @if (folders() === null) {
       @if (!error()) {
         <p class="hint">Loading folders…</p>
       }
-    } @else if (tree().length === 0) {
-      <p class="hint">You cannot see any folder.</p>
-    } @else {
-      <ng-container *ngTemplateOutlet="branch; context: { $implicit: tree() }" />
+    } @else if (sharedDrives().length) {
+      <ng-container *ngTemplateOutlet="branch; context: { $implicit: sharedDrives() }" />
     }
+    <div class="tree-row">
+      <span class="twisty-space"></span>
+      <button
+        type="button"
+        class="folder section"
+        [class.open]="section() === 'trash'"
+        [attr.aria-current]="section() === 'trash' ? 'page' : null"
+        (click)="openView('trash')"
+      >
+        <ng-container *ngTemplateOutlet="trashIcon" />
+        Trash
+      </button>
+    </div>
   </nav>
 
   <section
@@ -321,20 +349,40 @@
     <header class="toolbar">
       <nav class="breadcrumb" aria-label="Path">
         <ol>
-          <li>
-            @if (current()) {
-              <button type="button" class="crumb" (click)="open(null)">All folders</button>
-            } @else {
-              <h2 aria-current="page">All folders</h2>
-            }
-          </li>
+          @if (section() === 'shared' || section() === 'drives' || section() === 'trash') {
+            <li>
+              @if (current()) {
+                <button
+                  type="button"
+                  class="crumb"
+                  (click)="openView(section() === 'shared' ? 'shared' : 'drives')"
+                >
+                  {{ section() === 'shared' ? 'Shared with me' : 'Shared drives' }}
+                </button>
+              } @else {
+                <h2 aria-current="page">
+                  @switch (section()) {
+                    @case ('shared') {
+                      Shared with me
+                    }
+                    @case ('drives') {
+                      Shared drives
+                    }
+                    @default {
+                      Trash
+                    }
+                  }
+                </h2>
+              }
+            </li>
+          }
           @for (folder of path(); track folder.id; let last = $last) {
             <li>
               @if (last) {
-                <h2 aria-current="page">{{ folder.name }}</h2>
+                <h2 aria-current="page">{{ label(folder) }}</h2>
               } @else {
                 <button type="button" class="crumb" (click)="open(folder)">
-                  {{ folder.name }}
+                  {{ label(folder) }}
                 </button>
               }
             </li>
@@ -346,13 +394,14 @@
         @if (!folder.can_edit) {
           <span class="badge">View only</span>
         }
+        @if (folder.owner) {
+          <span class="badge">{{ folder.owner }}</span>
+        }
         <div class="row-actions folder-actions">
-          @if (canManageFolders() && folder.can_edit) {
+          @if (folder.can_edit) {
             <button type="button" class="secondary" (click)="openPanel('new-folder')">
               New folder
             </button>
-          }
-          @if (folder.can_edit) {
             <label class="button upload" [class.disabled]="uploading()">
               Upload
               <input
@@ -366,9 +415,7 @@
             </label>
           }
           @if (
-            (folder.can_edit && folderTargets().length) ||
-            canGrant() ||
-            (canManageFolders() && folder.can_edit)
+            (folder.can_edit && folderTargets().length) || canShare(folder) || canTrash(folder)
           ) {
             <div class="menu-anchor">
               <button
@@ -383,24 +430,29 @@
               </button>
               @if (menu() === 'folder') {
                 <div #menuList class="menu" role="menu">
+                  @if (canShare(folder)) {
+                    <button
+                      type="button"
+                      role="menuitem"
+                      (click)="openGrants({ kind: 'folder', id: folder.id, name: label(folder) })"
+                    >
+                      Share
+                    </button>
+                  }
                   @if (folder.can_edit && folderTargets().length) {
                     <button type="button" role="menuitem" (click)="openPanel('move-folder')">
                       Move folder
                     </button>
                   }
-                  @if (canGrant()) {
-                    <button type="button" role="menuitem" (click)="openPanel('permissions')">
-                      Permissions
-                    </button>
-                  }
-                  @if (canManageFolders() && folder.can_edit) {
+                  @if (canTrash(folder)) {
                     <button
                       type="button"
                       role="menuitem"
                       class="danger-text"
-                      (click)="openPanel('delete-folder')"
+                      [disabled]="working()"
+                      (click)="deleteFolder(folder)"
                     >
-                      Delete folder
+                      Move to trash
                     </button>
                   }
                 </div>
@@ -408,23 +460,105 @@
             </div>
           }
         </div>
-      } @else if (isAdmin() && canManageFolders()) {
+      } @else if (section() === 'drives' && isAdmin()) {
         <div class="row-actions folder-actions">
-          <button type="button" class="secondary" (click)="openPanel('new-top-folder')">
-            New folder
+          <button type="button" class="secondary" (click)="openPanel('new-drive')">
+            New shared drive
           </button>
         </div>
       }
     </header>
 
     @if (notice(); as notice) {
-      <p class="banner success-text" role="status">{{ notice }}</p>
+      <p class="banner success-text notice" role="status">
+        {{ notice }}
+        @if (undo(); as item) {
+          <button type="button" class="link-button" (click)="restore(item)">Undo</button>
+        }
+      </p>
     }
     @if (uploading()) {
       <p class="banner hint" role="status">Uploading…</p>
     }
 
-    @if (folders() !== null && (current() === null || documents() !== null)) {
+    @if (section() === 'trash') {
+      @if (trash(); as trash) {
+        <p class="hint">Items in the trash are deleted for good after {{ trashDays }} days.</p>
+        @if (trash.folders.length === 0 && trash.documents.length === 0) {
+          <div class="empty">
+            <ng-container *ngTemplateOutlet="trashIcon; context: { $implicit: 'large' }" />
+            <p><strong>The trash is empty.</strong></p>
+          </div>
+        } @else {
+          <table class="document-list trash-list">
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col" class="document-date">Moved to trash</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (folder of trash.folders; track folder.id) {
+                <tr class="folder-row">
+                  <td class="document-name" [title]="folder.name">
+                    <span class="item-link">
+                      <ng-container *ngTemplateOutlet="folderIcon" />
+                      <span class="item-name">{{ folder.name }}</span>
+                    </span>
+                  </td>
+                  <td class="document-date">
+                    <time [attr.datetime]="folder.trashed_at">{{
+                      formatDate(folder.trashed_at)
+                    }}</time>
+                  </td>
+                  <td class="document-actions">
+                    <button
+                      type="button"
+                      class="secondary"
+                      [attr.aria-label]="'Restore ' + folder.name"
+                      (click)="restore({ kind: 'folder', id: folder.id, name: folder.name })"
+                    >
+                      Restore
+                    </button>
+                  </td>
+                </tr>
+              }
+              @for (document of trash.documents; track document.id) {
+                @let type = kind(document);
+                <tr>
+                  <td class="document-name" [title]="document.name">
+                    <span class="item-link">
+                      <span class="file-icon" [attr.data-kind]="type.kind" aria-hidden="true">{{
+                        type.label
+                      }}</span>
+                      <span class="item-name">{{ document.name }}</span>
+                    </span>
+                  </td>
+                  <td class="document-date">
+                    <time [attr.datetime]="document.trashed_at">{{
+                      formatDate(document.trashed_at)
+                    }}</time>
+                  </td>
+                  <td class="document-actions">
+                    <button
+                      type="button"
+                      class="secondary"
+                      [attr.aria-label]="'Restore ' + document.name"
+                      (click)="restore({ kind: 'document', id: document.id, name: document.name })"
+                    >
+                      Restore
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      } @else {
+        <p class="hint">Loading the trash…</p>
+      }
+    } @else if (folders() !== null && documents() !== null) {
       @if (subfolders().length === 0 && (documents() ?? []).length === 0) {
         <div class="empty">
           <ng-container *ngTemplateOutlet="folderIcon; context: { $implicit: 'large' }" />
@@ -433,8 +567,10 @@
             @if (folder.can_edit) {
               <p class="hint">Drag files here or press Upload.</p>
             }
+          } @else if (section() === 'shared') {
+            <p><strong>Nobody has shared anything with you yet.</strong></p>
           } @else {
-            <p class="hint">You cannot see any folder.</p>
+            <p><strong>You cannot open any shared drive.</strong></p>
           }
         </div>
       } @else {
@@ -442,7 +578,7 @@
           <thead>
             <tr>
               <th scope="col">Name</th>
-              <th scope="col" class="document-owner">Uploaded by</th>
+              <th scope="col" class="document-owner">Owner</th>
               <th scope="col" class="document-date">Date</th>
               <th scope="col" class="document-size">Size</th>
               <th scope="col"><span class="visually-hidden">Actions</span></th>
@@ -451,13 +587,13 @@
           <tbody>
             @for (node of subfolders(); track node.id) {
               <tr class="folder-row">
-                <td class="document-name" [title]="node.name">
+                <td class="document-name" [title]="label(node)">
                   <button type="button" class="item-link" (click)="open(node)">
                     <ng-container *ngTemplateOutlet="folderIcon" />
-                    <span class="item-name">{{ node.name }}</span>
+                    <span class="item-name">{{ label(node) }}</span>
                   </button>
                 </td>
-                <td class="document-owner"></td>
+                <td class="document-owner">{{ section() === 'shared' ? node.owner : '' }}</td>
                 <td class="document-date"></td>
                 <td class="document-size hint">Folder</td>
                 <td></td>
@@ -513,26 +649,34 @@
                             Move
                           </button>
                         }
-                        @if (canGrant()) {
-                          <button
-                            type="button"
-                            role="menuitem"
-                            [attr.aria-label]="'Permissions of ' + document.name"
-                            (click)="openDocumentPermissions(document)"
-                          >
-                            Permissions
-                          </button>
-                        }
-                        @if (current()?.can_edit) {
-                          <button
-                            type="button"
-                            role="menuitem"
-                            class="danger-text delete"
-                            [attr.aria-label]="'Delete ' + document.name"
-                            (click)="confirming.set(document.id)"
-                          >
-                            Delete
-                          </button>
+                        @if (current(); as folder) {
+                          @if (canShare(folder)) {
+                            <button
+                              type="button"
+                              role="menuitem"
+                              [attr.aria-label]="'Share ' + document.name"
+                              (click)="
+                                openGrants({
+                                  kind: 'document',
+                                  id: document.id,
+                                  name: document.name,
+                                })
+                              "
+                            >
+                              Share
+                            </button>
+                          }
+                          @if (folder.can_edit) {
+                            <button
+                              type="button"
+                              role="menuitem"
+                              class="danger-text delete"
+                              [attr.aria-label]="'Move ' + document.name + ' to trash'"
+                              (click)="delete(document)"
+                            >
+                              Move to trash
+                            </button>
+                          }
                         }
                       </div>
                     }
@@ -550,7 +694,7 @@
     @if (dragging()) {
       <div class="drop-overlay" aria-hidden="true">
         <p>
-          Drop the files to upload them to <strong>{{ current()?.name }}</strong>
+          Drop the files to upload them to <strong>{{ current() ? label(current()!) : '' }}</strong>
         </p>
       </div>
     }
@@ -562,32 +706,17 @@
     @for (node of nodes; track node.id) {
       <li>
         <div class="tree-row">
-          @if (node.children.length) {
-            <button
-              type="button"
-              class="twisty"
-              [class.expanded]="expanded().has(node.id)"
-              [attr.aria-expanded]="expanded().has(node.id)"
-              [attr.aria-label]="(expanded().has(node.id) ? 'Collapse ' : 'Expand ') + node.name"
-              (click)="toggle(node)"
-            >
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                <path fill="currentColor" d="M9 6l6 6-6 6z" />
-              </svg>
-            </button>
-          } @else {
-            <span class="twisty-space"></span>
-          }
+          <ng-container *ngTemplateOutlet="twisty; context: { $implicit: node }" />
           <button
             type="button"
             class="folder"
-            [title]="node.name"
+            [title]="label(node)"
             [class.open]="node.id === current()?.id"
             [attr.aria-current]="node.id === current()?.id ? 'page' : null"
             (click)="open(node)"
           >
             <ng-container *ngTemplateOutlet="folderIcon" />
-            <span class="folder-name">{{ node.name }}</span>
+            <span class="folder-name">{{ label(node) }}</span>
           </button>
         </div>
         @if (node.children.length && expanded().has(node.id)) {
@@ -596,6 +725,61 @@
       </li>
     }
   </ul>
+</ng-template>
+
+<ng-template #twisty let-node>
+  @if (node.children.length) {
+    <button
+      type="button"
+      class="twisty"
+      [class.expanded]="expanded().has(node.id)"
+      [attr.aria-expanded]="expanded().has(node.id)"
+      [attr.aria-label]="(expanded().has(node.id) ? 'Collapse ' : 'Expand ') + label(node)"
+      (click)="toggle(node)"
+    >
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+        <path fill="currentColor" d="M9 6l6 6-6 6z" />
+      </svg>
+    </button>
+  } @else {
+    <span class="twisty-space"></span>
+  }
+</ng-template>
+
+<ng-template #driveIcon>
+  <svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm1 9v2h2v-2H5z"
+    />
+  </svg>
+</ng-template>
+
+<ng-template #peopleIcon>
+  <svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm7 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM9 13c-4 0-7 2-7 4.5V20h14v-2.5C16 15 13 13 9 13zm7 0c-.5 0-1 0-1.5.1 1.5 1 2.5 2.6 2.5 4.4V20h5v-2.5c0-2.5-3-4.5-6-4.5z"
+    />
+  </svg>
+</ng-template>
+
+<ng-template #drivesIcon>
+  <svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M10 4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6zm5 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-3.5 6h7c0-1.5-1.6-2.3-3.5-2.3s-3.5.8-3.5 2.3z"
+    />
+  </svg>
+</ng-template>
+
+<ng-template #trashIcon let-size>
+  <svg class="folder-icon" [class.large]="size === 'large'" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M9 3h6l1 2h4v2H4V5h4l1-2zM5 8h14l-1 12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 8z"
+    />
+  </svg>
 </ng-template>
 
 <ng-template #folderIcon let-size>

@@ -1,0 +1,37 @@
+form,
+label,
+.measures {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.measures {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 0.5rem;
+}
+
+input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+button,
+a {
+  margin: 0.25rem 0.25rem 0.25rem 0;
+}
+
+.label {
+  border: 1px solid currentColor;
+  margin-top: 1rem;
+  padding: 0.75rem;
+  break-inside: avoid;
+}
+
+@media print {
+  .card {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+}

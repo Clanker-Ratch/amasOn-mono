@@ -27,8 +27,12 @@
           <input formControlName="price" inputmode="decimal" />
         </label>
         <label>
-          VAT (%)
-          <input formControlName="vat_rate" inputmode="decimal" />
+          VAT
+          <select formControlName="vat_rate">
+            @for (rate of vatRates; track rate.value) {
+              <option [value]="rate.value">{{ rate.label }}</option>
+            }
+          </select>
         </label>
         <label>
           Weight (g)

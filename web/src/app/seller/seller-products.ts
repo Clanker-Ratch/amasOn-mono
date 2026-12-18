@@ -28,6 +28,14 @@ export function toCents(text: string): number | null {
  * The seller's products (SEL-01): list, publish and edit them. The API only
  * lets a seller with an agreement in force publish or edit.
  */
+/** The Spanish VAT rates a product can have (PO, December 18, 2026). */
+const VAT_RATES = [
+  { value: '21', label: '21 % (general)' },
+  { value: '10', label: '10 % (reduced)' },
+  { value: '4', label: '4 % (super-reduced)' },
+  { value: '0', label: '0 % (exempt)' },
+] as const;
+
 @Component({
   selector: 'app-seller-products',
   imports: [ReactiveFormsModule, CurrencyPipe],
@@ -44,6 +52,7 @@ export class SellerProducts {
   protected readonly editing = signal<SellerProduct | 'new' | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly vatRates = VAT_RATES;
 
   // Limits of the product table, which the API checks again.
   protected readonly form = this.fb.group({
@@ -51,7 +60,7 @@ export class SellerProducts {
     name: ['', [Validators.required, Validators.maxLength(150)]],
     description: [''],
     price: ['', [Validators.required, Validators.pattern(/^\s*\d+([.,]\d{1,2})?\s*$/)]],
-    vat_rate: ['21', [Validators.required, Validators.pattern(/^\d{1,3}([.,]\d{1,2})?$/)]],
+    vat_rate: ['21', Validators.required],
     weight_g: ['', Validators.pattern(/^[1-9]\d*$/)],
     stock: ['', Validators.pattern(/^\d+$/)],
   });
@@ -102,7 +111,7 @@ export class SellerProducts {
         name: value.name.trim(),
         description: value.description.trim() || null,
         price_cents: toCents(value.price)!,
-        vat_rate: Number(value.vat_rate.replace(',', '.')),
+        vat_rate: Number(value.vat_rate),
         weight_g: value.weight_g ? Number(value.weight_g) : null,
         stock: value.stock ? Number(value.stock) : null,
       };

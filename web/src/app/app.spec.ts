@@ -86,12 +86,4 @@ describe('App routes', () => {
 
     expect(TestBed.inject(Router).url).toBe('/pickup-points');
   });
-
-  it('keeps the client preview public', async () => {
-    const harness = await RouterTestingHarness.create();
-
-    await harness.navigateByUrl('/preview');
-
-    expect(TestBed.inject(Router).url).toBe('/preview/send');
-  });
 });

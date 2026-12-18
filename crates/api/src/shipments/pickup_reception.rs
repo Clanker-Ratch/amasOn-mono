@@ -49,6 +49,8 @@ struct Receive {
     height_cm: i16,
     /// The customer's answer when the price changed; absent on the first call.
     customer_agrees: Option<bool>,
+    /// A price confirmed by clients that display an explicit customer decision.
+    accepted_price_cents: Option<i32>,
 }
 
 type ParcelRow = (
@@ -144,38 +146,38 @@ async fn receive(
     let sides = [request.length_cm, request.width_cm, request.height_cm];
     let rate = prepaid::rate_for(&mut *tx, &kind, request.weight_grams, sides).await?;
     let difference = rate.price_cents - quoted_cents;
-    if difference != 0 {
-        match request.customer_agrees {
-            // Nothing is stored: the point shows the new price and asks.
-            None => {
-                return Ok(Json(json!({
-                    "result": "price_changed",
-                    "tracking_code": tracking_code,
-                    "quoted_cents": quoted_cents,
-                    "real_cents": rate.price_cents,
-                    "difference_cents": difference,
-                })));
-            }
-            Some(false) => {
-                audit::record(
-                    &mut tx,
-                    user_id,
-                    "update",
-                    "shipment",
-                    id,
-                    None,
-                    Some(json!({"reception":"declined","quoted_cents":quoted_cents,
-                        "real_cents":rate.price_cents})),
-                )
-                .await?;
-                tx.commit().await.map_err(database_error)?;
-                return Ok(Json(json!({
-                    "result": "declined",
-                    "tracking_code": tracking_code,
-                })));
-            }
-            Some(true) => {}
-        }
+    // The tariff can change while the operator asks the customer. Request a
+    // new decision whenever the amount they accepted is no longer current.
+    let price_changed_since_confirmation = request.customer_agrees == Some(true)
+        && request
+            .accepted_price_cents
+            .is_some_and(|accepted| accepted != rate.price_cents);
+    if price_changed_since_confirmation || (difference != 0 && request.customer_agrees.is_none()) {
+        return Ok(Json(json!({
+            "result": "price_changed",
+            "tracking_code": tracking_code,
+            "quoted_cents": quoted_cents,
+            "real_cents": rate.price_cents,
+            "difference_cents": difference,
+        })));
+    }
+    if request.customer_agrees == Some(false) {
+        audit::record(
+            &mut tx,
+            user_id,
+            "update",
+            "shipment",
+            id,
+            None,
+            Some(json!({"reception":"declined","quoted_cents":quoted_cents,
+                "real_cents":rate.price_cents})),
+        )
+        .await?;
+        tx.commit().await.map_err(database_error)?;
+        return Ok(Json(json!({
+            "result": "declined",
+            "tracking_code": tracking_code,
+        })));
     }
 
     let (old_weight, old_length, old_width, old_height): (i32, i16, i16, i16) = sqlx::query_as(

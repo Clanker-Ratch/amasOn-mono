@@ -239,14 +239,14 @@ async fn check_login_and_refresh(state: &AppState, email: &str) {
     assert_eq!(tokens["expires_in"], 900);
     let access = tokens["access_token"].as_str().unwrap();
     let refresh_token = tokens["refresh_token"].as_str().unwrap();
-    assert!(matches!(
-        state.jwt.verify(access).unwrap().purpose,
-        Purpose::Access
-    ));
-    assert!(matches!(
-        state.jwt.verify(refresh_token).unwrap().purpose,
-        Purpose::Refresh
-    ));
+    let initial = state.jwt.verify(access).unwrap();
+    assert!(matches!(initial.purpose, Purpose::Access));
+    let grant = initial.access_grant.unwrap();
+    assert_eq!(grant.department_id, Some(20));
+    assert!(grant.permissions.is_empty());
+    let refresh = state.jwt.verify(refresh_token).unwrap();
+    assert!(matches!(refresh.purpose, Purpose::Refresh));
+    assert!(refresh.access_grant.is_none());
 
     let rejected = request(
         state,
@@ -266,7 +266,15 @@ async fn check_login_and_refresh(state: &AppState, email: &str) {
     )
     .await;
     assert_eq!(refreshed.status(), StatusCode::OK);
-    assert!(json_body(refreshed).await["access_token"].is_string());
+    let refreshed = json_body(refreshed).await;
+    assert_eq!(
+        state
+            .jwt
+            .verify(refreshed["access_token"].as_str().unwrap())
+            .unwrap()
+            .access_grant,
+        Some(grant)
+    );
 
     // Without `client`, the login is a browser's: the refresh token only goes in the cookie.
     let web = request(state, "login", Some(body), None).await;
@@ -345,6 +353,9 @@ async fn check_current_user_and_password_change(state: &AppState, email: &str) {
     let token = login_access(state, email, "correct password")
         .await
         .unwrap();
+    let grant = state.jwt.verify(&token).unwrap().access_grant.unwrap();
+    assert_eq!(grant.department_id, Some(20));
+    assert_eq!(grant.permissions, ["fleet.manage", "tracking.view"]);
     let me = authorized(state, Request::get("/api/v1/auth/me"), &token, None).await;
     assert_eq!(me.status(), StatusCode::OK);
     assert_eq!(

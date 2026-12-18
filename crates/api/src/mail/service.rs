@@ -2,15 +2,16 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use domain::mail::{
-    Attachment, Folder, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_ATTACHMENTS_TOTAL_BYTES,
-    Message, MessageSummary, NewMessage, attachment_name, attachment_type,
+    Attachment, Folder, InboundOrigin, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS,
+    MAX_ATTACHMENTS_TOTAL_BYTES, Message, MessageSummary, NewMessage, attachment_name,
+    attachment_type,
 };
 use files_service::{DocumentStorage, Storage};
 use sqlx::MySqlPool;
 use uuid::Uuid;
 
 use super::external::is_collaborator;
-use super::repo::{MessageRepo, NewAttachment, Recipient, StoredAttachment, StoredMessage};
+use super::repo::{MessageRepo, NewAttachment, Recipient, Sender, StoredAttachment, StoredMessage};
 use crate::audit;
 use crate::auth::CurrentUser;
 use crate::error::AppError;
@@ -103,8 +104,11 @@ impl<R: MessageRepo> MailService<R> {
             }
             self.repo
                 .insert(
-                    Some(user.id),
-                    user.email.clone(),
+                    Sender {
+                        id: Some(user.id),
+                        email: user.email.clone(),
+                        inbound_origin: None,
+                    },
                     recipients,
                     message,
                     attachments.clone(),
@@ -203,6 +207,29 @@ impl<R: MessageRepo> MailService<R> {
         let from = mail.from.trim().to_lowercase();
         let registered = lookup(from.clone(), "'collaborator', 'employee', 'admin'").await?;
         let sender_id = sender_account(registered, mail.authenticated);
+        let internal_address = from
+            .rsplit_once('@')
+            .is_some_and(|(_, domain)| domain.eq_ignore_ascii_case(internal_domain));
+        let origin = if mail.authenticated {
+            InboundOrigin::Verified
+        } else if internal_address || registered.is_some() {
+            InboundOrigin::UnverifiedIdentity
+        } else {
+            // registered only covers active accounts eligible for attribution.
+            // This lookup also detects imitation of former employees and customers.
+            let known: bool = sqlx::query_scalar(&sql(
+                "SELECT EXISTS(SELECT 1 FROM {prefix}app_user WHERE email = ?)",
+            ))
+            .bind(&from)
+            .fetch_one(&self.database)
+            .await
+            .map_err(|_| AppError::Internal("Incoming mail lookup failed".into()))?;
+            if known {
+                InboundOrigin::UnverifiedIdentity
+            } else {
+                InboundOrigin::Unverified
+            }
+        };
         if !mail.authenticated {
             // The domain is enough to spot a pattern; the full address stays out of logs.
             let domain = from
@@ -241,8 +268,11 @@ impl<R: MessageRepo> MailService<R> {
         let stored = self
             .repo
             .insert(
-                sender_id,
-                from,
+                Sender {
+                    id: sender_id,
+                    email: from,
+                    inbound_origin: Some(origin),
+                },
                 recipients,
                 message,
                 attachments.clone(),
@@ -360,6 +390,7 @@ fn view(message: &StoredMessage, user: &CurrentUser) -> Message {
         summary: MessageSummary {
             id: message.id,
             from: message.from.clone(),
+            inbound_origin: message.inbound_origin,
             to: message.to.iter().map(|to| to.email.clone()).collect(),
             subject: message.subject.clone(),
             sent_at: message.sent_at,

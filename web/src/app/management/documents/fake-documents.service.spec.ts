@@ -3,6 +3,7 @@ import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import {
   DocumentNotFoundError,
+  Folder,
   folderTree,
   formatSize,
   moveTargets,
@@ -33,9 +34,80 @@ describe('FakeDocumentsService', () => {
       'Customers',
       'Ferretería López',
       'Bodegas Jerez',
+      'Budget 2027',
+      'sales@amason.com',
     ]);
     expect(folders.find((folder) => folder.name === 'Company')!.can_edit).toBe(false);
     expect(folders.find((folder) => folder.name === 'Customers')!.can_edit).toBe(true);
+  });
+
+  it('gives each employee a private drive that nobody else sees', async () => {
+    await auth.login('sales@amason.com', 'secret');
+    const mine = (await documents.folders()).find((folder) => folder.drive === 'mine')!;
+    expect(mine).toMatchObject({ parent_id: null, can_edit: true, owner: null });
+    const notes = await documents.createFolder(mine.id, 'Notes');
+    expect(notes).toMatchObject({ drive: 'mine', can_edit: true });
+
+    await auth.login('logistics@amason.com', 'secret');
+    const ids = (await documents.folders()).map((folder) => folder.id);
+    expect(ids).not.toContain(mine.id);
+    expect(ids).not.toContain(notes.id);
+  });
+
+  it("shows a folder of someone else's drive with its owner, and inherits its access", async () => {
+    await auth.login('sales@amason.com', 'secret');
+
+    const budget = (await documents.folders()).find((folder) => folder.name === 'Budget 2027')!;
+
+    expect(budget).toMatchObject({ drive: 'other', owner: 'Marta Sanz', can_edit: false });
+    expect((await documents.documents(budget.id)).map((document) => document.name)).toEqual([
+      'Budget draft.txt',
+    ]);
+  });
+
+  it('lists a file shared on its own and downloads it without its folder', async () => {
+    await auth.login('sales@amason.com', 'secret');
+
+    const [shared] = await documents.sharedDocuments();
+
+    expect(shared.name).toBe('Expense policy.txt');
+    expect(await (await documents.download(shared.id)).text()).toBe('Keep every receipt.');
+  });
+
+  it('moves a folder to the trash with what is inside, and restores it', async () => {
+    await auth.login('sales@amason.com', 'secret');
+
+    await documents.deleteFolder(2);
+
+    const names = (await documents.folders()).map((folder) => folder.name);
+    expect(names).not.toContain('Ferretería López');
+    expect((await documents.trash()).folders.map((folder) => folder.name)).toEqual(['Customers']);
+    await documents.restore('folder', 2);
+    expect((await documents.documents(3)).map((document) => document.name)).toEqual([
+      'Framework agreement.txt',
+    ]);
+    expect((await documents.trash()).folders).toEqual([]);
+  });
+
+  it('never moves the root of a private drive to the trash', async () => {
+    await auth.login('sales@amason.com', 'secret');
+    const mine = (await documents.folders()).find((folder) => folder.drive === 'mine')!;
+
+    await expect(documents.deleteFolder(mine.id)).rejects.toBeInstanceOf(NoPermissionError);
+  });
+
+  it('lets anyone who can edit a private folder share it, and no one else', async () => {
+    await auth.login('sales@amason.com', 'secret');
+    const budget = { kind: 'folder', id: 9, name: 'Budget 2027' } as const;
+    await expect(documents.grants(budget)).rejects.toBeInstanceOf(NoPermissionError);
+
+    await auth.login('accounting@amason.com', 'secret');
+    await documents.setGrants(budget, [
+      { type: 'company', id: null, name: null, access_level: 'view' },
+    ]);
+    expect(await documents.grants(budget)).toEqual([
+      { type: 'company', id: null, name: null, access_level: 'view' },
+    ]);
   });
 
   it("keeps accounting's invoices away from sales", async () => {
@@ -63,13 +135,16 @@ describe('FakeDocumentsService', () => {
     );
   });
 
-  it('deletes a document from a folder it can edit', async () => {
+  it('moves a document to the trash from a folder it can edit, and restores it', async () => {
     await auth.login('sales@amason.com', 'secret');
 
     await documents.delete(2);
 
     expect(await documents.documents(3)).toEqual([]);
     await expect(documents.delete(2)).rejects.toBeInstanceOf(DocumentNotFoundError);
+    expect((await documents.trash()).documents.map((document) => document.id)).toEqual([2]);
+    await documents.restore('document', 2);
+    expect(await documents.documents(3)).toHaveLength(1);
   });
 
   it('refuses a delete in a view-only folder', async () => {
@@ -88,11 +163,13 @@ describe('FakeDocumentsService', () => {
 
 describe('folderTree', () => {
   it('nests subfolders and keeps orphans reachable at the top', () => {
-    const tree = folderTree([
-      { id: 1, parent_id: null, name: 'B', can_edit: false },
-      { id: 2, parent_id: 1, name: 'Child', can_edit: false },
-      { id: 3, parent_id: 99, name: 'A', can_edit: true },
-    ]);
+    const tree = folderTree(
+      [
+        { id: 1, parent_id: null, name: 'B', can_edit: false },
+        { id: 2, parent_id: 1, name: 'Child', can_edit: false },
+        { id: 3, parent_id: 99, name: 'A', can_edit: true },
+      ].map((folder) => ({ ...folder, drive: 'shared', owner: null }) as const),
+    );
 
     expect(tree.map((node) => node.name)).toEqual(['A', 'B']);
     expect(tree[1].children.map((node) => node.name)).toEqual(['Child']);
@@ -111,14 +188,22 @@ describe('formatSize', () => {
 
 describe('moveTargets', () => {
   it('offers only editable folders outside the folder and its current parent', () => {
-    const folders = [
+    const folders: Folder[] = [
       { id: 1, parent_id: null, name: 'Root', can_edit: true },
       { id: 2, parent_id: 1, name: 'Moving', can_edit: true },
       { id: 3, parent_id: 2, name: 'Child', can_edit: true },
       { id: 4, parent_id: 3, name: 'Grandchild', can_edit: true },
       { id: 5, parent_id: 1, name: 'Sibling', can_edit: true },
       { id: 6, parent_id: null, name: 'Read only', can_edit: false },
-    ];
+    ].map((folder) => ({ ...folder, drive: 'shared', owner: null }));
+    folders.push({
+      id: 7,
+      parent_id: null,
+      name: 'My drive',
+      can_edit: true,
+      drive: 'mine',
+      owner: null,
+    });
 
     expect(moveTargets(folders, folders[1]).map((folder) => folder.name)).toEqual(['Sibling']);
   });

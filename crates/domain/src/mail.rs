@@ -160,12 +160,25 @@ pub enum Folder {
     Sent,
 }
 
+/// The stored IMAP verdict. Its absence means the message was sent in amaSón.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InboundOrigin {
+    Verified,
+    Unverified,
+    UnverifiedIdentity,
+    /// External mail imported before the authentication verdict was stored.
+    Unknown,
+}
+
 /// One message as a list shows it, without the body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageSummary {
     pub id: u64,
     pub from: String,
     pub to: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbound_origin: Option<InboundOrigin>,
     pub subject: String,
     #[serde(with = "crate::time::madrid")]
     pub sent_at: DateTime<Utc>,
@@ -268,6 +281,7 @@ mod tests {
                 subject: "Pickup".to_owned(),
                 sent_at: Utc.with_ymd_and_hms(2026, 12, 11, 10, 46, 0).unwrap(),
                 read: Some(false),
+                inbound_origin: None,
             },
             body: "Can you collect it today?".to_owned(),
             attachments: vec![Attachment {
@@ -304,6 +318,7 @@ mod tests {
             subject: "Hi".to_owned(),
             sent_at: Utc.with_ymd_and_hms(2026, 12, 11, 10, 46, 0).unwrap(),
             read: None,
+            inbound_origin: None,
         };
 
         assert!(
