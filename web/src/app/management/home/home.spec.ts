@@ -87,7 +87,7 @@ describe('Home', () => {
     const page = await render();
 
     expect(page.querySelector('[role="alert"]')!.textContent).toContain(
-      'invoices, Sellers waiting for a payout',
+      'Invoices, Sellers waiting for a payout',
     );
     expect(page.textContent).toContain('Unread alerts');
   });
