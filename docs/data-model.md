@@ -403,13 +403,14 @@ The name and description of a [`product`](#product) in each language of the publ
 
 ### `message`
 
-A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Whether a message is internal or external is not stored: [`v_message`](#v_message) exposes it.
+A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Script `0015_add_inbound_mail_origin.sql` records the IMAP verdict independently of sender attribution. A null value means there is no recorded verdict. Older messages with only a sender address are shown as external with unknown verification. The existing [`v_message`](#v_message) type still describes collaborator mail.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `sender_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
-|  | `sender_email` | `VARCHAR(254)` | No |  |  |
+|  | sender_email | VARCHAR(254) | No |  |  |
+|  | inbound_origin | ENUM('verified', 'unverified', 'unverified_identity') | No | NULL | IMAP verdict; identity means the From imitates a registered account or the internal domain |
 | FK | `reply_to_id` | `BIGINT` | No |  | [`message`](#message)`.id` |
 |  | `subject` | `VARCHAR(200)` | Yes |  |  |
 |  | `body` | `MEDIUMTEXT` | Yes |  |  |

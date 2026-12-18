@@ -1,8 +1,9 @@
 use std::future::Future;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, NaiveDateTime, SubsecRound, Utc};
-use domain::mail::{Folder, NewMessage};
+use domain::mail::{Folder, InboundOrigin, NewMessage};
 use sqlx::MySqlPool;
 
 use crate::error::AppError;
@@ -12,15 +13,22 @@ use crate::tables::sql;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredMessage {
     pub id: u64,
-    /// `None` when the sender has no account: mail that came in from outside.
+    /// An attributed sender can still be an external sender verified by Gmail.
     pub sender_id: Option<i32>,
     pub from: String,
+    pub inbound_origin: Option<InboundOrigin>,
     pub to: Vec<Recipient>,
     pub subject: String,
     pub body: String,
     pub sent_at: DateTime<Utc>,
     /// Only filled by [`MessageRepo::get`]: lists do not show attachments.
     pub attachments: Vec<StoredAttachment>,
+}
+
+pub struct Sender {
+    pub id: Option<i32>,
+    pub email: String,
+    pub inbound_origin: Option<InboundOrigin>,
 }
 
 /// A file of a message (`message_attachment`). `key` names its bytes in the
@@ -59,8 +67,7 @@ pub trait MessageRepo: Send + Sync + 'static {
     /// `sender_id` is `None` for a sender without an account.
     fn insert(
         &self,
-        sender_id: Option<i32>,
-        from: String,
+        sender: Sender,
         recipients: Vec<Recipient>,
         message: NewMessage,
         attachments: Vec<NewAttachment>,
@@ -106,8 +113,7 @@ impl InMemoryMessages {
 impl MessageRepo for InMemoryMessages {
     async fn insert(
         &self,
-        sender_id: Option<i32>,
-        from: String,
+        sender: Sender,
         recipients: Vec<Recipient>,
         message: NewMessage,
         attachments: Vec<NewAttachment>,
@@ -120,8 +126,9 @@ impl MessageRepo for InMemoryMessages {
             .sum::<u64>();
         let stored = StoredMessage {
             id: messages.len() as u64 + 1,
-            sender_id,
-            from,
+            sender_id: sender.id,
+            from: sender.email,
+            inbound_origin: sender.inbound_origin,
             to: recipients,
             subject: message.subject,
             body: message.body,
@@ -185,22 +192,52 @@ impl MessageRepo for InMemoryMessages {
 #[derive(Debug, Clone)]
 pub struct MariaDbMessages {
     database: MySqlPool,
+    has_inbound_origin: Arc<AtomicBool>,
 }
 
 impl MariaDbMessages {
     pub fn new(database: MySqlPool) -> Self {
-        Self { database }
+        Self {
+            database,
+            has_inbound_origin: Arc::new(AtomicBool::new(false)),
+        }
     }
 
-    /// Loads the messages `filter` selects, newest first, with their recipients.
+    // The deploy can reach dev before the database team runs script 0015.
+    // Retry an absent column on the next request, but stop querying metadata
+    // once the additive change is visible.
+    async fn supports_inbound_origin(&self) -> Result<bool, AppError> {
+        if self.has_inbound_origin.load(Ordering::Relaxed) {
+            return Ok(true);
+        }
+        let present: bool = sqlx::query_scalar(&sql(
+            "SELECT EXISTS(SELECT 1 FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{prefix}message'
+             AND COLUMN_NAME = 'inbound_origin')",
+        ))
+        .fetch_one(&self.database)
+        .await
+        .map_err(storage_error)?;
+        if present {
+            self.has_inbound_origin.store(true, Ordering::Relaxed);
+        }
+        Ok(present)
+    }
+
+    /// Loads the messages ilter selects, newest first, with their recipients.
     /// `filter` is a condition on `m` and binds `value`.
     async fn load(&self, filter: &str, value: i64) -> Result<Vec<StoredMessage>, AppError> {
         // A message without an account keeps its address in `sender_email`;
         // one with an account shows the account's current email.
+        let origin_column = if self.supports_inbound_origin().await? {
+            "CAST(m.inbound_origin AS CHAR)"
+        } else {
+            "NULL"
+        };
         let rows: Vec<MessageRow> = sqlx::query_as(&sql(&format!(
             "SELECT m.id, m.sender_id, COALESCE(s.email, m.sender_email), m.subject, m.body,
                     DATE_FORMAT(m.sent_at, '%Y-%m-%d %H:%i:%s'), r.user_id, u.email,
-                    DATE_FORMAT(r.read_at, '%Y-%m-%d %H:%i:%s')
+                    DATE_FORMAT(r.read_at, '%Y-%m-%d %H:%i:%s'), {origin_column}, m.sender_email IS NOT NULL
              FROM {{prefix}}message m
              LEFT JOIN {{prefix}}app_user s ON s.id = m.sender_id
              JOIN {{prefix}}message_recipient r ON r.message_id = m.id
@@ -213,7 +250,20 @@ impl MariaDbMessages {
         .await
         .map_err(storage_error)?;
         let mut messages: Vec<StoredMessage> = Vec::new();
-        for (id, sender_id, from, subject, body, sent_at, user_id, email, read_at) in rows {
+        for (
+            id,
+            sender_id,
+            from,
+            subject,
+            body,
+            sent_at,
+            user_id,
+            email,
+            read_at,
+            inbound_origin,
+            saved_sender_email,
+        ) in rows
+        {
             let recipient = Recipient {
                 user_id,
                 email,
@@ -227,6 +277,13 @@ impl MariaDbMessages {
                     id,
                     sender_id,
                     from: from.unwrap_or_default(),
+                    inbound_origin: match inbound_origin.as_deref() {
+                        Some("verified") => Some(InboundOrigin::Verified),
+                        Some("unverified") => Some(InboundOrigin::Unverified),
+                        Some("unverified_identity") => Some(InboundOrigin::UnverifiedIdentity),
+                        _ if saved_sender_email => Some(InboundOrigin::Unknown),
+                        _ => None,
+                    },
                     to: vec![recipient],
                     subject,
                     body,
@@ -249,13 +306,14 @@ type MessageRow = (
     i32,
     String,
     Option<String>,
+    Option<String>,
+    bool,
 );
 
 impl MessageRepo for MariaDbMessages {
     async fn insert(
         &self,
-        sender_id: Option<i32>,
-        from: String,
+        sender: Sender,
         recipients: Vec<Recipient>,
         message: NewMessage,
         attachments: Vec<NewAttachment>,
@@ -264,21 +322,36 @@ impl MessageRepo for MariaDbMessages {
         // `sent_at` is a DATETIME: keep what is returned equal to what is stored.
         let sent_at = sent_at.trunc_subsecs(0);
         // The table keeps an address only for a sender without an account.
-        let sender_email = sender_id.is_none().then(|| from.clone());
-        let mut tx = self.database.begin().await.map_err(storage_error)?;
-        let id = sqlx::query(&sql(
+        let sender_email = sender.id.is_none().then_some(sender.email.as_str());
+        let has_origin = self.supports_inbound_origin().await?;
+        let statement = if has_origin {
+            "INSERT INTO {prefix}message (sender_id, sender_email, subject, body, status, sent_at, inbound_origin)
+             VALUES (?, ?, ?, ?, 'sent', ?, ?)"
+        } else {
             "INSERT INTO {prefix}message (sender_id, sender_email, subject, body, status, sent_at)
-             VALUES (?, ?, ?, ?, 'sent', ?)",
-        ))
-        .bind(sender_id)
-        .bind(sender_email)
-        .bind(&message.subject)
-        .bind(&message.body)
-        .bind(format_time(sent_at))
-        .execute(&mut *tx)
-        .await
-        .map_err(storage_error)?
-        .last_insert_id();
+             VALUES (?, ?, ?, ?, 'sent', ?)"
+        };
+        let statement = sql(statement);
+        let mut query = sqlx::query(&statement)
+            .bind(sender.id)
+            .bind(sender_email)
+            .bind(&message.subject)
+            .bind(&message.body)
+            .bind(format_time(sent_at));
+        if has_origin {
+            query = query.bind(match sender.inbound_origin {
+                Some(InboundOrigin::Verified) => Some("verified"),
+                Some(InboundOrigin::Unverified) => Some("unverified"),
+                Some(InboundOrigin::UnverifiedIdentity) => Some("unverified_identity"),
+                _ => None,
+            });
+        }
+        let mut tx = self.database.begin().await.map_err(storage_error)?;
+        let id = query
+            .execute(&mut *tx)
+            .await
+            .map_err(storage_error)?
+            .last_insert_id();
         for recipient in &recipients {
             sqlx::query(&sql(
                 "INSERT INTO {prefix}message_recipient (message_id, user_id, type) VALUES (?, ?, 'to')",
@@ -315,8 +388,9 @@ impl MessageRepo for MariaDbMessages {
         tx.commit().await.map_err(storage_error)?;
         Ok(StoredMessage {
             id,
-            sender_id,
-            from,
+            sender_id: sender.id,
+            from: sender.email,
+            inbound_origin: sender.inbound_origin,
             to: recipients,
             subject: message.subject,
             body: message.body,
