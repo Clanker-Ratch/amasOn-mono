@@ -36,7 +36,7 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 
 | Name | Content |
 |---|---|
-| `database-url` | `DATABASE_URL` of the shared database, with the [API account](#database-account) |
+| `database-url` | `DATABASE_URL` of the shared database: its only account ([Database account](#database-account)) |
 | `jwt-secret` | At least 32 random bytes, for example from `[Convert]::ToBase64String((1..48 \| % { Get-Random -Max 256 }))` in PowerShell |
 | `duckdns-token` | DuckDNS account token. Without it, the VM serves `<ip-with-dashes>.sslip.io` |
 | `simulator-token` | Optional: the fleet simulator only runs when it has a value |
@@ -50,34 +50,15 @@ A simulator token is issued on the VM with
 
 ### Database account
 
-The API must not be able to change the audit log, so it does not use the account
-that creates the tables. The administrator of the database server:
+The shared database has a single account, and the database team cannot create
+more. Every service and both environments connect with it, so `database-url`
+holds that account's connection and nothing in the deployment asks for another
+account. Environments differ only by the table prefix (`DB_TABLE_PREFIX`).
 
-1. Creates the account: `CREATE USER 'amason_dev_api'@'%' IDENTIFIED BY '<password>';`
-2. Runs [`amason_dev_app_privileges.sql`](database/amason_dev_app_privileges.sql)
-   on the shared database. The result must show only `INSERT, SELECT` for the
-   audit log.
-3. Puts the new account in the `database-url` secret. The VM picks it up within
-   2 minutes.
-
-Run the script again after adding a table or a view: until then the API cannot
-use it. Changes to the structure keep using the previous account.
-
-### Service accounts
-
-ADR 0009 gives each service its own account, limited to its tables. Nothing
-uses them until a service switches to its account in its own PR; until then
-the API keeps the account above. The administrator of the database server:
-
-1. Creates the six accounts listed at the top of
-   [`0011_add_service_database_users.sql`](database/0011_add_service_database_users.sql),
-   each with its own password.
-2. Runs that script on the shared database. The first result shows what each
-   account can do, and the second the tables and views no service can use.
-3. When a service moves to its account, puts it in that service's database URL
-   secret.
-
-Run the script again after adding a table or moving one to another service.
+Because of this, the database cannot stop the API from changing the audit log
+([#172](https://github.com/Clanker-Ratch/amasOn-mono/issues/172)): the API
+only inserts into it by convention and code review. The script
+`amason_dev_app_privileges.sql` needs a second account and is not used.
 
 ## dev and prod on Google Cloud
 
@@ -201,7 +182,7 @@ itself.
 
 The internal `nats` container has JetStream enabled and keeps its store in
 the `nats-data` volume. The API can opt in after the database team applies
-scripts 0004 and 0010 and refreshes the API account's grants. Set
+scripts 0004 and 0010 and refreshes the account's grants. Set
 `NATS_URL=nats://nats:4222` and `NATS_ENV=dev` in the API's effective
 environment. Choose `prod` only when it has its own unprefixed database
 tables. While both environments share the dev tables, enable only one relay.
@@ -420,8 +401,8 @@ expected and actual result, commit, test environment and owning issue.
 
 The default is the modular monolith. To enable the split:
 
-1. Apply database scripts `0016_create_auth_registration.sql` and `0017_create_auth_customer_access.sql` after the outbox and receipts scripts. Grant the auth account access to its existing account and role tables, the two new tables, the outbox and event receipts. The existing API account also needs outbox, receipt and audit access to run the Management bridge.
-2. Run `infra/gcp/setup.sh` to configure the `auth-database-url` secret with the restricted authentication user's connection. Set the environment entry in the Terraform `auth_split` map to `warmup`. The update script writes a private `auth.env` on the VM. It runs the auth and bridge processes while Caddy still selects the monolith.
+1. Apply database scripts `0016_create_auth_registration.sql` and `0017_create_auth_customer_access.sql` after the outbox and receipts scripts. The one shared account already has access to all of them.
+2. Leave the `auth-database-url` secret empty: the auth process reuses `database-url`, because there is a single database account. Set the environment entry in the Terraform `auth_split` map to `warmup`. The update script writes a private `auth.env` on the VM. It runs the auth and bridge processes while Caddy still selects the monolith.
 3. Check that the auth service starts and finishes loading the access projection. Verify login, customer registration, refresh and user/role reads before setting `auth_split` to `on`. Caddy then routes the same auth, users, roles and departments paths to the auth process.
 4. To roll back, first set the environment to `warmup` so traffic returns to the monolith while pending registrations finish. Set it to `off` once they have an outcome. Keep the two tables until rollback verification is complete.
 

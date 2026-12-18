@@ -61,8 +61,9 @@ cargo test -p api --test credentials -- --ignored
 
 ### Table ownership
 
-Each service may only use the tables its database account can use ([ADR
-0009](adr/0009-event-driven-service-split.md)). The grants are listed in the
+Each service may only use the tables it owns ([ADR
+0009](adr/0009-event-driven-service-split.md)). There is one database account for
+all of them, so this is a rule of the code and not a database privilege. The grants are listed in the
 `service_grant` rows of
 [`0011_add_service_database_users.sql`](database/0011_add_service_database_users.sql),
 and the CI job "Table ownership" fails if a service crate names (`{prefix}name`)

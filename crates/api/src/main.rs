@@ -68,13 +68,21 @@ async fn main() -> ExitCode {
         }
     };
 
-    let database_setting = if mode == ServiceMode::Authentication {
-        "AUTH_DATABASE_URL"
-    } else {
-        "DATABASE_URL"
+    // The database has a single account for every service, so the auth
+    // service only uses its own URL when one is set (see ADR 0009).
+    let database_url = match mode {
+        ServiceMode::Authentication => {
+            env::var("AUTH_DATABASE_URL").or_else(|_| env::var("DATABASE_URL"))
+        }
+        _ => env::var("DATABASE_URL"),
     };
-    let Ok(database_url) = env::var(database_setting) else {
-        eprintln!("{database_setting} must be set (see .env.example)");
+    let Ok(database_url) = database_url else {
+        let setting = if mode == ServiceMode::Authentication {
+            "AUTH_DATABASE_URL or DATABASE_URL"
+        } else {
+            "DATABASE_URL"
+        };
+        eprintln!("{setting} must be set (see .env.example)");
         return ExitCode::FAILURE;
     };
     // Required even when empty: a forgotten variable must not select prod.

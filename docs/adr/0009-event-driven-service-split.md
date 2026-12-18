@@ -73,7 +73,7 @@ The only public entry is Caddy on 443 (and 80 for the certificate). The file ser
     Gmail        FTPS server
  (SMTP/IMAP)     (internal only)
 
- Every service -> external MariaDB (own DB user, own tables)
+ Every service -> external MariaDB (shared account, own tables)
 ```
 
 ### Frontend
@@ -171,7 +171,7 @@ NATS never reaches a browser. Each API that has a web client exposes one authent
 ### Database
 
 - One external MariaDB, as today. **Each table is owned by exactly one service**, and only the owner writes it and runs its migrations.
-- Each service connects with its own database user, with grants only on its tables.
+- **Amendment (December 18):** the database team cannot create accounts, so every service connects with the single shared account. The ownership rule is enforced by the CI check and review, not by database grants. A service reads `AUTH_DATABASE_URL` only if one is set, otherwise `DATABASE_URL`.
 - No cross-service joins. A service that needs data from another keeps a minimal local copy filled from events (for example `shipments-api` keeps the customer name and address from `order.placed` in the shipment, and `management-api` keeps no copy of users beyond an id and a display name).
 - The shared table prefix logic stays in `domain` and every service uses it.
 - **Cross-service foreign keys stay in the database** (there are 120 foreign keys). They protect integrity but do not let a service write or join another service's tables.
@@ -226,7 +226,7 @@ The team accepted the split for Sprint 3 and planned each step as an issue (#281
 3. Extract `auth-service` and add `permissions.changed` and `user.disabled` handling to the API.
 4. Extract `public-api` (store, cart, customer area, payments) and `shipments-api`, with `order.placed` linking them.
 5. Rename the remaining API `management-api`, add `/ws/notifications`, then add `monitoring`.
-6. Create the per-service database users with their grants, and the grants check in CI, once the services run. The outbox (step 1) uses the existing `event` table.
+6. The grants check in CI, once the services run (the per-service database users were dropped: there is a single account). The outbox (step 1) uses the existing `event` table.
 
 Each step is its own issue with its own estimate, and the Compose file, Caddy routes and `docs/deployment.md` change in the same PR as the step that needs them.
 
