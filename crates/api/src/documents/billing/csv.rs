@@ -111,13 +111,14 @@ mod tests {
 
     #[test]
     fn invoice_rows_use_decimal_comma_and_the_pdf_totals() {
-        let sheet = validate(form(Kind::Invoice), Kind::Invoice).unwrap();
+        let mut sheet = validate(form(Kind::Invoice), Kind::Invoice).unwrap();
+        sheet.number = "F26-0001".into();
         let csv = String::from_utf8(render(&sheet)).unwrap();
         assert_eq!(
             csv.split("\r\n").next().unwrap(),
             format!("\u{feff}{HEADER}")
         );
-        assert!(csv.contains("F-2026.001;invoice;2026-12-16;2026-12-16;Ferretería Núñez;B12345678;Calle Mayor 1, Madrid;;1;Caja de tornillos;3;12,50;37,50\r\n"));
+        assert!(csv.contains("F26-0001;invoice;2026-12-16;2026-12-16;Ferretería Núñez;B12345678;Calle Mayor 1, Madrid;;1;Caja de tornillos;3;12,50;37,50\r\n"));
         assert!(csv.contains(";;Taxable base;;;37,50\r\n"));
         assert!(csv.contains(";;VAT;;;7,88\r\n"));
         assert!(csv.ends_with(";;Total;;;45,38\r\n"));

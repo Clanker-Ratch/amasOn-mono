@@ -27,7 +27,6 @@ export class Invoices {
   protected readonly customerId = signal('');
   protected readonly notes = signal<UnbilledNote[] | null>(null);
   protected readonly selected = signal<ReadonlySet<number>>(new Set());
-  protected readonly number = signal('');
   protected readonly date = signal(today());
   protected readonly dueDate = signal('');
   protected readonly installments = signal('1');
@@ -83,7 +82,6 @@ export class Invoices {
     }
     await this.run(async () => {
       const done = await this.invoices.issue({
-        number: this.number().trim(),
         date: this.date(),
         due_date: this.dueDate() || undefined,
         customer_id: Number(this.customerId()),
@@ -92,7 +90,6 @@ export class Invoices {
         notes: this.text().trim() || undefined,
       });
       this.issued.set(done);
-      this.number.set('');
       this.notes.set(await this.invoices.unbilled(Number(this.customerId())));
       this.selected.set(new Set());
       this.rows.set(await this.invoices.list(this.filter() || undefined));

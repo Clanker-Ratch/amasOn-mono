@@ -11,7 +11,10 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{ISSUE, IssuedDocuments, Kind, day, invalid, optional_text, pdf, store, write};
+use super::{
+    ISSUE, IssuedDocuments, Kind, day, invalid, next_invoice_number, optional_text, pdf, store,
+    write,
+};
 use crate::{
     AppState, audit,
     auth::EmployeeAccess,
@@ -25,7 +28,6 @@ const MAX_NOTES: usize = 50;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct GroupForm {
-    number: String,
     /// Issue date, `YYYY-MM-DD`.
     date: String,
     /// `YYYY-MM-DD`; the issue date when missing.
@@ -194,7 +196,8 @@ pub(super) async fn create(
     let lines = note_lines(&mut tx, form.customer_id, &input.ids).await?;
     let sheet = pdf::Sheet {
         kind: Kind::Invoice,
-        number: input.number,
+        // Never typed: it is the next one of the year's series (PO, 2026-12-18).
+        number: next_invoice_number(&mut tx, input.date).await?,
         date: input.date,
         due_date: Some(input.due_date),
         customer_name: customer.name,
@@ -234,7 +237,6 @@ pub(super) async fn create(
 }
 
 struct Input {
-    number: String,
     date: chrono::NaiveDate,
     due_date: chrono::NaiveDate,
     ids: Vec<i32>,
@@ -243,17 +245,6 @@ struct Input {
 }
 
 fn validate(form: &GroupForm) -> Result<Input, AppError> {
-    let number = form.number.trim().to_owned();
-    if number.is_empty()
-        || number.len() > 20
-        || !number
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-    {
-        return Err(invalid(
-            "The number has 1 to 20 letters, digits, '-', '_' or '.'",
-        ));
-    }
     let date = day(&form.date)?;
     let due_date = form
         .due_date
@@ -275,7 +266,6 @@ fn validate(form: &GroupForm) -> Result<Input, AppError> {
         return Err(invalid("An invoice has 1 to 3 instalments"));
     }
     Ok(Input {
-        number,
         date,
         due_date,
         ids,
@@ -462,7 +452,6 @@ mod tests {
 
     fn form() -> GroupForm {
         GroupForm {
-            number: "F-1".into(),
             date: "2026-12-18".into(),
             due_date: None,
             customer_id: 1,
@@ -494,9 +483,6 @@ mod tests {
         let mut many = form();
         many.installments = Some(4);
         assert!(validate(&many).is_err());
-        let mut number = form();
-        number.number = "F 1".into();
-        assert!(validate(&number).is_err());
     }
 
     #[test]

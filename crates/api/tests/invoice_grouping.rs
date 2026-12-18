@@ -40,6 +40,7 @@ async fn an_invoice_groups_the_delivery_notes_of_one_customer() {
            address VARCHAR(200), city VARCHAR(80), max_installments TINYINT NOT NULL DEFAULT 1, active TINYINT(1) NOT NULL DEFAULT 1);
          INSERT INTO dev_customer VALUES (1,'B12345678','Ferreteria Nunez','Calle Larios 1','Malaga',2,1),
            (2,'B00000000','Other shop','Calle Mayor 2','Malaga',1,1);
+         CREATE TABLE dev_setting (setting_key VARCHAR(80) PRIMARY KEY,setting_value VARCHAR(500) NOT NULL,description VARCHAR(255),updated_by INT,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);
          CREATE TABLE dev_invoice (id INT PRIMARY KEY AUTO_INCREMENT, number VARCHAR(20) NOT NULL UNIQUE, customer_id INT NOT NULL,
            issue_date DATE NOT NULL, due_date DATE NOT NULL, base_cents INT NOT NULL, tax_cents INT NOT NULL,
            total_cents INT AS (base_cents + tax_cents), installments TINYINT NOT NULL DEFAULT 1, voided TINYINT(1) NOT NULL DEFAULT 0,
@@ -72,10 +73,10 @@ async fn an_invoice_groups_the_delivery_notes_of_one_customer() {
            FROM dev_customer_order o LEFT JOIN (SELECT order_id, SUM(base) AS base, SUM(tax) AS tax FROM
              (SELECT order_id, SUM(quantity*unit_price_cents) AS base, ROUND(SUM(quantity*unit_price_cents)*vat_rate/100,0) AS tax
               FROM dev_order_line GROUP BY order_id, vat_rate) l GROUP BY order_id) t ON t.order_id = o.id;
-         CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,created_at DATETIME,
+         CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,created_at DATETIME,drive_owner_id INT,trashed_at DATETIME,trashed_by INT,
            UNIQUE(parent_folder_id,name));
          CREATE TABLE dev_folder_permission (folder_id INT,role_id INT,access_level ENUM('view','edit'),PRIMARY KEY(folder_id,role_id));
-         CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,
+         CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,trashed_at DATETIME,trashed_by INT,
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id));
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
     )
@@ -132,7 +133,7 @@ async fn an_invoice_groups_the_delivery_notes_of_one_customer() {
     assert_eq!(notes[0]["total_cents"], 3630 + 520);
 
     let request = |ids: Value| {
-        json!({"number": "F-1", "date": "2026-12-18", "due_date": "2027-01-17",
+        json!({"date": "2026-12-18", "due_date": "2027-01-17",
                "customer_id": 1, "delivery_note_ids": ids, "installments": 2})
     };
     for (ids, code) in [
@@ -174,7 +175,7 @@ async fn an_invoice_groups_the_delivery_notes_of_one_customer() {
     let (base, tax, total, linked): (i32, i32, i32, i64) = sqlx::query_as(
         "SELECT base_cents, tax_cents, total_cents,
                 (SELECT COUNT(*) FROM dev_delivery_note WHERE invoice_id = dev_invoice.id)
-         FROM dev_invoice WHERE number = 'F-1'",
+         FROM dev_invoice WHERE number = 'F26-0000'",
     )
     .fetch_one(&pool)
     .await
@@ -205,7 +206,7 @@ async fn an_invoice_groups_the_delivery_notes_of_one_customer() {
     // Pending until paid.
     let (status, list) = send(3, "GET", "/api/v1/invoices?status=pending", Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{list}");
-    assert_eq!(list[0]["number"], "F-1");
+    assert_eq!(list[0]["number"], "F26-0000");
     assert_eq!(list[0]["delivery_notes"], 2);
     assert_eq!(list[0]["customer_name"], "Ferreteria Nunez");
     sqlx::query(

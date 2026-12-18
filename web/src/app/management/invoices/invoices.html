@@ -62,17 +62,6 @@
       <fieldset class="invoice">
         <legend>Invoice</legend>
         <label>
-          Number
-          <input
-            name="number"
-            required
-            maxlength="20"
-            placeholder="F-2026-0001"
-            [value]="number()"
-            (input)="number.set($any($event.target).value)"
-          />
-        </label>
-        <label>
           Date
           <input
             name="date"

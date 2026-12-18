@@ -22,7 +22,7 @@ class StubBilling extends BillingService {
     const pdf = {
       id: 99,
       folder_id: 1,
-      name: `Invoice ${form.number}.pdf`,
+      name: `Invoice F26-0000.pdf`,
       mime_type: 'application/pdf',
       size: 1000,
       owner: 'administration@amason.com',
@@ -30,7 +30,7 @@ class StubBilling extends BillingService {
     };
     return {
       ...pdf,
-      csv: { ...pdf, id: 100, name: `Invoice ${form.number}.csv`, mime_type: 'text/csv' },
+      csv: { ...pdf, id: 100, name: `Invoice F26-0000.csv`, mime_type: 'text/csv' },
     };
   }
 }
@@ -84,7 +84,7 @@ describe('Delivery notes and invoices page', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
     const page = await openAs('administration@amason.com');
 
-    type(page, 'input[name=number]', 'F-1');
+    expect(page.querySelector('input[name=number]')).toBeNull();
     type(page, 'input[name=customer_name]', 'Ferretería Núñez');
     type(page, 'input[name=tax_id]', 'B12345678');
     type(page, 'input[name=address]', 'Calle Mayor 1');
@@ -110,12 +110,31 @@ describe('Delivery notes and invoices page', () => {
 
     expect(stub.requests).toHaveLength(1);
     expect(stub.requests[0].kind).toBe('invoice');
+    expect(stub.requests[0].form.number).toBeUndefined();
     expect(stub.requests[0].form).toMatchObject({
-      number: 'F-1',
       tax_rate: 21,
       customer: { name: 'Ferretería Núñez', tax_id: 'B12345678', address: 'Calle Mayor 1' },
       lines: [{ description: 'Screws', quantity: 3, unit_price_cents: 1250 }],
     });
+  });
+
+  it('asks for the number of a delivery note only', async () => {
+    const page = await openAs('administration@amason.com');
+    const kinds = page.querySelectorAll<HTMLButtonElement>('.kinds button');
+
+    kinds[1].click();
+    await harness.fixture.whenStable();
+    type(page, 'input[name=number]', 'A-1');
+    type(page, 'input[name=customer_name]', 'Bodegas Jerez');
+    type(page, 'input[name=tax_id]', 'B87654321');
+    type(page, 'input[name=address]', 'Calle Larga 2');
+    type(page, 'input[aria-label="Description of line 1"]', 'Wine boxes');
+    type(page, 'input[aria-label="Quantity of line 1"]', '10');
+    page.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    await harness.fixture.whenStable();
+
+    expect(stub.requests[0].kind).toBe('delivery_note');
+    expect(stub.requests[0].form.number).toBe('A-1');
   });
 
   it('says what to fix instead of sending a line without price', async () => {

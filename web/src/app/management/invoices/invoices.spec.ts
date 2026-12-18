@@ -24,7 +24,7 @@ const NOTES: UnbilledNote[] = [
 
 const ROW: InvoiceRow = {
   id: 1,
-  number: 'F-1',
+  number: 'F26-0000',
   customer_id: 1,
   customer_name: 'Acme',
   issue_date: '2026-12-18',
@@ -39,7 +39,7 @@ describe('Invoices', () => {
   const list = vi.fn();
 
   async function open() {
-    issue.mockResolvedValue({ id: 5, name: 'Invoice F-1.pdf' });
+    issue.mockResolvedValue({ id: 5, name: 'Invoice F26-0000.pdf' });
     list.mockResolvedValue([ROW]);
     TestBed.configureTestingModule({
       providers: [
@@ -82,13 +82,13 @@ describe('Invoices', () => {
     fixture.detectChanges();
     expect(root.querySelector('.total')!.textContent).toContain('65.70');
 
-    type(root, 'number', 'F-1');
+    expect(root.querySelector('input[name=number]')).toBeNull();
     root.querySelectorAll('form')[1].dispatchEvent(new Event('submit'));
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(issue).toHaveBeenCalledWith(
-      expect.objectContaining({ number: 'F-1', customer_id: 1, delivery_note_ids: [1, 2] }),
+      expect.objectContaining({ customer_id: 1, delivery_note_ids: [1, 2] }),
     );
     expect(root.textContent).toContain('Invoice issued');
   });

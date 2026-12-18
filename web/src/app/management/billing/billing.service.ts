@@ -15,7 +15,8 @@ export interface BillingLine {
  * filled in by hand. Dates are `YYYY-MM-DD`.
  */
 export interface BillingForm {
-  readonly number: string;
+  /** Delivery notes only: the API numbers invoices itself (F26-0000, F26-0001...). */
+  readonly number?: string;
   readonly date: string;
   /** Invoices only; the issue date when missing. */
   readonly due_date?: string;

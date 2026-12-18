@@ -86,7 +86,8 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
            UNIQUE(parent_folder_id,name));
          CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,trashed_at DATETIME,trashed_by INT,
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id));
-         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));",
+         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
+         CREATE TABLE dev_setting (setting_key VARCHAR(80) PRIMARY KEY,setting_value VARCHAR(500) NOT NULL,description VARCHAR(255),updated_by INT,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);",
     )
     .execute(&pool)
     .await
@@ -136,9 +137,11 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
     // 800 g goes in the small parcel, 2.90 + 21% VAT.
     assert_eq!(placed["shipment"]["amount_cents"], 290);
     assert_eq!(placed["invoice"]["total_cents"], 2420 + 520 + 351);
+    // The invoice takes the next number of the year's series, not the order's.
+    let year = chrono::Utc::now().format("%y");
     assert_eq!(
         placed["invoice"]["name"],
-        format!("Invoice {number}.pdf").as_str()
+        format!("Invoice F{year}-0000.pdf").as_str()
     );
     assert_eq!(placed["invoice_emailed"], true);
 

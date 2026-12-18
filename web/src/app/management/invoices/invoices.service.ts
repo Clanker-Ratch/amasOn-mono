@@ -28,7 +28,6 @@ export interface InvoiceRow {
 
 /** `POST /api/v1/invoices/from-delivery-notes`. Dates are `YYYY-MM-DD`. */
 export interface GroupedInvoice {
-  readonly number: string;
   readonly date: string;
   readonly due_date?: string;
   readonly customer_id: number;

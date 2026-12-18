@@ -6,7 +6,8 @@
 //! - its shipment from the warehouse to the customer's address, as a store
 //!   order's, and the order goes straight to `in_logistics`: the customer
 //!   pays the invoice by their billing mode, not through Redsys;
-//! - the invoice, numbered as the order, with shipping as one more line, in
+//! - the invoice, with the next number of the invoice series (`F26-0000`…)
+//!   and shipping as one more line, in
 //!   the "Invoices" folder of Documents. Placing the order is enough to issue
 //!   it, without `billing.issue`.
 //!
@@ -190,7 +191,6 @@ pub(super) async fn place(
         user,
         id,
         OrderInvoice {
-            number: number.clone(),
             date: today,
             due_date: due_date(today, &billing_mode, billing_day),
             customer_name: name.clone(),
