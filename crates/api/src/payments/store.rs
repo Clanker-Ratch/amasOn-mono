@@ -9,7 +9,7 @@ use domain::events::{DomainEvent, EventEnvelope};
 use sqlx::MySqlConnection;
 
 use super::{PaymentLink, PaymentTarget, configured, create_payment, database_error, redsys};
-use crate::{AppState, auth::CustomerAccess, error::AppError, tables::sql};
+use crate::{AppState, auth::CustomerAccess, error::AppError, shipments::store_order, tables::sql};
 
 pub(super) async fn payment_link(
     State(state): State<AppState>,
@@ -92,14 +92,19 @@ pub(super) async fn lock_order(
     })
 }
 
+/// What the customer pays: the products with VAT plus the shipping of the
+/// order's shipment with its VAT, because a store order always ships with
+/// amaSón (PO, December 18, 2026).
 async fn order_total(transaction: &mut MySqlConnection, id: i32) -> Result<i64, AppError> {
-    sqlx::query_scalar(&sql(
-        "SELECT total_cents FROM {prefix}v_customer_order WHERE id = ?",
-    ))
+    let (products, shipping): (i64, Option<i32>) = sqlx::query_as(&sql("SELECT o.total_cents,
+           (SELECT s.amount_cents FROM {prefix}shipment s
+            WHERE s.order_id = o.id AND s.original_shipment_id IS NULL ORDER BY s.id LIMIT 1)
+         FROM {prefix}v_customer_order o WHERE o.id = ?"))
     .bind(id)
     .fetch_one(transaction)
     .await
-    .map_err(database_error)
+    .map_err(database_error)?;
+    Ok(products + shipping.map(store_order::with_vat).unwrap_or_default())
 }
 
 pub(super) async fn confirm_order(
@@ -136,14 +141,19 @@ pub(super) async fn confirm_order(
 }
 
 pub(super) async fn check_checkout(state: &AppState, payment_id: i32) -> Result<(), AppError> {
-    let payable: bool = sqlx::query_scalar(&sql("SELECT EXISTS(SELECT 1 FROM {prefix}payment AS p
-         JOIN {prefix}v_customer_order AS o ON o.id = p.order_id
-         WHERE p.id = ? AND o.channel = 'web' AND o.status = 'registered'
-           AND o.total_cents = p.amount_cents)"))
-    .bind(payment_id)
-    .fetch_one(&state.database)
-    .await
-    .map_err(database_error)?;
+    let mut connection = state.database.acquire().await.map_err(database_error)?;
+    let order: Option<(i32, i32)> =
+        sqlx::query_as(&sql("SELECT o.id, p.amount_cents FROM {prefix}payment AS p
+         JOIN {prefix}customer_order AS o ON o.id = p.order_id
+         WHERE p.id = ? AND o.channel = 'web' AND o.status = 'registered'"))
+        .bind(payment_id)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(database_error)?;
+    let payable = match order {
+        Some((id, amount)) => order_total(&mut connection, id).await? == i64::from(amount),
+        None => false,
+    };
     if !payable {
         return Err(not_payable(
             "The order changed after the payment link was created",

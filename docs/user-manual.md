@@ -181,6 +181,14 @@ The current stop is highlighted; the others are locked until you finish it. If t
 
 When there are no stops left, the route is finished. If no route appears, the manager has not confirmed it yet: press **Check again** later.
 
+## Pickup point staff
+
+Sign in with the account of the pickup point. Open **Handover** to scan the parcel's QR and confirm its handover to the recipient. For a customer dropping off a prepaid parcel, open **Receive prepaid parcel** instead.
+
+1. Scan the drop-off QR from the customer's receipt or enter its code. Measure the parcel and enter its weight in grams and its length, width and height in centimetres.
+2. Press **Check measurements**. If the price changes, show the customer the recalculated total and select **Customer accepts** or **Customer declines**. The app asks again if the tariff has changed since that quote.
+3. After the parcel is received, open the Redsys payment link if there is an additional amount, or tell the customer the refund amount shown. Press **Print label** to print the address and QR for logistics.
+
 ## 7. Public pages
 
 These pages need no account.
@@ -200,4 +208,3 @@ These parts of the product are planned but not finished on `dev`. Their menu ent
 - The public store, sending a parcel without an account and its tracking page.
 - Applying to be a seller, and the seller's products and payouts.
 - Mail attachments, and mail kept after a server restart.
-- The pickup point view of the app.

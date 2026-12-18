@@ -55,6 +55,28 @@ describe('Inbox auto-refresh', () => {
     expect(fixture.nativeElement.textContent).toContain('Second');
   });
 
+  it('marks external mail and only warns about unverified identities', async () => {
+    next = async () => [
+      { ...summary(1, 'Internal') },
+      { ...summary(2, 'Verified partner'), inbound_origin: 'verified' },
+      { ...summary(3, 'Unknown external sender'), inbound_origin: 'unverified' },
+      { ...summary(4, 'Unverified colleague address'), inbound_origin: 'unverified_identity' },
+    ];
+    const fixture = TestBed.createComponent(Inbox);
+    await tick(0);
+    fixture.detectChanges();
+    const messages = Array.from(fixture.nativeElement.querySelectorAll('li')) as HTMLElement[];
+    expect(messages.map((row) => row.querySelector('.mail-origin')?.textContent?.trim())).toEqual([
+      undefined,
+      'External',
+      'External',
+      'External',
+    ]);
+    expect(
+      messages.map((row) => row.querySelector('.mail-unverified')?.textContent?.trim()),
+    ).toEqual([undefined, undefined, undefined, 'Unverified']);
+  });
+
   it('keeps the list when a refresh fails', async () => {
     const fixture = TestBed.createComponent(Inbox);
     await tick(0);

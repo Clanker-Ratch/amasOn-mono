@@ -546,6 +546,13 @@ async fn pickup_point_receives_prepaid_parcels(
     assert_eq!(waiting, 0);
     let mut agreed = measured(&heavy, 1500);
     agreed["customer_agrees"] = json!(true);
+    agreed["accepted_price_cents"] = json!(580);
+    let (status, repriced) = call(api, Some(&point), "POST", RECEIVE, Some(agreed.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{repriced}");
+    assert_eq!(repriced["result"], "price_changed");
+    assert_eq!(repriced["real_cents"], 590);
+    assert_eq!(status_of(pool, &heavy).await, "paid");
+    agreed["accepted_price_cents"] = json!(590);
     let (status, done) = call(api, Some(&point), "POST", RECEIVE, Some(agreed)).await;
     assert_eq!(status, StatusCode::OK, "{done}");
     assert_eq!(

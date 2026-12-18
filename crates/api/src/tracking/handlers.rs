@@ -61,6 +61,10 @@ async fn receive_positions(mut socket: WebSocket, state: AppState) {
             // Pings are answered by axum; binary frames are not part of the protocol.
             continue;
         };
+        if state.events.revocations().rejects(&session) {
+            reject(&mut socket).await;
+            return;
+        }
         if session.purpose == Purpose::Simulator
             && !matches!(
                 active_simulator(&state.database, session.user_id).await,
@@ -73,9 +77,11 @@ async fn receive_positions(mut socket: WebSocket, state: AppState) {
         // A bad message is dropped without closing the socket, so one faulty
         // reading does not cut the van off the map.
         match serde_json::from_str::<VehiclePosition>(&text) {
-            Ok(position) => match position.validate() {
+            Ok(mut position) => match position.validate() {
                 // Send only fails when no panel is connected, which is fine.
                 Ok(()) => {
+                    // The token decides, not the message.
+                    position.simulated = session.purpose == Purpose::Simulator;
                     state
                         .tracking
                         .send(TrackingEvent::Position(position.clone()))
@@ -113,6 +119,10 @@ async fn send_tracking(mut socket: WebSocket, state: AppState) {
             }
             event = events.recv() => match event {
                 Ok(event) => {
+                    if state.events.revocations().rejects(&session) {
+                        reject(&mut socket).await;
+                        return;
+                    }
                     let json = serde_json::to_string(&event)
                         .expect("tracking events serialize to JSON");
                     if socket.send(Message::text(json)).await.is_err() {
@@ -148,6 +158,10 @@ async fn send_driver_alerts(mut socket: WebSocket, state: AppState) {
             }
             event = events.recv() => match event {
                 Ok(envelope) => {
+                    if state.events.revocations().rejects(&session) {
+                        reject(&mut socket).await;
+                        return;
+                    }
                     let alert = match driver_alerts::alert_for(&state.database, session.user_id, &envelope).await {
                         Ok(alert) => alert,
                         // The app reloads its route on every reconnect, and the
@@ -194,7 +208,7 @@ async fn authenticate(
     };
     if let Some(session) = candidate {
         match session.purpose {
-            Purpose::Access => {
+            Purpose::Access if !state.events.revocations().rejects(&session) => {
                 let allowed = if session.account == AccountKind::Collaborator {
                     // An outside driver has no roles: its approved driver
                     // application stands for the driver app's permissions.

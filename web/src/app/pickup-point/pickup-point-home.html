@@ -1,67 +1,92 @@
-<header class="topbar">
+<header class="topbar no-print">
   <h1>Pickup point</h1>
   <button type="button" class="secondary" (click)="logout()">Log out</button>
 </header>
 
 <main>
-  <p class="account">{{ user()?.email }}</p>
+  <p class="account no-print">{{ user()?.email }}</p>
 
-  @if (error(); as text) {
-    <section class="card" role="alert">
-      <p class="error">{{ text }}</p>
-      <button type="button" [disabled]="busy()" (click)="load()">Try again</button>
-    </section>
-  }
+  <nav class="mode no-print" aria-label="Pickup point tasks">
+    <button
+      type="button"
+      class="secondary"
+      [attr.aria-pressed]="!receiving()"
+      (click)="receiving.set(false)"
+    >
+      Handover
+    </button>
+    <button
+      type="button"
+      class="secondary"
+      [attr.aria-pressed]="receiving()"
+      (click)="scanning.set(false); receiving.set(true)"
+    >
+      Receive prepaid parcel
+    </button>
+  </nav>
 
-  @if (parcels(); as parcels) {
-    <section class="card summary">
-      <h2>Hand over a parcel</h2>
-      <p>
-        <strong>{{ parcels.length }}</strong>
-        {{ parcels.length === 1 ? 'parcel' : 'parcels' }} waiting to be collected
-      </p>
-      @if (result(); as result) {
-        <p class="result" [class.wrong]="!result.right" role="alert">{{ result.text }}</p>
-      }
-      @if (scanning()) {
-        <app-qr-scanner (scanned)="onScanned($event)" />
-      }
-      @if (parcels.length) {
-        <button type="button" [class.secondary]="scanning()" (click)="toggleScanner()">
-          {{ scanning() ? 'Close camera' : 'Scan parcel' }}
-        </button>
-      }
-      <button type="button" class="secondary" [disabled]="busy()" (click)="load()">Refresh</button>
-    </section>
+  <app-pickup-point-reception [active]="receiving()" [hidden]="!receiving()" />
 
-    @if (parcels.length) {
-      <ul class="parcels">
-        @for (parcel of parcels; track parcel.id) {
-          <li class="card">
-            <h2>{{ parcel.recipient_name }}</h2>
-            <p class="hint">
-              {{ parcel.tracking_code }}
-              @if (parcel.arrived_at; as arrived) {
-                · since {{ arrived.slice(8, 10) }}/{{ arrived.slice(5, 7) }}
-                {{ arrived.slice(11, 16) }}
-              }
-            </p>
-            @if (parcel.recipient_phone; as phone) {
-              <a href="tel:{{ phone }}">Call {{ phone }}</a>
-            }
-          </li>
-        }
-      </ul>
-    } @else {
-      <section class="card empty">
-        <h2>No parcels waiting</h2>
-        <p class="hint">Parcels appear here when a driver leaves them at the point.</p>
+  @if (!receiving()) {
+    @if (error(); as text) {
+      <section class="card" role="alert">
+        <p class="error">{{ text }}</p>
+        <button type="button" [disabled]="busy()" (click)="load()">Try again</button>
       </section>
     }
-  } @else if (!error()) {
-    <section class="card empty">
-      <p class="hint" role="status">Loading the parcels…</p>
-    </section>
+
+    @if (parcels(); as parcels) {
+      <section class="card summary">
+        <h2>Hand over a parcel</h2>
+        <p>
+          <strong>{{ parcels.length }}</strong>
+          {{ parcels.length === 1 ? 'parcel' : 'parcels' }} waiting to be collected
+        </p>
+        @if (result(); as result) {
+          <p class="result" [class.wrong]="!result.right" role="alert">{{ result.text }}</p>
+        }
+        @if (scanning()) {
+          <app-qr-scanner (scanned)="onScanned($event)" />
+        }
+        @if (parcels.length) {
+          <button type="button" [class.secondary]="scanning()" (click)="toggleScanner()">
+            {{ scanning() ? 'Close camera' : 'Scan parcel' }}
+          </button>
+        }
+        <button type="button" class="secondary" [disabled]="busy()" (click)="load()">
+          Refresh
+        </button>
+      </section>
+
+      @if (parcels.length) {
+        <ul class="parcels">
+          @for (parcel of parcels; track parcel.id) {
+            <li class="card">
+              <h2>{{ parcel.recipient_name }}</h2>
+              <p class="hint">
+                {{ parcel.tracking_code }}
+                @if (parcel.arrived_at; as arrived) {
+                  · since {{ arrived.slice(8, 10) }}/{{ arrived.slice(5, 7) }}
+                  {{ arrived.slice(11, 16) }}
+                }
+              </p>
+              @if (parcel.recipient_phone; as phone) {
+                <a href="tel:{{ phone }}">Call {{ phone }}</a>
+              }
+            </li>
+          }
+        </ul>
+      } @else {
+        <section class="card empty">
+          <h2>No parcels waiting</h2>
+          <p class="hint">Parcels appear here when a driver leaves them at the point.</p>
+        </section>
+      }
+    } @else if (!error()) {
+      <section class="card empty">
+        <p class="hint" role="status">Loading the parcels…</p>
+      </section>
+    }
   }
 </main>
 

@@ -25,29 +25,35 @@ export abstract class DocumentsService {
   abstract download(documentId: number): Promise<Blob>;
 
   /**
-   * `DELETE /documents/{id}`: the API deactivates it and records it in the
-   * audit log. Rejects with `NoPermissionError` without edit permission and
-   * with `DocumentNotFoundError` when it is already gone.
+   * `DELETE /documents/{id}`: the API moves it to the trash and records it in
+   * the audit log. Rejects with `NoPermissionError` without edit permission
+   * and with `DocumentNotFoundError` when it is already gone.
    */
   abstract delete(documentId: number): Promise<void>;
 
   /**
-   * `POST /folders`, which needs `folders.manage`. A top-level folder
-   * (`parentId` null) is only for the administrator. `editorRoleId` gets the
-   * edit grant on the new folder; below a folder it must be a role of the
-   * user that can edit the parent.
+   * `POST /folders`: anyone who can edit the parent (#427). A top-level
+   * folder (`parentId` null) is a shared drive, only for the administrator.
    */
-  abstract createFolder(
-    parentId: number | null,
-    name: string,
-    editorRoleId: number,
-  ): Promise<Folder>;
+  abstract createFolder(parentId: number | null, name: string): Promise<Folder>;
 
   /**
-   * `DELETE /folders/{id}`, which needs `folders.manage` and edit access.
-   * Rejects with `FolderNotEmptyError` while it has subfolders or documents.
+   * `DELETE /folders/{id}`: moves the folder, with everything inside, to the
+   * trash. Needs edit access; the root of a private drive cannot be deleted.
    */
   abstract deleteFolder(folderId: number): Promise<void>;
+
+  /**
+   * `GET /documents/shared`: files shared with the user on their own, whose
+   * folder the user cannot open.
+   */
+  abstract sharedDocuments(): Promise<DocumentSummary[]>;
+
+  /** `GET /trash`: what the user moved to the trash or is in their drive, for 7 days. */
+  abstract trash(): Promise<Trash>;
+
+  /** `POST /trash/{folders|documents}/{id}/restore`. */
+  abstract restore(kind: 'folder' | 'document', id: number): Promise<void>;
 
   /** `PATCH /documents/{id}/move`: edit access to both folders. */
   abstract moveDocument(documentId: number, folderId: number): Promise<void>;
@@ -82,6 +88,59 @@ export abstract class DocumentsService {
    * previous one. An empty list returns the document to its folder's grants.
    */
   abstract setDocumentPermissions(documentId: number, grants: DocumentGrant[]): Promise<void>;
+
+  /**
+   * `GET /{folders|documents}/{id}/grants`: who may open it, by role, person,
+   * department or the whole company (#406). In a private drive, the owner
+   * and anyone who can edit; in a shared drive, the administrator or a head
+   * of department for one of their department.
+   */
+  abstract grants(target: GrantTarget): Promise<AccessGrant[]>;
+
+  /**
+   * `PUT /{folders|documents}/{id}/grants` with the whole list. An empty
+   * list returns a document to its folder's permissions.
+   */
+  abstract setGrants(target: GrantTarget, grants: readonly AccessGrant[]): Promise<void>;
+
+  /** `GET /documents/people?q=`: active employees by name or email, at most 20. */
+  abstract searchPeople(text: string): Promise<Person[]>;
+
+  /** `GET /documents/departments`: every department, to share with one. */
+  abstract departments(): Promise<Department[]>;
+}
+
+/** A folder or a document whose access is being changed. */
+export interface GrantTarget {
+  readonly kind: 'folder' | 'document';
+  readonly id: number;
+  readonly name: string;
+}
+
+/** Who a grant is for. `company` means every employee. */
+export type GranteeType = 'role' | 'user' | 'department' | 'company';
+
+export interface AccessGrant {
+  readonly type: GranteeType;
+  /** Null for the company. */
+  readonly id: number | null;
+  /** The role, person or department; null for the company. */
+  readonly name: string | null;
+  /** Only for a person. */
+  readonly email?: string | null;
+  readonly access_level: FolderAccess;
+}
+
+export interface Person {
+  readonly id: number;
+  readonly name: string;
+  readonly email: string;
+  readonly department: string | null;
+}
+
+export interface Department {
+  readonly id: number;
+  readonly name: string;
 }
 
 export type FolderAccess = 'view' | 'edit';
@@ -99,16 +158,28 @@ export interface Role {
   readonly department_id: number | null;
 }
 
-export class FolderNotEmptyError extends Error {
-  constructor() {
-    super('Only an empty folder can be deleted. Move or delete what is inside first.');
-    this.name = 'FolderNotEmptyError';
-  }
+/** How long the trash keeps what is moved to it. */
+export const TRASH_DAYS = 7;
+
+export interface Trash {
+  readonly folders: readonly TrashedFolder[];
+  readonly documents: readonly TrashedDocument[];
+}
+
+export interface TrashedFolder {
+  readonly id: number;
+  readonly name: string;
+  /** ISO 8601 with the Madrid offset. */
+  readonly trashed_at: string;
+}
+
+export interface TrashedDocument extends DocumentSummary {
+  readonly trashed_at: string;
 }
 
 /**
- * The folders a folder can move into: those the user can edit, except the
- * folder itself, its subfolders and its current parent.
+ * The folders a folder can move into: those the user can edit in the same
+ * drive, except the folder itself, its subfolders and its current parent.
  */
 export function moveTargets(folders: readonly Folder[], folder: Folder): Folder[] {
   const inside = new Set([folder.id]);
@@ -127,7 +198,14 @@ export function moveTargets(folders: readonly Folder[], folder: Folder): Folder[
     }
   }
   return folders
-    .filter((target) => target.can_edit && !inside.has(target.id) && target.id !== folder.parent_id)
+    .filter(
+      (target) =>
+        target.can_edit &&
+        target.drive === folder.drive &&
+        target.owner === folder.owner &&
+        !inside.has(target.id) &&
+        target.id !== folder.parent_id,
+    )
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -136,9 +214,19 @@ export interface Folder {
   /** Null for a top-level folder. */
   readonly parent_id: number | null;
   readonly name: string;
-  /** `folder_permission.can_edit` for one of the user's roles: upload and delete are allowed. */
+  /** The user can edit it: upload, create folders, delete and share. */
   readonly can_edit: boolean;
+  /**
+   * `mine` for the user's private drive, `shared` for a shared drive of a
+   * department or the company, `other` for someone else's private drive
+   * that shares this folder with the user.
+   */
+  readonly drive: Drive;
+  /** Full name of the owner of an `other` drive; null otherwise. */
+  readonly owner: string | null;
 }
+
+export type Drive = 'mine' | 'shared' | 'other';
 
 export interface DocumentSummary {
   readonly id: number;

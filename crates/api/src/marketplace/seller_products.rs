@@ -22,6 +22,10 @@ use crate::{
 };
 
 /// Column sizes of `product` in docs/data-model.md.
+/// The Spanish VAT rates a product can have (PO, December 18, 2026):
+/// general, reduced, super-reduced and exempt.
+const VAT_RATES: [f64; 4] = [21.0, 10.0, 4.0, 0.0];
+
 const REFERENCE_MAX: usize = 40;
 const NAME_MAX: usize = 150;
 /// `description` is a TEXT column: 65,535 bytes.
@@ -228,11 +232,9 @@ impl Fields {
             return Err(invalid("The description is too long"));
         }
         let vat_rate = input.vat_rate.unwrap_or(21.0);
-        // The column is DECIMAL(5,2): refuse what it would silently round.
-        let hundredths = vat_rate * 100.0;
-        if !(0.0..=100.0).contains(&vat_rate) || (hundredths - hundredths.round()).abs() > 1e-6 {
+        if !VAT_RATES.contains(&vat_rate) {
             return Err(invalid(
-                "The VAT rate is a percentage from 0 to 100 with at most two decimals",
+                "The VAT rate is one of the Spanish rates: 21, 10, 4 or 0",
             ));
         }
         Ok(Self {
@@ -470,6 +472,8 @@ mod tests {
             json!({"reference": "R", "name": "A", "price_cents": 3_000_000_000_i64}),
             json!({"reference": "R", "name": "A", "price_cents": 1, "vat_rate": 10.005}),
             json!({"reference": "R", "name": "A", "price_cents": 1, "vat_rate": 101}),
+            json!({"reference": "R", "name": "A", "price_cents": 1, "vat_rate": 7}),
+            json!({"reference": "R", "name": "A", "price_cents": 1, "vat_rate": 5.5}),
             json!({"reference": "R", "name": "A", "price_cents": 1, "weight_g": 0}),
             json!({"reference": "R", "name": "A", "price_cents": 1, "stock": -1}),
         ] {

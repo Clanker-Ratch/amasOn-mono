@@ -26,9 +26,11 @@ export interface PlacedOrder {
   };
   readonly shipment: {
     readonly tracking_code: string;
-    /** The shipping price. */
+    /** The shipping price without VAT. */
     readonly amount_cents: number;
   };
-  /** Products plus shipping: what the customer pays. */
+  /** The shipping price with its VAT. */
+  readonly shipping_cents: number;
+  /** Products plus shipping, both with VAT: what the customer pays. */
   readonly total_cents: number;
 }
