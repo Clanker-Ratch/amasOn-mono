@@ -131,8 +131,8 @@ async fn customers_apply_and_logistics_decides() {
     .await;
     assert_eq!(
         status,
-        StatusCode::BAD_REQUEST,
-        "sellers have no application yet"
+        StatusCode::SERVICE_UNAVAILABLE,
+        "the seller API waits for the additive schema script"
     );
     let (status, _) = employee(
         &client,
@@ -439,6 +439,101 @@ async fn customers_apply_and_logistics_decides() {
             ),
         ]
     );
+
+    // Logistics still worked above on the pre-migration schema. The same
+    // running API can also accept seller applications once 0013 is applied.
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0013_create_seller_application.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, seller) = customer(
+        &client, &state, OTHER_CUSTOMER, "POST", "/api/v1/collaborator-applications",
+        &json!({"service":"seller","collaborator":{"type":"individual","tax_id":"12345678R","legal_name":"Demo Seller"}}),
+    ).await;
+    assert_eq!(status, StatusCode::CREATED, "{seller}");
+    assert_eq!(seller["service"], "seller");
+    assert_eq!(seller["status"], "pending");
+    let (status, duplicate) = customer(
+        &client,
+        &state,
+        OTHER_CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"seller"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(duplicate["code"], "APPLICATION_ALREADY_OPEN");
+    let (status, mine) = customer(
+        &client,
+        &state,
+        OTHER_CUSTOMER,
+        "GET",
+        "/api/v1/collaborator-applications/mine",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(mine, json!([seller]));
+    let (status, mine) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "GET",
+        "/api/v1/collaborator-applications/mine",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        mine.as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["service"] != "seller")
+    );
+    let (status, queue) = employee(
+        &client,
+        &state,
+        MANAGER,
+        "GET",
+        "/api/v1/collaborator-applications",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        queue
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["service"] != "seller")
+    );
+
+    let (status, also_sells) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "POST",
+        "/api/v1/collaborator-applications",
+        &json!({"service":"seller"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{also_sells}");
+    let (status, mine) = customer(
+        &client,
+        &state,
+        CUSTOMER,
+        "GET",
+        "/api/v1/collaborator-applications/mine",
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let list = mine.as_array().unwrap();
+    assert_eq!(list.len(), 4);
+    assert!(list.contains(&also_sells));
 
     // A deactivated collaborator cannot apply.
     sqlx::query("UPDATE dev_collaborator SET active = 0")

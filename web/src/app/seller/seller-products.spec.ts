@@ -114,6 +114,21 @@ describe('SellerProducts', () => {
     expect(service.update.mock.calls[0][0]).toBe(4);
   });
 
+  it('chooses the VAT from the Spanish rates', async () => {
+    const fixture = await open();
+    const root: HTMLElement = fixture.nativeElement;
+    button(root, 'Edit').click();
+    fixture.detectChanges();
+    const select = root.querySelector<HTMLSelectElement>('select[formControlName="vat_rate"]')!;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['21', '10', '4', '0']);
+    expect(select.value).toBe('10');
+    select.value = '4';
+    select.dispatchEvent(new Event('change'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    expect(service.update.mock.calls[0][1]).toMatchObject({ vat_rate: 4 });
+  });
+
   it('takes a product off sale', async () => {
     const fixture = await open();
     button(fixture.nativeElement, 'Take off sale').click();

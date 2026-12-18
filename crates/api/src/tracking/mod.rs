@@ -5,6 +5,7 @@ mod driver_alerts;
 mod handlers;
 
 pub use deviation::DeviationWatch;
+pub(crate) use deviation::parse_geometry;
 
 use axum::Router;
 use axum::routing::get;

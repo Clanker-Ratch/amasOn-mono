@@ -3,7 +3,7 @@
 #
 # ADR 0009: each service uses only its own tables, with its own database
 # account. The grants of those accounts are listed once, in the service_grant
-# rows of docs/database/0008_add_service_database_users.sql. This script reads
+# rows of docs/database/0011_add_service_database_users.sql. This script reads
 # that list and fails when a service crate writes a table name ({prefix}name)
 # it has no grant for, or writes to a table it may only read.
 #
@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-GRANTS_SQL=${1:-docs/database/0008_add_service_database_users.sql}
+GRANTS_SQL=${1:-docs/database/0011_add_service_database_users.sql}
 CRATES_DIR=${2:-crates}
 SKIPPED_CRATES=(api)
 

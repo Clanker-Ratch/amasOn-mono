@@ -49,14 +49,15 @@ impl User {
 
 pub(super) struct Manager {
     pub id: i32,
+    pub email: String,
     /// Administrators operate across departments.
     pub department: Option<i32>,
 }
 
 impl Manager {
     pub async fn lock(tx: &mut Tx<'_>, id: i32) -> Result<Self, AppError> {
-        let row: Option<(String, Option<i32>, bool)> = sqlx::query_as(&sql(
-            "SELECT CAST(type AS CHAR), department_id, is_department_head FROM {prefix}app_user
+        let row: Option<(String, String, Option<i32>, bool)> = sqlx::query_as(&sql(
+            "SELECT email, CAST(type AS CHAR), department_id, is_department_head FROM {prefix}app_user
              WHERE id = ? AND active = 1 AND type IN ('employee', 'admin') FOR UPDATE",
         ))
         .bind(id)
@@ -64,12 +65,14 @@ impl Manager {
         .await
         .map_err(db_error)?;
         match row {
-            Some((kind, _, _)) if kind == "admin" => Ok(Self {
+            Some((email, kind, _, _)) if kind == "admin" => Ok(Self {
                 id,
+                email,
                 department: None,
             }),
-            Some((_, Some(department), true)) => Ok(Self {
+            Some((email, _, Some(department), true)) => Ok(Self {
                 id,
+                email,
                 department: Some(department),
             }),
             Some(_) => Err(AppError::Forbidden),

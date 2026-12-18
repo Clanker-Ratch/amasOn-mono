@@ -7,6 +7,7 @@ use axum::{
     http::StatusCode,
     routing::get,
 };
+use domain::events::DomainEvent;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
@@ -199,14 +200,14 @@ async fn create_user(
         .map_err(|_| AppError::Internal("Password hashing failed".into()))?;
 
     user.id = repo::insert_user(&mut tx, &user, &hash).await?;
-    crate::audit::record(
+    crate::audit::record_auth(
+        &state,
         &mut tx,
         actor.id,
         "create",
         "user",
         user.id,
-        None,
-        Some(json!(user)),
+        (None, Some(json!(user))),
     )
     .await?;
     tx.commit().await.map_err(repo::db_error)?;
@@ -242,24 +243,47 @@ async fn edit_user(
     };
     actor.check_target(&user)?;
     validate(&user)?;
+    let mut invalidation = None;
     if user != previous {
         if user.department_id != previous.department_id {
             repo::check_department(&mut tx, user.department_id).await?;
             repo::check_department_transfer(&mut tx, &user).await?;
         }
         repo::update_user(&mut tx, &user).await?;
-        crate::audit::record(
+        if previous.active && !user.active {
+            // Their private drive goes to the head of their department (#427).
+            crate::documents::hand_over_drive(&mut tx, actor.id, id).await?;
+        }
+        let event = if previous.active && !user.active {
+            Some(DomainEvent::UserDisabled { user_id: id })
+        } else if user.department_id != previous.department_id || user.active != previous.active {
+            Some(DomainEvent::PermissionsChanged { user_id: id })
+        } else {
+            None
+        };
+        if let Some(event) = event {
+            invalidation = Some(
+                state
+                    .events
+                    .stage(&mut *tx, Some(&actor.email), event)
+                    .await?,
+            );
+        }
+        crate::audit::record_auth(
+            &state,
             &mut tx,
             actor.id,
             "update",
             "user",
             id,
-            Some(json!(previous)),
-            Some(json!(user)),
+            (Some(json!(previous)), Some(json!(user))),
         )
         .await?;
     }
     tx.commit().await.map_err(repo::db_error)?;
+    if let Some(event) = invalidation {
+        state.events.dispatch(event);
+    }
     Ok(Json(user))
 }
 
@@ -272,22 +296,39 @@ async fn deactivate_user(
     let actor = Manager::lock(&mut tx, caller.user_id).await?;
     let mut user = User::lock(&mut tx, id).await?;
     actor.check_target(&user)?;
-    if user.active {
+    let invalidation = if user.active {
         let before = json!(user);
         user.active = false;
         repo::update_user(&mut tx, &user).await?;
-        crate::audit::record(
+        // Their private drive goes to the head of their department (#427).
+        crate::documents::hand_over_drive(&mut tx, actor.id, id).await?;
+        crate::audit::record_auth(
+            &state,
             &mut tx,
             actor.id,
             "delete",
             "user",
             id,
-            Some(before),
-            Some(json!(user)),
+            (Some(before), Some(json!(user))),
         )
         .await?;
-    }
+        Some(
+            state
+                .events
+                .stage(
+                    &mut *tx,
+                    Some(&actor.email),
+                    DomainEvent::UserDisabled { user_id: id },
+                )
+                .await?,
+        )
+    } else {
+        None
+    };
     tx.commit().await.map_err(repo::db_error)?;
+    if let Some(event) = invalidation {
+        state.events.dispatch(event);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -330,32 +371,59 @@ async fn change_role(
         });
     }
     let before = repo::role_grant(&mut tx, id, role_id).await?;
-    if assign && before.is_none() {
+    let changed = if assign && before.is_none() {
         repo::assign_role(&mut tx, actor.id, id, role_id).await?;
-        crate::audit::record(
+        crate::audit::record_auth(
+            state,
             &mut tx,
             actor.id,
             "create",
             "user_role",
             id,
-            None,
-            Some(json!({"role_id": role_id, "assigned_by": actor.id})),
+            (
+                None,
+                Some(json!({"role_id": role_id, "assigned_by": actor.id})),
+            ),
         )
         .await?;
+        true
     } else if !assign && let Some(previous_actor) = before {
         repo::revoke_role(&mut tx, id, role_id).await?;
-        crate::audit::record(
+        crate::audit::record_auth(
+            state,
             &mut tx,
             actor.id,
             "delete",
             "user_role",
             id,
-            Some(json!({"role_id": role_id, "assigned_by": previous_actor})),
-            None,
+            (
+                Some(json!({"role_id": role_id, "assigned_by": previous_actor})),
+                None,
+            ),
         )
         .await?;
-    }
+        true
+    } else {
+        false
+    };
+    let invalidation = if changed {
+        Some(
+            state
+                .events
+                .stage(
+                    &mut *tx,
+                    Some(&actor.email),
+                    DomainEvent::PermissionsChanged { user_id: id },
+                )
+                .await?,
+        )
+    } else {
+        None
+    };
     tx.commit().await.map_err(repo::db_error)?;
+    if let Some(event) = invalidation {
+        state.events.dispatch(event);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

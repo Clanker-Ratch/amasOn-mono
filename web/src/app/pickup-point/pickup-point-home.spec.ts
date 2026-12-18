@@ -10,6 +10,7 @@ import { PointParcel } from './pickup-point.service';
 
 const PARCELS_URL = '/api/v1/pickup-point/parcels';
 const HANDOVER_URL = '/api/v1/pickup-point/handover';
+const RECEIVE_URL = '/api/v1/pickup-point/receive';
 
 function parcel(id: number): PointParcel {
   return {
@@ -137,6 +138,128 @@ describe('PickupPointHome', () => {
     await new Promise((resolve) => setTimeout(resolve));
     await fixture.whenStable();
     expect(element.textContent).toContain('No parcels waiting');
+  });
+
+  const measured = {
+    drop_off_code: 'DROP-123',
+    weight_grams: 500,
+    length_cm: 20,
+    width_cm: 15,
+    height_cm: 10,
+  };
+  const changed = {
+    result: 'price_changed',
+    tracking_code: 'AMS-T123',
+    quoted_cents: 290,
+    real_cents: 590,
+    difference_cents: 300,
+  };
+
+  function fill(control: string, value: string | number): void {
+    const input = element.querySelector<HTMLInputElement>(`[formControlName="${control}"]`)!;
+    input.value = String(value);
+    input.dispatchEvent(new Event('input'));
+  }
+
+  async function measureParcel(): Promise<void> {
+    await load([]);
+    button('Receive prepaid parcel').click();
+    await fixture.whenStable();
+    button('Scan drop-off code').click();
+    await fixture.whenStable();
+    show(measured.drop_off_code);
+    await fixture.whenStable();
+    const { drop_off_code, ...dimensions } = measured;
+    expect(
+      element.querySelector<HTMLInputElement>('[formControlName="drop_off_code"]')?.value,
+    ).toBe(drop_off_code);
+    for (const [control, value] of Object.entries(dimensions)) fill(control, value);
+  }
+
+  it('sends the measurements, shows a recalculated price and prints the received label', async () => {
+    await measureParcel();
+    button('Check measurements').click();
+    const quote = http.expectOne(RECEIVE_URL);
+    expect(quote.request.method).toBe('POST');
+    expect(quote.request.body).toEqual(measured);
+    quote.flush(changed);
+    await fixture.whenStable();
+    expect(element.textContent).toContain('Recalculated price');
+    expect(element.textContent).toContain('5.90');
+    expect(element.textContent).toContain('3.00');
+    expect(element.querySelector('.shipping-label')).toBeNull();
+
+    button('Customer accepts').click();
+    const confirm = http.expectOne(RECEIVE_URL);
+    expect(confirm.request.body).toEqual({
+      ...measured,
+      customer_agrees: true,
+      accepted_price_cents: 590,
+    });
+    confirm.flush({
+      result: 'received',
+      status: 'in_warehouse',
+      tracking_code: 'AMS-T123',
+      amount_cents: 590,
+      extra_payment_cents: 300,
+      payment_url: 'https://sandbox.example.test/checkout',
+      refund_cents: 0,
+      label: {
+        tracking_code: 'AMS-T123',
+        qr_code: 'DROP-123',
+        recipient_name: 'Demo recipient',
+        recipient_address: 'Calle Mayor 10',
+        recipient_postal_code: '28001',
+        recipient_city: 'Madrid',
+        pickup_point: 'Demo pickup point',
+        weight_grams: 500,
+        length_cm: 20,
+        width_cm: 15,
+        height_cm: 10,
+      },
+    });
+    await fixture.whenStable();
+    await vi.waitFor(() =>
+      expect(element.querySelector('.shipping-label img')?.getAttribute('src')).toMatch(
+        /^data:image\/svg\+xml/,
+      ),
+    );
+    expect(element.querySelector('.shipping-label')?.textContent).toContain('Demo recipient');
+    expect(element.querySelector('a[href="https://sandbox.example.test/checkout"]')).not.toBeNull();
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    button('Print label').click();
+    expect(print).toHaveBeenCalledOnce();
+    print.mockRestore();
+  });
+
+  it('shows a second quote if the tariff changed and lets the customer decline', async () => {
+    await measureParcel();
+    button('Check measurements').click();
+    http.expectOne(RECEIVE_URL).flush(changed);
+    await fixture.whenStable();
+
+    button('Customer accepts').click();
+    http.expectOne(RECEIVE_URL).flush({ ...changed, real_cents: 600, difference_cents: 310 });
+    await fixture.whenStable();
+    expect(element.textContent).toContain('6.00');
+    expect(element.querySelector('.shipping-label')).toBeNull();
+
+    button('Customer declines').click();
+    const refused = http.expectOne(RECEIVE_URL);
+    expect(refused.request.body).toEqual({ ...measured, customer_agrees: false });
+    refused.flush({ result: 'declined', tracking_code: 'AMS-T123' });
+    await fixture.whenStable();
+    expect(element.textContent).toContain('was not received');
+    expect(element.querySelector('.shipping-label')).toBeNull();
+  });
+
+  it('does not send invalid measured weight', async () => {
+    await measureParcel();
+    fill('weight_grams', 0);
+    button('Check measurements').click();
+    await fixture.whenStable();
+    http.expectNone(RECEIVE_URL);
+    expect(element.textContent).toContain('weight in whole grams');
   });
 
   it('explains an account that is not a pickup point', async () => {

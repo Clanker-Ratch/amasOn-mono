@@ -8,6 +8,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 clap = { version = "4", features = ["derive", "env"] }
 domain = { path = "../domain" }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "rustls"] }
 serde = "1"
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }

@@ -7,7 +7,15 @@
     <h1>{{ message.subject }}</h1>
     <dl class="message-meta">
       <dt>From</dt>
-      <dd>{{ message.from }}</dd>
+      <dd>
+        {{ message.from }}
+        @if (message.inbound_origin) {
+          <span class="badge mail-origin">External</span>
+          @if (message.inbound_origin === 'unverified_identity') {
+            <span class="badge mail-unverified">Unverified</span>
+          }
+        }
+      </dd>
       <dt>To</dt>
       <dd>{{ message.to.join(', ') }}</dd>
       <dt>Sent</dt>

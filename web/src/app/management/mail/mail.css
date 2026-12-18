@@ -150,3 +150,13 @@
   gap: 0.5rem 1rem;
   overflow-wrap: anywhere;
 }
+
+.badge.mail-origin {
+  margin-inline: 0.35rem;
+}
+
+.badge.mail-unverified {
+  background: #ffe4ab;
+  color: #662d00;
+  margin-inline-end: 0.35rem;
+}
