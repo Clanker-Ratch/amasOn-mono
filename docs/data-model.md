@@ -1,6 +1,6 @@
 # Data model
 
-The database of amaSón: 63 tables, 17 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amaSón: 65 tables, 17 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 **The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. Every table, view and trigger was checked on December 17, 2026 against an export of the database, kept in [`0000_baseline.sql`](database/0000_baseline.sql). The numbered scripts merged after it are described here too, also before the database team runs them.
 
@@ -99,7 +99,9 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`alert`](#alert) | 9 | `app_user`, `department` |
 | [`collaborator`](#collaborator) | 16 | `app_user` |
 | [`v_collaborator`](#v_collaborator) (view) | 19 | `collaborator` |
-| [`logistics_application`](#logistics_application) | 10 | `app_user`, `collaborator` |
+| [`logistics_application`](#logistics_application) | 11 | `app_user`, `collaborator` |
+| [`logistics_application_hours`](#logistics_application_hours) | 4 | `logistics_application` |
+| [`seller_application`](#seller_application) | 9 | `app_user`, `collaborator` |
 | [`sales_agreement`](#sales_agreement) | 12 | `app_user`, `collaborator`, `document`, `sales_negotiation_step` |
 | [`v_sales_agreement`](#v_sales_agreement) (view) | 17 | `sales_agreement` |
 | [`sales_negotiation_step`](#sales_negotiation_step) | 9 | `app_user`, `sales_agreement` |
@@ -464,7 +466,9 @@ A view with every column of [`message`](#message) plus its type: `external` if i
 
 ### `customer_order`
 
-The amounts are not stored: [`v_customer_order`](#v_customer_order) adds up the lines.
+The amounts are not stored: [`v_customer_order`](#v_customer_order) adds up the lines. An order can leave in several packages: each one is a [`shipment`](#shipment) with its `order_id`, which has no unique key.
+
+Script `0012_add_order_states.sql` adds the states the PO approved on 2026-12-17 (`in_preparation`, `prepared`, `shipped`, `out_for_delivery`, `received`, `problem`) after the current ones. The API still writes only the first five until it moves to the new states.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -473,7 +477,7 @@ The amounts are not stored: [`v_customer_order`](#v_customer_order) adds up the 
 | FK | `customer_id` | `INT` | Yes |  | [`customer`](#customer)`.id` |
 |  | `order_date` | `DATE` | Yes |  |  |
 |  | `channel` | `ENUM('phone', 'email', 'web')` | Yes |  |  |
-|  | `status` | `ENUM('registered', 'in_logistics', 'delivered', 'cancelled', 'returned')` | Yes | `'registered'` |  |
+|  | `status` | `ENUM('registered', 'in_logistics', 'delivered', 'cancelled', 'returned', 'in_preparation', 'prepared', 'shipped', 'out_for_delivery', 'received', 'problem')` | Yes | `'registered'` |  |
 | FK | `handled_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 |  | `notes` | `VARCHAR(500)` | No |  |  |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
@@ -1345,7 +1349,7 @@ A view with every column of [`collaborator`](#collaborator) plus what it can do 
 
 ### `logistics_application`
 
-A request to work as a driver or as a pickup point. `open_key` with its unique key allows one pending or approved application for each service.
+A request to work as a driver or as a pickup point. `open_key` with its unique key allows one pending or approved application for each service. A pickup point application also gives its capacity and its opening hours, in [`logistics_application_hours`](#logistics_application_hours) (script `0014_add_pickup_point_application_details.sql`).
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -1357,6 +1361,7 @@ A request to work as a driver or as a pickup point. `open_key` with its unique k
 | FK | `reviewed_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 |  | `reviewed_at` | `DATETIME` | No |  |  |
 |  | `reason` | `VARCHAR(255)` | No |  |  |
+|  | `capacity` | `INT` | No |  |  |
 |  | `open_key` | `TINYINT` | No | `generated: if(status in ('pending','approved'),1,NULL)` |  |
 |  | `row_version` | `INT` | Yes | `0` |  |
 
@@ -1367,6 +1372,47 @@ A request to work as a driver or as a pickup point. `open_key` with its unique k
 - Index `idx_logistics_application_status` (`status`, `requested_at`).
 - Check `logistics_application_chk1`: `status = 'pending' = (reviewed_by is null) and status = 'pending' = (reviewed_at is null)`.
 - Check `logistics_application_chk2`: `status not in ('rejected','revoked') or reason is not null`.
+- Check `logistics_application_chk3`: `capacity is null or service = 'pickup_point' and capacity > 0`.
+
+### `logistics_application_hours`
+
+The opening hours a shop gives when it applies to be a pickup point, with the same shape as [`pickup_point_hours`](#pickup_point_hours), so approving the application can copy them to the new point. One row per day and time range; `weekday` goes from 1 (Monday) to 7 (Sunday). A check cannot read another table, so the API makes sure the application is for `pickup_point`. Script `0014_add_pickup_point_application_details.sql` creates it.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK, FK | `application_id` | `INT` | Yes |  | [`logistics_application`](#logistics_application)`.id` |
+| PK | `weekday` | `TINYINT` | Yes |  |  |
+| PK | `opens_at` | `TIME` | Yes |  |  |
+|  | `closes_at` | `TIME` | Yes |  |  |
+
+- Primary key over (`application_id`, `weekday`, `opens_at`).
+- Foreign key `fk_logistics_application_hours_application_id`: (`application_id`) → `logistics_application` (`id`), on delete: cascade.
+- Check `logistics_application_hours_chk1`: `weekday between 1 and 7`.
+- Check `logistics_application_hours_chk2`: `closes_at > opens_at`.
+
+### `seller_application`
+
+A request to sell in the marketplace, which administration validates before negotiating a [`sales_agreement`](#sales_agreement). `open_key` with its unique key allows one pending or approved application for each collaborator; a rejected one can be followed by a new one. Once approved, what the seller may do depends on its agreement. Script `0013_create_seller_application.sql` creates it.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `collaborator_id` | `INT` | Yes |  | [`collaborator`](#collaborator)`.id` |
+|  | `status` | `ENUM('pending', 'approved', 'rejected')` | Yes | `'pending'` |  |
+|  | `requested_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
+| FK | `reviewed_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `reviewed_at` | `DATETIME` | No |  |  |
+|  | `reason` | `VARCHAR(255)` | No |  |  |
+|  | `open_key` | `TINYINT` | No | `generated: if(status in ('pending','approved'),1,NULL)` |  |
+|  | `row_version` | `INT` | Yes | `0` |  |
+
+- Unique key `uq_seller_application_open` (`collaborator_id`, `open_key`).
+- Foreign key `fk_seller_application_collaborator_id`: (`collaborator_id`) → `collaborator` (`id`).
+- Foreign key `fk_seller_application_reviewed_by`: (`reviewed_by`) → `app_user` (`id`).
+- Index `fk_seller_application_reviewed_by` (`reviewed_by`).
+- Index `idx_seller_application_status` (`status`, `requested_at`).
+- Check `seller_application_chk1`: `status = 'pending' = (reviewed_by is null) and status = 'pending' = (reviewed_at is null)`.
+- Check `seller_application_chk2`: `status <> 'rejected' or reason is not null`.
 
 ### `sales_agreement`
 
@@ -1455,7 +1501,6 @@ A payment to a seller. It groups the [`order_line`](#order_line) rows that point
 - Index `fk_seller_payout_collaborator_id` (`collaborator_id`).
 - Index `fk_seller_payout_recorded_by` (`recorded_by`).
 - Check `seller_payout_chk1`: `paid_at is null = (transfer_reference is null) and paid_at is null = (recorded_by is null)`.
-- **Gap, not yet in the table:** an occasional seller is paid when the customer confirms receipt of the order, and no table stores that confirmation.
 
 ### `v_seller_payout`
 
@@ -1685,3 +1730,30 @@ They reject the change with an error that the application must handle, except th
 | `trg_seller_payout_insert` | A payout is added | It is already marked as paid: its sales go first |
 | `trg_seller_payout_update` | A payout changes | It is already paid, its seller changes, or it is paid without sales |
 | `trg_shipment_status_history_sector_insert` | A shipment goes out for delivery or is at a pickup point, delivered or cancelled | Nothing: it takes the shipment out of its warehouse sector |
+
+### auth_registration
+
+Authentication owns this table. It records pending and completed customer provisioning requests for #283. Migration `0016_create_auth_registration.sql` creates it.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `user_id` | `INT` | Primary key. Internal account ID and correlation key. |
+| `request_digest` | `BINARY(32)` | Required. SHA-256 digest of normalized registration fields excluding the password. |
+| `status` | `ENUM('pending', 'confirmed', 'rejected')` | Required. Defaults to `pending`. |
+| `customer_id` | `INT` | Required if and only if the outcome is confirmed. |
+| `created_at` | `DATETIME(3)` | Required. Defaults to the database timestamp. |
+
+There are no foreign keys across services. A rejection releases the reserved account while the caller can still read the outcome.
+
+### auth_customer_access
+
+Authentication owns this projection for #283. Migration `0017_create_auth_customer_access.sql` creates it. No links to business tables are used on the authentication service.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `user_id` | `INT` | Primary key, the authentication user ID. |
+| `customer_active` | `BOOLEAN` | Required. Defaults to false. |
+| `driver` | `BOOLEAN` | Required. Defaults to false. |
+| `pickup_point` | `BOOLEAN` | Required. Defaults to false. |
+| `seller` | `BOOLEAN` | Required. Defaults to false. |
+| `event_id` | `BIGINT UNSIGNED` | Latest snapshot event applied. Defaults to zero before the first snapshot. |

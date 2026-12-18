@@ -39,10 +39,55 @@ pub struct StoredEvent {
     pub envelope: EventEnvelope,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CustomerProvision {
+    pub kind: String,
+    pub tax_id: String,
+    pub name: String,
+    pub email: String,
+    pub phone: Option<String>,
+}
+
 /// The event catalog. Ids are the database ids of the records involved.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum DomainEvent {
+    #[serde(rename = "user.audit_recorded")]
+    UserAuditRecorded {
+        user_id: i32,
+        action: String,
+        entity: String,
+        entity_id: i32,
+        before: Option<String>,
+        after: Option<String>,
+    },
+    #[serde(rename = "auth.customer_access_changed")]
+    CustomerAccessChanged {
+        user_id: i32,
+        customer_active: bool,
+        driver: bool,
+        pickup_point: bool,
+        seller: bool,
+    },
+
+    #[serde(rename = "customer.provision_requested")]
+    CustomerProvisionRequested {
+        user_id: i32,
+        customer: CustomerProvision,
+    },
+    #[serde(rename = "customer.provision_finished")]
+    CustomerProvisionFinished {
+        user_id: i32,
+        customer_id: Option<i32>,
+    },
+
+    /// An account was deactivated and its issued access tokens must be rejected.
+    #[serde(rename = "user.disabled")]
+    UserDisabled { user_id: i32 },
+    /// A role, department or account reactivation changed the user's access.
+    #[serde(rename = "permissions.changed")]
+    PermissionsChanged { user_id: i32 },
+
     /// The actor logged in.
     #[serde(rename = "user.logged_in")]
     UserLoggedIn {},
