@@ -419,8 +419,13 @@ mod tests {
 
     fn inbox(host: &str, port: u16) -> ImapInbox {
         // In a workspace build another crate may enable a second crypto
-        // provider of rustls, and then none is chosen on its own.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // provider of rustls, and then none is chosen on its own. This crate
+        // only enables `ring`, and its constructor is the only way to name that
+        // provider here: the deprecation points to `aws-lc-rs`, which this
+        // crate does not link.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
         ImapInbox::new(ImapConfig {
             host: host.into(),
             port,
