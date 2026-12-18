@@ -2,19 +2,18 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiError, errorMessage } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
+import { ApplicationStatus } from '../../management/collaborators/collaborator-applications.service';
 import {
-  ApplicationStatus,
-  CollaboratorApplication,
-  CollaboratorService,
-} from '../../management/collaborators/collaborator-applications.service';
-import { CollaboratorType, MyApplicationsService } from './my-applications.service';
+  ApplicantService,
+  CollaboratorType,
+  MyApplicationList,
+  MyApplicationsService,
+} from './my-applications.service';
 
-/** What a customer can apply for; `seller` waits for the database. */
-export type Offer = CollaboratorService | 'seller';
-
-const SERVICE_LABELS: Record<CollaboratorService, string> = {
+const SERVICE_LABELS: Record<ApplicantService, string> = {
   driver: 'Driver',
   pickup_point: 'Pickup point',
+  seller: 'Seller',
 };
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
@@ -33,10 +32,9 @@ const CONFLICTS: Record<string, string> = {
 
 /**
  * "Become a collaborator" (PUB-09): a customer applies to be a driver or a
- * pickup point and sees the status of their applications. The first
+ * pickup point or seller and sees the status of their applications. The first
  * application also registers the person or company as a collaborator, so it
- * carries their details; later ones only name the service. Seller
- * applications wait for the database team (no table for them yet).
+ * carries their details; later ones only name the service.
  */
 @Component({
   selector: 'app-become-collaborator',
@@ -52,14 +50,16 @@ export class BecomeCollaborator {
 
   protected readonly isCustomer = computed(() => this.auth.user()?.type === 'customer');
 
-  protected readonly mine = signal<CollaboratorApplication[] | null>(null);
-  protected readonly offer = signal<Offer | null>(null);
+  protected readonly applicationList = signal<MyApplicationList | null>(null);
+  protected readonly mine = computed(() => this.applicationList()?.applications ?? null);
+  protected readonly offer = signal<ApplicantService | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly sent = signal<string | null>(null);
   protected readonly busy = signal(false);
 
-  /** Anyone with an application is a collaborator already: the API refuses new details. */
-  protected readonly needsDetails = computed(() => this.mine()?.length === 0);
+  protected readonly needsDetails = computed(
+    () => this.applicationList()?.hasCollaborator === false,
+  );
 
   // Limits of the collaborator table, which the API checks again.
   protected readonly details = this.fb.group({
@@ -82,13 +82,13 @@ export class BecomeCollaborator {
   }
 
   /** Whether the customer already has a pending or approved application for the service. */
-  protected isOpen(service: CollaboratorService): boolean {
+  protected isOpen(service: ApplicantService): boolean {
     return (this.mine() ?? []).some(
       (a) => a.service === service && (a.status === 'pending' || a.status === 'approved'),
     );
   }
 
-  protected choose(offer: Offer): void {
+  protected choose(offer: ApplicantService): void {
     this.offer.set(offer);
     this.error.set(null);
     this.sent.set(null);
@@ -96,7 +96,7 @@ export class BecomeCollaborator {
 
   protected async submit(): Promise<void> {
     const service = this.offer();
-    if (service === null || service === 'seller') return;
+    if (service === null || this.applicationList() === null || this.busy()) return;
     if (this.needsDetails() && this.details.invalid) {
       this.details.markAllAsTouched();
       this.error.set('Fill in the fields marked in red.');
@@ -110,7 +110,7 @@ export class BecomeCollaborator {
       );
       this.sent.set(
         `Your application to be a ${SERVICE_LABELS[service].toLowerCase()} was sent. ` +
-          'Logistics will review it.',
+          (service === 'seller' ? 'Administration will review it.' : 'Logistics will review it.'),
       );
       this.offer.set(null);
       await this.load();
@@ -124,7 +124,7 @@ export class BecomeCollaborator {
 
   private async load(): Promise<void> {
     try {
-      this.mine.set(await this.applications.mine());
+      this.applicationList.set(await this.applications.mine());
     } catch (error) {
       this.error.set(errorMessage(error, 'Could not load your applications. Reload the page.'));
     }
