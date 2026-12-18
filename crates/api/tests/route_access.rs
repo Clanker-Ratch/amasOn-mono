@@ -1,4 +1,4 @@
-//! Every route the API serves, found in its source, must ask for a session
+//! Every route the API serves, found in the sources of the API and the auth service, must ask for a session
 //! unless it is on the public list below. The tests need no database: a
 //! request that is refused for its token never reaches it, so the pool points
 //! at a closed port and any query would show up as a server error.
@@ -39,9 +39,11 @@ const PUBLIC: &[&str] = &[
     "/ws/positions",
     "/ws/tracking",
     "/ws/driver",
-    // Prices are the same for everybody.
-    "/api/v1/rates",
 ];
+
+/// Routes the simulator calls with its own token, which is why that token is
+/// the one thing they accept besides an access token.
+const SIMULATOR: &[&str] = &["/api/v1/simulator/routes"];
 
 const METHODS: [Method; 4] = [Method::GET, Method::POST, Method::PATCH, Method::DELETE];
 
@@ -54,22 +56,26 @@ fn routes() -> BTreeSet<String> {
                 walk(&path, found);
             } else if path.extension().is_some_and(|extension| extension == "rs") {
                 let text = fs::read_to_string(&path).unwrap();
-                for piece in text.split('"').skip(1).step_by(2) {
-                    let looks_like_route = (piece.starts_with("/api/v1/")
-                        || piece.starts_with("/ws/"))
-                        && !piece.contains(char::is_whitespace);
-                    if looks_like_route {
-                        found.insert(piece.to_owned());
+                // Every literal that opens with a route prefix, wherever the
+                // quotes are: counting quotes would break on a `'"'`.
+                for prefix in ["\"/api/v1/", "\"/ws/"] {
+                    for (start, _) in text.match_indices(prefix) {
+                        let rest = &text[start + 1..];
+                        let piece = &rest[..rest.find('"').unwrap_or(rest.len())];
+                        if !piece.contains(char::is_whitespace) {
+                            found.insert(piece.to_owned());
+                        }
                     }
                 }
             }
         }
     }
     let mut found = BTreeSet::new();
-    walk(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut found,
-    );
+    // Login, logout and the other session routes live in the auth service.
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for krate in ["api", "auth-service"] {
+        walk(&crates.join(krate).join("src"), &mut found);
+    }
     found
 }
 
@@ -174,12 +180,14 @@ async fn the_public_routes_really_are_served_without_a_session() {
     for route in PUBLIC {
         let results = statuses(&app, route, None).await;
         assert!(is_served(&results), "{route} is not served");
-        // A public route that asked for a session on every method would not be public.
+        // A method that is not allowed answers 405 before any session check, so
+        // only a real answer proves that the route is open.
         assert!(
-            results
-                .iter()
-                .any(|(_, status)| *status != StatusCode::UNAUTHORIZED),
-            "{route} answers 401 to every method"
+            results.iter().any(|(_, status)| !matches!(
+                *status,
+                StatusCode::UNAUTHORIZED | StatusCode::METHOD_NOT_ALLOWED
+            )),
+            "{route} is on the public list but asks for a session"
         );
     }
 }
@@ -213,6 +221,9 @@ async fn tokens_that_are_not_for_the_api_are_refused_on_every_protected_route() 
             continue;
         }
         for (what, token) in &tokens {
+            if *what == "a simulator token" && SIMULATOR.contains(&route.as_str()) {
+                continue;
+            }
             for (method, status) in statuses(&app, &route, Some(token)).await {
                 assert!(
                     matches!(
