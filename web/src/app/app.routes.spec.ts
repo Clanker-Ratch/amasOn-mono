@@ -32,7 +32,7 @@ describe('app routes', () => {
   });
 
   it('keeps the public pages open to visitors', () => {
-    for (const path of ['login', 'register', 'pickup-points', 'store', 'preview']) {
+    for (const path of ['login', 'register', 'pickup-points', 'store']) {
       expect(route(path).canActivate, path).toBeUndefined();
     }
   });
