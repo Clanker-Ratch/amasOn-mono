@@ -96,3 +96,96 @@ fn to_json(value: &impl serde::Serialize) -> String {
     // Plain structs of strings, numbers and dates always serialize.
     serde_json::to_string(value).expect("tracking messages serialize to JSON")
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use chrono::TimeZone;
+
+    use super::*;
+    use crate::fleet::malaga_fleet;
+
+    fn positions() -> Vec<VehiclePosition> {
+        let at = Utc.with_ymd_and_hms(2026, 12, 18, 8, 0, 0).unwrap();
+        snapshot(&malaga_fleet(), Duration::from_secs(30), 1.0, at)
+    }
+
+    /// A writer that fails after `limit` bytes, like a closed pipe.
+    struct Failing {
+        limit: usize,
+    }
+
+    impl Write for Failing {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.limit == 0 {
+                return Err(io::Error::from(io::ErrorKind::BrokenPipe));
+            }
+            let written = buf.len().min(self.limit);
+            self.limit -= written;
+            Ok(written)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn writes_one_json_object_per_vehicle_and_line() {
+        let positions = positions();
+        let mut out = Vec::new();
+        write_lines(&mut out, &positions).unwrap();
+
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.ends_with('\n'));
+        let parsed: Vec<VehiclePosition> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(parsed.len(), positions.len());
+        for (read, sent) in parsed.iter().zip(&positions) {
+            // serde_json may differ in the last digit of a float.
+            assert_eq!(read.vehicle, sent.vehicle);
+            assert_eq!(read.timestamp, sent.timestamp);
+            assert!((read.lat - sent.lat).abs() < 1e-9);
+            assert!((read.lon - sent.lon).abs() < 1e-9);
+            assert!((read.speed - sent.speed).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn an_empty_fleet_writes_nothing() {
+        let mut out = Vec::new();
+        write_lines(&mut out, &[]).unwrap();
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn a_failing_output_stops_the_simulator_with_the_error() {
+        let error = write_lines(&mut Failing { limit: 0 }, &positions()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        // Also when it breaks in the middle of the batch.
+        let error = write_lines(&mut Failing { limit: 40 }, &positions()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn positions_carry_the_madrid_offset_and_the_agreed_fields() {
+        let json: serde_json::Value = serde_json::from_str(&to_json(&positions()[0])).unwrap();
+        let object = json.as_object().unwrap();
+        for field in ["vehicle", "lat", "lon", "speed", "timestamp"] {
+            assert!(object.contains_key(field), "missing {field}");
+        }
+        // 2026-12-18 08:00 UTC is 09:00 in Madrid (winter time, +01:00).
+        assert!(object["timestamp"].as_str().unwrap().ends_with("+01:00"));
+    }
+
+    #[test]
+    fn the_first_websocket_message_is_the_token_alone() {
+        let json = to_json(&AuthMessage {
+            token: "secret".into(),
+        });
+        assert_eq!(json, r#"{"token":"secret"}"#);
+    }
+}
