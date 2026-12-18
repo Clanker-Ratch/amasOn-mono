@@ -78,6 +78,11 @@ pub struct Session {
 }
 
 impl Session {
+    /// Access JWTs have a fixed lifetime, including those issued before revocation.
+    pub fn access_issued_at(&self) -> u64 {
+        self.expires_at.saturating_sub(ACCESS_SECONDS)
+    }
+
     pub fn remaining(&self) -> Duration {
         Duration::from_secs(self.expires_at.saturating_sub(now()))
     }
@@ -118,12 +123,13 @@ impl Jwt {
         user_id: i32,
         account: AccountKind,
         grant: AccessGrant,
+        grant_checked_at: u64,
     ) -> jsonwebtoken::errors::Result<String> {
         self.issue_until(
             user_id,
             Purpose::Access,
             account,
-            now() + ACCESS_SECONDS,
+            grant_checked_at.saturating_add(ACCESS_SECONDS),
             Some(grant),
         )
     }
@@ -174,7 +180,7 @@ impl Jwt {
     }
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

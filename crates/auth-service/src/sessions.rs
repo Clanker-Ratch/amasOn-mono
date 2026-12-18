@@ -160,6 +160,7 @@ pub async fn issue_access(
     user_id: i32,
     account: AccountKind,
 ) -> Result<String, SessionError> {
+    let grant_checked_at = domain::jwt::now();
     let grant = if account == AccountKind::Employee {
         employee_grant(database, user_id)
             .await
@@ -168,7 +169,7 @@ pub async fn issue_access(
     } else {
         AccessGrant::default()
     };
-    jwt.issue_access(user_id, account, grant)
+    jwt.issue_access(user_id, account, grant, grant_checked_at)
         .map_err(|_| SessionError::Internal("Access token issuance failed"))
 }
 

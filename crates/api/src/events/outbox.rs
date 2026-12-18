@@ -4,13 +4,13 @@ use std::{env, time::Duration};
 
 use chrono::NaiveDateTime;
 use domain::{
-    events::EventEnvelope,
+    events::{DomainEvent, EventEnvelope},
     jetstream::{Broker, BrokerError, Environment},
 };
 use serde_json::{Value, json};
 use sqlx::{MySqlExecutor, MySqlPool};
 
-use crate::{alerts, error::AppError, tables::sql};
+use crate::{alerts, error::AppError, events::EventBus, registration, tables::sql};
 
 #[cfg(test)]
 mod tests;
@@ -20,6 +20,7 @@ const POLL: Duration = Duration::from_secs(2);
 pub struct JetStreamConfig {
     url: String,
     environment: Environment,
+    registration: bool,
 }
 
 impl JetStreamConfig {
@@ -37,10 +38,23 @@ impl JetStreamConfig {
             }
             _ => return Err("NATS_ENV must be dev or prod when NATS_URL is set"),
         };
-        Ok(Some(Self { url, environment }))
+        let registration = match env::var("AUTH_JETSTREAM_REGISTRATION").as_deref() {
+            Ok("true") => true,
+            Ok("false" | "") | Err(env::VarError::NotPresent) => false,
+            _ => return Err("AUTH_JETSTREAM_REGISTRATION must be true or false"),
+        };
+        Ok(Some(Self {
+            url,
+            environment,
+            registration,
+        }))
     }
 
-    pub async fn start(self, database: MySqlPool) -> Result<(), &'static str> {
+    pub fn registration_enabled(&self) -> bool {
+        self.registration
+    }
+
+    pub async fn start(self, database: MySqlPool, events: EventBus) -> Result<(), &'static str> {
         sqlx::query(&sql(
             "SELECT source, published_at FROM {prefix}event LIMIT 0",
         ))
@@ -53,6 +67,33 @@ impl JetStreamConfig {
         .execute(&database)
         .await
         .map_err(|_| "The JetStream consumer requires database script 0010 and its grants")?;
+        if self.registration {
+            sqlx::query(&sql("SELECT user_id, request_digest, status, customer_id FROM {prefix}auth_registration LIMIT 0"))
+            .execute(&database)
+            .await
+            .map_err(|_| "JetStream registration requires database script 0011 and its grants")?;
+        }
+        // Durable consumers may already have acknowledged these events during a
+        // previous process. Restore the cutoff before serving any requests.
+        let recent: Vec<(String, String, String)> = sqlx::query_as(&sql(
+            "SELECT type, CAST(data AS CHAR), CAST(occurred_at AS CHAR)
+             FROM {prefix}event WHERE type IN ('user.disabled', 'permissions.changed')
+             AND occurred_at >= TIMESTAMPADD(SECOND, -?, UTC_TIMESTAMP(3))",
+        ))
+        .bind(domain::jwt::ACCESS_SECONDS as i64)
+        .fetch_all(&database)
+        .await
+        .map_err(|_| "Could not restore access token revocations")?;
+        for (kind, data, at) in recent {
+            let data: Value = serde_json::from_str(&data).map_err(|_| "Invalid revocation data")?;
+            let event: DomainEvent = serde_json::from_value(json!({"type": kind, "data": data}))
+                .map_err(|_| "Invalid revocation event")?;
+            let at = NaiveDateTime::parse_from_str(&at, "%Y-%m-%d %H:%M:%S%.f")
+                .map_err(|_| "Invalid revocation timestamp")?;
+            events
+                .revocations()
+                .apply(&EventEnvelope::new(event, None, at.and_utc()));
+        }
         tokio::spawn(async move {
             let broker = loop {
                 match Broker::connect(&self.url, self.environment).await {
@@ -83,6 +124,59 @@ impl JetStreamConfig {
                             .await;
                         if outcome.is_err() {
                             eprintln!("The JetStream alert consumer will reconnect");
+                        }
+                        tokio::time::sleep(POLL).await;
+                    }
+                });
+            }
+
+            for kind in ["user.disabled", "permissions.changed"] {
+                let broker = broker.clone();
+                let revocations = events.revocations().clone();
+                tokio::spawn(async move {
+                    loop {
+                        let outcome = broker
+                            .consume("api-access", kind, |event| {
+                                let revocations = revocations.clone();
+                                async move {
+                                    revocations.apply(&event.envelope);
+                                    Ok(())
+                                }
+                            })
+                            .await;
+                        if outcome.is_err() {
+                            eprintln!("The JetStream access consumer will reconnect");
+                        }
+                        tokio::time::sleep(POLL).await;
+                    }
+                });
+            }
+
+            for kind in [
+                "customer.provision_requested",
+                "customer.provision_finished",
+            ]
+            .into_iter()
+            .filter(|_| self.registration)
+            {
+                let broker = broker.clone();
+                let database = database.clone();
+                let events = events.clone();
+                tokio::spawn(async move {
+                    loop {
+                        let outcome = broker
+                            .consume("api-registration", kind, |event| {
+                                let database = database.clone();
+                                let events = events.clone();
+                                async move {
+                                    registration::durable::handle(&database, &events, event)
+                                        .await
+                                        .map_err(Into::into)
+                                }
+                            })
+                            .await;
+                        if outcome.is_err() {
+                            eprintln!("The JetStream registration consumer will reconnect");
                         }
                         tokio::time::sleep(POLL).await;
                     }

@@ -10,6 +10,8 @@ pub mod jetstream;
 #[cfg(feature = "jwt")]
 pub mod jwt;
 pub mod mail;
+#[cfg(feature = "jwt")]
+pub mod revocations;
 pub mod routing;
 pub mod tables;
 pub mod time;

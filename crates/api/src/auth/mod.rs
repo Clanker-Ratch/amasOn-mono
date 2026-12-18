@@ -61,6 +61,8 @@ fn access_session(headers: &HeaderMap, state: &AppState) -> Result<Session, AppE
         .and_then(|value| value.split_once(' '))
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .and_then(|(_, token)| state.jwt.verify(token))
-        .filter(|session| session.purpose == Purpose::Access)
+        .filter(|session| {
+            session.purpose == Purpose::Access && !state.events.revocations().rejects(session)
+        })
         .ok_or(AppError::Unauthenticated)
 }

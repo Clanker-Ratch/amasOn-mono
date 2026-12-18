@@ -205,7 +205,7 @@ scripts 0004 and 0010 and refreshes the API account's grants. Set
 `NATS_URL=nats://nats:4222` and `NATS_ENV=dev` in the API's effective
 environment. Choose `prod` only when it has its own unprefixed database
 tables. While both environments share the dev tables, enable only one relay.
-Leave `NATS_URL` unset to use the original in-process adapter.
+Leave `NATS_URL` unset to use the original in-process adapter. Enable `AUTH_JETSTREAM_REGISTRATION=true` only after the database team has applied script 0011 and the API account has read and write access to `auth_registration`. Keep the flag off during the migration. Once enabled, keep the workers running until all pending requests have reached an outcome before switching back.
 
 The relay scans the outbox after startup and marks records only after
 JetStream acknowledges them. The alert consumer writes its receipt together

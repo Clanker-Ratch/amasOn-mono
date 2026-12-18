@@ -158,11 +158,18 @@ async fn main() -> ExitCode {
     let mut state = state;
     match JetStreamConfig::from_env(&table_prefix) {
         Ok(Some(config)) => {
-            if let Err(message) = config.start(state.database.clone()).await {
+            state.events = if config.registration_enabled() {
+                state.events.with_durable_registration()
+            } else {
+                state.events.with_outbox()
+            };
+            if let Err(message) = config
+                .start(state.database.clone(), state.events.clone())
+                .await
+            {
                 eprintln!("{message}");
                 return ExitCode::FAILURE;
             }
-            state.events = state.events.with_outbox();
         }
         Ok(None) => {
             spawn_recorder(&state.events, Arc::new(InMemoryEventLog::default()));

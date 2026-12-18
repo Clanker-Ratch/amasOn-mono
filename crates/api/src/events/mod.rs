@@ -7,7 +7,10 @@ mod outbox;
 use std::sync::Arc;
 
 use chrono::Utc;
-use domain::events::{DomainEvent, EventEnvelope};
+use domain::{
+    events::{DomainEvent, EventEnvelope},
+    revocations::Revocations,
+};
 use tokio::sync::broadcast;
 
 pub use log::{EventLog, EventLogError, InMemoryEventLog, spawn_recorder};
@@ -25,6 +28,8 @@ const CAPACITY: usize = 1024;
 pub struct EventBus {
     sender: broadcast::Sender<Arc<EventEnvelope>>,
     outbox: bool,
+    durable_registration: bool,
+    revocations: Revocations,
 }
 
 impl EventBus {
@@ -33,6 +38,8 @@ impl EventBus {
         Self {
             sender,
             outbox: false,
+            durable_registration: false,
+            revocations: Revocations::default(),
         }
     }
 
@@ -64,7 +71,22 @@ impl EventBus {
         Ok(envelope)
     }
 
+    pub fn with_durable_registration(mut self) -> Self {
+        self.outbox = true;
+        self.durable_registration = true;
+        self
+    }
+
+    pub(crate) fn durable_registration(&self) -> bool {
+        self.durable_registration
+    }
+
+    pub fn revocations(&self) -> &Revocations {
+        &self.revocations
+    }
+
     pub fn dispatch(&self, event: EventEnvelope) -> Arc<EventEnvelope> {
+        self.revocations.apply(&event);
         let envelope = Arc::new(event);
         let _ = self.sender.send(Arc::clone(&envelope));
         envelope

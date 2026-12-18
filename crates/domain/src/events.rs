@@ -39,10 +39,30 @@ pub struct StoredEvent {
     pub envelope: EventEnvelope,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CustomerProvision {
+    pub kind: String,
+    pub tax_id: String,
+    pub name: String,
+    pub email: String,
+    pub phone: Option<String>,
+}
+
 /// The event catalog. Ids are the database ids of the records involved.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum DomainEvent {
+    #[serde(rename = "customer.provision_requested")]
+    CustomerProvisionRequested {
+        user_id: i32,
+        customer: CustomerProvision,
+    },
+    #[serde(rename = "customer.provision_finished")]
+    CustomerProvisionFinished {
+        user_id: i32,
+        customer_id: Option<i32>,
+    },
+
     /// An account was deactivated and its issued access tokens must be rejected.
     #[serde(rename = "user.disabled")]
     UserDisabled { user_id: i32 },

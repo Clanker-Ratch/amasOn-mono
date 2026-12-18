@@ -8,6 +8,7 @@ use axum::{
     http::StatusCode,
     routing::post,
 };
+use domain::events::CustomerProvision;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -16,6 +17,8 @@ use crate::{
     error::AppError,
     tables::sql,
 };
+
+pub(crate) mod durable;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new().route("/api/v1/auth/register", post(register))
@@ -110,10 +113,26 @@ async fn register(
     }
 
     let failed = |_| AppError::Internal("Customer registration failed".into());
+    if state.events.durable_registration() {
+        let customer = CustomerProvision {
+            kind: request.kind.as_str().into(),
+            tax_id,
+            name: full_name,
+            email,
+            phone: phone.map(str::to_owned),
+        };
+        let details = durable::AccountDetails {
+            name,
+            last_name,
+            customer,
+        };
+        let result = durable::register(&state, details, request.password).await?;
+        return Ok((StatusCode::CREATED, Json(result)));
+    }
     let hash = hash_password(request.password).await.map_err(failed)?;
     let mut tx = state.database.begin().await.map_err(failed)?;
 
-    let user_id = insert_customer_account(&mut tx, &email, &hash, name, last_name, phone)
+    let user_id = insert_customer_account(&mut tx, &email, &hash, name, last_name, phone, true)
         .await
         .map_err(registration_error)?;
 
@@ -151,10 +170,18 @@ fn registration_error(error: sqlx::Error) -> AppError {
         .as_database_error()
         .is_some_and(|error| error.is_unique_violation())
     {
-        return AppError::Conflict {
-            code: "ACCOUNT_ALREADY_EXISTS",
-            message: "An account with these details already exists",
-        };
+        return conflict();
     }
+    failed(error)
+}
+
+fn conflict() -> AppError {
+    AppError::Conflict {
+        code: "ACCOUNT_ALREADY_EXISTS",
+        message: "An account with these details already exists",
+    }
+}
+
+fn failed(_: sqlx::Error) -> AppError {
     AppError::Internal("Customer registration failed".into())
 }

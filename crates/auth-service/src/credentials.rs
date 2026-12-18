@@ -182,7 +182,7 @@ pub async fn set_password(
     Ok(())
 }
 
-async fn verify_password(password: String, hash: Option<String>) -> Result<bool, sqlx::Error> {
+pub async fn verify_password(password: String, hash: Option<String>) -> Result<bool, sqlx::Error> {
     tokio::task::spawn_blocking(move || {
         let parsed = hash
             .as_deref()

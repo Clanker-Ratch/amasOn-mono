@@ -80,6 +80,9 @@ table really moves, change its row in a new numbered script and point the job to
 
 ## JetStream outbox
 
+For durable customer registration, apply `0011_create_auth_registration.sql` to the disposable database and set `AUTH_JETSTREAM_REGISTRATION=true` along with the JetStream settings below. Without the flag, registration keeps the single-transaction path. When the broker is enabled, changes to access are read from the outbox at startup and applied to access JWTs through JetStream.
+
+
 Run `docker run --rm -p 127.0.0.1:4222:4222 nats:2.15-alpine -js`
 for a local broker. Set `NATS_URL=nats://127.0.0.1:4222` and `NATS_ENV=dev`
 to enable the API adapter. The database needs scripts 0004 and 0010.
