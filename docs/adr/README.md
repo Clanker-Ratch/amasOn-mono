@@ -23,3 +23,4 @@ An accepted ADR is not edited to change the decision: a new ADR **supersedes** i
 | [0007](0007-environments-mail-and-documents.md) | Environments, table prefix, mail and documents | Accepted |
 | [0008](0008-document-storage-over-ftps.md) | Document storage over FTPS | Accepted |
 | [0009](0009-event-driven-service-split.md) | Split the API into services connected by events over NATS JetStream | Accepted |
+| [0010](0010-browser-and-load-tests.md) | Browser end-to-end tests with Playwright and load tests with k6 | Proposed |
