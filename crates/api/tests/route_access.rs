@@ -236,3 +236,56 @@ async fn tokens_that_are_not_for_the_api_are_refused_on_every_protected_route() 
         }
     }
 }
+
+#[tokio::test]
+async fn every_refusal_follows_the_error_format_of_adr_0004() {
+    let app = app(state());
+    let mut refusals = 0;
+    for route in routes() {
+        if PUBLIC.contains(&route.as_str()) {
+            continue;
+        }
+        for method in METHODS {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method.clone())
+                        .uri(concrete(&route))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            if response.status() != StatusCode::UNAUTHORIZED {
+                continue;
+            }
+            refusals += 1;
+            let kind = response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            assert!(
+                kind.starts_with("application/json"),
+                "{method} {route} answered {kind:?}"
+            );
+            let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| panic!("{method} {route} did not answer JSON"));
+            assert_eq!(body["code"], "UNAUTHENTICATED", "{method} {route}");
+            assert!(
+                body["message"]
+                    .as_str()
+                    .is_some_and(|text| !text.is_empty()),
+                "{method} {route} has no message"
+            );
+            // Only the two documented fields: nothing about the account or the server.
+            assert_eq!(body.as_object().unwrap().len(), 2, "{method} {route}");
+        }
+    }
+    assert!(refusals > 60, "only {refusals} refusals were checked");
+}
