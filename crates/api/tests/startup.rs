@@ -85,19 +85,10 @@ fn it_only_accepts_the_simulator_token_flag_with_a_positive_id() {
 }
 
 #[test]
-fn the_authentication_service_has_its_own_database_setting() {
+fn the_authentication_service_falls_back_to_the_shared_database_account() {
     let vars = [("JWT_SECRET", SECRET), ("DB_TABLE_PREFIX", "dev_")];
-    // `--auth-service` reads AUTH_DATABASE_URL, not DATABASE_URL.
-    fails_with(&vars, &["--auth-service"], "AUTH_DATABASE_URL must be set");
-    fails_with(
-        &[
-            ("JWT_SECRET", SECRET),
-            ("DB_TABLE_PREFIX", "dev_"),
-            ("DATABASE_URL", "mysql://test:test@[invalid/app"),
-        ],
-        &["--auth-service"],
-        "AUTH_DATABASE_URL must be set",
-    );
+    let missing = "AUTH_DATABASE_URL or DATABASE_URL must be set";
+    fails_with(&vars, &["--auth-service"], missing);
     fails_with(
         &[
             ("JWT_SECRET", SECRET),
@@ -105,7 +96,18 @@ fn the_authentication_service_has_its_own_database_setting() {
             ("AUTH_SERVICE_MODE", "auth"),
         ],
         &[],
-        "AUTH_DATABASE_URL must be set",
+        missing,
+    );
+    // With only DATABASE_URL set, startup gets past the setting and reaches
+    // the URL check: a single account serves every service.
+    fails_with(
+        &[
+            ("JWT_SECRET", SECRET),
+            ("DB_TABLE_PREFIX", "dev_"),
+            ("DATABASE_URL", "postgres://example/app"),
+        ],
+        &["--auth-service"],
+        "DATABASE_URL must use mysql://",
     );
 }
 
