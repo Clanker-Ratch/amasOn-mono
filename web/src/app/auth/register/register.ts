@@ -52,8 +52,8 @@ export class Register {
     } catch (error) {
       this.error.set(
         error instanceof ApiError && error.status === 409
-          ? 'An account with these details already exists. Try logging in.'
-          : errorMessage(error, 'Could not create the account. Try again.'),
+          ? $localize`An account with these details already exists. Try logging in.`
+          : errorMessage(error, $localize`Could not create the account. Try again.`),
       );
     } finally {
       this.busy.set(false);
