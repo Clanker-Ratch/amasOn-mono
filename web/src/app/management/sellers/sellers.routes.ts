@@ -4,7 +4,7 @@ export const sellerRoutes: Routes = [
   {
     path: '',
     title: 'Sellers · amaSón',
-    loadComponent: () => import('./list/seller-list').then((m) => m.SellerList),
+    loadComponent: () => import('./sellers-page').then((m) => m.SellersPage),
   },
   {
     path: ':id',

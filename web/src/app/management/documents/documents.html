@@ -1,14 +1,22 @@
 <h1>Documents</h1>
 
 @if (error(); as error) {
-  <p class="error" role="alert">{{ error }}</p>
+  <p class="error banner" role="alert">{{ error }}</p>
 }
 
 @if (panel(); as action) {
-  <section class="card folder-panel" aria-label="Folder action">
+  <div class="backdrop" (click)="closeDialog()"></div>
+  <section
+    #dialog
+    class="card folder-panel dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="dialog-title"
+  >
     @switch (action) {
       @case ('delete-folder') {
         @if (current(); as folder) {
+          <h2 id="dialog-title">Delete folder</h2>
           <p>
             Delete the folder <strong>{{ folder.name }}</strong>? Only an empty folder can be
             deleted.
@@ -22,12 +30,13 @@
             >
               Delete folder
             </button>
-            <button type="button" class="secondary" (click)="panel.set(null)">Cancel</button>
+            <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
           </div>
         }
       }
       @case ('move-folder') {
         @if (current(); as folder) {
+          <h2 id="dialog-title">Move folder</h2>
           <label>
             Move <strong>{{ folder.name }}</strong> into
             <select #target>
@@ -40,13 +49,13 @@
             <button type="button" [disabled]="working()" (click)="moveFolder(folder, target.value)">
               Move
             </button>
-            <button type="button" class="secondary" (click)="panel.set(null)">Cancel</button>
+            <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
           </div>
         }
       }
       @case ('permissions') {
         @if (current(); as folder) {
-          <h2>Permissions of {{ folder.name }}</h2>
+          <h2 id="dialog-title">Permissions of {{ folder.name }}</h2>
           <p class="hint">
             Choose a role and what it can do in this folder. Edit also lets it upload, delete and
             move files.
@@ -76,13 +85,13 @@
             >
               Save
             </button>
-            <button type="button" class="secondary" (click)="panel.set(null)">Close</button>
+            <button type="button" class="secondary" (click)="closeDialog()">Close</button>
           </div>
         }
       }
       @case ('document-permissions') {
         @if (grantsDocument(); as document) {
-          <h2>Permissions of {{ document.name }}</h2>
+          <h2 id="dialog-title">Permissions of {{ document.name }}</h2>
           @if (documentGrants(); as grants) {
             @if (grants.length === 0) {
               <p class="hint">
@@ -161,7 +170,7 @@
               >
                 Use folder permissions
               </button>
-              <button type="button" class="secondary" (click)="panel.set(null)">Close</button>
+              <button type="button" class="secondary" (click)="closeDialog()">Close</button>
             </div>
           } @else {
             <p class="hint">Loading permissions…</p>
@@ -169,8 +178,8 @@
         }
       }
       @default {
-        <h2>
-          {{ newFolderParent() === null ? 'New folder' : 'New subfolder in ' + current()?.name }}
+        <h2 id="dialog-title">
+          {{ newFolderParent() === null ? 'New folder' : 'New folder in ' + current()?.name }}
         </h2>
         <div class="panel-fields">
           <label>
@@ -194,20 +203,101 @@
           >
             Create
           </button>
-          <button type="button" class="secondary" (click)="panel.set(null)">Cancel</button>
+          <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
         </div>
       }
     }
   </section>
 }
 
-<div class="documents-layout">
-  <nav class="card folder-tree" aria-label="Folders">
-    @if (isAdmin() && canManageFolders()) {
-      <button type="button" class="secondary new-folder" (click)="openPanel('new-top-folder')">
-        New folder
-      </button>
+@if (confirming(); as documentId) {
+  @for (document of documents() ?? []; track document.id) {
+    @if (document.id === documentId) {
+      <div class="backdrop" (click)="deleting() || closeDialog()"></div>
+      <section
+        class="card dialog confirm-delete"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="dialog-title"
+      >
+        <h2 id="dialog-title">Delete file</h2>
+        <p>
+          <span
+            >Delete <strong>{{ document.name }}</strong>?</span
+          >
+          It disappears from the folder for everyone; the audit log keeps a record.
+        </p>
+        <div class="row-actions">
+          <button
+            type="button"
+            class="secondary"
+            [disabled]="deleting()"
+            (click)="confirming.set(null)"
+          >
+            Cancel
+          </button>
+          <button
+            #confirmDelete
+            type="button"
+            class="danger"
+            [disabled]="deleting()"
+            (click)="delete(document)"
+          >
+            Delete
+          </button>
+        </div>
+      </section>
     }
+  }
+}
+
+@if (movingDocument(); as documentId) {
+  @for (document of documents() ?? []; track document.id) {
+    @if (document.id === documentId) {
+      <div class="backdrop" (click)="closeDialog()"></div>
+      <section
+        #dialog
+        class="card dialog move-document"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dialog-title"
+      >
+        <h2 id="dialog-title">Move file</h2>
+        <label>
+          Move <strong>{{ document.name }}</strong> to
+          <select #documentTarget>
+            @for (option of documentTargets(); track option.id) {
+              <option [value]="option.id">{{ option.name }}</option>
+            }
+          </select>
+        </label>
+        <div class="row-actions">
+          <button type="button" class="secondary" (click)="movingDocument.set(null)">Cancel</button>
+          <button
+            type="button"
+            [disabled]="working()"
+            (click)="moveDocument(document, documentTarget.value)"
+          >
+            Move
+          </button>
+        </div>
+      </section>
+    }
+  }
+}
+
+<div class="card file-manager">
+  <nav class="folder-tree" aria-label="Folders">
+    <button
+      type="button"
+      class="folder root"
+      [class.open]="current() === null"
+      [attr.aria-current]="current() === null ? 'page' : null"
+      (click)="open(null)"
+    >
+      <ng-container *ngTemplateOutlet="folderIcon" />
+      All folders
+    </button>
     @if (folders() === null) {
       @if (!error()) {
         <p class="hint">Loading folders…</p>
@@ -219,139 +309,204 @@
     }
   </nav>
 
-  <section class="card folder-content" aria-live="polite">
-    @if (current(); as folder) {
-      <header class="folder-header">
-        <h2>{{ folder.name }}</h2>
+  <section
+    class="folder-content"
+    [class.drop-zone]="current()?.can_edit"
+    [class.dragging]="dragging()"
+    aria-live="polite"
+    (dragover)="current()?.can_edit && onDragOver($event)"
+    (dragleave)="onDragLeave($event)"
+    (drop)="current()?.can_edit && onDrop($event)"
+  >
+    <header class="toolbar">
+      <nav class="breadcrumb" aria-label="Path">
+        <ol>
+          <li>
+            @if (current()) {
+              <button type="button" class="crumb" (click)="open(null)">All folders</button>
+            } @else {
+              <h2 aria-current="page">All folders</h2>
+            }
+          </li>
+          @for (folder of path(); track folder.id; let last = $last) {
+            <li>
+              @if (last) {
+                <h2 aria-current="page">{{ folder.name }}</h2>
+              } @else {
+                <button type="button" class="crumb" (click)="open(folder)">
+                  {{ folder.name }}
+                </button>
+              }
+            </li>
+          }
+        </ol>
+      </nav>
+
+      @if (current(); as folder) {
         @if (!folder.can_edit) {
           <span class="badge">View only</span>
         }
         <div class="row-actions folder-actions">
           @if (canManageFolders() && folder.can_edit) {
             <button type="button" class="secondary" (click)="openPanel('new-folder')">
-              New subfolder
+              New folder
             </button>
           }
-          @if (folder.can_edit && folderTargets().length) {
-            <button type="button" class="secondary" (click)="openPanel('move-folder')">
-              Move folder
-            </button>
-          }
-          @if (canGrant()) {
-            <button type="button" class="secondary" (click)="openPanel('permissions')">
-              Permissions
-            </button>
-          }
-          @if (canManageFolders() && folder.can_edit) {
-            <button type="button" class="secondary danger" (click)="openPanel('delete-folder')">
-              Delete folder
-            </button>
-          }
-        </div>
-      </header>
-
-      @if (folder.can_edit) {
-        <div
-          class="drop-zone"
-          [class.dragging]="dragging()"
-          (dragover)="onDragOver($event)"
-          (dragleave)="dragging.set(false)"
-          (drop)="onDrop($event)"
-        >
-          @if (uploading()) {
-            <p>Uploading…</p>
-          } @else {
-            <p>Drag files here or</p>
-            <label class="button">
-              Choose files
-              <input #picker type="file" multiple hidden (change)="onPick(picker)" />
+          @if (folder.can_edit) {
+            <label class="button upload" [class.disabled]="uploading()">
+              Upload
+              <input
+                #picker
+                type="file"
+                multiple
+                hidden
+                [disabled]="uploading()"
+                (change)="onPick(picker)"
+              />
             </label>
           }
+          @if (
+            (folder.can_edit && folderTargets().length) ||
+            canGrant() ||
+            (canManageFolders() && folder.can_edit)
+          ) {
+            <div class="menu-anchor">
+              <button
+                type="button"
+                class="secondary icon-button"
+                aria-label="More folder actions"
+                aria-haspopup="menu"
+                [attr.aria-expanded]="menu() === 'folder'"
+                (click)="toggleMenu($event, 'folder')"
+              >
+                <ng-container *ngTemplateOutlet="moreIcon" />
+              </button>
+              @if (menu() === 'folder') {
+                <div #menuList class="menu" role="menu">
+                  @if (folder.can_edit && folderTargets().length) {
+                    <button type="button" role="menuitem" (click)="openPanel('move-folder')">
+                      Move folder
+                    </button>
+                  }
+                  @if (canGrant()) {
+                    <button type="button" role="menuitem" (click)="openPanel('permissions')">
+                      Permissions
+                    </button>
+                  }
+                  @if (canManageFolders() && folder.can_edit) {
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="danger-text"
+                      (click)="openPanel('delete-folder')"
+                    >
+                      Delete folder
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </div>
+      } @else if (isAdmin() && canManageFolders()) {
+        <div class="row-actions folder-actions">
+          <button type="button" class="secondary" (click)="openPanel('new-top-folder')">
+            New folder
+          </button>
         </div>
       }
-      @if (notice(); as notice) {
-        <p class="success-text" role="status">{{ notice }}</p>
-      }
+    </header>
 
-      @if (documents(); as documents) {
-        @if (documents.length === 0) {
-          <p class="hint">This folder is empty.</p>
-        } @else {
-          <table class="document-list">
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Size</th>
-                <th scope="col">Uploaded by</th>
-                <th scope="col">Date</th>
-                <th scope="col"><span class="visually-hidden">Actions</span></th>
+    @if (notice(); as notice) {
+      <p class="banner success-text" role="status">{{ notice }}</p>
+    }
+    @if (uploading()) {
+      <p class="banner hint" role="status">Uploading…</p>
+    }
+
+    @if (folders() !== null && (current() === null || documents() !== null)) {
+      @if (subfolders().length === 0 && (documents() ?? []).length === 0) {
+        <div class="empty">
+          <ng-container *ngTemplateOutlet="folderIcon; context: { $implicit: 'large' }" />
+          @if (current(); as folder) {
+            <p><strong>This folder is empty.</strong></p>
+            @if (folder.can_edit) {
+              <p class="hint">Drag files here or press Upload.</p>
+            }
+          } @else {
+            <p class="hint">You cannot see any folder.</p>
+          }
+        </div>
+      } @else {
+        <table class="document-list">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col" class="document-owner">Uploaded by</th>
+              <th scope="col" class="document-date">Date</th>
+              <th scope="col" class="document-size">Size</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (node of subfolders(); track node.id) {
+              <tr class="folder-row">
+                <td class="document-name" [title]="node.name">
+                  <button type="button" class="item-link" (click)="open(node)">
+                    <ng-container *ngTemplateOutlet="folderIcon" />
+                    <span class="item-name">{{ node.name }}</span>
+                  </button>
+                </td>
+                <td class="document-owner"></td>
+                <td class="document-date"></td>
+                <td class="document-size hint">Folder</td>
+                <td></td>
               </tr>
-            </thead>
-            <tbody>
-              @for (document of documents; track document.id) {
-                <tr>
-                  <td class="document-name" [title]="document.name">{{ document.name }}</td>
-                  <td class="document-size">{{ formatSize(document.size) }}</td>
-                  <td class="document-owner">{{ document.owner }}</td>
-                  <td>
-                    <time [attr.datetime]="document.created_at">{{
-                      formatDate(document.created_at)
-                    }}</time>
-                  </td>
-                  <td class="document-actions">
-                    @if (confirming() === document.id) {
-                      <div class="row-actions confirm-delete">
-                        <span
-                          >Delete <strong>{{ document.name }}</strong>?</span
-                        >
-                        <button
-                          #confirmDelete
-                          type="button"
-                          class="danger"
-                          [disabled]="deleting()"
-                          (click)="delete(document)"
-                        >
-                          Delete
-                        </button>
-                        <button
-                          type="button"
-                          class="secondary"
-                          [disabled]="deleting()"
-                          (click)="confirming.set(null)"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    } @else if (movingDocument() === document.id) {
-                      <div class="row-actions">
-                        <label>
-                          <span class="visually-hidden">Move {{ document.name }} to</span>
-                          <select #documentTarget>
-                            @for (option of documentTargets(); track option.id) {
-                              <option [value]="option.id">{{ option.name }}</option>
-                            }
-                          </select>
-                        </label>
-                        <button
-                          type="button"
-                          [disabled]="working()"
-                          (click)="moveDocument(document, documentTarget.value)"
-                        >
-                          Move
-                        </button>
-                        <button type="button" class="secondary" (click)="movingDocument.set(null)">
-                          Cancel
-                        </button>
-                      </div>
-                    } @else {
-                      <div class="row-actions">
-                        <button type="button" class="secondary" (click)="download(document)">
+            }
+            @for (document of documents() ?? []; track document.id) {
+              @let type = kind(document);
+              <tr>
+                <td class="document-name" [title]="document.name">
+                  <button
+                    type="button"
+                    class="item-link"
+                    [attr.aria-label]="'Download ' + document.name"
+                    (click)="download(document)"
+                  >
+                    <span class="file-icon" [attr.data-kind]="type.kind" aria-hidden="true">{{
+                      type.label
+                    }}</span>
+                    <span class="item-name">{{ document.name }}</span>
+                  </button>
+                </td>
+                <td class="document-owner">{{ document.owner }}</td>
+                <td class="document-date">
+                  <time [attr.datetime]="document.created_at">{{
+                    formatDate(document.created_at)
+                  }}</time>
+                </td>
+                <td class="document-size">{{ formatSize(document.size) }}</td>
+                <td class="document-actions">
+                  <div class="menu-anchor">
+                    <button
+                      type="button"
+                      class="icon-button ghost"
+                      [attr.aria-label]="'More actions for ' + document.name"
+                      aria-haspopup="menu"
+                      [attr.aria-expanded]="menu() === document.id"
+                      (click)="toggleMenu($event, document.id)"
+                    >
+                      <ng-container *ngTemplateOutlet="moreIcon" />
+                    </button>
+                    @if (menu() === document.id) {
+                      <div #menuList class="menu" role="menu">
+                        <button type="button" role="menuitem" (click)="download(document)">
                           Download
                         </button>
-                        @if (folder.can_edit && documentTargets().length) {
+                        @if (current()?.can_edit && documentTargets().length) {
                           <button
                             type="button"
-                            class="secondary"
+                            role="menuitem"
                             [attr.aria-label]="'Move ' + document.name"
                             (click)="movingDocument.set(document.id)"
                           >
@@ -361,17 +516,18 @@
                         @if (canGrant()) {
                           <button
                             type="button"
-                            class="secondary"
+                            role="menuitem"
                             [attr.aria-label]="'Permissions of ' + document.name"
                             (click)="openDocumentPermissions(document)"
                           >
                             Permissions
                           </button>
                         }
-                        @if (folder.can_edit) {
+                        @if (current()?.can_edit) {
                           <button
                             type="button"
-                            class="secondary danger delete"
+                            role="menuitem"
+                            class="danger-text delete"
                             [attr.aria-label]="'Delete ' + document.name"
                             (click)="confirming.set(document.id)"
                           >
@@ -380,17 +536,23 @@
                         }
                       </div>
                     }
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        }
-      } @else {
-        <p class="hint">Loading documents…</p>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
       }
-    } @else {
-      <p class="hint">Pick a folder to see its documents.</p>
+    } @else if (folders() !== null) {
+      <p class="hint">Loading documents…</p>
+    }
+
+    @if (dragging()) {
+      <div class="drop-overlay" aria-hidden="true">
+        <p>
+          Drop the files to upload them to <strong>{{ current()?.name }}</strong>
+        </p>
+      </div>
     }
   </section>
 </div>
@@ -399,19 +561,56 @@
   <ul>
     @for (node of nodes; track node.id) {
       <li>
-        <button
-          type="button"
-          class="folder"
-          [class.open]="node.id === current()?.id"
-          [attr.aria-current]="node.id === current()?.id ? 'page' : null"
-          (click)="open(node)"
-        >
-          {{ node.name }}
-        </button>
-        @if (node.children.length) {
+        <div class="tree-row">
+          @if (node.children.length) {
+            <button
+              type="button"
+              class="twisty"
+              [class.expanded]="expanded().has(node.id)"
+              [attr.aria-expanded]="expanded().has(node.id)"
+              [attr.aria-label]="(expanded().has(node.id) ? 'Collapse ' : 'Expand ') + node.name"
+              (click)="toggle(node)"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                <path fill="currentColor" d="M9 6l6 6-6 6z" />
+              </svg>
+            </button>
+          } @else {
+            <span class="twisty-space"></span>
+          }
+          <button
+            type="button"
+            class="folder"
+            [title]="node.name"
+            [class.open]="node.id === current()?.id"
+            [attr.aria-current]="node.id === current()?.id ? 'page' : null"
+            (click)="open(node)"
+          >
+            <ng-container *ngTemplateOutlet="folderIcon" />
+            <span class="folder-name">{{ node.name }}</span>
+          </button>
+        </div>
+        @if (node.children.length && expanded().has(node.id)) {
           <ng-container *ngTemplateOutlet="branch; context: { $implicit: node.children }" />
         }
       </li>
     }
   </ul>
+</ng-template>
+
+<ng-template #folderIcon let-size>
+  <svg class="folder-icon" [class.large]="size === 'large'" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M10 4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6z"
+    />
+  </svg>
+</ng-template>
+
+<ng-template #moreIcon>
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+    <circle cx="5" cy="12" r="2" fill="currentColor" />
+    <circle cx="12" cy="12" r="2" fill="currentColor" />
+    <circle cx="19" cy="12" r="2" fill="currentColor" />
+  </svg>
 </ng-template>

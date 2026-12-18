@@ -170,7 +170,7 @@ Compose file.
 
 | Hostname | Area |
 |---|---|
-| `<base>` | Marketplace store. It does not exist yet, so the root answers a "coming soon" text. `/app`, `/driver` and `/track` still work by path |
+| `<base>` | Marketplace store: the root opens the store in the visitor's language. `/app`, `/driver` and `/track` still work by path |
 | `gestion.<base>` | Management web: `/` redirects to `/app/` |
 | `logistica.<base>` | Management web at the live map: `/` redirects to `/app/tracking` |
 | `conductor.<base>` | Driver PWA: `/` redirects to `/driver` |
