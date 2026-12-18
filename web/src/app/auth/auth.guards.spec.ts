@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { homeRedirect } from './auth.guards';
+import { employeeGuard, homeRedirect } from './auth.guards';
 import { AuthService } from './auth.service';
 import { SessionUser } from './session-user';
 
@@ -29,7 +29,8 @@ async function land(url: string, user: SessionUser | null): Promise<string> {
       { provide: AuthService, useValue: auth },
       provideRouter([
         { path: '', pathMatch: 'full', redirectTo: homeRedirect },
-        ...['login', 'app', 'driver', 'pickup-point', 'seller', 'account', 'store'].map((path) => ({
+        { path: 'app', canActivate: [employeeGuard], component: Blank },
+        ...['login', 'driver', 'pickup-point', 'seller', 'account', 'store'].map((path) => ({
           path,
           component: Blank,
         })),
@@ -68,5 +69,18 @@ describe('homeRedirect', () => {
 
   it('sends an unknown URL to the view of the account too', async () => {
     expect(await land('/nowhere', account('collaborator', ['driver']))).toBe('/driver');
+  });
+});
+
+describe('employeeGuard', () => {
+  it('lets employees and the administrator into the management web', async () => {
+    expect(await land('/app', account('employee', []))).toBe('/app');
+    expect(await land('/app', account('admin', []))).toBe('/app');
+  });
+
+  it('sends a customer or a collaborator to their own view', async () => {
+    expect(await land('/app', account('customer', []))).toBe('/account');
+    expect(await land('/app', account('collaborator', ['seller']))).toBe('/seller');
+    expect(await land('/app', account('collaborator', []))).toBe('/store');
   });
 });

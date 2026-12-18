@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, homeRedirect } from './auth/auth.guards';
+import { authGuard, employeeGuard, homeRedirect } from './auth/auth.guards';
 
 export const routes: Routes = [
   // The installed PWA starts here: each account lands on its view (PWA-01).
@@ -22,9 +22,9 @@ export const routes: Routes = [
     loadComponent: () => import('./account/account').then((m) => m.Account),
   },
   {
-    // Management web (WEB-01): every page needs a logged-in employee.
+    // Management web (WEB-01): only employees and the administrator.
     path: 'app',
-    canActivate: [authGuard],
+    canActivate: [authGuard, employeeGuard],
     loadChildren: () => import('./management/management.routes').then((m) => m.managementRoutes),
   },
   {
