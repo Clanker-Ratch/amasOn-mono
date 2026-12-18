@@ -994,6 +994,15 @@ where
     .await;
     assert_eq!(created.status(), StatusCode::CREATED);
     let projects = json_body(created).await["id"].as_i64().unwrap();
+    let twice = send(
+        4,
+        "POST",
+        "/api/v1/folders".into(),
+        json!({"parent_id":root,"name":"Projects"}),
+    )
+    .await;
+    assert_eq!(twice.status(), StatusCode::CONFLICT);
+    assert_eq!(json_body(twice).await["code"], "FOLDER_NAME_CONFLICT");
     let inner = send(
         4,
         "POST",

@@ -643,5 +643,15 @@ fn write_error(error: sqlx::Error) -> AppError {
     {
         return invalid("Folder reference does not exist");
     }
+    // A folder in the trash keeps its name until it is deleted for good.
+    if error
+        .as_database_error()
+        .is_some_and(|error| error.is_unique_violation())
+    {
+        return AppError::Conflict {
+            code: "FOLDER_NAME_CONFLICT",
+            message: "There is already a folder with that name here or in the trash",
+        };
+    }
     database_error(error)
 }

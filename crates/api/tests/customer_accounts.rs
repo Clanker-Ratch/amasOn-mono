@@ -23,6 +23,16 @@ async fn send(
     token: Option<&str>,
     body: Option<Value>,
 ) -> Response {
+    send_to(app(state.clone()), method, path, token, body).await
+}
+
+async fn send_to(
+    router: axum::Router,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> axum::response::Response {
     let mut request = Request::builder().method(method).uri(path);
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
@@ -34,10 +44,7 @@ async fn send(
         }
         None => Body::empty(),
     };
-    app(state.clone())
-        .oneshot(request.body(body).unwrap())
-        .await
-        .unwrap()
+    router.oneshot(request.body(body).unwrap()).await.unwrap()
 }
 
 async fn json_body(response: Response) -> Value {
@@ -46,7 +53,7 @@ async fn json_body(response: Response) -> Value {
 
 fn registration(email: &str, tax_id: &str) -> Value {
     json!({"email": email, "password": PASSWORD, "name": "Ana", "last_name": "Lopez",
-        "tax_id": tax_id, "phone": "600123123"})
+        "tax_id": tax_id, "phone": "600173123"})
 }
 
 /// A route of the customer area, as the store and the shipments will use it.
@@ -127,41 +134,7 @@ async fn registration_rejects_bad_input_before_reaching_the_database() {
 #[tokio::test]
 #[ignore = "requires an empty disposable MariaDB database named amason_customers_test"]
 async fn customers_register_log_in_and_stay_out_of_employee_routes() {
-    let url = std::env::var("CUSTOMERS_TEST_DATABASE_URL").unwrap();
-    let pool = MySqlPoolOptions::new().connect(&url).await.unwrap();
-    let database: String = sqlx::query_scalar("SELECT DATABASE()")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(database, "amason_customers_test");
-    sqlx::raw_sql(
-        "CREATE TABLE dev_department (id INT PRIMARY KEY, name VARCHAR(60) NOT NULL);
-         CREATE TABLE dev_app_user (
-            id INT PRIMARY KEY AUTO_INCREMENT, email VARCHAR(150) UNIQUE NOT NULL,
-            password_hash VARCHAR(255) NOT NULL, name VARCHAR(80) NOT NULL, last_name VARCHAR(120),
-            phone VARCHAR(20),
-            type ENUM('admin','employee','collaborator','customer','service') NOT NULL,
-            department_id INT NULL, is_department_head TINYINT(1) NOT NULL DEFAULT 0,
-            active TINYINT(1) NOT NULL DEFAULT 1, failed_attempts TINYINT NOT NULL DEFAULT 0,
-            locked_until DATETIME NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL);
-         CREATE TABLE dev_customer (
-            id INT PRIMARY KEY AUTO_INCREMENT, type ENUM('individual','company') NOT NULL,
-            tax_id VARCHAR(15) UNIQUE NOT NULL, name VARCHAR(150) NOT NULL, email VARCHAR(150),
-            phone VARCHAR(20), user_id INT UNIQUE NULL, active TINYINT(1) NOT NULL DEFAULT 1,
-            created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
-            FOREIGN KEY (user_id) REFERENCES dev_app_user(id));
-         CREATE TABLE dev_audit_log (
-            id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
-            entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT,
-            occurred_at DATETIME(3) NOT NULL);
-         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY, user_id INT NULL, active TINYINT(1) NOT NULL);
-         CREATE TABLE dev_v_collaborator (
-            id INT PRIMARY KEY, user_id INT NULL, active TINYINT(1) NOT NULL,
-            is_driver INT NOT NULL, is_pickup_point INT NOT NULL, is_seller INT NOT NULL);",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let pool = customer_database("CUSTOMERS_TEST_DATABASE_URL", "amason_customers_test").await;
     let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
     let register = |body: Value| send(&state, "POST", "/api/v1/auth/register", None, Some(body));
 
@@ -488,4 +461,283 @@ async fn customers_register_log_in_and_stay_out_of_employee_routes() {
     )
     .await;
     assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+}
+
+async fn customer_database(variable: &str, expected_database: &str) -> sqlx::MySqlPool {
+    let url = std::env::var(variable).unwrap();
+    let pool = MySqlPoolOptions::new().connect(&url).await.unwrap();
+    let database: String = sqlx::query_scalar("SELECT DATABASE()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(database, expected_database);
+    sqlx::raw_sql(
+        "CREATE TABLE dev_department (id INT PRIMARY KEY, name VARCHAR(60) NOT NULL);
+         CREATE TABLE dev_app_user (
+            id INT PRIMARY KEY AUTO_INCREMENT, email VARCHAR(150) UNIQUE NOT NULL,
+            password_hash VARCHAR(255) NOT NULL, name VARCHAR(80) NOT NULL, last_name VARCHAR(120),
+            phone VARCHAR(20),
+            type ENUM('admin','employee','collaborator','customer','service') NOT NULL,
+            department_id INT NULL, is_department_head TINYINT(1) NOT NULL DEFAULT 0,
+            active TINYINT(1) NOT NULL DEFAULT 1, failed_attempts TINYINT NOT NULL DEFAULT 0,
+            locked_until DATETIME NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL);
+         CREATE TABLE dev_role (id INT PRIMARY KEY, name VARCHAR(60), department_id INT NULL);
+         CREATE TABLE dev_user_role (user_id INT, role_id INT);
+         CREATE TABLE dev_permission (id INT, code VARCHAR(80), department_id INT NULL);
+         CREATE TABLE dev_role_permission (role_id INT, permission_id INT);
+         CREATE TABLE dev_customer (
+            id INT PRIMARY KEY AUTO_INCREMENT, type ENUM('individual','company') NOT NULL,
+            tax_id VARCHAR(15) UNIQUE NOT NULL, name VARCHAR(150) NOT NULL, email VARCHAR(150),
+            phone VARCHAR(20), user_id INT UNIQUE NULL, active TINYINT(1) NOT NULL DEFAULT 1,
+            created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES dev_app_user(id));
+         CREATE TABLE dev_audit_log (
+            id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
+            entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT,
+            occurred_at DATETIME(3) NOT NULL);
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY, user_id INT NULL, active TINYINT(1) NOT NULL);
+         CREATE TABLE dev_v_collaborator (
+            id INT PRIMARY KEY, user_id INT NULL, active TINYINT(1) NOT NULL,
+            is_driver INT NOT NULL, is_pickup_point INT NOT NULL, is_seller INT NOT NULL);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool
+}
+
+#[tokio::test]
+#[ignore = "requires amason_registration_test and a disposable JetStream server"]
+async fn jetstream_registration_confirms_and_retries_without_duplicates() {
+    let pool =
+        customer_database("REGISTRATION_TEST_DATABASE_URL", "amason_registration_test").await;
+    sqlx::raw_sql(
+        "CREATE TABLE dev_event (id BIGINT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(64) NOT NULL,
+         data JSON NOT NULL, actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3));",
+    ).execute(&pool).await.unwrap();
+    for script in [
+        include_str!("../../../docs/database/0010_create_event_receipts.sql"),
+        include_str!("../../../docs/database/0016_create_auth_registration.sql"),
+        include_str!("../../../docs/database/0017_create_auth_customer_access.sql"),
+    ] {
+        sqlx::raw_sql(script).execute(&pool).await.unwrap();
+    }
+
+    sqlx::raw_sql(
+        "CREATE USER 'auth_fixture'@'%' IDENTIFIED BY 'disposable-fixture-only';
+         GRANT SELECT, INSERT, UPDATE, DELETE ON amason_registration_test.dev_app_user TO 'auth_fixture'@'%';
+         GRANT SELECT ON amason_registration_test.dev_department TO 'auth_fixture'@'%';
+         GRANT SELECT ON amason_registration_test.dev_user_role TO 'auth_fixture'@'%';
+         GRANT SELECT ON amason_registration_test.dev_role TO 'auth_fixture'@'%';
+         GRANT SELECT ON amason_registration_test.dev_permission TO 'auth_fixture'@'%';
+         GRANT SELECT ON amason_registration_test.dev_role_permission TO 'auth_fixture'@'%';
+         GRANT SELECT, INSERT, UPDATE ON amason_registration_test.dev_auth_registration TO 'auth_fixture'@'%';
+         GRANT SELECT, INSERT, UPDATE ON amason_registration_test.dev_auth_customer_access TO 'auth_fixture'@'%';
+         GRANT SELECT, INSERT, UPDATE ON amason_registration_test.dev_event TO 'auth_fixture'@'%';
+         GRANT SELECT, INSERT ON amason_registration_test.dev_event_receipt TO 'auth_fixture'@'%';",
+    ).execute(&pool).await.unwrap();
+    let options = std::env::var("REGISTRATION_TEST_DATABASE_URL")
+        .unwrap()
+        .parse::<sqlx::mysql::MySqlConnectOptions>()
+        .unwrap()
+        .username("auth_fixture")
+        .password("disposable-fixture-only");
+    let auth_pool = MySqlPoolOptions::new().connect_with(options).await.unwrap();
+    assert!(
+        sqlx::query("SELECT id FROM dev_customer")
+            .fetch_optional(&auth_pool)
+            .await
+            .is_err()
+    );
+
+    let admin_hash = api::credentials::hash_password(PASSWORD.into())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO dev_app_user (email,password_hash,name,type,created_at,updated_at)
+                 VALUES ('admin@amason.test',?,'Admin','admin',UTC_TIMESTAMP(),UTC_TIMESTAMP())",
+    )
+    .bind(admin_hash)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    use api::events::{JetStreamConfig, ServiceMode};
+    let auth_mode = ServiceMode::Authentication;
+    let bridge_mode = ServiceMode::ManagementBridge;
+    let jwt = Jwt::new(&[1; 32]).unwrap();
+    let mut state = AppState::new(jwt, auth_pool.clone());
+    state.events = state
+        .events
+        .with_durable_registration()
+        .for_service(auth_mode);
+    let bridge_events = api::events::EventBus::new()
+        .with_durable_registration()
+        .for_service(bridge_mode);
+    for (mode, database, events) in [
+        (auth_mode, auth_pool.clone(), state.events.clone()),
+        (bridge_mode, pool.clone(), bridge_events),
+    ] {
+        let config = JetStreamConfig::from_env("dev_").unwrap().unwrap();
+        assert!(config.registration_enabled());
+        config.start_for(database, events, mode).await.unwrap();
+    }
+    api::await_auth_projection(&auth_pool).await.unwrap();
+
+    let register = |body: Value| {
+        send_to(
+            api::auth_app(state.clone()),
+            "POST",
+            "/api/v1/auth/register",
+            None,
+            Some(body),
+        )
+    };
+
+    let input = registration("durable@amason.test", "12345678Z");
+    let created = register(input.clone()).await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created = json_body(created).await;
+    let retry = register(input.clone()).await;
+    assert_eq!(retry.status(), StatusCode::CREATED);
+    assert_eq!(json_body(retry).await, created);
+    let mut wrong_password = input;
+    wrong_password["password"] = json!("a completely different password");
+    assert_eq!(
+        register(wrong_password).await.status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        register(registration("second@amason.test", "12345678Z"))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM dev_app_user), (SELECT COUNT(*) FROM dev_customer)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, (2, 1));
+    let login = send_to(
+        api::auth_app(state.clone()),
+        "POST",
+        "/api/v1/auth/login",
+        None,
+        Some(json!({
+            "email":"durable@amason.test", "password":PASSWORD, "client":"mobile"
+        })),
+    )
+    .await;
+    assert_eq!(login.status(), StatusCode::OK);
+    let tokens = json_body(login).await;
+    let token = tokens["access_token"].as_str().unwrap();
+    assert_eq!(
+        send_to(
+            api::auth_app(state.clone()),
+            "GET",
+            "/api/v1/auth/me",
+            Some(token),
+            None
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    let split = api::auth_app(state.clone());
+    let admin_login = send_to(
+        split.clone(),
+        "POST",
+        "/api/v1/auth/login",
+        None,
+        Some(json!({
+            "email":"admin@amason.test", "password":PASSWORD, "client":"mobile"
+        })),
+    )
+    .await;
+    assert_eq!(admin_login.status(), StatusCode::OK);
+    let admin = json_body(admin_login).await;
+    let admin_token = admin["access_token"].as_str().unwrap();
+    for path in ["/api/v1/users", "/api/v1/roles", "/api/v1/departments"] {
+        assert_eq!(
+            send_to(split.clone(), "GET", path, Some(admin_token), None)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+    }
+    assert_eq!(
+        send_to(
+            split.clone(),
+            "GET",
+            "/api/v1/shipments",
+            Some(admin_token),
+            None
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    let created_user = send_to(
+        split,
+        "POST",
+        "/api/v1/users",
+        Some(admin_token),
+        Some(json!({
+            "email":"staff@amason.test", "name":"New employee", "password":PASSWORD
+        })),
+    )
+    .await;
+    assert_eq!(created_user.status(), StatusCode::CREATED);
+    let employee_id = json_body(created_user).await["id"].as_i64().unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        loop {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM dev_audit_log WHERE action='create' AND entity='user' AND entity_id=?",
+            )
+            .bind(employee_id).fetch_one(&pool).await.unwrap();
+            if count == 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("management stored the auth event in the audit log");
+
+    let user_id = created["user_id"].as_i64().unwrap() as i32;
+    let mut tx = pool.begin().await.unwrap();
+    state
+        .events
+        .stage(
+            &mut *tx,
+            None,
+            domain::events::DomainEvent::UserDisabled { user_id },
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // Do not dispatch on the in-process bus. The API must reject the token
+    // because JetStream delivered the committed outbox event.
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        loop {
+            let response = send_to(
+                api::auth_app(state.clone()),
+                "GET",
+                "/api/v1/auth/me",
+                Some(token),
+                None,
+            )
+            .await;
+            if response.status() == StatusCode::UNAUTHORIZED {
+                break;
+            }
+            assert_eq!(response.status(), StatusCode::OK);
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the API rejected the token after consuming the JetStream event");
 }
