@@ -1,6 +1,13 @@
 -- =====================================================================
 -- amasOn: one test account for each area of the web (#287)
 --
+-- Why this script changed: issue #287 was misunderstood. The first version
+-- of 0008 (PR #352) created one database user per service, but what #287
+-- needed was a test account of the web for each area, so that every view can
+-- be opened and checked. That first version was not lost: it moved to
+-- 0011_add_service_database_users.sql with the same grants, and the table
+-- ownership check of CI still reads it.
+--
 -- THIS SCRIPT LOADS TEST DATA. The accounts, names and tax IDs are invented.
 -- Each account opens one view of the web after logging in:
 --
