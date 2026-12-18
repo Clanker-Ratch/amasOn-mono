@@ -120,6 +120,7 @@ fn position(vehicle: &str, lat: f64) -> VehiclePosition {
         speed: 30.0,
         // The wire format has seconds precision, so compare whole seconds.
         timestamp: Utc::now().trunc_subsecs(0),
+        simulated: false,
     }
 }
 
@@ -183,6 +184,7 @@ fn position_at(
         lon: -4.425,
         speed: 30.0,
         timestamp: start + chrono::Duration::seconds(seconds),
+        simulated: false,
     }
 }
 

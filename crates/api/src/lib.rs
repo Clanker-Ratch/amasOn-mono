@@ -21,6 +21,7 @@ mod pdf;
 mod registration;
 mod routing;
 mod shipments;
+mod simulator_routes;
 pub mod state;
 mod store;
 pub mod tables;
@@ -45,6 +46,7 @@ pub fn app(state: AppState) -> Router {
         .merge(orders::routes())
         .merge(shipments::routes())
         .merge(routing::routes())
+        .merge(simulator_routes::routes())
         .merge(users::routes())
         .merge(audit::routes())
         .merge(documents::routes())

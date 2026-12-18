@@ -73,9 +73,11 @@ async fn receive_positions(mut socket: WebSocket, state: AppState) {
         // A bad message is dropped without closing the socket, so one faulty
         // reading does not cut the van off the map.
         match serde_json::from_str::<VehiclePosition>(&text) {
-            Ok(position) => match position.validate() {
+            Ok(mut position) => match position.validate() {
                 // Send only fails when no panel is connected, which is fine.
                 Ok(()) => {
+                    // The token decides, not the message.
+                    position.simulated = session.purpose == Purpose::Simulator;
                     state
                         .tracking
                         .send(TrackingEvent::Position(position.clone()))
