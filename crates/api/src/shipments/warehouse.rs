@@ -24,7 +24,7 @@ use sqlx::MySqlConnection;
 
 use super::{
     ManageShipments, ShipmentStatus, current_user, database_error,
-    status::{StatusUpdate, move_to, publish_change},
+    status::{StatusUpdate, move_to},
 };
 use crate::{AppState, audit, auth::RequirePermission, error::AppError, tables::sql};
 
@@ -224,8 +224,9 @@ async fn assign(
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
-    let previous = move_to(
+    let events = move_to(
         &mut tx,
+        &state.events,
         &caller,
         id,
         &StatusUpdate::to(ShipmentStatus::Assigned),
@@ -247,8 +248,8 @@ async fn assign(
         vehicle: chosen.vehicle.clone(),
     };
     tx.commit().await.map_err(database_error)?;
-    if let Some(previous) = previous {
-        publish_change(&state, &caller, id, previous, ShipmentStatus::Assigned);
+    for event in events {
+        state.events.dispatch(event);
     }
     Ok(Json(result))
 }

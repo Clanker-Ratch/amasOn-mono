@@ -1,50 +1,50 @@
 <main class="register">
   <form class="card" [formGroup]="form" (ngSubmit)="submit()">
     <h1><app-brand-logo /></h1>
-    <p class="hint">Create your customer account.</p>
+    <p class="hint" i18n>Create your customer account.</p>
 
     <label>
-      Account type
+      <ng-container i18n>Account type</ng-container>
       <select formControlName="type">
-        <option value="individual">Individual</option>
-        <option value="company">Company</option>
+        <option value="individual" i18n>Individual</option>
+        <option value="company" i18n>Company</option>
       </select>
     </label>
     <label>
-      Name
+      <ng-container i18n>Name</ng-container>
       <input type="text" formControlName="name" autocomplete="given-name" />
     </label>
     <label>
-      Last name (optional)
+      <ng-container i18n>Last name (optional)</ng-container>
       <input type="text" formControlName="last_name" autocomplete="family-name" />
     </label>
     <label>
-      Tax ID
+      <ng-container i18n>Tax ID</ng-container>
       <input type="text" formControlName="tax_id" />
     </label>
     <label>
-      Phone (optional)
+      <ng-container i18n>Phone (optional)</ng-container>
       <input type="tel" formControlName="phone" autocomplete="tel" />
     </label>
     <label>
-      Email
+      <ng-container i18n>Email</ng-container>
       <input type="email" formControlName="email" autocomplete="username" />
     </label>
     <label>
-      Password (at least 10 characters)
+      <ng-container i18n>Password (at least 10 characters)</ng-container>
       <input type="password" formControlName="password" autocomplete="new-password" />
     </label>
 
     @if (error(); as message) {
       <p class="error" role="alert">{{ message }}</p>
     } @else if (form.touched && form.invalid) {
-      <p class="error" role="alert">
+      <p class="error" role="alert" i18n>
         Fill in your name, tax ID and email, and a password of at least 10 characters.
       </p>
     }
 
-    <button type="submit" [disabled]="busy()">Create account</button>
-    <p class="hint">
+    <button type="submit" [disabled]="busy()" i18n>Create account</button>
+    <p class="hint" i18n>
       Already have an account?
       <a routerLink="/login" [queryParams]="returnUrl() ? { returnUrl: returnUrl() } : null"
         >Log in</a

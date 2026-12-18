@@ -3,20 +3,19 @@
 import en from '../../../public/track/en.json';
 import es from '../../../public/track/es.json';
 import {
-  REFRESH_MS,
+  CONFIG,
   boot,
-  fetchTracking,
   formatDate,
   languageUrl,
   normalizeCode,
   pageLanguage,
-  render,
+  parseDate,
   start,
   translatePage,
-} from '../../../public/track/track.js';
+} from '../../../public/track/app.js';
 
 const TRACKING = {
-  tracking_code: 'AMS-100001',
+  tracking_code: 'AM26000010',
   status: 'out_for_delivery',
   estimated_delivery: '2026-12-18T14:00:00+01:00',
   approximate_location: 'Sevilla',
@@ -42,11 +41,15 @@ function page(search = '', path = '/en/track/'): { doc: Document; win: PageWindo
     <nav aria-label="Language" data-text-aria-label="languages">
       <a data-language="es">Español</a><a data-language="en">English</a>
     </nav>
-    <main data-track-app>
-      <h1 data-text="heading">Track your parcel</h1>
-      <form data-track-form><input name="code" /><button type="submit" data-text="button">Track</button></form>
-      <section data-track-result></section>
-    </main>`;
+    <h1 data-text="heading">Where is my order?</h1>
+    <form id="form"><input id="code" name="code" data-text-placeholder="placeholder" />
+      <button type="submit" id="go" data-text="button">Track</button></form>
+    <div id="notice" hidden></div>
+    <section id="result" hidden>
+      <p id="r-code"></p><h2 id="r-status"></h2><p id="r-desc"></p>
+      <ol id="track"></ol><dd id="r-eta"></dd><dd id="r-loc"></dd>
+      <ul id="history"></ul><p id="updated"></p>
+    </section>`;
   const url = new URL(`https://example.test${path}${search}`);
   const location = {
     href: url.href,
@@ -57,52 +60,43 @@ function page(search = '', path = '/en/track/'): { doc: Document; win: PageWindo
   };
   const win = {
     location,
-    history: { replaceState: (_: unknown, __: string, url: URL) => (location.href = url.href) },
+    history: { replaceState: (_: unknown, __: string, query: string) => (location.search = query) },
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimeout: (id: number) => clearTimeout(id),
+    setInterval: (fn: () => void, ms: number) => setInterval(fn, ms),
+    clearInterval: (id: number) => clearInterval(id),
   } as unknown as PageWindow;
   return { doc, win };
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve));
+const text = (doc: Document, selector: string) => doc.querySelector(selector)?.textContent;
+const search = (doc: Document, code: string) => {
+  doc.querySelector<HTMLInputElement>('#code')!.value = code;
+  doc.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+};
 
 describe('public tracking page', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('normalizes codes like the API and rejects anything else', () => {
-    expect(normalizeCode('  ams-100001 ')).toBe('AMS-100001');
+  it('normalizes codes and rejects the ones that cannot be valid', () => {
+    expect(normalizeCode('  am26 000010 ')).toBe('AM26000010');
     expect(normalizeCode('')).toBeNull();
-    expect(normalizeCode('AMS 100001')).toBeNull();
-    expect(normalizeCode('<script>')).toBeNull();
-    expect(normalizeCode('A'.repeat(21))).toBeNull();
+    expect(normalizeCode('   ')).toBeNull();
+    expect(normalizeCode('..')).toBeNull();
+    expect(normalizeCode('AB\u0007C')).toBeNull();
+    expect(normalizeCode('A'.repeat(CONFIG.CODE_MAX_LENGTH + 1))).toBeNull();
   });
 
-  it('maps the API answers to found, not found and error', async () => {
-    const calls: string[] = [];
-    const found = await fetchTracking('AMS-100001', async (url: RequestInfo | URL) => {
-      calls.push(String(url));
-      return response(200, TRACKING);
-    });
-    expect(calls).toEqual(['/api/v1/public/tracking/AMS-100001']);
-    expect(found).toEqual({ kind: 'found', tracking: TRACKING });
-
-    const notFound = { code: 'not_found', message: 'Shipment not found' };
-    expect(await fetchTracking('AMS-0', async () => response(404, notFound))).toEqual({
-      kind: 'not_found',
-    });
-    expect(await fetchTracking('AMS-0', async () => response(500))).toEqual({ kind: 'error' });
-    expect(
-      await fetchTracking('AMS-0', async () => {
-        throw new TypeError('offline');
-      }),
-    ).toEqual({ kind: 'error' });
-  });
-
-  it('shows dates in Madrid time', () => {
-    expect(formatDate('2026-12-17T07:30:00Z')).toBe('17 Dec 2026, 08:30');
-    expect(formatDate('2026-12-17T07:30:00Z', 'es')).toMatch(
-      /^17 dic 2026, 8:30$|^17 dic 2026, 08:30$/,
-    );
+  it('shows dates in Madrid time and rejects the ones with another offset', () => {
+    expect(formatDate('2026-12-17T08:30:00+01:00', 'en')).toBe('Thu 17 Dec, 08:30');
+    // Summer time: the offset must be +02:00.
+    expect(formatDate('2026-07-17T08:30:00+02:00', 'en')).toBe('Fri 17 Jul, 08:30');
+    expect(parseDate('2026-07-17T08:30:00+01:00')).toBeNull();
+    expect(parseDate('2026-12-17T07:30:00Z')).toBeNull();
+    expect(parseDate('2026-12-17T08:30:00')).toBeNull();
+    expect(parseDate('2026-02-30T08:30:00+01:00')).toBeNull();
+    expect(formatDate('nonsense')).toBeNull();
   });
 
   it('takes the language from the path, then the cookie, then Spanish', () => {
@@ -114,14 +108,17 @@ describe('public tracking page', () => {
   });
 
   it('links to the same address in the other language', () => {
-    const at = { pathname: '/es/track/', search: '?code=AMS-1', hash: '' };
-    expect(languageUrl('en', at)).toBe('/en/track/?code=AMS-1');
-    expect(languageUrl('es', { ...at, pathname: '/track/' })).toBe('/es/track/?code=AMS-1');
+    const at = { pathname: '/es/track/', search: '?code=AM26000010', hash: '' };
+    expect(languageUrl('en', at)).toBe('/en/track/?code=AM26000010');
+    expect(languageUrl('es', { ...at, pathname: '/track/' })).toBe('/es/track/?code=AM26000010');
   });
 
   it('has the same texts and statuses in Spanish and English', () => {
     expect(Object.keys(es).sort()).toEqual(Object.keys(en).sort());
     expect(Object.keys(es.statuses).sort()).toEqual(Object.keys(en.statuses).sort());
+    for (const key of Object.keys(es.statuses) as (keyof typeof es.statuses)[]) {
+      expect(Object.keys(es.statuses[key]).sort()).toEqual(Object.keys(en.statuses[key]).sort());
+    }
   });
 
   it('translates the static page', () => {
@@ -129,21 +126,23 @@ describe('public tracking page', () => {
     translatePage(doc, 'es', es);
     expect(doc.documentElement.lang).toBe('es');
     expect(doc.title).toBe(es.title);
-    expect(doc.querySelector('h1')?.textContent).toBe('Sigue tu paquete');
+    expect(text(doc, 'h1')).toBe(es.heading);
     expect(doc.querySelector('nav')?.getAttribute('aria-label')).toBe('Idioma');
+    expect(doc.querySelector('#code')?.getAttribute('placeholder')).toBe(es.placeholder);
   });
 
-  it('loads the texts of the path language and shows results in it', async () => {
-    const { doc, win } = page('?code=AMS-100001', '/es/track/');
+  it('loads the texts of the path language and shows the shipment in it', async () => {
+    const { doc, win } = page('?code=am26000010', '/es/track/');
     const fetchImpl = vi.fn(async (url: RequestInfo | URL) =>
       String(url) === 'es.json' ? response(200, es) : response(200, TRACKING),
     );
     await boot(doc, win, fetchImpl);
     await flush();
-    expect(doc.querySelector('h1')?.textContent).toBe('Sigue tu paquete');
-    expect(doc.querySelector('.status')?.textContent).toBe('En reparto');
+    expect(text(doc, 'h1')).toBe(es.heading);
+    expect(text(doc, '#r-status')).toBe('En reparto');
+    expect(text(doc, '#r-code')).toBe('Código de seguimiento AM26000010');
     const english = doc.querySelector<HTMLAnchorElement>('[data-language="en"]');
-    expect(english?.getAttribute('href')).toBe('/en/track/?code=AMS-100001');
+    expect(english?.getAttribute('href')).toBe('/en/track/?code=am26000010');
     expect(doc.querySelector('[data-language="es"]')?.getAttribute('aria-current')).toBe('true');
   });
 
@@ -157,61 +156,76 @@ describe('public tracking page', () => {
     expect(doc.title).toBe(en.title);
   });
 
-  it('shows the status, the facts and the history newest first', () => {
-    const container = document.createElement('section');
-    render(container, { kind: 'found', tracking: TRACKING }, 'AMS-100001', en);
-
-    expect(container.querySelector('h2')?.textContent).toBe('Parcel AMS-100001');
-    expect(container.querySelector('.status')?.textContent).toBe('Out for delivery');
-    expect(container.querySelector('.facts')?.textContent).toContain('18 Dec 2026, 14:00');
-    expect(container.querySelector('.facts')?.textContent).toContain('Sevilla');
-    const steps = [...container.querySelectorAll('.history li strong')].map((n) => n.textContent);
-    expect(steps).toEqual(['Out for delivery', 'Registered']);
-  });
-
-  it('never parses API text as HTML', () => {
-    const container = document.createElement('section');
-    const tracking = { ...TRACKING, approximate_location: '<img src=x onerror=alert(1)>' };
-    render(container, { kind: 'found', tracking }, 'AMS-100001', en);
-    expect(container.querySelector('img')).toBeNull();
-  });
-
-  it('shows a clear message for an unknown or invalid code', () => {
-    const container = document.createElement('section');
-    render(container, { kind: 'not_found' }, 'AMS-999999', en);
-    expect(container.textContent).toContain('could not find a parcel with the code AMS-999999');
-    render(container, { kind: 'invalid' }, undefined, en);
-    expect(container.textContent).toContain('Enter a valid tracking code');
-  });
-
-  it('searches from the form and keeps the code in the address', async () => {
+  it('shows the progress, the facts and the history newest first', async () => {
     const { doc, win } = page();
-    const fetchImpl = vi.fn(async () => response(200, { ...TRACKING, status: 'delivered' }));
+    const fetchImpl = vi.fn(async () => response(200, TRACKING));
     start(en, 'en', doc, win, fetchImpl);
-
-    doc.querySelector<HTMLInputElement>('input')!.value = 'ams-100001';
-    doc.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    search(doc, 'am26000010');
     await flush();
 
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(win.location.href).toBe('https://example.test/en/track/?code=AMS-100001');
-    expect(doc.querySelector('.status')?.textContent).toBe('Delivered');
+    expect(text(doc, '#r-status')).toBe('Out for delivery');
+    expect(text(doc, '#r-eta')).toBe('Fri 18 Dec, 14:00');
+    expect(text(doc, '#r-loc')).toBe('Sevilla');
+    expect(doc.querySelectorAll('#track li.done')).toHaveLength(5);
+    expect(doc.querySelector('#track li.now')?.getAttribute('aria-current')).toBe('step');
+    const rows = [...doc.querySelectorAll('#history li strong')].map((n) => n.textContent);
+    expect(rows).toEqual(['Out for delivery', 'Order registered']);
+    expect(doc.querySelector('#result')?.hasAttribute('hidden')).toBe(false);
   });
 
-  it('does not call the API for an invalid code', async () => {
+  it('never parses API text as HTML', async () => {
+    const { doc, win } = page();
+    const tracking = { ...TRACKING, approximate_location: '<img src=x onerror=alert(1)>' };
+    start(
+      en,
+      'en',
+      doc,
+      win,
+      vi.fn(async () => response(200, tracking)),
+    );
+    search(doc, 'AM26000010');
+    await flush();
+    expect(doc.querySelector('img')).toBeNull();
+    expect(text(doc, '#r-loc')).toContain('<img');
+  });
+
+  it('shows a clear message for an invalid code without calling the API', async () => {
     const { doc, win } = page();
     const fetchImpl = vi.fn();
-    start(en, 'en', doc, win, fetchImpl);
-    doc.querySelector<HTMLInputElement>('input')!.value = 'not a code!';
-    doc.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    start(es, 'es', doc, win, fetchImpl);
+    search(doc, '..');
     await flush();
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(doc.querySelector('.message.error')).not.toBeNull();
+    expect(text(doc, '#notice')).toBe(es.invalid);
+    expect(doc.querySelector('#notice')?.className).toContain('error');
+  });
+
+  it('shows "not found" on a 404 and an error on any other failure', async () => {
+    const { doc, win } = page();
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(response(404, { code: 'not_found', message: 'Shipment not found' }))
+      .mockResolvedValueOnce(response(500))
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(response(200, { ...TRACKING, tracking_code: 'OTHER' }));
+    start(en, 'en', doc, win, fetchImpl);
+
+    search(doc, 'AM26000099');
+    await flush();
+    expect(text(doc, '#notice')).toBe(en.notFound);
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/public/tracking/AM26000099');
+
+    for (const code of ['AM26000098', 'AM26000097', 'AM26000096']) {
+      search(doc, code);
+      await flush();
+      expect(text(doc, '#notice')).toBe(en.error);
+      expect(doc.querySelector('#result')?.hasAttribute('hidden')).toBe(true);
+    }
   });
 
   it('opens a shared link and refreshes every 30 seconds until delivery', async () => {
     vi.useFakeTimers();
-    const { doc, win } = page('?code=AMS-100001');
+    const { doc, win } = page('?code=AM26000010');
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(response(200, TRACKING))
@@ -219,18 +233,30 @@ describe('public tracking page', () => {
       .mockResolvedValueOnce(response(200, { ...TRACKING, status: 'delivered' }));
     start(en, 'en', doc, win, fetchImpl);
     await vi.advanceTimersByTimeAsync(0);
-    expect(doc.querySelector('.status')?.textContent).toBe('Out for delivery');
+    expect(text(doc, '#r-status')).toBe('Out for delivery');
+    expect(text(doc, '#updated')).toContain('refreshes itself every 30 seconds');
 
     // A failed refresh keeps the last result on screen.
-    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    await vi.advanceTimersByTimeAsync(CONFIG.REFRESH_MS);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(doc.querySelector('.status')?.textContent).toBe('Out for delivery');
+    expect(text(doc, '#r-status')).toBe('Out for delivery');
 
-    await vi.advanceTimersByTimeAsync(REFRESH_MS);
-    expect(doc.querySelector('.status')?.textContent).toBe('Delivered');
+    await vi.advanceTimersByTimeAsync(CONFIG.REFRESH_MS);
+    expect(text(doc, '#r-status')).toBe('Delivered');
+    expect(text(doc, '#updated')).toContain('will not change any more');
 
     // Delivered is final: no more requests.
-    await vi.advanceTimersByTimeAsync(REFRESH_MS * 3);
+    await vi.advanceTimersByTimeAsync(CONFIG.REFRESH_MS * 3);
     expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops refreshing a cancelled shipment too', async () => {
+    vi.useFakeTimers();
+    const { doc, win } = page('?code=AM26000010');
+    const fetchImpl = vi.fn(async () => response(200, { ...TRACKING, status: 'cancelled' }));
+    start(en, 'en', doc, win, fetchImpl);
+    await vi.advanceTimersByTimeAsync(CONFIG.REFRESH_MS * 3);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(doc.querySelector('#track')?.hasAttribute('hidden')).toBe(true);
   });
 });

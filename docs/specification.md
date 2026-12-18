@@ -95,7 +95,7 @@ The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembl
 | `management-api` | The rest of the API | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
 | `mail-service` | Crate and container exist; the container validates its settings and waits. The API calls the mail library in process | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
 | `files-service` | Crate and container exist; the container validates its settings and waits. The API calls the storage library in process | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
-| NATS client, event envelope and outbox | Not built: events use the in-process bus | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
+| NATS client, event envelope and outbox | Available in the current API with a durable alert consumer; the in-process adapter is the default | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
 | `monitoring` | Not built | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
 | A database user per service | Done: script `0008` and its check in CI | [#287](https://github.com/Clanker-Ratch/amasOn-mono/issues/287) (closed) |
 
@@ -115,9 +115,17 @@ Runs the company. The administrator sees and can do everything (see [Security, p
 | Sellers | Pending applications (validate or reject), negotiation of the agreement (proposals, commission, payout day, signed contract), list of sellers with the status of their agreement, suspend or terminate an agreement |
 | Marketplace supervision | Published products (search, and see them by seller), withdraw a product, withdraw a collaborator's permissions |
 | Seller payouts | Pending payouts per seller (sales, commission and net amount, sale minus commission), mark a payout as paid with its bank transfer reference, payout history with filters by seller and date |
-| Delivery notes and invoices | New delivery note (PDF), new invoice (PDF), list of both (kept in Documents) |
+| Delivery notes and invoices | New delivery note and invoice (PDF and CSV), listed in Documents |
+| Orders | Place a manual order for a customer who calls or writes (PED-03): choose the customer and the products, and send it. The latest orders are listed below |
 | Orders report | History of orders with their amounts, filtered by customer and by order date, with the totals (cancelled and returned orders are listed but not added), and export of the result to CSV (INF-04, a *could* item that the PO is asked to approve in this PR) |
 | Log (administrator only) | Completed actions, processes started and abandoned, failed procedures, filters by person, block and date, export to PDF. It records everyone except customers |
+
+**Manual orders (PED-03).** A customer calls or writes to ask for products, and an employee with `orders.manage` (sales or administration) places the order for them. Sending it does everything in one step (PO, December 17, 2026):
+
+- The order is registered with an automatic number (`M-` and 16 characters), the channel (phone or email) and the employee who handled it. Its products are the ones on sale in the store, so each marketplace line counts for its seller as any other sale, and is owed to the seller once the order is delivered.
+- Its shipment goes to logistics at once, from the first active warehouse to the customer's address, as a store order's shipment. The order moves straight to `in_logistics`: the customer pays the invoice by their billing mode, not through Redsys.
+- Its invoice, with the same number as the order, lists the products with their own VAT and the shipping as one more line with 21% VAT. It is due on the order date, or on the customer's billing day for `fixed_date` customers. The PDF and CSV are kept in the "Invoices" folder of Documents. Placing the order is enough to issue it: it does not need `billing.issue`.
+- The invoice is emailed to the customer's address with the PDF attached, even if the customer is not a collaborator, because the system sends it and not an employee. Replies go to the employee. If the customer has no email or the mail fails, the order stays placed and the page says so, so the employee can send the invoice by hand.
 
 ### Logistics
 
@@ -163,6 +171,7 @@ Without an account a visitor can only browse the store and track a shipment with
 | From | To | What happens |
 |---|---|---|
 | Marketplace | Logistics | Each order creates a shipment through the API |
+| Administration | Logistics | A manual order creates its shipment and its invoice, which is emailed to the customer |
 | Send a parcel | Pickup point | The customer drops the prepaid parcel |
 | Logistics | Driver (and back) | Routes and alerts go down, positions come up |
 | Become a collaborator | Logistics | Logistics approves drivers and pickup points |
@@ -262,7 +271,7 @@ The shared Axum state (`AppState`) holds the connection pool, the configuration,
 
 ## Data model
 
-The database is described in [`data-model.md`](data-model.md): 62 tables and 17 views, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Most primary keys are auto-increment integers. Dates with a time are `DATETIME`, and the tables that need them have `created_at` and `updated_at`. Data that other data gives is not stored: a view (`v_shipment`, `v_invoice`…) exposes it. Soft delete (`active = 0`) is used instead of deleting rows in the tables that have the column, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
+The database is described in [`data-model.md`](data-model.md): 63 tables and 17 views, InnoDB and `utf8mb4`. That file is the source of truth for tables and columns; this section only summarises it. It runs on the shared MariaDB server, and one database serves both `dev` and `prod`. Table, column and state names are in English. Most primary keys are auto-increment integers. Dates with a time are `DATETIME`, and the tables that need them have `created_at` and `updated_at`. Data that other data gives is not stored: a view (`v_shipment`, `v_invoice`…) exposes it. Soft delete (`active = 0`) is used instead of deleting rows in the tables that have the column, so no history is lost. Amounts are stored in cents (`INT`, columns ending in `_cents`) to avoid rounding errors. Coordinates are stored as latitude and longitude (`DECIMAL(9,6)`), and distances are calculated in the backend.
 
 **Table prefix.** Both environments share one database, so the tables of each environment need a different name: the tables of `dev` carry the lowercase `dev_` prefix (`dev_shipment`) and the tables of `prod` have no prefix (`shipment`) ([ADR 0007](adr/0007-environments-mail-and-documents.md)). The API takes the prefix from `DB_TABLE_PREFIX` (`dev_` in `dev`, empty in `prod`) and does not start if it is missing.
 
@@ -336,13 +345,15 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /documents (multipart) · GET /documents/{id}/download · PATCH /documents/{id}/move · DELETE /documents/{id}          | Document management                                                        | per folder permission       |
 | GET/PUT /documents/{id}/permissions                                                                                       | Permissions of a single document                                           | administrator or head of the department |
 | CRUD /customers, /vehicles, /pickup-points                                                                       | Master data; a vehicle is only available or not                            | per department              |
-| POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API draws its PDF and saves it in Documents. A delivery note can name the order it delivers (`order_id`, same customer tax ID), and an order has one at most | `billing.issue` (administration) |
+| POST /delivery-notes · POST /invoices                                                                                    | A delivery note or an invoice filled in by hand: the API saves its PDF and CSV together in Documents and returns the PDF metadata with a nested `csv` document. A delivery note can name the order it delivers (`order_id`, same customer tax ID), and an order has one at most | `billing.issue` (administration) |
 | POST /collaborator-applications · GET /collaborator-applications/mine | A customer applies for a logistics service (`driver` or `pickup_point`) and sees their own applications (see [Marketplace and collaborators](#marketplace-and-collaborators)) | customer |
 | GET /collaborator-applications?status=&service= · POST /collaborator-applications/{id}/approve · POST /collaborator-applications/{id}/reject · POST /collaborator-applications/{id}/revoke | Review of the logistics applications | `logistics.collaborators.approve` (logistics) |
 | GET/POST /agreements · GET /agreements/{id} · POST /agreements/{id}/proposals · POST /agreements/{id}/agree · POST /agreements/{id}/reject · POST /agreements/{id}/suspend · POST /agreements/{id}/terminate | Sales agreements with sellers and their negotiation history (see [Marketplace and collaborators](#marketplace-and-collaborators)) | `marketplace.agreements.manage` (administration) |
 | GET /marketplace/products · POST /marketplace/products/{id}/withdraw · POST /marketplace/sellers/{id}/withdraw | Marketplace supervision: the sellers' products, and withdrawing a product or a seller (see [Marketplace and collaborators](#marketplace-and-collaborators)) | `marketplace.agreements.manage` (administration) |
 | GET/POST /seller/products · PATCH /seller/products/{id} | The seller's own products: list them, publish one and edit it (see [Marketplace and collaborators](#marketplace-and-collaborators)) | the account of an active collaborator (its own products only) |
+| GET /seller/sales?from=&before=&limit=&offset= · GET /seller/payouts?from=&before=&limit=&offset= · GET /seller/agreement | The seller's own sales, payouts and agreement (see [Marketplace and collaborators](#marketplace-and-collaborators)) | the account of an active collaborator (its own data only) |
 | GET/POST /orders?customer_id=&status=&from=&before= · GET/PATCH/DELETE /orders/{id}                                                    | Orders with their lines; each line keeps the product's price and VAT of that day, and the amounts come from `v_customer_order`. Only a registered order without a delivery note changes, and DELETE cancels it. `from` (included) and `before` (not included) filter the list by order date, `YYYY-MM-DD` | `orders.manage` (sales, administration) |
+| POST /orders/manual (`customer_id`, `channel` `phone` or `email`, `notes`, `lines`: `product_id`, `quantity`) · GET /orders/customers?q= | Places a manual order with its shipment and invoice and emails the invoice (see [Manual orders](#administration)). Answers the order, the shipment's tracking code and price, the invoice document and its total, and `invoice_emailed`. The customers search lists active customers by name or tax ID, at most 20, with `can_ship` when their address is complete | `orders.manage` |
 | GET /seller-payouts/pending · GET /seller-payouts?collaborator=&from=&before=&limit=&offset= · POST /seller-payouts | What each seller is owed, the payouts made, and marking a seller's pending sales as paid (see [Marketplace and collaborators](#marketplace-and-collaborators)) | `payouts.manage` (administration) |
 | POST /invoices/{id}/payment-link                                                                                         | Payment link of an invoice                                                 | sales, administration       |
 | GET /rates | Rates for the new shipment form | `shipments.manage` |
@@ -379,7 +390,7 @@ If the PWA loses its connection, it keeps positions and deliveries in the browse
 
 ## Domain events
 
-Modules talk to each other through domain events. Today they use the API's in-process bus that [ADR 0005](adr/0005-domain-event-bus.md) described; [ADR 0009](adr/0009-event-driven-service-split.md), which supersedes it, moves the same events to NATS JetStream through an outbox in the `event` table after the delivery ([#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281)), without changing their shape. A module publishes an event once something has happened, any module subscribes to the events it needs, and a recorder keeps every event in the event log (kept in memory until the API writes the `event` table, [#89](https://github.com/Clanker-Ratch/amasOn-mono/issues/89)). Events are defined once in `domain::events`. Vehicle positions are not events: they keep their own channel ([ADR 0003](adr/0003-position-websocket-protocol.md)).
+Modules talk to each other through domain events. The API keeps its in-process bus, with the JetStream outbox adapter available for [ADR 0009](adr/0009-event-driven-service-split.md). With this adapter enabled, the API writes each event alongside the business change and the relay publishes it to `amason.<env>.<event>`. JetStream envelopes include the outbox row's `id`; the rest of the payload matches the in-process format. The alert consumer uses the id to recognise repeated deliveries. Events are defined once in `domain::events`. Vehicle positions keep their own channel ([ADR 0003](adr/0003-position-websocket-protocol.md)).
 
 Every event has this shape, with the date format above:
 
@@ -464,7 +475,7 @@ A permission code is `<module>.<action>` in English, and it is one row of the `p
 | `folders.manage` | Create and delete folders, subject to folder access | `POST /folders`, `DELETE /folders/{id}` |
 | `logistics.collaborators.approve` | Approve, reject and revoke the applications of outside drivers and pickup points (logistics) | `/collaborator-applications` |
 | `marketplace.agreements.manage` | Negotiate, agree, reject, suspend and terminate the sales agreements of sellers, and supervise the marketplace: list the sellers' products and withdraw a product or a seller (administration) | `/agreements`, `/marketplace/products`, `/marketplace/sellers/{id}/withdraw` |
-| `orders.manage` | Register, edit and cancel orders (sales and administration) | `/orders` |
+| `orders.manage` | Register, edit and cancel orders, and place manual orders with their invoice (sales and administration) | `/orders`, `/orders/manual` |
 | `payouts.manage` | See what is owed to sellers and the payouts made, and mark payouts as paid (administration) | `/seller-payouts` |
 | `settings.manage` | Create and edit pickup points | `/pickup-points` |
 | `shipments.manage` | Register, cancel and return shipments, see the rates, scan parcels in the warehouse, and propose, confirm and reorder routes (the logistics manager holds it) | `/shipments`, `/rates`, `/warehouse`, `/routes` |
@@ -555,6 +566,12 @@ The online store (amaSón store) is a **marketplace**: amaSón has no items of i
 
 Every publication and change goes to the audit log as `product`, with the seller's user. Each sale keeps the agreement in force at that moment, and so its commission: the database fills in `order_line.agreement_id`.
 
+**Seller panel API.** Sales, payouts and agreement are read-only, and the caller is the same seller as in the product API (any other caller gets 403). A seller only sees its own data. The amounts are the ones administration sees in `GET /seller-payouts`: the sale is the price without VAT, and the commission of the line's agreement is rounded to the cent on each line.
+
+- `GET /seller/sales` lists the seller's sale lines, newest order first: `line_id`, `order_number`, `order_date`, `order_status`, the product's `reference` and `product_name`, `quantity`, `unit_price_cents`, `sales_cents`, `commission_pct`, `commission_cents`, `amount_cents` (sale minus commission) and `payout_id`, which is `null` until the sale is paid. The seller is owed a sale once its order is `delivered`. Optional filters: `from` (included) and `before` (not included), both `YYYY-MM-DD` dates of the order, with `limit` (1 to 100, 50 by default) and `offset`.
+- `GET /seller/payouts` returns `pending`, what is owed and not paid yet (`sales_count`, `sales_cents`, `commission_cents`, `amount_cents`, `first_sale_date`, `last_sale_date`), with the `payout_day` of the seller's latest agreed agreement and `next_payout_date`, the first day from today (Madrid) that is the payout day, which in a shorter month is its last day; both are `null` if the seller never had an agreed agreement. It also returns `payouts`, the payouts made, newest first, with `id`, `paid_at`, `transfer_reference` and the same amounts. `from`, `before`, `limit` and `offset` work as in `GET /seller-payouts` and only filter `payouts`.
+- `GET /seller/agreement` returns the agreement that matters now: the one agreed or suspended, else the one being negotiated, else the latest that ended. It carries `id`, `status`, `in_force`, the terms (`commission_pct`, `payout_day`, `start_date`; those of the accepted proposal, or of the last one while negotiating), `end_date`, `status_reason`, `contract_document_id` and `steps`, the whole negotiation with `sequence`, `proposed_by`, the terms and `comment`. A seller that never had an agreement gets 404.
+
 **Delivery.** amaSón Logistics delivers the marketplace orders. The marketplace talks to logistics only through the API, as any other client would, so the two areas stay separate.
 
 **Supervision.** Every action of a collaborator, and every decision about one, goes to the audit log, and management supervises the marketplace through it. Administration, with higher permissions, can at any moment withdraw a collaborator's permissions, suspend an agreement or take any product off the marketplace. Those actions are recorded too.
@@ -594,8 +611,9 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 | Master data | Employee records: first name, last name, email, ID number, address, phone, photo, department and status (active or inactive), linked to the user account when there is one. Deactivating an employee deactivates the account. Personal data needs the administration permission. | must | Pending PO approval |
 | Master data | Lists of customers and employees with search, combinable filters, sorting and pagination. | must | Pending PO approval |
 | Master data | The customer record also has first name, last name and photo. | must | Pending PO approval |
-| Orders and billing | An order has several items and can leave in several packages; phone orders are registered the same way. Order states: in preparation, prepared, shipped, out for delivery, received, problem. | should | Approved by the PO (2026-12-17) |
+| Orders and billing | An order has several items and can leave in several packages; orders placed by hand from management (manual orders, by phone or email) are registered the same way. Order states: in preparation, prepared, shipped, out for delivery, received, problem. | should | Approved by the PO (2026-12-17) |
 | Orders and billing | Delivery notes and invoices are filled in by hand (number, dates, customer, lines, VAT and notes). The API draws a one-page PDF and keeps it in the shared "Delivery notes" or "Invoices" folder of Documents, which holders of `billing.issue` can read, and writes it to the audit log. The administration department issues them with `billing.issue`, and the administrator too. | should | Approved by the PO (2026-12-16) |
+| Orders and billing | Manual orders: an employee places the order of a customer who calls or writes; the order goes to logistics with its shipment, the customer gets the invoice by email and the sale counts for the seller (PED-03). | should | Approved by the PO (2026-12-17) |
 | Orders and billing | Claims, refunds and cancellations linked to a shipment or an order. A refund is the price minus the shipping cost. | should | Pending PO approval |
 | Warehouse | A lost or damaged parcel is recorded as an incident on its shipment. | should | Pending PO approval |
 | Customers | Without an account, using only the tracking code, a customer can cancel a shipment that is not delivered yet and request a return of a delivered one. Cancelling a shipment out for delivery alerts the driver. | must | Pending PO approval |
@@ -619,7 +637,7 @@ These were mentioned without enough detail, or they conflict with what this docu
 |---|---|
 | Staff management | Does anything of schedules, holidays, contracts or payroll go in? If it does, a calendar per employee and contracts stored as documents would be the minimum. |
 | Accounting | Accounting lives inside Administration, not in a department of its own. Income, expenses, budgets and taxes: do they go in? If they do, issued and received invoices and a VAT summary would be the minimum. |
-| Invoices | Manual (decided 2026-12-16). A delivery note can name the order it delivers (PED-01); linking invoices to orders and payments stays open. |
+| Invoices | Manual (decided 2026-12-16), except the invoice of a manual order, which is issued with it (PED-03, 2026-12-17). A delivery note can name the order it delivers (PED-01); linking invoices to payments stays open. |
 | Order states | The approved requirement lists in preparation, prepared, shipped, out for delivery, received and problem, but `customer_order.status` has registered, in logistics, delivered, cancelled and returned. The API uses the database states until the PO and the database team agree. Several packages per order also waits for that. |
 | Payments | Cash, card, instalments and an accumulated monthly charge, and Redsys for every payment? |
 | Store order shipment | PUB-07 ships a store order from the first active warehouse to the customer's own address, with the cheapest parcel rate for the products' total weight (a product without a weight counts as nothing), because products have no size. Should the seller send it, may the customer give another address, and is shipping charged to the customer? |

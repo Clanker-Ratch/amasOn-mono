@@ -9,9 +9,9 @@ use axum::{
     routing::{get, post},
 };
 use chrono::NaiveDateTime;
-use domain::events::{DomainEvent, EventEnvelope};
+use domain::events::{DomainEvent, EventEnvelope, StoredEvent};
 use serde::{Deserialize, Serialize};
-use sqlx::MySqlPool;
+use sqlx::{MySqlExecutor, MySqlPool};
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinHandle;
@@ -218,7 +218,7 @@ pub(crate) fn alert_for(event: &DomainEvent) -> Option<NewAlert> {
 ///
 /// `created_at` is set with `UTC_TIMESTAMP()`, not left to the column
 /// default, so it is UTC whatever the time zone of the database session.
-async fn write(database: &MySqlPool, alert: &NewAlert) -> Result<u64, sqlx::Error> {
+async fn write(database: impl MySqlExecutor<'_>, alert: &NewAlert) -> Result<u64, sqlx::Error> {
     let result = sqlx::query(&sql(
         "INSERT INTO {prefix}alert (type, entity, entity_id, message, user_id, created_at)
          SELECT DISTINCT ?, ?, ?, ?, employee.id, UTC_TIMESTAMP()
@@ -240,6 +240,28 @@ async fn write(database: &MySqlPool, alert: &NewAlert) -> Result<u64, sqlx::Erro
     .execute(database)
     .await?;
     Ok(result.rows_affected())
+}
+
+pub(crate) async fn handle_durable(
+    database: &MySqlPool,
+    event: StoredEvent,
+) -> Result<(), sqlx::Error> {
+    let Some(alert) = alert_for(&event.envelope.event) else {
+        return Ok(());
+    };
+    let mut transaction = database.begin().await?;
+    // Both the receipt and side effects commit before the message is
+    // acknowledged. A second delivery of the same id writes no new alerts.
+    let receipt = sqlx::query(&sql(
+        "INSERT IGNORE INTO {prefix}event_receipt (consumer, event_id) VALUES ('api-alerts', ?)",
+    ))
+    .bind(event.id)
+    .execute(&mut *transaction)
+    .await?;
+    if receipt.rows_affected() != 0 {
+        write(&mut *transaction, &alert).await?;
+    }
+    transaction.commit().await
 }
 
 /// Creates the alerts of every event published on `bus` until the bus is

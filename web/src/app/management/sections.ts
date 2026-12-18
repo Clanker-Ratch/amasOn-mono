@@ -106,6 +106,13 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./payouts/payouts').then((m) => m.Payouts),
   },
   {
+    // Manual orders (PED-03): sales and administration place a customer's order.
+    path: 'orders',
+    label: 'Orders',
+    access: { permission: 'orders.manage' },
+    loadComponent: () => import('./orders/orders').then((m) => m.Orders),
+  },
+  {
     // Orders report (INF-04): the same permission as the orders API.
     path: 'reports',
     label: 'Reports',

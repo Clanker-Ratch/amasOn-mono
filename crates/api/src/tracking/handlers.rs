@@ -83,7 +83,7 @@ async fn receive_positions(mut socket: WebSocket, state: AppState) {
                     if let Some(deviation) =
                         state.deviations.check(&state.database, &position).await
                     {
-                        deviation::announce(&state.tracking, &state.events, deviation);
+                        deviation::announce(&state, deviation).await;
                     }
                 }
                 Err(error) => eprintln!("rejected position from {}: {error}", position.vehicle),

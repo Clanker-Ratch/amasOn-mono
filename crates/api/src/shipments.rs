@@ -408,14 +408,19 @@ async fn register(
     let shipment = details(&mut tx, id).await?;
     audit::record(&mut tx, caller.id, "create", "shipment", id, None,
         Some(json!({"tracking_code":tracking_code,"customer_id":input.customer_id,"rate_id":rate.id,"status":"registered","amount_cents":rate.price_cents,"original_shipment_id":original_id}))).await?;
+    let event = state
+        .events
+        .stage(
+            &mut *tx,
+            Some(&caller.email),
+            DomainEvent::ShipmentRegistered {
+                shipment_id: id as u64,
+                tracking_code,
+            },
+        )
+        .await?;
     tx.commit().await.map_err(database_error)?;
-    state.events.publish(
-        Some(&caller.email),
-        DomainEvent::ShipmentRegistered {
-            shipment_id: id as u64,
-            tracking_code,
-        },
-    );
+    state.events.dispatch(event);
     Ok((StatusCode::CREATED, Json(shipment)))
 }
 

@@ -1,61 +1,92 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="utf-8" />
-    <title>Track your parcel · amaSón</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Seguimiento de envío · amaSón Logistics</title>
     <meta
       name="description"
-      content="Check where your amaSón parcel is with its tracking code. No account needed."
+      content="Consulta el estado de tu envío de amaSón con tu código de seguimiento. Sin registrarte."
     />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-    <link rel="icon" type="image/svg+xml" href="/brand/store-symbol.svg" />
-    <meta name="theme-color" content="#7b2d6b" />
-    <link rel="stylesheet" href="track.css" />
-    <script type="module" src="track.js"></script>
+    <link rel="icon" type="image/svg+xml" href="/brand/logistics-symbol.svg" />
+    <meta name="theme-color" content="#0d6e6e" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.js"></script>
   </head>
   <body>
-    <header class="top">
-      <img
-        src="/brand/store-logo.svg"
-        alt="amaSón store"
-        width="144"
-        height="40"
-        data-text-alt="logo"
-      />
-      <nav class="languages" aria-label="Language" data-text-aria-label="languages">
-        <a href="/es/track/" lang="es" hreflang="es" data-language="es">Español</a>
-        <a href="/en/track/" lang="en" hreflang="en" data-language="en">English</a>
-      </nav>
-    </header>
+    <header class="hero">
+      <div class="wrap">
+        <div class="top">
+          <a href="/" class="brand" aria-label="amaSón Logistics" data-text-aria-label="logo">
+            <img src="/brand/logistics-logo-inverse.svg" alt="" width="251" height="70" />
+          </a>
+          <nav class="languages" aria-label="Idioma" data-text-aria-label="languages">
+            <a href="/es/track/" lang="es" hreflang="es" data-language="es">Español</a>
+            <a href="/en/track/" lang="en" hreflang="en" data-language="en">English</a>
+          </nav>
+        </div>
+        <h1 data-text="heading">¿Dónde está mi pedido?</h1>
+        <p class="lead" data-text="lead">
+          Introduce tu código de seguimiento. No necesitas cuenta.
+        </p>
 
-    <main data-track-app>
-      <h1 data-text="heading">Track your parcel</h1>
-      <p class="hint" data-text="hint">
-        Enter the tracking code from your receipt or confirmation email. No account needed.
-      </p>
-
-      <form class="search" data-track-form novalidate>
-        <label for="tracking-code" data-text="label">Tracking code</label>
-        <div class="search-row">
+        <form id="form" class="search" novalidate>
+          <label for="code" class="sr" data-text="label">Código de seguimiento</label>
           <input
-            id="tracking-code"
+            id="code"
             name="code"
             type="text"
-            placeholder="AMS-000000"
+            placeholder="p. ej. AM26000010"
+            data-text-placeholder="placeholder"
+            maxlength="100"
             autocomplete="off"
             autocapitalize="characters"
             spellcheck="false"
-            maxlength="20"
-            required
           />
-          <button type="submit" data-text="button">Track</button>
-        </div>
-      </form>
+          <button type="submit" id="go" data-text="button">Consultar</button>
+        </form>
+      </div>
+    </header>
 
-      <section data-track-result aria-live="polite"></section>
+    <main class="wrap">
+      <div id="notice" class="notice" role="alert" hidden></div>
+
+      <section id="result" hidden>
+        <div class="summary">
+          <p class="code" id="r-code"></p>
+          <h2 id="r-status" aria-live="polite"></h2>
+          <p id="r-desc" class="desc"></p>
+        </div>
+
+        <ol
+          id="track"
+          class="track"
+          aria-label="Progreso del envío"
+          data-text-aria-label="progress"
+        ></ol>
+
+        <dl class="facts">
+          <div>
+            <dt data-text="eta">Entrega estimada</dt>
+            <dd id="r-eta"></dd>
+          </div>
+          <div>
+            <dt data-text="location">Ubicación aproximada</dt>
+            <dd id="r-loc"></dd>
+          </div>
+        </dl>
+
+        <h3 data-text="historyTitle">Historial</h3>
+        <ul id="history" class="history"></ul>
+        <p id="updated" class="updated"></p>
+      </section>
     </main>
 
-    <noscript>Please enable JavaScript to track your parcel.</noscript>
+    <noscript
+      ><p class="notice" data-text="noscript">
+        Esta página necesita JavaScript para mostrar tu envío.
+      </p></noscript
+    >
   </body>
 </html>

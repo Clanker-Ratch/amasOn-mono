@@ -24,7 +24,7 @@ use super::{
     ShipmentStatus, current_user, database_error,
     pickup_point::{OWN_POINTS, check_point, point_user},
     prepaid,
-    status::{StatusUpdate, move_to, publish_change},
+    status::{StatusUpdate, move_to},
 };
 use crate::{
     AppState, audit,
@@ -221,16 +221,17 @@ async fn receive(
     };
     let caller = current_user(&mut tx, user_id).await?;
     let received = ShipmentStatus::InWarehouse;
-    let previous = move_to(
+    let events = move_to(
         &mut tx,
+        &state.events,
         &caller,
         id,
         &StatusUpdate::to_with_comment(received, "Received at the pickup point"),
     )
     .await?;
     tx.commit().await.map_err(database_error)?;
-    if let Some(previous) = previous {
-        publish_change(&state, &caller, id, previous, received);
+    for event in events {
+        state.events.dispatch(event);
     }
 
     Ok(Json(json!({

@@ -6,7 +6,7 @@ use axum::{
     },
     routing::{patch, post},
 };
-use domain::events::DomainEvent;
+use domain::events::{DomainEvent, EventEnvelope};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -15,6 +15,7 @@ use crate::{
     AppState, audit,
     auth::{CurrentUser, EmployeeAccess, RequirePermission},
     error::AppError,
+    events::EventBus,
     tables::sql,
 };
 
@@ -135,24 +136,24 @@ async fn change(
     }
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, actor_id).await?;
-    let previous = move_to(&mut tx, &caller, id, &update).await?;
+    let events = move_to(&mut tx, &state.events, &caller, id, &update).await?;
     let result = details(&mut tx, id).await?;
     tx.commit().await.map_err(database_error)?;
-    if let Some(previous) = previous {
-        publish_change(state, &caller, id, previous, update.status);
+    for event in events {
+        state.events.dispatch(event);
     }
     Ok(result)
 }
 
-/// Moves a shipment to another status inside the caller's transaction. Returns
-/// the status it had, or `None` when it was already there. The caller publishes
-/// the change with [`publish_change`] once the transaction is committed.
+/// Moves a shipment and stages its events inside the caller's transaction.
+/// The caller dispatches them after commit.
 pub(super) async fn move_to(
     tx: &mut Tx<'_>,
+    events: &EventBus,
     caller: &CurrentUser,
     id: i32,
     update: &StatusUpdate,
-) -> Result<Option<ShipmentStatus>, AppError> {
+) -> Result<Vec<EventEnvelope>, AppError> {
     // The shipment row serializes all writers before they choose the next sequence.
     let _: i32 = sqlx::query_scalar(&sql(
         "SELECT id FROM {prefix}shipment WHERE id=? FOR UPDATE",
@@ -167,7 +168,7 @@ pub(super) async fn move_to(
         .bind(id).fetch_optional(&mut **tx).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment history"))?;
     let previous = ShipmentStatus::from_database(raw)?;
     if previous == update.status {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     if !previous.allows(update.status) {
         return Err(AppError::Conflict {
@@ -199,34 +200,34 @@ pub(super) async fn move_to(
         Some(json!({"status":update.status.value()})),
     )
     .await?;
-    Ok(Some(previous))
-}
-
-/// Tells the rest of the system about a change that is already committed.
-pub(super) fn publish_change(
-    state: &AppState,
-    caller: &CurrentUser,
-    id: i32,
-    previous: ShipmentStatus,
-    status: ShipmentStatus,
-) {
-    state.events.publish(
-        Some(&caller.email),
-        DomainEvent::ShipmentStatusChanged {
-            shipment_id: id as u64,
-            from: previous.value().into(),
-            to: status.value().into(),
-        },
-    );
-    if status == ShipmentStatus::Cancelled {
-        state.events.publish(
-            Some(&caller.email),
-            DomainEvent::ShipmentCancelled {
-                shipment_id: id as u64,
-                during_delivery: previous == ShipmentStatus::OutForDelivery,
-            },
+    let mut staged = vec![
+        events
+            .stage(
+                &mut **tx,
+                Some(&caller.email),
+                DomainEvent::ShipmentStatusChanged {
+                    shipment_id: id as u64,
+                    from: previous.value().into(),
+                    to: update.status.value().into(),
+                },
+            )
+            .await?,
+    ];
+    if update.status == ShipmentStatus::Cancelled {
+        staged.push(
+            events
+                .stage(
+                    &mut **tx,
+                    Some(&caller.email),
+                    DomainEvent::ShipmentCancelled {
+                        shipment_id: id as u64,
+                        during_delivery: previous == ShipmentStatus::OutForDelivery,
+                    },
+                )
+                .await?,
         );
     }
+    Ok(staged)
 }
 
 pub(super) async fn accounting_summary(

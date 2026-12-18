@@ -17,7 +17,7 @@ use serde_json::json;
 use sqlx::{MySql, Transaction};
 use uuid::Uuid;
 
-mod billing;
+pub(crate) mod billing;
 mod organization;
 mod permissions;
 use files_service::{DocumentStorage, MAX_FILE_BYTES};
@@ -131,10 +131,10 @@ struct FolderPermission {
 }
 
 #[derive(Serialize)]
-struct Document {
-    id: i32,
+pub(crate) struct Document {
+    pub(crate) id: i32,
     folder_id: i32,
-    name: String,
+    pub(crate) name: String,
     mime_type: String,
     size: i64,
     owner: String,
@@ -431,13 +431,18 @@ async fn download(
         None,
     )
     .await?;
+    let event = state
+        .events
+        .stage(
+            &mut *tx,
+            Some(&email),
+            DomainEvent::DocumentDownloaded {
+                document_id: id as u64,
+            },
+        )
+        .await?;
     tx.commit().await.map_err(database_error)?;
-    state.events.publish(
-        Some(&email),
-        DomainEvent::DocumentDownloaded {
-            document_id: id as u64,
-        },
-    );
+    state.events.dispatch(event);
     Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(header::CONTENT_DISPOSITION, "attachment")

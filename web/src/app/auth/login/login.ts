@@ -42,7 +42,7 @@ export class Login {
       this.error.set(
         error instanceof InvalidCredentialsError
           ? error.message
-          : errorMessage(error, 'Could not log in. Try again.'),
+          : errorMessage(error, $localize`Could not log in. Try again.`),
       );
     } finally {
       this.busy.set(false);

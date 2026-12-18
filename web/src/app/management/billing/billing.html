@@ -206,11 +206,14 @@
   @if (issued(); as issued) {
     <p class="notice" role="status">
       {{ issued.name }} saved in Documents.
-      <button type="button" class="link" (click)="download(issued)">Download again</button>
+      <button type="button" class="link" (click)="download(issued)">Download PDF</button>
+      @if (issued.csv; as csv) {
+        <button type="button" class="link" (click)="download(csv)">Download CSV</button>
+      }
     </p>
   }
 
   <button type="submit" [disabled]="sending()">
-    {{ sending() ? 'Creating…' : isInvoice() ? 'Create invoice PDF' : 'Create delivery note PDF' }}
+    {{ sending() ? 'Creating…' : isInvoice() ? 'Create invoice' : 'Create delivery note' }}
   </button>
 </form>

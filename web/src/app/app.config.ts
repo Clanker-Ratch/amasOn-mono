@@ -20,6 +20,8 @@ import { ApiAuditLogService } from './management/audit-log/api-audit-log.service
 import { AuditLogService } from './management/audit-log/audit-log.service';
 import { ApiBillingService } from './management/billing/api-billing.service';
 import { BillingService } from './management/billing/billing.service';
+import { ApiOrdersService } from './management/orders/api-orders.service';
+import { OrdersService } from './management/orders/orders.service';
 import { ApiReportsService } from './management/reports/api-reports.service';
 import { ReportsService } from './management/reports/reports.service';
 import { ApiMasterDataService } from './management/master-data/api-master-data.service';
@@ -47,6 +49,8 @@ import { PickupPointsService } from './public/pickup-points/pickup-points.servic
 import { ApiPrepaidShipmentsService } from './public/send-parcel/api-prepaid-shipments.service';
 import { PrepaidShipmentsService } from './public/send-parcel/prepaid-shipments.service';
 import { ApiSellerProductsService } from './seller/api-seller-products.service';
+import { ApiSellerPanelService } from './seller/api-seller-panel.service';
+import { SellerPanelService } from './seller/seller-panel.service';
 import { SellerProductsService } from './seller/seller-products.service';
 import { ApiMyApplicationsService } from './public/collaborate/api-my-applications.service';
 import { MyApplicationsService } from './public/collaborate/my-applications.service';
@@ -71,6 +75,7 @@ export const appConfig: ApplicationConfig = {
     { provide: AuditLogService, useClass: ApiAuditLogService },
     { provide: BillingService, useClass: ApiBillingService },
     { provide: MasterDataService, useClass: ApiMasterDataService },
+    { provide: OrdersService, useClass: ApiOrdersService },
     { provide: ReportsService, useClass: ApiReportsService },
     { provide: CollaboratorApplicationsService, useClass: ApiCollaboratorApplicationsService },
     { provide: SellersService, useClass: ApiSellersService },
@@ -83,6 +88,7 @@ export const appConfig: ApplicationConfig = {
     { provide: PrepaidShipmentsService, useClass: ApiPrepaidShipmentsService },
     { provide: MyApplicationsService, useClass: ApiMyApplicationsService },
     { provide: SellerProductsService, useClass: ApiSellerProductsService },
+    { provide: SellerPanelService, useClass: ApiSellerPanelService },
     // TODO: switch to the API implementation once the public catalogue endpoints exist (#237).
     { provide: CatalogueService, useClass: ApiCatalogueService },
     { provide: StoreOrdersService, useClass: ApiStoreOrdersService },
