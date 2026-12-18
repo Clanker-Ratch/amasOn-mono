@@ -21,11 +21,11 @@ import {
   Folder,
   FolderAccess,
   FolderNode,
-  FolderNotEmptyError,
   GrantTarget,
   NoPermissionError,
   Person,
-  Role,
+  TRASH_DAYS,
+  Trash,
   folderTree,
   formatSize,
   moveTargets,
@@ -35,16 +35,16 @@ import { formatSentAt } from '../mail/mail.service';
 import { ApiError, errorMessage } from '../../api/api-error';
 
 /**
- * The document manager (WEB-04), laid out like a desktop file manager: a
- * collapsible folder tree on the left and, on the right, the path of the open
- * folder, one toolbar with its actions, and its subfolders and documents in
- * one list. Each document has one main action (download, also by clicking its
- * name) and the rest in a "More" menu; every form opens in a dialog.
- * Upload, by dropping files on the folder or picking them, and delete only
- * appear in folders the user can edit; the API checks it again. With
- * `folders.manage` the user creates and deletes folders, anyone who can edit
- * moves files and folders, and the administrator and heads of department
- * grant access to folders and to single documents (DOC-08).
+ * The document manager (WEB-04), laid out like Google Drive (#427): on the
+ * left, My drive with its folders, Shared with me, the shared drives of
+ * departments and the company, and the trash; on the right, the path of the
+ * open folder, one toolbar with its actions, and its subfolders and documents
+ * in one list. Each document has one main action (download, also by clicking
+ * its name) and the rest in a "More" menu; every form opens in a dialog.
+ * Upload, new folder, move and delete only appear where the user can edit;
+ * the API checks it again. Deleting moves to the trash, with an undo. In a
+ * private drive whoever can edit shares; in a shared drive, the
+ * administrator and heads of department (DOC-08).
  */
 @Component({
   selector: 'app-documents',
@@ -59,12 +59,39 @@ export class Documents {
 
   /** The open folder, from the `folder` query parameter, so it survives a reload. */
   readonly folder = input<string | undefined>();
+  /** Without a folder: `shared`, `drives` or `trash`; My drive otherwise. */
+  readonly view = input<string | undefined>();
 
   protected readonly folders = signal<Folder[] | null>(null);
   protected readonly tree = computed(() => folderTree(this.folders() ?? []));
-  protected readonly current = computed(
-    () => this.folders()?.find((folder) => String(folder.id) === this.folder()) ?? null,
+  /** The root of the user's private drive. */
+  protected readonly myDrive = computed(
+    () => this.tree().find((node) => node.drive === 'mine' && node.parent_id === null) ?? null,
   );
+  /** Top-level folders of the shared drives the user can open. */
+  protected readonly sharedDrives = computed(() =>
+    this.tree().filter((node) => node.drive === 'shared'),
+  );
+  /** Folders of other people's drives shared with the user, without their parent. */
+  protected readonly sharedWithMe = computed(() =>
+    this.tree().filter((node) => node.drive === 'other'),
+  );
+  protected readonly current = computed(() => {
+    const id = this.folder();
+    if (id !== undefined) {
+      return this.folders()?.find((folder) => String(folder.id) === id) ?? null;
+    }
+    return this.view() ? null : this.myDrive();
+  });
+  /** Which part of the sidebar is open. */
+  protected readonly section = computed<Section>(() => {
+    const folder = this.current();
+    if (folder) {
+      return folder.drive === 'mine' ? 'mine' : folder.drive === 'shared' ? 'drives' : 'shared';
+    }
+    const view = this.view();
+    return view === 'shared' || view === 'drives' || view === 'trash' ? view : 'mine';
+  });
   /** From the top-level folder down to the open one, for the breadcrumb. */
   protected readonly path = computed(() => {
     const byId = new Map((this.folders() ?? []).map((folder) => [folder.id, folder]));
@@ -78,10 +105,18 @@ export class Documents {
     }
     return path;
   });
-  /** The folders listed above the documents: the open folder's, or the top-level ones. */
+  /** The folders listed above the documents: the open folder's, or those of the section. */
   protected readonly subfolders = computed(() => {
     const current = this.currentId();
-    return current === null ? this.tree() : (findNode(this.tree(), current)?.children ?? []);
+    if (current !== null) return findNode(this.tree(), current)?.children ?? [];
+    switch (this.section()) {
+      case 'shared':
+        return this.sharedWithMe();
+      case 'drives':
+        return this.sharedDrives();
+      default:
+        return [];
+    }
   });
   /** Folders open in the tree; the path to the open folder is always added. */
   protected readonly expanded = signal<ReadonlySet<number>>(new Set());
@@ -93,14 +128,14 @@ export class Documents {
   protected readonly notice = signal<string | null>(null);
   protected readonly uploading = signal(false);
   protected readonly dragging = signal(false);
-  /** The document whose row asks to confirm the delete, if any. */
-  protected readonly confirming = signal<number | null>(null);
-  protected readonly deleting = signal(false);
-  /** The folder action open above the folders, if any. */
+  /** What was just moved to the trash, to undo it from the notice. */
+  protected readonly undo = signal<Trashed | null>(null);
+  protected readonly trash = signal<Trash | null>(null);
+  protected readonly trashDays = TRASH_DAYS;
+  /** The folder action open in the dialog, if any. */
   protected readonly panel = signal<FolderPanel | null>(null);
-  /** Parent of the folder being created; null for a top-level one. */
+  /** Parent of the folder being created; null for a shared drive. */
   protected readonly newFolderParent = signal<number | null>(null);
-  protected readonly roles = signal<Role[] | null>(null);
   protected readonly working = signal(false);
   /** The document whose row shows where to move it, if any. */
   protected readonly movingDocument = signal<number | null>(null);
@@ -116,10 +151,9 @@ export class Documents {
     (this.grantList() ?? []).some((grant) => grant.type === 'company'),
   );
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
-  protected readonly canManageFolders = computed(() => this.auth.hasPermission('folders.manage'));
   protected readonly isAdmin = computed(() => this.auth.user()?.type === 'admin');
-  /** The API lets the administrator and heads of department grant folder access. */
-  protected readonly canGrant = computed(() => {
+  /** In a shared drive, the API lets the administrator and heads of department share. */
+  private readonly manager = computed(() => {
     const user = this.auth.user();
     return !!user && (user.type === 'admin' || user.is_department_head);
   });
@@ -130,24 +164,21 @@ export class Documents {
   protected readonly documentTargets = computed(() =>
     (this.folders() ?? [])
       .filter((folder) => folder.can_edit && folder.id !== this.current()?.id)
-      .sort((a, b) => a.name.localeCompare(b.name)),
+      .sort((a, b) => this.label(a).localeCompare(this.label(b))),
   );
   protected readonly formatSize = formatSize;
   protected readonly formatDate = formatSentAt;
 
-  private readonly confirmButton = viewChild<ElementRef<HTMLButtonElement>>('confirmDelete');
   private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
   private readonly menuList = viewChild<ElementRef<HTMLElement>>('menuList');
 
   constructor() {
-    // A dialog takes the keyboard focus to its first field, or to the answer of
-    // a delete question, so it is not left on the page behind it.
+    // A dialog takes the keyboard focus to its first field, so it is not
+    // left on the page behind it.
     effect(() => {
-      const confirm = this.confirmButton()?.nativeElement;
-      const first = this.dialog()?.nativeElement.querySelector<HTMLElement>(
-        'input, select, button:not(.close)',
-      );
-      (confirm ?? first)?.focus();
+      this.dialog()
+        ?.nativeElement.querySelector<HTMLElement>('input, select, button:not(.close)')
+        ?.focus();
     });
     effect(() => this.menuList()?.nativeElement.querySelector<HTMLElement>('button')?.focus());
     effect(() => {
@@ -156,22 +187,45 @@ export class Documents {
     });
     void this.loadFolders();
     effect(() => {
-      // Only a change of folder reloads: reloading the folder list after a
-      // create or move must not wipe the documents or the notice.
+      // Only a change of folder or section reloads: reloading the folder list
+      // after a create or move must not wipe the documents or the notice.
       const folderId = this.currentId();
+      const section = this.section();
       this.documents.set(null);
-      this.confirming.set(null);
       this.movingDocument.set(null);
       this.menu.set(null);
-      if (untracked(this.panel) !== 'new-top-folder') this.panel.set(null);
-      if (folderId !== null) void this.loadDocuments(folderId);
+      if (untracked(this.panel) !== 'new-drive') this.panel.set(null);
+      untracked(() => this.load(folderId, section));
     });
   }
 
-  /** Opens a folder, or the list of top-level folders with null. */
+  /** Opens a folder, or My drive with null. */
   protected open(folder: Folder | null): void {
     this.notice.set(null);
+    this.undo.set(null);
     void this.router.navigate([], { queryParams: { folder: folder?.id } });
+  }
+
+  /** Opens Shared with me, the list of shared drives or the trash. */
+  protected openView(view: 'shared' | 'drives' | 'trash'): void {
+    this.notice.set(null);
+    this.undo.set(null);
+    void this.router.navigate([], { queryParams: { view } });
+  }
+
+  /** The root of My drive is named after its owner's email in the database. */
+  protected label(folder: Folder): string {
+    return folder.drive === 'mine' && folder.parent_id === null ? 'My drive' : folder.name;
+  }
+
+  /** Who can change who opens a folder: see `manager`. */
+  protected canShare(folder: Folder): boolean {
+    return folder.drive === 'shared' ? this.manager() : folder.can_edit;
+  }
+
+  /** The root of a private drive cannot go to the trash. */
+  protected canTrash(folder: Folder): boolean {
+    return folder.can_edit && !(folder.drive !== 'shared' && folder.parent_id === null);
   }
 
   protected toggle(node: FolderNode): void {
@@ -196,13 +250,12 @@ export class Documents {
   @HostListener('document:keydown.escape')
   protected closeAll(): void {
     this.menu.set(null);
-    if (this.working() || this.deleting()) return;
+    if (this.working()) return;
     this.closeDialog();
   }
 
   protected closeDialog(): void {
     this.panel.set(null);
-    this.confirming.set(null);
     this.movingDocument.set(null);
   }
 
@@ -249,34 +302,48 @@ export class Documents {
     }
   }
 
-  /** Sent only after the user confirmed in the document's row. */
+  /** Moves a document to the trash at once: the notice offers to undo it. */
   protected async delete(document: DocumentSummary): Promise<void> {
-    const folder = this.current();
-    if (!folder) return;
-    this.deleting.set(true);
+    this.menu.set(null);
     this.error.set(null);
     this.notice.set(null);
+    this.undo.set(null);
     try {
       await this.service.delete(document.id);
-      this.notice.set(`${document.name} deleted.`);
+      this.notice.set(`${document.name} moved to the trash.`);
+      this.undo.set({ kind: 'document', id: document.id, name: document.name });
     } catch (error) {
       this.error.set(deleteError(error, document.name));
     }
-    this.deleting.set(false);
-    this.confirming.set(null);
     // Also after a failure: a 404 means the list on screen is out of date.
-    await this.loadDocuments(folder.id);
+    this.load(this.currentId(), this.section());
   }
 
-  /** Opens a folder action, loading the roles the first time one needs them. */
-  protected openPanel(panel: FolderPanel): void {
+  /** Brings back what is in the trash, from the trash or from the undo of the notice. */
+  protected async restore(item: Trashed): Promise<void> {
     this.error.set(null);
     this.notice.set(null);
-    this.newFolderParent.set(panel === 'new-top-folder' ? null : (this.current()?.id ?? null));
-    this.panel.set(panel);
-    if (panel === 'new-top-folder' || panel === 'new-folder') {
-      this.loadRoles();
+    this.undo.set(null);
+    try {
+      await this.service.restore(item.kind, item.id);
+      this.notice.set(`${item.name} restored.`);
+    } catch (error) {
+      this.error.set(
+        error instanceof DocumentNotFoundError
+          ? `${item.name} is no longer in the trash.`
+          : errorMessage(error, `Could not restore ${item.name}. Try again.`),
+      );
     }
+    await this.loadFolders();
+    this.load(this.currentId(), this.section());
+  }
+
+  protected openPanel(panel: FolderPanel): void {
+    this.menu.set(null);
+    this.error.set(null);
+    this.notice.set(null);
+    this.newFolderParent.set(panel === 'new-drive' ? null : (this.current()?.id ?? null));
+    this.panel.set(panel);
   }
 
   /** Opens the access dialog of the open folder or of one of its documents. */
@@ -377,45 +444,31 @@ export class Documents {
     this.grantList.update((grants) => [...(grants ?? []), { ...grant, access_level: 'view' }]);
   }
 
-  private loadRoles(): void {
-    if (this.roles() !== null) return;
-    this.service.roles().then(
-      (roles) => this.roles.set(roles),
-      (error) =>
-        this.error.set(
-          error instanceof NoPermissionError
-            ? 'Only the administrator and heads of department can pick a role.'
-            : errorMessage(error, 'Could not load the roles. Try again.'),
-        ),
-    );
-  }
-
-  protected async createFolder(name: string, roleId: string): Promise<void> {
-    if (!name.trim() || !roleId) {
-      this.error.set('Write a name and pick the role that can edit the folder.');
+  protected async createFolder(name: string): Promise<void> {
+    if (!name.trim()) {
+      this.error.set('Write a name for the folder.');
       return;
     }
     await this.run(async () => {
-      const folder = await this.service.createFolder(
-        this.newFolderParent(),
-        name.trim(),
-        Number(roleId),
-      );
+      const folder = await this.service.createFolder(this.newFolderParent(), name.trim());
       await this.loadFolders();
       this.open(folder);
       return `Folder ${folder.name} created.`;
     }, 'Could not create the folder. Try again.');
   }
 
+  /** Moves the open folder to the trash and goes up to its parent. */
   protected async deleteFolder(folder: Folder): Promise<void> {
     await this.run(async () => {
       await this.service.deleteFolder(folder.id);
       await this.loadFolders();
+      const parent = this.folders()?.find((candidate) => candidate.id === folder.parent_id);
       void this.router.navigate([], {
-        queryParams: { folder: folder.parent_id ?? undefined },
+        queryParams: parent ? { folder: parent.id } : { view: 'drives' },
       });
-      return `Folder ${folder.name} deleted.`;
-    }, `Could not delete ${folder.name}. Try again.`);
+      return `${folder.name} moved to the trash.`;
+    }, `Could not move ${folder.name} to the trash. Try again.`);
+    if (!this.error()) this.undo.set({ kind: 'folder', id: folder.id, name: folder.name });
   }
 
   protected async moveFolder(folder: Folder, targetId: string): Promise<void> {
@@ -433,7 +486,7 @@ export class Documents {
     const target = this.folders()?.find((candidate) => candidate.id === Number(targetId));
     await this.run(async () => {
       await this.service.moveDocument(document.id, Number(targetId));
-      return `${document.name} moved to ${target?.name ?? 'the folder'}.`;
+      return `${document.name} moved to ${target ? this.label(target) : 'the folder'}.`;
     }, `Could not move ${document.name}. Try again.`);
     this.movingDocument.set(null);
     await this.loadDocuments(folder.id);
@@ -444,6 +497,7 @@ export class Documents {
     this.working.set(true);
     this.error.set(null);
     this.notice.set(null);
+    this.undo.set(null);
     try {
       const notice = await action();
       this.panel.set(null);
@@ -484,11 +538,33 @@ export class Documents {
     await this.loadDocuments(folder.id);
   }
 
-  private async loadDocuments(folderId: number): Promise<void> {
+  /** Loads what the open folder or section lists besides its folders. */
+  private load(folderId: number | null, section: Section): void {
+    if (folderId !== null) void this.loadDocuments(folderId);
+    else if (section === 'shared') void this.loadDocuments(null);
+    else if (section === 'trash') void this.loadTrash();
+    else if (section === 'drives') this.documents.set([]);
+  }
+
+  /** The documents of a folder, or with null those shared with the user on their own. */
+  private async loadDocuments(folderId: number | null): Promise<void> {
     try {
-      this.documents.set(await this.service.documents(folderId));
+      this.documents.set(
+        await (folderId === null
+          ? this.service.sharedDocuments()
+          : this.service.documents(folderId)),
+      );
     } catch (error) {
       this.error.set(errorMessage(error, 'Could not load the documents. Try again.'));
+    }
+  }
+
+  private async loadTrash(): Promise<void> {
+    this.trash.set(null);
+    try {
+      this.trash.set(await this.service.trash());
+    } catch (error) {
+      this.error.set(errorMessage(error, 'Could not load the trash. Try again.'));
     }
   }
 }
@@ -534,12 +610,19 @@ export function fileKind(document: Pick<DocumentSummary, 'name' | 'mime_type'>):
   return { label: (extension || 'file').slice(0, 4).toUpperCase(), kind: 'other' };
 }
 
-type FolderPanel = 'new-top-folder' | 'new-folder' | 'delete-folder' | 'move-folder' | 'grants';
+type FolderPanel = 'new-drive' | 'new-folder' | 'move-folder' | 'grants';
+
+type Section = 'mine' | 'shared' | 'drives' | 'trash';
+
+/** Something in the trash, to restore it. */
+interface Trashed {
+  readonly kind: 'folder' | 'document';
+  readonly id: number;
+  readonly name: string;
+}
 
 function grantsError(error: unknown, name: string): string {
-  if (error instanceof NoPermissionError) {
-    return `Only the administrator and the head of its department can change who opens ${name}.`;
-  }
+  if (error instanceof NoPermissionError) return `You cannot share ${name}.`;
   if (error instanceof DocumentNotFoundError) return `${name} no longer exists.`;
   return errorMessage(error, `Could not load who can open ${name}. Try again.`);
 }
@@ -547,12 +630,11 @@ function grantsError(error: unknown, name: string): string {
 function folderError(error: unknown, fallback: string): string {
   if (error instanceof NoPermissionError) return 'You do not have permission to do that here.';
   if (error instanceof DocumentNotFoundError) return error.message;
-  if (error instanceof FolderNotEmptyError) return error.message;
   return errorMessage(error, fallback);
 }
 
 function deleteError(error: unknown, name: string): string {
   if (error instanceof NoPermissionError) return 'You cannot delete documents in this folder.';
   if (error instanceof DocumentNotFoundError) return `${name} no longer exists.`;
-  return errorMessage(error, `Could not delete ${name}. Try again.`);
+  return errorMessage(error, `Could not move ${name} to the trash. Try again.`);
 }

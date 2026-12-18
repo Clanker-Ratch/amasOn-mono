@@ -79,6 +79,16 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
     }
     let fixture = MailFixture { router, tokens };
     sends_a_message_to_several_colleagues(fixture.fresh(state).await).await;
+    // The first send and list ran without the rollout column. Apply the
+    // real migration twice and continue testing with the same AppState.
+    for _ in 0..2 {
+        sqlx::raw_sql(include_str!(
+            "../../../../docs/database/0015_add_inbound_mail_origin.sql"
+        ))
+        .execute(&state.database)
+        .await
+        .expect("the mail origin migration must be repeatable");
+    }
     inbox_and_sent_folders_hold_the_right_messages(fixture.fresh(state).await).await;
     folders_list_the_newest_message_first(fixture.fresh(state).await).await;
     a_recipient_marks_a_message_as_read_and_unread(fixture.fresh(state).await).await;
@@ -922,6 +932,12 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
         ("sales", "stranger@example.com", false, Delivery::Delivered),
         // A forged From naming a registered user is delivered, but not as them.
         ("sales", PURCHASING, false, Delivery::Delivered),
+        (
+            "sales",
+            "unknown-mailbox@amason.com",
+            false,
+            Delivery::Delivered,
+        ),
         // An authenticated registered user is delivered as that user.
         ("sales", SUPPORT, true, Delivery::Delivered),
     ];
@@ -935,7 +951,21 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
 
     let (_, inbox) = call(&router, Method::GET, "/api/v1/messages", Some(SALES), None).await;
     let inbox = inbox.as_array().unwrap();
-    assert_eq!(inbox.len(), 4, "{inbox:?}");
+    assert_eq!(inbox.len(), 5, "{inbox:?}");
+    for (from, origin) in [
+        (PARTNER, "verified"),
+        ("stranger@example.com", "unverified"),
+        (PURCHASING, "unverified_identity"),
+        ("unknown-mailbox@amason.com", "unverified_identity"),
+        (SUPPORT, "verified"),
+    ] {
+        let row = inbox.iter().find(|row| row["from"] == from).unwrap();
+        assert_eq!(row["inbound_origin"], origin, "{from}");
+        let path = format!("/api/v1/messages/{}", row["id"]);
+        let (status, detail) = call(&router, Method::GET, &path, Some(SALES), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(detail["inbound_origin"], origin, "{from}");
+    }
     let senders: Vec<&str> = inbox.iter().map(|m| m["from"].as_str().unwrap()).collect();
     for sender in [PARTNER, "stranger@example.com", PURCHASING, SUPPORT] {
         assert!(senders.contains(&sender), "{sender}: {senders:?}");
@@ -972,6 +1002,7 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
             (Some(13), None),
             (None, Some("stranger@example.com".to_owned())),
             (None, Some(PURCHASING.to_owned())),
+            (None, Some("unknown-mailbox@amason.com".to_owned())),
             (Some(16), None),
         ]
     );

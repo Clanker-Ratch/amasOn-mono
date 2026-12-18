@@ -449,7 +449,7 @@ async fn reorder(
 }
 
 /// Where the routes start: the first active warehouse with coordinates.
-async fn depot(connection: &mut MySqlConnection) -> Result<Option<Point>, AppError> {
+pub(crate) async fn depot(connection: &mut MySqlConnection) -> Result<Option<Point>, AppError> {
     let row: Option<(f64, f64)> = sqlx::query_as(&sql(
         "SELECT CAST(latitude AS DOUBLE),CAST(longitude AS DOUBLE) FROM {prefix}warehouse
          WHERE active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY id LIMIT 1",

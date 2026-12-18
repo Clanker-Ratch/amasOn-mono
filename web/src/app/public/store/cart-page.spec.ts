@@ -19,7 +19,8 @@ const CUSTOMER: SessionUser = {
 const PLACED = {
   order: { id: 5, number: 'W-ABC123', status: 'registered', total_cents: 2420 },
   shipment: { tracking_code: 'AMS-000123', amount_cents: 290 },
-  total_cents: 2710,
+  shipping_cents: 351,
+  total_cents: 2771,
 };
 
 describe('CartPage', () => {
@@ -77,7 +78,8 @@ describe('CartPage', () => {
     expect(page.querySelector('h1')!.textContent).toBe('Order placed');
     expect(page.textContent).toContain('W-ABC123');
     expect(page.textContent).toContain('AMS-000123');
-    expect(page.textContent).toContain('€27.10');
+    expect(page.textContent).toContain('€3.51');
+    expect(page.textContent).toContain('€27.71');
   });
 
   it('explains a refusal and keeps the cart', async () => {

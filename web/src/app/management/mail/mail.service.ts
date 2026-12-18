@@ -35,6 +35,7 @@ export interface MessageSummary {
   readonly id: number;
   readonly from: string;
   readonly to: readonly string[];
+  readonly inbound_origin?: 'verified' | 'unverified' | 'unverified_identity' | 'unknown';
   readonly subject: string;
   /** ISO 8601 with the Madrid offset, such as `2026-12-11T11:46:00+01:00`. */
   readonly sent_at: string;

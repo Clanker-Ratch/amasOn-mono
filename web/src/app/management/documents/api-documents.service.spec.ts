@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ApiDocumentsService } from './api-documents.service';
-import { DocumentNotFoundError, FolderNotEmptyError, NoPermissionError } from './documents.service';
+import { DocumentNotFoundError, NoPermissionError } from './documents.service';
 
 describe('ApiDocumentsService', () => {
   let documents: ApiDocumentsService;
@@ -111,27 +111,85 @@ describe('ApiDocumentsService', () => {
     await expect(deleted).rejects.toThrow('Storage is down');
   });
 
-  it('creates a folder with the role that can edit it', async () => {
-    const created = documents.createFolder(2, 'Contracts', 7);
+  it('creates a folder inside another one', async () => {
+    const created = documents.createFolder(2, 'Contracts');
 
     const request = http.expectOne({ method: 'POST', url: '/api/v1/folders' });
-    expect(request.request.body).toEqual({ parent_id: 2, name: 'Contracts', editor_role_id: 7 });
-    request.flush({ id: 9, parent_id: 2, name: 'Contracts', can_edit: true });
+    expect(request.request.body).toEqual({ parent_id: 2, name: 'Contracts' });
+    request.flush({
+      id: 9,
+      parent_id: 2,
+      name: 'Contracts',
+      can_edit: true,
+      drive: 'mine',
+      owner: null,
+    });
 
     expect((await created).id).toBe(9);
   });
 
-  it('turns a non-empty folder into its own error', async () => {
+  it('moves a folder to the trash', async () => {
     const deleted = documents.deleteFolder(2);
 
     http
       .expectOne({ method: 'DELETE', url: '/api/v1/folders/2' })
-      .flush(
-        { code: 'FOLDER_NOT_EMPTY', message: 'Only an empty folder can be deleted' },
-        { status: 409, statusText: '' },
-      );
+      .flush(null, { status: 403, statusText: '' });
 
-    await expect(deleted).rejects.toBeInstanceOf(FolderNotEmptyError);
+    await expect(deleted).rejects.toBeInstanceOf(NoPermissionError);
+  });
+
+  it('lists the files shared on their own, by name', async () => {
+    const shared = documents.sharedDocuments();
+
+    http.expectOne({ method: 'GET', url: '/api/v1/documents/shared' }).flush([
+      {
+        id: 2,
+        folder_id: 1,
+        name: 'b.txt',
+        mime_type: 'text/plain',
+        size: 1,
+        owner: 'x',
+        created_at: '',
+      },
+      {
+        id: 1,
+        folder_id: 1,
+        name: 'a.txt',
+        mime_type: 'text/plain',
+        size: 1,
+        owner: 'x',
+        created_at: '',
+      },
+    ]);
+
+    expect((await shared).map((document) => document.name)).toEqual(['a.txt', 'b.txt']);
+  });
+
+  it('reads the trash', async () => {
+    const trash = documents.trash();
+
+    http.expectOne({ method: 'GET', url: '/api/v1/trash' }).flush({ folders: [], documents: [] });
+
+    expect(await trash).toEqual({ folders: [], documents: [] });
+  });
+
+  it.each([
+    ['folder', '/api/v1/trash/folders/4/restore'],
+    ['document', '/api/v1/trash/documents/4/restore'],
+  ] as const)('restores a %s from the trash', async (kind, url) => {
+    const restored = documents.restore(kind, 4);
+
+    http.expectOne({ method: 'POST', url }).flush(null, { status: 404, statusText: '' });
+
+    await expect(restored).rejects.toBeInstanceOf(DocumentNotFoundError);
+  });
+
+  it('lists every department to share with', async () => {
+    const departments = documents.departments();
+
+    http.expectOne('/api/v1/documents/departments').flush([{ id: 1, name: 'Sales' }]);
+
+    expect(await departments).toEqual([{ id: 1, name: 'Sales' }]);
   });
 
   it.each([

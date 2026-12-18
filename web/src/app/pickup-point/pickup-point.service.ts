@@ -22,6 +22,52 @@ export interface HandedOver {
   readonly status: 'delivered';
 }
 
+export interface ReceptionMeasurements {
+  readonly drop_off_code: string;
+  readonly weight_grams: number;
+  readonly length_cm: number;
+  readonly width_cm: number;
+  readonly height_cm: number;
+}
+
+export interface ReceptionLabel extends Omit<ReceptionMeasurements, 'drop_off_code'> {
+  readonly tracking_code: string;
+  readonly qr_code: string;
+  readonly recipient_name: string;
+  readonly recipient_address: string;
+  readonly recipient_postal_code: string;
+  readonly recipient_city: string;
+  readonly pickup_point: string;
+}
+
+export interface ReceptionPriceChanged {
+  readonly result: 'price_changed';
+  readonly tracking_code: string;
+  readonly quoted_cents: number;
+  readonly real_cents: number;
+  readonly difference_cents: number;
+}
+
+export interface ParcelReceived {
+  readonly result: 'received';
+  readonly tracking_code: string;
+  readonly status: 'in_warehouse';
+  readonly amount_cents: number;
+  readonly extra_payment_cents: number;
+  readonly payment_url: string | null;
+  readonly refund_cents: number;
+  readonly label: ReceptionLabel;
+}
+
+export type ReceptionResult =
+  | ReceptionPriceChanged
+  | ParcelReceived
+  | { readonly result: 'declined'; readonly tracking_code: string };
+
+export type ReceptionDecision =
+  | { readonly customer_agrees: false }
+  | { readonly customer_agrees: true; readonly accepted_price_cents: number };
+
 /** The caller's own pickup point (PTO-01): its parcels and their handover. */
 @Injectable({ providedIn: 'root' })
 export class PickupPointService {
@@ -35,5 +81,14 @@ export class PickupPointService {
   /** Moves the shipment to `delivered`. The API checks the code is one of the point's. */
   handover(qrCode: string): Promise<HandedOver> {
     return apiCall(this.http.post<HandedOver>(`${BASE_URL}/handover`, { qr_code: qrCode }));
+  }
+
+  receive(
+    measurements: ReceptionMeasurements,
+    decision?: ReceptionDecision,
+  ): Promise<ReceptionResult> {
+    return apiCall(
+      this.http.post<ReceptionResult>(`${BASE_URL}/receive`, { ...measurements, ...decision }),
+    );
   }
 }

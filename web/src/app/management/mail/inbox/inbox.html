@@ -25,6 +25,12 @@
               @if (!message.read) {
                 <span class="badge">New</span>
               }
+              @if (message.inbound_origin) {
+                <span class="badge mail-origin">External</span>
+                @if (message.inbound_origin === 'unverified_identity') {
+                  <span class="badge mail-unverified">Unverified</span>
+                }
+              }
               {{ message.subject }}
             </span>
             <time [attr.datetime]="message.sent_at">{{ formatSentAt(message.sent_at) }}</time>

@@ -407,13 +407,14 @@ The name and description of a [`product`](#product) in each language of the publ
 
 ### `message`
 
-A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Whether a message is internal or external is not stored: [`v_message`](#v_message) exposes it.
+A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Script `0015_add_inbound_mail_origin.sql` records the IMAP verdict independently of sender attribution. A null value means there is no recorded verdict. Older messages with only a sender address are shown as external with unknown verification. The existing [`v_message`](#v_message) type still describes collaborator mail.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `sender_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 |  | `sender_email` | `VARCHAR(254)` | No |  |  |
+|  | `inbound_origin` | `ENUM('verified', 'unverified', 'unverified_identity')` | No | `NULL` | Stored IMAP verdict. `unverified_identity` indicates a known account or the internal domain. The API derives `unknown` for older external messages without a stored verdict. |
 | FK | `reply_to_id` | `BIGINT` | No |  | [`message`](#message)`.id` |
 |  | `subject` | `VARCHAR(200)` | Yes |  |  |
 |  | `body` | `MEDIUMTEXT` | Yes |  |  |
@@ -1179,6 +1180,8 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 
 `parent_key` with its unique key stops two folders with the same name in the same place. A subfolder has the department of its parent.
 
+A folder with `drive_owner_id` belongs to that employee's private drive, and so does every folder inside it; the root of the drive is a top-level folder named after the owner's email. Folders without it are the shared drives of departments and the company. `trashed_at` and `trashed_by` say when and by whom a folder went to the trash. Pending: these three columns are added by `docs/database/0019_add_drives_and_trash.sql` (#427), not yet run on the shared database.
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
@@ -1189,6 +1192,9 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 | FK | `owner_id` | `INT` | Yes |  | [`app_user`](#app_user)`.id` |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `parent_key` | `INT` | No | `generated: ifnull(parent_folder_id,0)` |  |
+| FK | `drive_owner_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `trashed_at` | `DATETIME` | No |  |  |
+| FK | `trashed_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 
 - Unique key `uq_folder_name` (`parent_key`, `name`).
 - Unique key `uq_folder_parent_name` (`parent_folder_id`, `name`).
@@ -1199,6 +1205,10 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 - Index `fk_folder_customer_id` (`customer_id`).
 - Index `fk_folder_department_id` (`department_id`).
 - Index `fk_folder_owner_id` (`owner_id`).
+- Foreign key `fk_folder_drive_owner_id`: (`drive_owner_id`) → `app_user` (`id`).
+- Foreign key `fk_folder_trashed_by`: (`trashed_by`) → `app_user` (`id`), on delete: set null.
+- Index `fk_folder_drive_owner_id` (`drive_owner_id`).
+- Index `fk_folder_trashed_by` (`trashed_by`).
 
 ### `folder_permission`
 
@@ -1243,6 +1253,8 @@ Access to a folder for one person, everyone in a department or everyone in the c
 
 ### `document`
 
+`trashed_at` and `trashed_by` say when and by whom a file went to the trash; seven days later the API sets `active` to 0. Pending: both columns are added by `docs/database/0019_add_drives_and_trash.sql` (#427), not yet run on the shared database.
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
@@ -1257,6 +1269,8 @@ Access to a folder for one person, everyone in a department or everyone in the c
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `updated_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+|  | `trashed_at` | `DATETIME` | No |  |  |
+| FK | `trashed_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 
 - Foreign key `fk_document_folder_id`: (`folder_id`) → `folder` (`id`).
 - Foreign key `fk_document_order_id`: (`order_id`) → `customer_order` (`id`), on delete: set null.
@@ -1266,6 +1280,8 @@ Access to a folder for one person, everyone in a department or everyone in the c
 - Index `fk_document_order_id` (`order_id`).
 - Index `fk_document_owner_id` (`owner_id`).
 - Index `fk_document_shipment_id` (`shipment_id`).
+- Foreign key `fk_document_trashed_by`: (`trashed_by`) → `app_user` (`id`), on delete: set null.
+- Index `fk_document_trashed_by` (`trashed_by`).
 
 ### `document_permission`
 
@@ -1286,7 +1302,7 @@ The permissions of a single document. Without rows here or in [`document_grant`]
 
 Pending: added by `docs/database/0018_add_document_grants.sql` (#406), not yet run on the shared database.
 
-Access to a document for one person, everyone in a department or everyone in the company, next to the role grants of `document_permission`. The highest level any of them gives wins. `scope` says which column is set: `user` sets `user_id`, `department` sets `department_id`, and `company` sets neither and means every active employee. It only applies to people who can already open the folder of the document; opening a file shared on its own comes with #427. The API replaces the whole list of a document at once and never writes the same grantee twice.
+Access to a document for one person, everyone in a department or everyone in the company, next to the role grants of `document_permission`. The highest level any of them gives wins. `scope` says which column is set: `user` sets `user_id`, `department` sets `department_id`, and `company` sets neither and means every active employee. It also opens a file shared on its own, without its folder (#427). The API replaces the whole list of a document at once and never writes the same grantee twice.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|

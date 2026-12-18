@@ -64,7 +64,7 @@ cargo test -p api --test credentials -- --ignored
 Each service may only use the tables its database account can use ([ADR
 0009](adr/0009-event-driven-service-split.md)). The grants are listed in the
 `service_grant` rows of
-[`0008_add_service_database_users.sql`](database/0008_add_service_database_users.sql),
+[`0011_add_service_database_users.sql`](database/0011_add_service_database_users.sql),
 and the CI job "Table ownership" fails if a service crate names (`{prefix}name`)
 a table it has no grant for, or writes a table it may only read. The `api`
 crate is skipped until it becomes `management-api`. To run it locally, with
@@ -238,7 +238,8 @@ against the disposable database of `AUTH_TEST_DATABASE_URL`.
 
 ## Fleet simulator
 
-The simulator drives 10 vans on fixed routes in Málaga and sends one position
+The simulator drives vans on fixed routes in Málaga, or on the day's confirmed
+routes, and sends one position
 per van every 5 seconds, in the format of
 [ADR 0003](adr/0003-position-websocket-protocol.md).
 
@@ -249,6 +250,15 @@ cargo run -p simulator -- --stdout
 # Send them to the API WebSocket, 10 times faster than real time
 cargo run -p simulator -- --url ws://localhost:3000/ws/positions --speed 10
 ```
+
+```text
+# Drive today's confirmed routes, read from the API (needs SIMULATOR_TOKEN)
+cargo run -p simulator -- --api-url http://localhost:3000 --vehicles 5
+```
+
+With `--api-url` (or `SIMULATOR_API_URL`) the vans take the plate of each
+confirmed route and follow its path; without it the 10 fixed routes are used.
+The simulator stops with an error if the day has no confirmed routes.
 
 `SIMULATOR_WS_URL` overrides the default URL, and the token is read from
 `SIMULATOR_TOKEN` in the simulator's environment. If the API is unreachable,
@@ -289,13 +299,10 @@ Open http://localhost:4200. The dev server forwards `/api` and `/ws` to the
 API on `localhost:3000` (`proxy.conf.json`), so [run the API](#run-the-api)
 first and log in with an employee of the development database. The menu shows
 the sections the user's permissions allow (see the permission catalogue in the
-[specification](specification.md#permission-catalogue)). Login, internal mail
-and documents use the API; shipments still use sample
-data kept in the browser tab until their screens are connected. The access
-token is kept only in memory: after a reload the web gets a new one with the
-refresh cookie. The preview pages are `/preview/send`, `/preview/track` and
-`/preview/driver`; sample tracking codes go from `AMS-100001` to
-`AMS-100004`.
+[specification](specification.md#permission-catalogue)). Every section reads
+and writes through the API, so it shows only what the database holds. The
+access token is kept only in memory: after a reload the web gets a new one
+with the refresh cookie.
 
 `npm start` serves the English source texts without a language prefix. The
 store and the customer area are also built in Spanish (ADR 0009); to work on

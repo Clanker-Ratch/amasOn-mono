@@ -26,9 +26,12 @@ use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql}
 /// folder is known to be visible to them. As with folders, a role scoped to a
 /// department only counts for an employee of that department. A document
 /// with rows in `document_permission` or `document_grant` (#406) uses only
-/// those.
+/// those. The owner of a private drive, and the administrator in a shared
+/// drive, see every document of it.
 pub(super) const DOCUMENT_VISIBLE: &str = "EXISTS(
-    SELECT 1 FROM {prefix}app_user u WHERE u.id = ? AND (u.type = 'admin'
+    SELECT 1 FROM {prefix}app_user u WHERE u.id = ? AND (EXISTS(SELECT 1 FROM {prefix}folder df
+        WHERE df.id = d.folder_id AND (df.drive_owner_id = u.id
+          OR (u.type = 'admin' AND df.drive_owner_id IS NULL)))
       OR (NOT EXISTS(SELECT 1 FROM {prefix}document_permission dp WHERE dp.document_id = d.id)
         AND NOT EXISTS(SELECT 1 FROM {prefix}document_grant g WHERE g.document_id = d.id))
       OR EXISTS(SELECT 1 FROM {prefix}document_permission dp

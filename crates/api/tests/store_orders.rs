@@ -169,7 +169,9 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
     assert_eq!(order["total_cents"], 2420 + 520);
     assert_eq!(order["lines"].as_array().unwrap().len(), 2);
     assert_eq!(placed["shipment"]["amount_cents"], 290);
-    assert_eq!(placed["total_cents"], 2420 + 520 + 290);
+    // Shipping carries 21% VAT: 2.90 becomes 3.51.
+    assert_eq!(placed["shipping_cents"], 351);
+    assert_eq!(placed["total_cents"], 2420 + 520 + 351);
     let code = placed["shipment"]["tracking_code"].as_str().unwrap();
 
     let shipment: (i32, i32, String, String, String, i32, Option<i16>, i32) = sqlx::query_as(
