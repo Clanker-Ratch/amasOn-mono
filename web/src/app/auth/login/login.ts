@@ -4,7 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../api/api-error';
 import { BrandLogo } from '../../brand/brand-logo';
 import { AuthService, InvalidCredentialsError } from '../auth.service';
-import { homeUrl } from '../home-url';
+import { canOpen, homeUrl } from '../home-url';
 import { safeReturnUrl } from '../safe-return-url';
 
 @Component({
@@ -37,7 +37,10 @@ export class Login {
     try {
       const { email, password } = this.form.getRawValue();
       const user = await this.auth.login(email, password);
-      await this.router.navigateByUrl(safeReturnUrl(this.returnUrl()) ?? homeUrl(user));
+      const returnUrl = safeReturnUrl(this.returnUrl());
+      await this.router.navigateByUrl(
+        returnUrl && canOpen(user, returnUrl) ? returnUrl : homeUrl(user),
+      );
     } catch (error) {
       this.error.set(
         error instanceof InvalidCredentialsError

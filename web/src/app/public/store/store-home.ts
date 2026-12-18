@@ -1,8 +1,9 @@
 import { StoreHeader } from './store-header';
 import { StoreFooter } from './store-footer';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { AuthService } from '../../auth/auth.service';
 import { CatalogueProduct, CatalogueService, Category } from './catalogue.service';
 import { ProductCard } from './product-card';
 import { CartService } from './cart.service';
@@ -18,6 +19,13 @@ import { CartService } from './cart.service';
 export class StoreHome {
   private readonly router = inject(Router);
   protected readonly cart = inject(CartService);
+  private readonly auth = inject(AuthService);
+
+  /** A collaborator with no service yet opens the store, with this notice (specification, "Authentication and sessions"). */
+  protected readonly pending = computed(() => {
+    const user = this.auth.user();
+    return user?.type === 'collaborator' && !(user.services ?? []).length;
+  });
 
   protected readonly featured = signal<CatalogueProduct[] | null>(null);
   protected readonly categories = signal<Category[]>([]);
