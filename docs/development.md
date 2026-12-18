@@ -367,6 +367,21 @@ Add one entry to `SECTIONS` in `web/src/app/management/sections.ts` with its
 path, menu label, required permission and page component. The menu and the
 route come from that entry, so removing it removes the section.
 
+### End-to-end and load tests
+
+The browser tests ([ADR 0010](adr/0010-browser-and-load-tests.md)) are in
+`web/e2e/` and use Playwright with Chromium. They start `npm start` themselves,
+answer the API from the test and need no database. From `web/`:
+
+```text
+npx playwright install chromium
+npm run e2e
+```
+
+A request the test did not plan for answers 500, so a new API call fails the
+test until it is mocked. The load tests (k6) are in `load/`; see
+[load/README.md](../load/README.md).
+
 ### Test and build
 
 ```text
