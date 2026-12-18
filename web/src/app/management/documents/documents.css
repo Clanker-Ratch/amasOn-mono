@@ -19,10 +19,6 @@
   list-style: none;
 }
 
-.folder-tree > ul {
-  padding-left: 0;
-}
-
 .tree-row {
   display: flex;
   align-items: center;
@@ -69,10 +65,19 @@ button.folder {
   text-align: left;
 }
 
-button.folder.root {
-  width: 100%;
-  margin-bottom: 0.25rem;
+/* My drive, Shared with me, Shared drives and Trash. */
+button.folder.section {
+  margin-top: 0.25rem;
   font-weight: 600;
+}
+
+button.folder.section .folder-icon {
+  color: var(--muted);
+}
+
+/* The shared drives are listed under their heading. */
+.folder-tree > ul {
+  padding-left: 1.5rem;
 }
 
 .folder-name {
@@ -646,4 +651,36 @@ button.person:hover:not(:disabled) {
 
 button.person small {
   font-size: 0.8rem;
+}
+
+/* "Moved to the trash. Undo" */
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* The trash: name, when it was trashed and Restore. */
+.trash-list .item-link {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0;
+}
+
+.trash-list .folder-row .item-link {
+  font-weight: 600;
+}
+
+.document-list.trash-list th:last-child {
+  width: 7rem;
 }

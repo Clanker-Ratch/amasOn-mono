@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { ApiError, apiCall, hasStatus } from '../../api/api-error';
+import { apiCall, hasStatus } from '../../api/api-error';
 import {
   AccessGrant,
   Department,
@@ -10,11 +10,11 @@ import {
   DocumentsService,
   Folder,
   FolderAccess,
-  FolderNotEmptyError,
   GrantTarget,
   NoPermissionError,
   Person,
   Role,
+  Trash,
 } from './documents.service';
 
 const API_URL = '/api/v1';
@@ -63,20 +63,29 @@ export class ApiDocumentsService extends DocumentsService {
     }
   }
 
-  createFolder(parentId: number | null, name: string, editorRoleId: number): Promise<Folder> {
-    const body = { parent_id: parentId, name, editor_role_id: editorRoleId };
+  createFolder(parentId: number | null, name: string): Promise<Folder> {
+    const body = { parent_id: parentId, name };
     return withPermission(apiCall(this.http.post<Folder>(`${API_URL}/folders`, body)));
   }
 
   async deleteFolder(folderId: number): Promise<void> {
-    try {
-      await withPermission(apiCall(this.http.delete(`${API_URL}/folders/${folderId}`)));
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'FOLDER_NOT_EMPTY') {
-        throw new FolderNotEmptyError();
-      }
-      throw error;
-    }
+    await withPermission(apiCall(this.http.delete(`${API_URL}/folders/${folderId}`)));
+  }
+
+  async sharedDocuments(): Promise<DocumentSummary[]> {
+    const documents = await apiCall(
+      this.http.get<DocumentSummary[]>(`${API_URL}/documents/shared`),
+    );
+    return documents.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  trash(): Promise<Trash> {
+    return apiCall(this.http.get<Trash>(`${API_URL}/trash`));
+  }
+
+  async restore(kind: 'folder' | 'document', id: number): Promise<void> {
+    const url = `${API_URL}/trash/${kind === 'folder' ? 'folders' : 'documents'}/${id}/restore`;
+    await withDocument(apiCall(this.http.post(url, null)));
   }
 
   async moveDocument(documentId: number, folderId: number): Promise<void> {
@@ -127,7 +136,7 @@ export class ApiDocumentsService extends DocumentsService {
   }
 
   departments(): Promise<Department[]> {
-    return withPermission(apiCall(this.http.get<Department[]>(`${API_URL}/departments`)));
+    return withPermission(apiCall(this.http.get<Department[]>(`${API_URL}/documents/departments`)));
   }
 }
 
