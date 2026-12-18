@@ -839,13 +839,14 @@ async fn people_departments_and_the_company_open_folders_and_files(
     assert_eq!(visible(5).await, Some(false));
     assert_eq!(visible(3).await, Some(false));
 
-    // Bad lists change nothing.
+    // Bad lists are refused with their own status and change nothing.
+    let before = json_body(send(2, "GET", folder_grants.clone(), Value::Null).await).await;
     for (body, status) in [
         (
             with(
                 json!([{"type":"company","access_level":"view"},{"type":"company","access_level":"edit"}]),
             ),
-            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::BAD_REQUEST,
         ),
         (
             with(json!([{"type":"user","id":999,"access_level":"view"}])),
@@ -853,16 +854,16 @@ async fn people_departments_and_the_company_open_folders_and_files(
         ),
         (
             with(json!([{"type":"user","access_level":"view"}])),
-            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::BAD_REQUEST,
         ),
     ] {
         let response = send(2, "PUT", folder_grants.clone(), body).await;
-        assert!(
-            response.status() == status || response.status() == StatusCode::BAD_REQUEST,
-            "{}",
-            response.status()
-        );
+        assert_eq!(response.status(), status);
     }
+    assert_eq!(
+        json_body(send(2, "GET", folder_grants.clone(), Value::Null).await).await,
+        before
+    );
     assert_eq!(
         send(4, "GET", folder_grants.clone(), Value::Null)
             .await
