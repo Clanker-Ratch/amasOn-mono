@@ -75,9 +75,8 @@ auth_split=$(setting amason-auth-split off)
 case "$auth_split" in
 	off) ;;
 	# The database has one account for every service, so the auth service
-	# reuses database-url unless a separate secret has a value.
-	warmup|on) auth_database_url=$(secret auth-database-url 2> /dev/null || true)
-	           auth_database_url=${auth_database_url:-$database_url} ;;
+	# reuses database-url.
+	warmup|on) auth_database_url=$database_url ;;
 	*) echo "Invalid amason-auth-split setting" >&2; exit 1 ;;
 esac
 # Optional: the simulator only runs when this secret exists.

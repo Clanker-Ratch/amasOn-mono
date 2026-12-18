@@ -275,7 +275,7 @@ The database is described in [`data-model.md`](data-model.md): 63 tables and 17 
 
 **Table prefix.** Both environments share one database, so the tables of each environment need a different name: the tables of `dev` carry the lowercase `dev_` prefix (`dev_shipment`) and the tables of `prod` have no prefix (`shipment`) ([ADR 0007](adr/0007-environments-mail-and-documents.md)). The API takes the prefix from `DB_TABLE_PREFIX` (`dev_` in `dev`, empty in `prod`) and does not start if it is missing.
 
-What the database team must deliver: the tables loaded on the shared MariaDB server, made-up test data, and a database user for the application without `UPDATE` or `DELETE` permissions on the audit log.
+What the database team must deliver: the tables loaded on the shared MariaDB server, made-up test data, and one database account, shared by every service and both environments (the team cannot create more). The database cannot limit that account on the audit log, so the application only inserts into it by code and review.
 
 | Area | Table | Key fields | Relationship |
 |---|---|---|---|

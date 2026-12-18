@@ -89,11 +89,7 @@ resource "google_service_account" "vm" {
 # added before the first apply. Terraform only lets each VM read the ones of
 # its own environment: prod cannot read dev's and the other way round.
 resource "google_secret_manager_secret_iam_member" "vm" {
-  for_each = merge(local.vm_secrets, {
-    for env in var.vm_environments :
-    "${env}/auth-database-url" => { environment = env, name = "auth-database-url" }
-    if lookup(var.auth_split, env, "off") != "off"
-  })
+  for_each = local.vm_secrets
 
   secret_id = "amason-${each.value.environment}-${each.value.name}"
   role      = "roles/secretmanager.secretAccessor"

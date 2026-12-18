@@ -402,7 +402,7 @@ expected and actual result, commit, test environment and owning issue.
 The default is the modular monolith. To enable the split:
 
 1. Apply database scripts `0016_create_auth_registration.sql` and `0017_create_auth_customer_access.sql` after the outbox and receipts scripts. The one shared account already has access to all of them.
-2. Leave the `auth-database-url` secret empty: the auth process reuses `database-url`, because there is a single database account. Set the environment entry in the Terraform `auth_split` map to `warmup`. The update script writes a private `auth.env` on the VM. It runs the auth and bridge processes while Caddy still selects the monolith.
+2. There is no `auth-database-url` secret: the auth process reuses `database-url`, because there is a single database account. Set the environment entry in the Terraform `auth_split` map to `warmup`. The update script writes a private `auth.env` on the VM. It runs the auth and bridge processes while Caddy still selects the monolith.
 3. Check that the auth service starts and finishes loading the access projection. Verify login, customer registration, refresh and user/role reads before setting `auth_split` to `on`. Caddy then routes the same auth, users, roles and departments paths to the auth process.
 4. To roll back, first set the environment to `warmup` so traffic returns to the monolith while pending registrations finish. Set it to `off` once they have an outcome. Keep the two tables until rollback verification is complete.
 
