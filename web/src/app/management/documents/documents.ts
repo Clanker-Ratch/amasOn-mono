@@ -534,13 +534,7 @@ export function fileKind(document: Pick<DocumentSummary, 'name' | 'mime_type'>):
   return { label: (extension || 'file').slice(0, 4).toUpperCase(), kind: 'other' };
 }
 
-type FolderPanel =
-  | 'new-top-folder'
-  | 'new-folder'
-  | 'delete-folder'
-  | 'move-folder'
-  | 'permissions'
-  | 'document-permissions';
+type FolderPanel = 'new-top-folder' | 'new-folder' | 'delete-folder' | 'move-folder' | 'grants';
 
 function grantsError(error: unknown, name: string): string {
   if (error instanceof NoPermissionError) {
