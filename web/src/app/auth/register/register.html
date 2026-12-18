@@ -1,6 +1,6 @@
 <main class="register">
   <form class="card" [formGroup]="form" (ngSubmit)="submit()">
-    <h1><app-brand-logo /></h1>
+    <h1><app-brand-logo [general]="true" /></h1>
     <p class="hint" i18n>Create your customer account.</p>
 
     <label>
