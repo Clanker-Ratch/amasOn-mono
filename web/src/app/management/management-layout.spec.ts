@@ -142,7 +142,7 @@ describe('ManagementLayout', () => {
     it('shows only the tabs of the user permissions', async () => {
       const element = await open('administration@amason.com', '/app/users');
 
-      expect(tabs(element)).toEqual(['Invoices', 'Sellers', 'Payouts', 'Users']);
+      expect(tabs(element)).toEqual(['Invoices', 'Invoice list', 'Sellers', 'Payouts', 'Users']);
     });
 
     it('shows no tabs outside an area', async () => {

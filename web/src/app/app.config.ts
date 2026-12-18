@@ -20,6 +20,8 @@ import { ApiAuditLogService } from './management/audit-log/api-audit-log.service
 import { AuditLogService } from './management/audit-log/audit-log.service';
 import { ApiBillingService } from './management/billing/api-billing.service';
 import { BillingService } from './management/billing/billing.service';
+import { ApiInvoicesService } from './management/invoices/api-invoices.service';
+import { InvoicesService } from './management/invoices/invoices.service';
 import { ApiOrdersService } from './management/orders/api-orders.service';
 import { OrdersService } from './management/orders/orders.service';
 import { ApiReportsService } from './management/reports/api-reports.service';
@@ -74,6 +76,7 @@ export const appConfig: ApplicationConfig = {
     { provide: DocumentsService, useClass: ApiDocumentsService },
     { provide: AuditLogService, useClass: ApiAuditLogService },
     { provide: BillingService, useClass: ApiBillingService },
+    { provide: InvoicesService, useClass: ApiInvoicesService },
     { provide: MasterDataService, useClass: ApiMasterDataService },
     { provide: OrdersService, useClass: ApiOrdersService },
     { provide: ReportsService, useClass: ApiReportsService },
