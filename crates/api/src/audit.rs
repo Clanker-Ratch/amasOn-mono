@@ -4,6 +4,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, NaiveDateTime, Utc};
+use domain::events::{DomainEvent, StoredEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{MySql, Transaction};
@@ -41,6 +42,76 @@ pub(crate) async fn record(
         .execute(&mut **tx)
         .await
         .map_err(db_error)?;
+    Ok(())
+}
+
+/// When authentication runs in its own process, only the Management worker
+/// writes the audit table. The mutation and the audit event commit together.
+pub(crate) async fn record_auth(
+    state: &AppState,
+    tx: &mut Transaction<'_, MySql>,
+    user_id: i32,
+    action: &str,
+    entity: &str,
+    entity_id: i32,
+    (before, after): (Option<Value>, Option<Value>),
+) -> Result<(), AppError> {
+    if !state.auth_only {
+        return record(tx, user_id, action, entity, entity_id, before, after).await;
+    }
+    state
+        .events
+        .stage(
+            &mut **tx,
+            None,
+            DomainEvent::UserAuditRecorded {
+                user_id,
+                action: action.to_owned(),
+                entity: entity.to_owned(),
+                entity_id,
+                before: before.map(|value| value.to_string()),
+                after: after.map(|value| value.to_string()),
+            },
+        )
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn handle_auth_event(
+    database: &sqlx::MySqlPool,
+    stored: StoredEvent,
+) -> Result<(), AppError> {
+    let DomainEvent::UserAuditRecorded {
+        user_id,
+        action,
+        entity,
+        entity_id,
+        before,
+        after,
+    } = stored.envelope.event
+    else {
+        return Ok(());
+    };
+    let mut tx = database.begin().await.map_err(db_error)?;
+    let receipt = sqlx::query(&sql(
+        "INSERT IGNORE INTO {prefix}event_receipt (consumer, event_id) VALUES ('management-auth-audit',?)",
+    ))
+    .bind(stored.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    if receipt.rows_affected() != 0 {
+        sqlx::query(&sql(
+            "INSERT INTO {prefix}audit_log (user_id,action,entity,entity_id,data_before,data_after,occurred_at)
+             VALUES (?,?,?,?,?,?,?)",
+        ))
+        .bind(user_id).bind(action).bind(entity).bind(entity_id).bind(before).bind(after)
+        .bind(sql_instant(stored.envelope.occurred_at))
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
     Ok(())
 }
 

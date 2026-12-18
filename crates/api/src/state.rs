@@ -33,6 +33,7 @@ pub struct AppState {
     pub events: EventBus,
     /// Private storage for uploaded documents.
     pub document_storage: Storage,
+    pub(crate) auth_only: bool,
     pub(crate) redsys: Option<Arc<RedsysConfig>>,
 }
 
@@ -50,6 +51,7 @@ impl AppState {
             jwt,
             events: EventBus::new(),
             document_storage: Storage::local_default(),
+            auth_only: false,
             redsys: None,
         }
     }

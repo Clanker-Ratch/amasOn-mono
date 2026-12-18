@@ -1,6 +1,6 @@
 # Data model
 
-The database of amaSón: 65 tables, 17 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amaSón: 67 tables, 17 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 **The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. Every table, view and trigger was checked on December 17, 2026 against an export of the database, kept in [`0000_baseline.sql`](database/0000_baseline.sql). The numbered scripts merged after it are described here too, also before the database team runs them.
 
@@ -93,8 +93,10 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`v_vehicle_maintenance`](#v_vehicle_maintenance) (view) | 16 | `vehicle_maintenance` |
 | [`folder`](#folder) | 8 | `app_user`, `customer`, `department`, `folder` |
 | [`folder_permission`](#folder_permission) | 3 | `folder`, `role` |
+| [`folder_grant`](#folder_grant) | 6 | `app_user`, `department`, `folder` |
 | [`document`](#document) | 12 | `app_user`, `customer_order`, `folder`, `shipment` |
 | [`document_permission`](#document_permission) | 3 | `document`, `role` |
+| [`document_grant`](#document_grant) | 6 | `app_user`, `department`, `document` |
 | [`complaint`](#complaint) | 12 | `app_user`, `customer`, `customer_order`, `document`, `shipment` |
 | [`alert`](#alert) | 9 | `app_user`, `department` |
 | [`collaborator`](#collaborator) | 16 | `app_user` |
@@ -405,13 +407,14 @@ The name and description of a [`product`](#product) in each language of the publ
 
 ### `message`
 
-A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Whether a message is internal or external is not stored: [`v_message`](#v_message) exposes it.
+A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Script `0015_add_inbound_mail_origin.sql` records the IMAP verdict independently of sender attribution. A null value means there is no recorded verdict. Older messages with only a sender address are shown as external with unknown verification. The existing [`v_message`](#v_message) type still describes collaborator mail.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `sender_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 |  | `sender_email` | `VARCHAR(254)` | No |  |  |
+|  | `inbound_origin` | `ENUM('verified', 'unverified', 'unverified_identity')` | No | `NULL` | Stored IMAP verdict. `unverified_identity` indicates a known account or the internal domain. The API derives `unknown` for older external messages without a stored verdict. |
 | FK | `reply_to_id` | `BIGINT` | No |  | [`message`](#message)`.id` |
 |  | `subject` | `VARCHAR(200)` | Yes |  |  |
 |  | `body` | `MEDIUMTEXT` | Yes |  |  |
@@ -1177,6 +1180,8 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 
 `parent_key` with its unique key stops two folders with the same name in the same place. A subfolder has the department of its parent.
 
+A folder with `drive_owner_id` belongs to that employee's private drive, and so does every folder inside it; the root of the drive is a top-level folder named after the owner's email. Folders without it are the shared drives of departments and the company. `trashed_at` and `trashed_by` say when and by whom a folder went to the trash. Pending: these three columns are added by `docs/database/0019_add_drives_and_trash.sql` (#427), not yet run on the shared database.
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
@@ -1187,6 +1192,9 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 | FK | `owner_id` | `INT` | Yes |  | [`app_user`](#app_user)`.id` |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `parent_key` | `INT` | No | `generated: ifnull(parent_folder_id,0)` |  |
+| FK | `drive_owner_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+|  | `trashed_at` | `DATETIME` | No |  |  |
+| FK | `trashed_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 
 - Unique key `uq_folder_name` (`parent_key`, `name`).
 - Unique key `uq_folder_parent_name` (`parent_folder_id`, `name`).
@@ -1197,6 +1205,10 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 - Index `fk_folder_customer_id` (`customer_id`).
 - Index `fk_folder_department_id` (`department_id`).
 - Index `fk_folder_owner_id` (`owner_id`).
+- Foreign key `fk_folder_drive_owner_id`: (`drive_owner_id`) → `app_user` (`id`).
+- Foreign key `fk_folder_trashed_by`: (`trashed_by`) → `app_user` (`id`), on delete: set null.
+- Index `fk_folder_drive_owner_id` (`drive_owner_id`).
+- Index `fk_folder_trashed_by` (`trashed_by`).
 
 ### `folder_permission`
 
@@ -1216,7 +1228,32 @@ the permission to no role by default.
 - Foreign key `fk_folder_permission_role_id`: (`role_id`) → `role` (`id`), on delete: cascade.
 - Index `fk_folder_permission_role_id` (`role_id`).
 
+### `folder_grant`
+
+Pending: added by `docs/database/0018_add_document_grants.sql` (#406), not yet run on the shared database.
+
+Access to a folder for one person, everyone in a department or everyone in the company, next to the role grants of `folder_permission`. The highest level any of them gives wins. `scope` says which column is set: `user` sets `user_id`, `department` sets `department_id`, and `company` sets neither and means every active employee. A grant here also opens a folder of another department. The API replaces the whole list of a folder at once and never writes the same grantee twice.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `folder_id` | `INT` | Yes |  | [`folder`](#folder)`.id` |
+|  | `scope` | `ENUM('user', 'department', 'company')` | Yes |  |  |
+| FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+| FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
+|  | `access_level` | `ENUM('view', 'edit')` | Yes | `'view'` |  |
+
+- Check `chk_folder_grant_scope`: `user` has only `user_id`, `department` only `department_id`, `company` neither.
+- Foreign key `fk_folder_grant_folder_id`: (`folder_id`) → `folder` (`id`), on delete: cascade.
+- Foreign key `fk_folder_grant_user_id`: (`user_id`) → `app_user` (`id`), on delete: cascade.
+- Foreign key `fk_folder_grant_department_id`: (`department_id`) → `department` (`id`), on delete: cascade.
+- Index `fk_folder_grant_folder_id` (`folder_id`).
+- Index `fk_folder_grant_user_id` (`user_id`).
+- Index `fk_folder_grant_department_id` (`department_id`).
+
 ### `document`
+
+`trashed_at` and `trashed_by` say when and by whom a file went to the trash; seven days later the API sets `active` to 0. Pending: both columns are added by `docs/database/0019_add_drives_and_trash.sql` (#427), not yet run on the shared database.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -1232,6 +1269,8 @@ the permission to no role by default.
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `updated_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |  |
+|  | `trashed_at` | `DATETIME` | No |  |  |
+| FK | `trashed_by` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 
 - Foreign key `fk_document_folder_id`: (`folder_id`) → `folder` (`id`).
 - Foreign key `fk_document_order_id`: (`order_id`) → `customer_order` (`id`), on delete: set null.
@@ -1241,10 +1280,12 @@ the permission to no role by default.
 - Index `fk_document_order_id` (`order_id`).
 - Index `fk_document_owner_id` (`owner_id`).
 - Index `fk_document_shipment_id` (`shipment_id`).
+- Foreign key `fk_document_trashed_by`: (`trashed_by`) → `app_user` (`id`), on delete: set null.
+- Index `fk_document_trashed_by` (`trashed_by`).
 
 ### `document_permission`
 
-The permissions of a single document. Without rows here, the document uses those of its folder in `folder_permission`. A role named here cannot be deleted: losing the last row would return the document to the permissions of its folder.
+The permissions of a single document. Without rows here or in [`document_grant`](#document_grant), the document uses those of its folder. A role named here cannot be deleted: losing the last row would return the document to the permissions of its folder.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -1256,6 +1297,29 @@ The permissions of a single document. Without rows here, the document uses those
 - Foreign key `fk_document_permission_document_id`: (`document_id`) → `document` (`id`), on delete: cascade.
 - Foreign key `fk_document_permission_role_id`: (`role_id`) → `role` (`id`).
 - Index `fk_document_permission_role_id` (`role_id`).
+
+### `document_grant`
+
+Pending: added by `docs/database/0018_add_document_grants.sql` (#406), not yet run on the shared database.
+
+Access to a document for one person, everyone in a department or everyone in the company, next to the role grants of `document_permission`. The highest level any of them gives wins. `scope` says which column is set: `user` sets `user_id`, `department` sets `department_id`, and `company` sets neither and means every active employee. It also opens a file shared on its own, without its folder (#427). The API replaces the whole list of a document at once and never writes the same grantee twice.
+
+| Key | Column | Type | Required | Default | References |
+|---|---|---|---|---|---|
+| PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| FK | `document_id` | `INT` | Yes |  | [`document`](#document)`.id` |
+|  | `scope` | `ENUM('user', 'department', 'company')` | Yes |  |  |
+| FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
+| FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
+|  | `access_level` | `ENUM('view', 'edit')` | Yes | `'view'` |  |
+
+- Check `chk_document_grant_scope`: `user` has only `user_id`, `department` only `department_id`, `company` neither.
+- Foreign key `fk_document_grant_document_id`: (`document_id`) → `document` (`id`), on delete: cascade.
+- Foreign key `fk_document_grant_user_id`: (`user_id`) → `app_user` (`id`), on delete: cascade.
+- Foreign key `fk_document_grant_department_id`: (`department_id`) → `department` (`id`), on delete: cascade.
+- Index `fk_document_grant_document_id` (`document_id`).
+- Index `fk_document_grant_user_id` (`user_id`).
+- Index `fk_document_grant_department_id` (`department_id`).
 
 ### `complaint`
 
@@ -1730,3 +1794,30 @@ They reject the change with an error that the application must handle, except th
 | `trg_seller_payout_insert` | A payout is added | It is already marked as paid: its sales go first |
 | `trg_seller_payout_update` | A payout changes | It is already paid, its seller changes, or it is paid without sales |
 | `trg_shipment_status_history_sector_insert` | A shipment goes out for delivery or is at a pickup point, delivered or cancelled | Nothing: it takes the shipment out of its warehouse sector |
+
+### auth_registration
+
+Authentication owns this table. It records pending and completed customer provisioning requests for #283. Migration `0016_create_auth_registration.sql` creates it.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `user_id` | `INT` | Primary key. Internal account ID and correlation key. |
+| `request_digest` | `BINARY(32)` | Required. SHA-256 digest of normalized registration fields excluding the password. |
+| `status` | `ENUM('pending', 'confirmed', 'rejected')` | Required. Defaults to `pending`. |
+| `customer_id` | `INT` | Required if and only if the outcome is confirmed. |
+| `created_at` | `DATETIME(3)` | Required. Defaults to the database timestamp. |
+
+There are no foreign keys across services. A rejection releases the reserved account while the caller can still read the outcome.
+
+### auth_customer_access
+
+Authentication owns this projection for #283. Migration `0017_create_auth_customer_access.sql` creates it. No links to business tables are used on the authentication service.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `user_id` | `INT` | Primary key, the authentication user ID. |
+| `customer_active` | `BOOLEAN` | Required. Defaults to false. |
+| `driver` | `BOOLEAN` | Required. Defaults to false. |
+| `pickup_point` | `BOOLEAN` | Required. Defaults to false. |
+| `seller` | `BOOLEAN` | Required. Defaults to false. |
+| `event_id` | `BIGINT UNSIGNED` | Latest snapshot event applied. Defaults to zero before the first snapshot. |

@@ -28,6 +28,7 @@ services:
       # Public IP served over HTTPS without a domain. Left unset where the
       # environment does not use it: Caddy then only answers on localhost.
       IP_ADDRESS: ${IP_ADDRESS:-localhost}
+      AUTH_UPSTREAM: ${AUTH_UPSTREAM:-api:3000}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -45,9 +46,25 @@ services:
       - ${IMAGE_TAG:?}.env
     environment:
       API_BIND_ADDR: 0.0.0.0:3000
+      AUTH_SERVICE_MODE: ${AUTH_SERVICE_MODE:-monolith}
       DOCUMENT_STORAGE_DIR: /var/lib/amason/documents
     volumes:
       - documents:/var/lib/amason/documents
+    logging: *logging
+
+  auth-service:
+    image: ${IMAGE_PREFIX:?}/auth-service:${IMAGE_TAG:?}
+    profiles: [auth]
+    restart: unless-stopped
+    env_file:
+      - path: auth.env
+        required: false
+      - ${IMAGE_TAG:?}.env
+    environment:
+      API_BIND_ADDR: 0.0.0.0:3000
+      AUTH_SERVICE_MODE: auth
+      AUTH_JETSTREAM_REGISTRATION: "true"
+    depends_on: [nats]
     logging: *logging
 
   web:

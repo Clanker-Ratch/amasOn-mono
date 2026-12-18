@@ -4,20 +4,31 @@ import {
 } from '../../management/collaborators/collaborator-applications.service';
 
 /**
- * A customer's own logistics applications ("Become a collaborator", PUB-09):
+ * A customer's own collaborator applications ("Become a collaborator", PUB-09):
  * `POST /api/v1/collaborator-applications` and `GET .../mine` in
  * `docs/specification.md`. Components depend on this class only;
  * `app.config.ts` decides which implementation runs.
  */
 export abstract class MyApplicationsService {
   /** The customer's applications, newest first; empty if they never applied. */
-  abstract mine(): Promise<CollaboratorApplication[]>;
+  abstract mine(): Promise<MyApplicationList>;
 
   /**
    * Applies for a service. `collaborator` is required on the first
    * application and refused by the API afterwards.
    */
-  abstract apply(request: ApplicationRequest): Promise<CollaboratorApplication>;
+  abstract apply(request: ApplicationRequest): Promise<MyApplication>;
+}
+
+export type ApplicantService = CollaboratorService | 'seller';
+
+export interface MyApplication extends Omit<CollaboratorApplication, 'service'> {
+  readonly service: ApplicantService;
+}
+
+export interface MyApplicationList {
+  readonly applications: MyApplication[];
+  readonly hasCollaborator: boolean;
 }
 
 export type CollaboratorType = 'individual' | 'company';
@@ -36,6 +47,6 @@ export interface CollaboratorDetails {
 }
 
 export interface ApplicationRequest {
-  readonly service: CollaboratorService;
+  readonly service: ApplicantService;
   readonly collaborator?: CollaboratorDetails;
 }

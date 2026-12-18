@@ -16,12 +16,22 @@ use super::{
 };
 use crate::{audit, error::AppError, tables::sql};
 
+/// Shipping is charged with the general VAT rate, 21%, in hundredths of a
+/// percent (PO, December 18, 2026). The rate's price is without VAT.
+pub(crate) const SHIPPING_VAT_HUNDREDTHS: u32 = 2100;
+
+/// The shipping price with its VAT, rounded half up to the cent.
+pub(crate) fn with_vat(amount_cents: i32) -> i64 {
+    let amount = i64::from(amount_cents);
+    amount + (amount * i64::from(SHIPPING_VAT_HUNDREDTHS) + 5_000) / 10_000
+}
+
 #[derive(Serialize, Clone, PartialEq, Debug)]
 pub(crate) struct OrderShipment {
     #[serde(skip)]
     pub id: i32,
     pub tracking_code: String,
-    /// The shipping price: the rate's price.
+    /// The shipping price without VAT: the rate's price.
     pub amount_cents: i32,
 }
 
@@ -182,6 +192,13 @@ async fn parcel_rate(tx: &mut Tx<'_>, weight_grams: i32) -> Result<Rate, AppErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shipping_carries_vat() {
+        assert_eq!(with_vat(290), 351);
+        assert_eq!(with_vat(590), 714);
+        assert_eq!(with_vat(0), 0);
+    }
 
     #[test]
     fn the_sender_address_fits_the_column() {

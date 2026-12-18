@@ -49,7 +49,9 @@ struct Cart {
 struct Placed {
     order: Order,
     shipment: OrderShipment,
-    /// The order's total with VAT plus the shipping price: what the customer pays.
+    /// The shipping price with its VAT.
+    shipping_cents: i64,
+    /// The order's total with VAT plus the shipping with VAT: what the customer pays.
     total_cents: i64,
 }
 
@@ -127,12 +129,14 @@ async fn checkout(
         .await?;
     tx.commit().await.map_err(database_error)?;
     state.events.dispatch(event);
-    let total_cents = order.total_cents() + i64::from(shipment.amount_cents);
+    let shipping_cents = store_order::with_vat(shipment.amount_cents);
+    let total_cents = order.total_cents() + shipping_cents;
     Ok((
         StatusCode::CREATED,
         Json(Placed {
             order,
             shipment,
+            shipping_cents,
             total_cents,
         }),
     ))

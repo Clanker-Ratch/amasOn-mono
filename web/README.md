@@ -6,10 +6,10 @@ One Angular application for the management web, the public pages and the driver 
 
 amaSón has two sibling brands. They share the Outfit typeface, the rounded square symbol, the yellow "S" in the name and the yellow accent; they differ in the symbol and the main colour.
 
-| Brand            | Used in                                         | Symbol                                         | Main colour        |
-| ---------------- | ----------------------------------------------- | ---------------------------------------------- | ------------------ |
-| amaSón Logistics | Management web (`/app`), login, driver PWA      | The "S" drawn as a route, from a dot to a ring | Teal `--logistics` |
-| amaSón store     | Public pages (`/preview` today, the store next) | A shopping bag whose handle is the same route  | Plum `--store`     |
+| Brand            | Used in                                                       | Symbol                                         | Main colour        |
+| ---------------- | ------------------------------------------------------------- | ---------------------------------------------- | ------------------ |
+| amaSón Logistics | Management web (`/app`), login, driver PWA                    | The "S" drawn as a route, from a dot to a ring | Teal `--logistics` |
+| amaSón store     | Public pages (the store, sending a parcel, the customer area) | A shopping bag whose handle is the same route  | Plum `--store`     |
 
 ### Colour tokens
 
@@ -24,7 +24,7 @@ All colours live once in [`src/styles.css`](src/styles.css). Components only rea
 | `--accent`      | `#ffb703` | `#ffb703` | Active item, main highlight      |
 | `--accent-text` | `#14181d` | `#14181d` | Text on the accent (never white) |
 
-The Logistics values are the default. A page switches to the store with the `brand-store` class on its root element (see `PreviewLayout`). Status colours (`--success`, `--danger`) are the same in both brands.
+The Logistics values are the default. A page switches to the store with the `brand-store` class on its root element (see `StoreHome`). Status colours (`--success`, `--danger`) are the same in both brands.
 
 ### Logo
 

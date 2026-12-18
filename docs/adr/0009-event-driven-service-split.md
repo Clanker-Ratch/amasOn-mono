@@ -115,6 +115,15 @@ The public web (store, customer area, `/track`) is available in Spanish and Engl
 - `auth-service` publishes `permissions.changed` and `user.disabled`. Each API keeps a short in-memory deny list and rejects tokens of affected users before they expire (access tokens last 15 minutes today).
 - The token format and lifetimes do not change from the specification (Sessions and tokens).
 
+### Customer registration and session handoff
+
+The split preserves the existing HTTP contract. To a client, registration is complete when both the account and its customer record are ready. The browser can log in immediately after the `201` with `user_id`, `customer_id` and `email`.
+
+- Auth reserves a pending account and stages a provisioning request in the same transaction. Management creates the customer record and stages an outcome in its transaction. Both messages are durable. The `user_id` correlates the request and outcome and makes repeated delivery of the request resolve to the same customer. A different user's existing tax ID is a conflict. The pending account cannot log in. A temporary timeout leaves it pending for a retry of the same registration rather than starting another request.
+- Auth activates the account and stores the outcome before returning `201`. A rejection keeps the existing registration error semantics. Requests use the customer fields management needs and never carry a password or hash.
+- Login and refresh use auth-owned account data. Auth applies customer status and collaborator and pickup-point access updates to a local projection keyed by user. The initial data must be loaded and caught up before switching traffic, so an existing customer can refresh and `/auth/me` keeps its current response during cutover.
+- Auth publishes `user.disabled` and `permissions.changed` with `data.user_id`. The latter covers role changes, transfers between departments and reactivations. Consumers use the event ID and issuance ordering to invalidate older access tokens without letting duplicate or out-of-order events restore access. Management consumes the events for auditing.
+
 ### Events
 
 - One JetStream stream `AMASON`, subjects `amason.<env>.<event>`, where `<env>` is `dev` or `prod`, so both environments cannot read each other's events if they ever share a broker.
