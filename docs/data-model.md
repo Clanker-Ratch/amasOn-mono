@@ -1216,7 +1216,7 @@ the permission to no role by default.
 
 ### `folder_grant`
 
-Pending: added by `docs/database/0011_add_document_grants.sql` (#406), not yet run on the shared database.
+Pending: added by `docs/database/0015_add_document_grants.sql` (#406), not yet run on the shared database.
 
 Access to a folder for one person, everyone in a department or everyone in the company, next to the role grants of `folder_permission`. The highest level any of them gives wins. `scope` says which column is set: `user` sets `user_id`, `department` sets `department_id`, and `company` sets neither and means every active employee. A grant here also opens a folder of another department. The API replaces the whole list of a folder at once and never writes the same grantee twice.
 
@@ -1280,9 +1280,9 @@ The permissions of a single document. Without rows here or in [`document_grant`]
 
 ### `document_grant`
 
-Pending: added by `docs/database/0011_add_document_grants.sql` (#406), not yet run on the shared database.
+Pending: added by `docs/database/0015_add_document_grants.sql` (#406), not yet run on the shared database.
 
-Access to a document for one person, everyone in a department or everyone in the company, next to the role grants of `document_permission`. The highest level any of them gives wins. `scope` says which column is set: `user` sets `user_id`, `department` sets `department_id`, and `company` sets neither and means every active employee. A grant here also opens a document of another department. The API replaces the whole list of a document at once and never writes the same grantee twice.
+Access to a document for one person, everyone in a department or everyone in the company, next to the role grants of `document_permission`. The highest level any of them gives wins. `scope` says which column is set: `user` sets `user_id`, `department` sets `department_id`, and `company` sets neither and means every active employee. It only applies to people who can already open the folder of the document; opening a file shared on its own comes with #427. The API replaces the whole list of a document at once and never writes the same grantee twice.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
