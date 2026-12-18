@@ -85,15 +85,28 @@ describe('Login', () => {
     expect(navigate).toHaveBeenCalledWith('/app/shipments');
   });
 
-  it('goes back to the driver app', async () => {
+  it('goes back to the driver app for a driver', async () => {
     const { element, fixture, navigate } = await render('/driver');
-    fill(element, 'email', 'logistics@amason.com');
+    fill(element, 'email', 'delivery@amason.com');
     fill(element, 'password', 'secret');
 
     await submit(fixture, element);
 
     expect(navigate).toHaveBeenCalledWith('/driver');
   });
+
+  it.each(['/driver', '/pickup-point', '/seller'])(
+    'ignores %s, left by another account, when this one cannot open it',
+    async (returnUrl) => {
+      const { element, fixture, navigate } = await render(returnUrl);
+      fill(element, 'email', 'sales@amason.com');
+      fill(element, 'password', 'secret');
+
+      await submit(fixture, element);
+
+      expect(navigate).toHaveBeenCalledWith('/app');
+    },
+  );
 
   it.each(['/customer', '/send/ABC123'])('goes back to %s', async (returnUrl) => {
     const { element, fixture, navigate } = await render(returnUrl);

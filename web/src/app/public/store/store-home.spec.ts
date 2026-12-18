@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { AuthService } from '../../auth/auth.service';
 import { CatalogueProduct, CatalogueService, Category } from './catalogue.service';
 import { StoreHome } from './store-home';
 
@@ -29,13 +30,34 @@ function catalogueStub(overrides: Partial<Record<string, () => Promise<unknown>>
 }
 
 describe('StoreHome', () => {
-  function render(stub = catalogueStub()) {
+  function render(stub = catalogueStub(), user: object | null = null) {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: CatalogueService, useValue: stub }],
+      providers: [
+        provideRouter([]),
+        { provide: CatalogueService, useValue: stub },
+        { provide: AuthService, useValue: { user: () => user } },
+      ],
     });
     const fixture = TestBed.createComponent(StoreHome);
     return { fixture, page: fixture.nativeElement as HTMLElement };
   }
+
+  it.each([
+    [{ type: 'collaborator', services: [], permissions: [] }, true],
+    [{ type: 'collaborator', services: ['driver'], permissions: [] }, false],
+    [{ type: 'customer', services: [], permissions: [] }, false],
+    [null, false],
+  ])(
+    'shows the pending application notice only for a collaborator with no service',
+    (user, shown) => {
+      const { fixture, page } = render(catalogueStub(), user);
+      fixture.detectChanges();
+
+      expect(page.querySelector('.pending')?.textContent?.trim() ?? null).toBe(
+        shown ? 'Your application is pending.' : null,
+      );
+    },
+  );
 
   it('shows the featured products with their price with VAT and the categories', async () => {
     const { fixture, page } = render();
