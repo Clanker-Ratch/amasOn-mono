@@ -1,4 +1,5 @@
-import { LanguageSelector } from '../../language/language-selector';
+import { StoreHeader } from './store-header';
+import { StoreFooter } from './store-footer';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -9,7 +10,7 @@ import { CartService } from './cart.service';
 /** Store home (PUB-05): search, the categories and the featured products, without login. */
 @Component({
   selector: 'app-store-home',
-  imports: [FormsModule, RouterLink, ProductCard, LanguageSelector],
+  imports: [FormsModule, RouterLink, ProductCard, StoreHeader, StoreFooter],
   templateUrl: './store-home.html',
   styleUrl: './store.css',
   host: { class: 'brand-store' },

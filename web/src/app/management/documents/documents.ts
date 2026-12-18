@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   ElementRef,
+  HostListener,
   computed,
   effect,
   inject,
@@ -18,6 +19,7 @@ import {
   DocumentsService,
   Folder,
   FolderAccess,
+  FolderNode,
   FolderNotEmptyError,
   NoPermissionError,
   Role,
@@ -30,11 +32,15 @@ import { formatSentAt } from '../mail/mail.service';
 import { ApiError, errorMessage } from '../../api/api-error';
 
 /**
- * The document manager (WEB-04): the folder tree on the left, the documents of
- * the open folder on the right. Upload, by dragging files or picking them, and
- * delete only appear in folders the user can edit; the API checks it again.
- * With `folders.manage` the user creates and deletes folders, anyone who can
- * edit moves files and folders, and the administrator and heads of department
+ * The document manager (WEB-04), laid out like a desktop file manager: a
+ * collapsible folder tree on the left and, on the right, the path of the open
+ * folder, one toolbar with its actions, and its subfolders and documents in
+ * one list. Each document has one main action (download, also by clicking its
+ * name) and the rest in a "More" menu; every form opens in a dialog.
+ * Upload, by dropping files on the folder or picking them, and delete only
+ * appear in folders the user can edit; the API checks it again. With
+ * `folders.manage` the user creates and deletes folders, anyone who can edit
+ * moves files and folders, and the administrator and heads of department
  * grant access to folders and to single documents (DOC-08).
  */
 @Component({
@@ -56,6 +62,28 @@ export class Documents {
   protected readonly current = computed(
     () => this.folders()?.find((folder) => String(folder.id) === this.folder()) ?? null,
   );
+  /** From the top-level folder down to the open one, for the breadcrumb. */
+  protected readonly path = computed(() => {
+    const byId = new Map((this.folders() ?? []).map((folder) => [folder.id, folder]));
+    const path: Folder[] = [];
+    for (
+      let folder: Folder | undefined = this.current() ?? undefined;
+      folder;
+      folder = byId.get(folder.parent_id ?? -1)
+    ) {
+      path.unshift(folder);
+    }
+    return path;
+  });
+  /** The folders listed above the documents: the open folder's, or the top-level ones. */
+  protected readonly subfolders = computed(() => {
+    const current = this.currentId();
+    return current === null ? this.tree() : (findNode(this.tree(), current)?.children ?? []);
+  });
+  /** Folders open in the tree; the path to the open folder is always added. */
+  protected readonly expanded = signal<ReadonlySet<number>>(new Set());
+  /** The open "More" menu: `folder` or the id of a document. */
+  protected readonly menu = signal<'folder' | number | null>(null);
   private readonly currentId = computed(() => this.current()?.id ?? null);
   protected readonly documents = signal<DocumentSummary[] | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -102,11 +130,24 @@ export class Documents {
   protected readonly formatDate = formatSentAt;
 
   private readonly confirmButton = viewChild<ElementRef<HTMLButtonElement>>('confirmDelete');
+  private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
+  private readonly menuList = viewChild<ElementRef<HTMLElement>>('menuList');
 
   constructor() {
-    // The Delete button the user pressed is replaced by the question, so keyboard
-    // focus moves to its answer instead of getting lost.
-    effect(() => this.confirmButton()?.nativeElement.focus());
+    // A dialog takes the keyboard focus to its first field, or to the answer of
+    // a delete question, so it is not left on the page behind it.
+    effect(() => {
+      const confirm = this.confirmButton()?.nativeElement;
+      const first = this.dialog()?.nativeElement.querySelector<HTMLElement>(
+        'input, select, button:not(.close)',
+      );
+      (confirm ?? first)?.focus();
+    });
+    effect(() => this.menuList()?.nativeElement.querySelector<HTMLElement>('button')?.focus());
+    effect(() => {
+      const ancestors = this.path().map((folder) => folder.id);
+      untracked(() => this.expanded.update((open) => new Set([...open, ...ancestors])));
+    });
     void this.loadFolders();
     effect(() => {
       // Only a change of folder reloads: reloading the folder list after a
@@ -115,20 +156,64 @@ export class Documents {
       this.documents.set(null);
       this.confirming.set(null);
       this.movingDocument.set(null);
+      this.menu.set(null);
       if (untracked(this.panel) !== 'new-top-folder') this.panel.set(null);
       if (folderId !== null) void this.loadDocuments(folderId);
     });
   }
 
-  protected open(folder: Folder): void {
+  /** Opens a folder, or the list of top-level folders with null. */
+  protected open(folder: Folder | null): void {
     this.notice.set(null);
-    void this.router.navigate([], { queryParams: { folder: folder.id } });
+    void this.router.navigate([], { queryParams: { folder: folder?.id } });
+  }
+
+  protected toggle(node: FolderNode): void {
+    this.expanded.update((open) => {
+      const next = new Set(open);
+      if (!next.delete(node.id)) next.add(node.id);
+      return next;
+    });
+  }
+
+  protected toggleMenu(event: Event, menu: 'folder' | number): void {
+    // The click would reach the document listener below and close it again.
+    event.stopPropagation();
+    this.menu.update((open) => (open === menu ? null : menu));
+  }
+
+  @HostListener('document:click')
+  protected closeMenu(): void {
+    this.menu.set(null);
+  }
+
+  @HostListener('document:keydown.escape')
+  protected closeAll(): void {
+    this.menu.set(null);
+    if (this.working() || this.deleting()) return;
+    this.closeDialog();
+  }
+
+  protected closeDialog(): void {
+    this.panel.set(null);
+    this.confirming.set(null);
+    this.movingDocument.set(null);
   }
 
   protected onDragOver(event: DragEvent): void {
     // Without preventDefault the browser opens the file instead of dropping it.
     event.preventDefault();
     this.dragging.set(true);
+  }
+
+  /** Leaving for a child row is not leaving the folder. */
+  protected onDragLeave(event: DragEvent): void {
+    const area = event.currentTarget as HTMLElement;
+    if (!area.contains(event.relatedTarget as Node | null)) this.dragging.set(false);
+  }
+
+  protected kind(document: DocumentSummary): FileKind {
+    return fileKind(document);
   }
 
   protected onDrop(event: DragEvent): void {
@@ -366,6 +451,47 @@ export class Documents {
       this.error.set(errorMessage(error, 'Could not load the documents. Try again.'));
     }
   }
+}
+
+function findNode(nodes: readonly FolderNode[], id: number): FolderNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const found = findNode(node.children, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The label and colour of a document's icon, by its type or else its extension. */
+export interface FileKind {
+  readonly label: string;
+  readonly kind: 'pdf' | 'sheet' | 'text' | 'image' | 'slides' | 'archive' | 'other';
+}
+
+export function fileKind(document: Pick<DocumentSummary, 'name' | 'mime_type'>): FileKind {
+  const extension = document.name.includes('.')
+    ? document.name.split('.').pop()!.toLowerCase()
+    : '';
+  const mime = document.mime_type.toLowerCase();
+  if (mime === 'application/pdf' || extension === 'pdf') return { label: 'PDF', kind: 'pdf' };
+  if (mime.startsWith('image/')) return { label: 'IMG', kind: 'image' };
+  if (/sheet|excel|csv/.test(mime) || ['xls', 'xlsx', 'csv', 'ods'].includes(extension)) {
+    return { label: extension === 'csv' ? 'CSV' : 'XLS', kind: 'sheet' };
+  }
+  if (/presentation|powerpoint/.test(mime) || ['ppt', 'pptx', 'odp'].includes(extension)) {
+    return { label: 'PPT', kind: 'slides' };
+  }
+  if (
+    /word|opendocument\.text|rtf/.test(mime) ||
+    ['doc', 'docx', 'odt', 'rtf'].includes(extension)
+  ) {
+    return { label: 'DOC', kind: 'text' };
+  }
+  if (/zip|compressed|tar|rar|7z/.test(mime) || ['zip', 'rar', '7z', 'gz'].includes(extension)) {
+    return { label: 'ZIP', kind: 'archive' };
+  }
+  if (mime.startsWith('text/') || extension === 'txt') return { label: 'TXT', kind: 'other' };
+  return { label: (extension || 'file').slice(0, 4).toUpperCase(), kind: 'other' };
 }
 
 type FolderPanel =

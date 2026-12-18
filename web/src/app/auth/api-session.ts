@@ -6,6 +6,13 @@ import { SessionUser } from './session-user';
 export const AUTH_URL = '/api/v1/auth';
 
 /**
+ * Marks that this browser logged in and has not logged out. It holds no
+ * token: the refresh cookie is HttpOnly, so this is the only way to know
+ * whether asking for a refresh on start can work at all.
+ */
+const SESSION_MARK = 'amason.session';
+
+/**
  * The API session of the web, as "Sessions and tokens" in the specification
  * describes it: the access token lives only in memory, never in storage, and
  * the refresh token stays in an HttpOnly cookie that JavaScript cannot read.
@@ -25,8 +32,14 @@ export class ApiSession {
     return this.token;
   }
 
+  /** True when an earlier login in this browser may still have a refresh cookie. */
+  hasSession(): boolean {
+    return localStorage.getItem(SESSION_MARK) === '1';
+  }
+
   setToken(token: string): void {
     this.token = token;
+    localStorage.setItem(SESSION_MARK, '1');
   }
 
   setUser(user: SessionUser): void {
@@ -36,6 +49,7 @@ export class ApiSession {
   clear(): void {
     this.token = null;
     this.current.set(null);
+    localStorage.removeItem(SESSION_MARK);
   }
 
   /**
@@ -50,7 +64,10 @@ export class ApiSession {
         this.token = access_token;
         return true;
       })
-      .catch(() => false)
+      .catch(() => {
+        localStorage.removeItem(SESSION_MARK);
+        return false;
+      })
       .finally(() => (this.refreshing = null));
     return this.refreshing;
   }

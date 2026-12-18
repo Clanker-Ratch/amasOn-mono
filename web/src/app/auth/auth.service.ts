@@ -35,6 +35,13 @@ export abstract class AuthService {
     if (access.departmentHead && !user.is_department_head) return false;
     return !access.permission || user.permissions.includes(access.permission);
   }
+
+  /** Whether the user meets the rule, or one of the rules of a list. */
+  allowsAny(access: Access | readonly Access[]): boolean {
+    return Array.isArray(access)
+      ? access.some((rule: Access) => this.allows(rule))
+      : this.allows(access as Access);
+  }
 }
 
 /**
@@ -64,7 +71,7 @@ export interface CustomerRegistration {
 
 export class InvalidCredentialsError extends Error {
   constructor() {
-    super('Wrong email or password.');
+    super($localize`Wrong email or password.`);
     this.name = 'InvalidCredentialsError';
   }
 }
