@@ -83,25 +83,37 @@ impl JetStreamConfig {
             ))
             .execute(&database)
             .await
-            .map_err(|_| "The authentication split requires database script 0017 and its grants")?;
+            .map_err(|error| {
+                eprintln!("Startup check failed: {error}");
+                "The authentication split requires database script 0017 and its grants"
+            })?;
         }
         sqlx::query(&sql(
             "SELECT source, published_at FROM {prefix}event LIMIT 0",
         ))
         .execute(&database)
         .await
-        .map_err(|_| "The JetStream outbox requires database script 0004")?;
+        .map_err(|error| {
+            eprintln!("Startup check failed: {error}");
+            "The JetStream outbox requires database script 0004"
+        })?;
         sqlx::query(&sql(
             "SELECT consumer, event_id FROM {prefix}event_receipt LIMIT 0",
         ))
         .execute(&database)
         .await
-        .map_err(|_| "The JetStream consumer requires database script 0010 and its grants")?;
+        .map_err(|error| {
+            eprintln!("Startup check failed: {error}");
+            "The JetStream consumer requires database script 0010 and its grants"
+        })?;
         if self.registration {
             sqlx::query(&sql("SELECT user_id, request_digest, status, customer_id FROM {prefix}auth_registration LIMIT 0"))
             .execute(&database)
             .await
-            .map_err(|_| "JetStream registration requires database script 0016 and its grants")?;
+            .map_err(|error| {
+                eprintln!("Startup check failed: {error}");
+                "JetStream registration requires database script 0016 and its grants"
+            })?;
         }
         // Durable consumers may already have acknowledged these events during a
         // previous process. Restore the cutoff before serving any requests.
@@ -113,7 +125,10 @@ impl JetStreamConfig {
         .bind(domain::jwt::ACCESS_SECONDS as i64)
         .fetch_all(&database)
         .await
-        .map_err(|_| "Could not restore access token revocations")?;
+        .map_err(|error| {
+            eprintln!("Startup check failed: {error}");
+            "Could not restore access token revocations"
+        })?;
         for (kind, data, at) in recent {
             let data: Value = serde_json::from_str(&data).map_err(|_| "Invalid revocation data")?;
             let event: DomainEvent = serde_json::from_value(json!({"type": kind, "data": data}))
