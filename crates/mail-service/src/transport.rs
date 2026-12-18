@@ -284,4 +284,171 @@ mod tests {
         bad.to = vec!["not an address".to_owned()];
         assert!(build_message("amason.project@gmail.com", &bad).is_err());
     }
+
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    /// A minimal SMTP server on a local port. It answers `reject_rcpt` to
+    /// RCPT TO when set and returns the raw message it received on DATA.
+    async fn smtp_server(
+        reject_rcpt: Option<&'static str>,
+    ) -> (u16, tokio::task::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let task = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read, mut write) = stream.into_split();
+            let mut lines = BufReader::new(read).lines();
+            write.write_all(b"220 test ESMTP\r\n").await.unwrap();
+            let mut data = String::new();
+            let mut in_data = false;
+            while let Ok(Some(line)) = lines.next_line().await {
+                if in_data {
+                    if line == "." {
+                        in_data = false;
+                        write.write_all(b"250 queued\r\n").await.unwrap();
+                    } else {
+                        data.push_str(&line);
+                        data.push('\n');
+                    }
+                    continue;
+                }
+                let command = line.to_uppercase();
+                let reply: &[u8] = if command.starts_with("EHLO") || command.starts_with("HELO") {
+                    b"250 test\r\n"
+                } else if command.starts_with("RCPT") {
+                    match reject_rcpt {
+                        Some(reply) => reply.as_bytes(),
+                        None => b"250 ok\r\n",
+                    }
+                } else if command.starts_with("DATA") {
+                    in_data = true;
+                    b"354 go ahead\r\n"
+                } else if command.starts_with("QUIT") {
+                    write.write_all(b"221 bye\r\n").await.unwrap();
+                    break;
+                } else {
+                    b"250 ok\r\n"
+                };
+                write.write_all(reply).await.unwrap();
+            }
+            data
+        });
+        (port, task)
+    }
+
+    fn local_transport(port: u16) -> SmtpTransport {
+        SmtpTransport::new(&SmtpConfig {
+            host: "127.0.0.1".into(),
+            port,
+            security: SmtpSecurity::None,
+            credentials: None,
+            account: "amason.project@gmail.com".into(),
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn sends_the_message_to_an_smtp_server() {
+        let (port, server) = smtp_server(None).await;
+        local_transport(port).send(mail()).await.unwrap();
+
+        let received = server.await.unwrap();
+        assert!(received.contains("From: amason.project@gmail.com"));
+        assert!(received.contains("Reply-To:"));
+        assert!(received.contains("Subject:"));
+    }
+
+    #[tokio::test]
+    async fn sends_attachments_over_smtp() {
+        let (port, server) = smtp_server(None).await;
+        let mut with_file = mail();
+        with_file.attachments = vec![MailFile {
+            name: "invoice.pdf".into(),
+            mime_type: "application/pdf".into(),
+            bytes: b"%PDF-1.4".to_vec(),
+        }];
+        local_transport(port).send(with_file).await.unwrap();
+
+        let received = server.await.unwrap();
+        assert!(received.contains("multipart/mixed"));
+        assert!(received.contains("invoice.pdf"));
+    }
+
+    #[tokio::test]
+    async fn a_rejected_recipient_is_a_delivery_error() {
+        let (port, _server) = smtp_server(Some("550 no such user\r\n")).await;
+        let error = local_transport(port).send(mail()).await.unwrap_err();
+        assert!(!error.0.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_server_is_a_delivery_error() {
+        // Nothing listens on port 1.
+        assert!(local_transport(1).send(mail()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn an_invalid_message_is_refused_before_connecting() {
+        let mut bad = mail();
+        bad.to = vec!["not an address".into()];
+        // Port 1 is closed: the error must come from building the message.
+        let error = local_transport(1).send(bad).await.unwrap_err();
+        assert_eq!(error.0, "invalid recipient address");
+    }
+
+    #[test]
+    fn rejects_an_invalid_attachment_type_and_account() {
+        let mut bad = mail();
+        bad.attachments = vec![MailFile {
+            name: "x".into(),
+            mime_type: "not a type".into(),
+            bytes: vec![1],
+        }];
+        assert_eq!(
+            build_message("amason.project@gmail.com", &bad)
+                .unwrap_err()
+                .0,
+            "invalid attachment type"
+        );
+        assert_eq!(
+            build_message("not an address", &mail()).unwrap_err().0,
+            "invalid account address"
+        );
+    }
+
+    #[test]
+    fn a_secure_transport_with_credentials_can_be_built() {
+        let secure = |host: &str| {
+            SmtpTransport::new(&SmtpConfig {
+                host: host.into(),
+                port: 587,
+                security: SmtpSecurity::StartTls,
+                credentials: Some(("user".into(), "secret".into())),
+                account: "amason.project@gmail.com".into(),
+            })
+        };
+        assert!(secure("smtp.gmail.com").is_ok());
+    }
+
+    #[test]
+    fn the_alias_needs_two_valid_addresses() {
+        assert_eq!(plus_alias("no-at-sign", "sales@amason.com"), None);
+        assert_eq!(plus_alias("amason.project@gmail.com", "no-at-sign"), None);
+    }
+
+    #[tokio::test]
+    async fn the_recording_transport_keeps_mail_in_order_and_can_fail() {
+        let recorder = RecordingTransport::default();
+        let mut second = mail();
+        second.subject = "second".into();
+        recorder.send(mail()).await.unwrap();
+        recorder.send(second).await.unwrap();
+        assert_eq!(recorder.sent().len(), 2);
+        assert_eq!(recorder.sent()[1].subject, "second");
+
+        let failing = RecordingTransport::failing();
+        assert!(failing.send(mail()).await.is_err());
+        assert!(failing.sent().is_empty());
+    }
 }
