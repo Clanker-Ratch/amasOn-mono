@@ -178,7 +178,10 @@ describe('ApiAuthService', () => {
     const restore = auth.restore();
     http
       .expectOne('/api/v1/auth/refresh')
-      .flush({ code: 'UNAUTHENTICATED', message: 'x' }, { status: 401, statusText: 'Unauthorized' });
+      .flush(
+        { code: 'UNAUTHENTICATED', message: 'x' },
+        { status: 401, statusText: 'Unauthorized' },
+      );
     await restore;
     expect(session.hasSession()).toBe(false);
   });
