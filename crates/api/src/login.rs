@@ -6,8 +6,8 @@ use auth_service::{
 };
 use axum::{
     Json, Router,
-    extract::{State, rejection::JsonRejection},
-    http::{HeaderMap, StatusCode},
+    extract::{FromRequestParts, State, rejection::JsonRejection},
+    http::{HeaderMap, StatusCode, request::Parts},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -16,7 +16,8 @@ use serde_json::json;
 
 use crate::{
     AppState,
-    auth::Account,
+    auth::{Account, access_session},
+    auth_projection,
     credentials::{
         acceptable_new_password, account_email, account_services, active_collaborator,
         active_customer, active_employee, authenticate_account, hash_password, set_password,
@@ -59,6 +60,58 @@ struct Me {
     services: Vec<&'static str>,
 }
 
+struct AuthAccount {
+    id: i32,
+    kind: AccountKind,
+}
+
+impl AuthAccount {
+    fn user_id(&self) -> i32 {
+        self.id
+    }
+}
+
+impl FromRequestParts<AppState> for AuthAccount {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let session = access_session(&parts.headers, state)?;
+        if !state.auth_only {
+            let account = Account::from_request_parts(parts, state).await?;
+            return Ok(Self {
+                id: account.user_id(),
+                kind: session.account,
+            });
+        }
+        let lookup_failed = |_| AppError::Internal("Account session lookup failed".into());
+        let id = session.user_id;
+        let active = match session.account {
+            AccountKind::Employee => active_employee(&state.database, id)
+                .await
+                .map_err(lookup_failed)?,
+            AccountKind::Customer => {
+                let profile = profile(&state.database, id).await.map_err(lookup_failed)?;
+                profile.is_some_and(|profile| profile.kind == "customer")
+                    && auth_projection::get(&state.database, id)
+                        .await
+                        .map_err(lookup_failed)?
+                        .customer_active
+            }
+            AccountKind::Collaborator => active_collaborator(&state.database, id)
+                .await
+                .map_err(lookup_failed)?,
+        };
+        if active {
+            Ok(Self {
+                id,
+                kind: session.account,
+            })
+        } else {
+            Err(AppError::Unauthenticated)
+        }
+    }
+}
+
 async fn refresh(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -82,6 +135,12 @@ async fn refresh(
         AccountKind::Employee => active_employee(&state.database, session.user_id)
             .await
             .map_err(lookup_failed)?,
+        AccountKind::Customer if state.auth_only => {
+            auth_projection::get(&state.database, session.user_id)
+                .await
+                .map_err(lookup_failed)?
+                .customer_active
+        }
         AccountKind::Customer => active_customer(&state.database, session.user_id)
             .await
             .map_err(lookup_failed)?
@@ -116,7 +175,7 @@ async fn refresh(
 /// department rules that `EmployeeAccess::allows` applies. An administrator
 /// gets every code, because they pass every check. A customer or a
 /// collaborator gets none: their views come from `services`.
-async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, AppError> {
+async fn me(State(state): State<AppState>, caller: AuthAccount) -> Result<Response, AppError> {
     let lookup_failed = |_| AppError::Internal("Current user lookup failed".into());
     let Profile {
         id,
@@ -130,7 +189,7 @@ async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, 
         .map_err(lookup_failed)?
         .ok_or(AppError::Unauthenticated)?;
 
-    let permissions = if matches!(caller, Account::Employee(_)) {
+    let permissions = if caller.kind == AccountKind::Employee {
         employee_grant(&state.database, id)
             .await
             .map_err(lookup_failed)?
@@ -140,9 +199,16 @@ async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, 
         Vec::new()
     };
 
-    let services = account_services(&state.database, id)
-        .await
-        .map_err(lookup_failed)?;
+    let services = if state.auth_only {
+        auth_projection::get(&state.database, id)
+            .await
+            .map_err(lookup_failed)?
+            .services()
+    } else {
+        account_services(&state.database, id)
+            .await
+            .map_err(lookup_failed)?
+    };
 
     Ok((
         no_store(),
@@ -164,7 +230,7 @@ async fn me(State(state): State<AppState>, caller: Account) -> Result<Response, 
 /// the login path, so wrong guesses here also count towards the lock.
 async fn change_password(
     State(state): State<AppState>,
-    caller: Account,
+    caller: AuthAccount,
     request: Result<Json<PasswordChange>, JsonRejection>,
 ) -> Result<StatusCode, AppError> {
     let Json(request) = request.map_err(|_| AppError::InvalidRequest("Invalid request".into()))?;
@@ -207,15 +273,15 @@ async fn change_password(
         .map_err(failed)?;
     // The hash never goes to the audit log: only the fact that it changed.
     // The log records everyone except customers.
-    if !matches!(caller, Account::Customer(_)) {
-        crate::audit::record(
+    if caller.kind != AccountKind::Customer {
+        crate::audit::record_auth(
+            &state,
             &mut tx,
             user_id,
             "update",
             "user",
             user_id,
-            None,
-            Some(json!({"password_changed": true})),
+            (None, Some(json!({"password_changed": true}))),
         )
         .await?;
     }

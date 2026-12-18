@@ -14,7 +14,7 @@ use domain::{
 use tokio::sync::broadcast;
 
 pub use log::{EventLog, EventLogError, InMemoryEventLog, spawn_recorder};
-pub use outbox::{JetStreamConfig, relay_once};
+pub use outbox::{JetStreamConfig, ServiceMode, relay_once};
 
 use crate::error::AppError;
 
@@ -28,6 +28,8 @@ const CAPACITY: usize = 1024;
 pub struct EventBus {
     sender: broadcast::Sender<Arc<EventEnvelope>>,
     outbox: bool,
+    source: &'static str,
+    split: bool,
     durable_registration: bool,
     revocations: Revocations,
 }
@@ -38,6 +40,8 @@ impl EventBus {
         Self {
             sender,
             outbox: false,
+            source: "api",
+            split: false,
             durable_registration: false,
             revocations: Revocations::default(),
         }
@@ -57,7 +61,7 @@ impl EventBus {
     ) -> Result<EventEnvelope, AppError> {
         let envelope = EventEnvelope::new(event, actor.map(str::to_owned), Utc::now());
         if self.outbox {
-            outbox::insert(executor, &envelope, "api").await?;
+            outbox::insert(executor, &envelope, self.source).await?;
         }
         Ok(envelope)
     }
@@ -75,6 +79,18 @@ impl EventBus {
         self.outbox = true;
         self.durable_registration = true;
         self
+    }
+
+    pub fn for_service(mut self, mode: ServiceMode) -> Self {
+        self.split = mode != ServiceMode::Monolith;
+        if mode == ServiceMode::Authentication {
+            self.source = "auth-service";
+        }
+        self
+    }
+
+    pub(crate) fn split(&self) -> bool {
+        self.split
     }
 
     pub(crate) fn durable_registration(&self) -> bool {

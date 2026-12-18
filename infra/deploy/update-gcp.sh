@@ -71,6 +71,12 @@ write_if_changed() {
 
 database_url=$(required_secret database-url)
 jwt_secret=$(required_secret jwt-secret)
+auth_split=$(setting amason-auth-split off)
+case "$auth_split" in
+	off) ;;
+	warmup|on) auth_database_url=$(required_secret auth-database-url) ;;
+	*) echo "Invalid amason-auth-split setting" >&2; exit 1 ;;
+esac
 # Optional: the simulator only runs when this secret exists.
 simulator_token=$(secret simulator-token 2> /dev/null || true)
 # Optional: the document FTP server only runs when this secret exists. Without
@@ -135,6 +141,13 @@ site_addresses=$site_address
 		echo "FTP_PASSWORD=$(esc "$ftp_password")"
 		echo "FTP_PUBLIC_IP=$public_ip"
 	fi
+	if [ "$auth_split" != off ]; then
+		profiles=${profiles:+$profiles,}auth
+		echo "AUTH_SERVICE_MODE=bridge"
+		if [ "$auth_split" = on ]; then
+			echo "AUTH_UPSTREAM=auth-service:3000"
+		fi
+	fi
 	[ -z "$profiles" ] || echo "COMPOSE_PROFILES=$profiles"
 } | write_if_changed .env
 
@@ -161,7 +174,23 @@ site_addresses=$site_address
 		echo "MAIL_IMAP_USERNAME=$(esc "$mail_address")"
 		echo "MAIL_IMAP_PASSWORD=$(esc "$mail_password")"
 	fi
+	if [ "$auth_split" != off ]; then
+		echo "NATS_URL=nats://nats:4222"
+		echo "NATS_ENV=$AMASON_ENV"
+		echo "AUTH_JETSTREAM_REGISTRATION=true"
+	fi
 } | write_if_changed api.env
+
+if [ "$auth_split" != off ]; then
+	{
+		echo "AUTH_DATABASE_URL=$(esc "$auth_database_url")"
+		echo "JWT_SECRET=$(esc "$jwt_secret")"
+		echo "NATS_URL=nats://nats:4222"
+		echo "NATS_ENV=$AMASON_ENV"
+	} | write_if_changed auth.env
+elif [ -f auth.env ]; then
+	rm -f auth.env
+fi
 
 docker compose -f docker-compose.prod.yml pull --quiet
 docker compose -f docker-compose.prod.yml up -d --remove-orphans

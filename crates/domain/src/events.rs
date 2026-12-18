@@ -52,6 +52,24 @@ pub struct CustomerProvision {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum DomainEvent {
+    #[serde(rename = "user.audit_recorded")]
+    UserAuditRecorded {
+        user_id: i32,
+        action: String,
+        entity: String,
+        entity_id: i32,
+        before: Option<String>,
+        after: Option<String>,
+    },
+    #[serde(rename = "auth.customer_access_changed")]
+    CustomerAccessChanged {
+        user_id: i32,
+        customer_active: bool,
+        driver: bool,
+        pickup_point: bool,
+        seller: bool,
+    },
+
     #[serde(rename = "customer.provision_requested")]
     CustomerProvisionRequested {
         user_id: i32,

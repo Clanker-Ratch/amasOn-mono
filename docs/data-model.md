@@ -1688,7 +1688,7 @@ They reject the change with an error that the application must handle, except th
 
 ### auth_registration
 
-Authentication owns this table. It records pending and completed customer provisioning requests for #283. Migration `0011_create_auth_registration.sql` creates it.
+Authentication owns this table. It records pending and completed customer provisioning requests for #283. Migration `0016_create_auth_registration.sql` creates it.
 
 | Column | Type | Constraints |
 |---|---|---|
@@ -1699,3 +1699,16 @@ Authentication owns this table. It records pending and completed customer provis
 | `created_at` | `DATETIME(3)` | Required. Defaults to the database timestamp. |
 
 There are no foreign keys across services. A rejection releases the reserved account while the caller can still read the outcome.
+
+### auth_customer_access
+
+Authentication owns this projection for #283. Migration `0017_create_auth_customer_access.sql` creates it. No links to business tables are used on the authentication service.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `user_id` | `INT` | Primary key, the authentication user ID. |
+| `customer_active` | `BOOLEAN` | Required. Defaults to false. |
+| `driver` | `BOOLEAN` | Required. Defaults to false. |
+| `pickup_point` | `BOOLEAN` | Required. Defaults to false. |
+| `seller` | `BOOLEAN` | Required. Defaults to false. |
+| `event_id` | `BIGINT UNSIGNED` | Latest snapshot event applied. Defaults to zero before the first snapshot. |

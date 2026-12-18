@@ -416,6 +416,8 @@ Every event has this shape, with the date format above:
 | `permissions.changed`     | `user_id`                                                                            | authentication                                                                  | APIs invalidate stale access tokens, audit log                                |
 | `customer.provision_requested` | `user_id`, normalized customer fields | authentication | management creates the linked customer record |
 | `customer.provision_finished` | `user_id`, nullable `customer_id` | management | authentication records the outcome and activates a successful account |
+| `user.audit_recorded` | actor, action, entity, entity ID and before/after fields | authentication | management writes the audit entry |
+| `auth.customer_access_changed` | `user_id`, customer, driver, pickup-point and seller access flags | business services (API bridge until split) | authentication updates its local access projection |
 | `shipment.registered`     | `shipment_id`, `tracking_code`                                                                       | shipments (ENV-01)              | event log                                                                   |
 | `shipment.status_changed` | `shipment_id`, `from`, `to` (values of the shipment `status` column)                                 | shipments (ENV-02)              | event log, logistics panel (`/ws/tracking`)                                 |
 | `shipment.cancelled`      | `shipment_id`, `during_delivery`                                                                     | shipments (ENV-02)              | event log, routes (remove the stop), driver PWA (`/ws/driver`, APP-04), alerts (NOT-01) |

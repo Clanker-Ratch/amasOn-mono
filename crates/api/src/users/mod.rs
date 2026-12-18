@@ -200,14 +200,14 @@ async fn create_user(
         .map_err(|_| AppError::Internal("Password hashing failed".into()))?;
 
     user.id = repo::insert_user(&mut tx, &user, &hash).await?;
-    crate::audit::record(
+    crate::audit::record_auth(
+        &state,
         &mut tx,
         actor.id,
         "create",
         "user",
         user.id,
-        None,
-        Some(json!(user)),
+        (None, Some(json!(user))),
     )
     .await?;
     tx.commit().await.map_err(repo::db_error)?;
@@ -265,14 +265,14 @@ async fn edit_user(
                     .await?,
             );
         }
-        crate::audit::record(
+        crate::audit::record_auth(
+            &state,
             &mut tx,
             actor.id,
             "update",
             "user",
             id,
-            Some(json!(previous)),
-            Some(json!(user)),
+            (Some(json!(previous)), Some(json!(user))),
         )
         .await?;
     }
@@ -296,14 +296,14 @@ async fn deactivate_user(
         let before = json!(user);
         user.active = false;
         repo::update_user(&mut tx, &user).await?;
-        crate::audit::record(
+        crate::audit::record_auth(
+            &state,
             &mut tx,
             actor.id,
             "delete",
             "user",
             id,
-            Some(before),
-            Some(json!(user)),
+            (Some(before), Some(json!(user))),
         )
         .await?;
         Some(
@@ -367,27 +367,33 @@ async fn change_role(
     let before = repo::role_grant(&mut tx, id, role_id).await?;
     let changed = if assign && before.is_none() {
         repo::assign_role(&mut tx, actor.id, id, role_id).await?;
-        crate::audit::record(
+        crate::audit::record_auth(
+            state,
             &mut tx,
             actor.id,
             "create",
             "user_role",
             id,
-            None,
-            Some(json!({"role_id": role_id, "assigned_by": actor.id})),
+            (
+                None,
+                Some(json!({"role_id": role_id, "assigned_by": actor.id})),
+            ),
         )
         .await?;
         true
     } else if !assign && let Some(previous_actor) = before {
         repo::revoke_role(&mut tx, id, role_id).await?;
-        crate::audit::record(
+        crate::audit::record_auth(
+            state,
             &mut tx,
             actor.id,
             "delete",
             "user_role",
             id,
-            Some(json!({"role_id": role_id, "assigned_by": previous_actor})),
-            None,
+            (
+                Some(json!({"role_id": role_id, "assigned_by": previous_actor})),
+                None,
+            ),
         )
         .await?;
         true

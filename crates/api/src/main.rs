@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::{env, io, time::Duration};
 
 use api::alerts::spawn_alert_writer;
-use api::events::{InMemoryEventLog, JetStreamConfig, spawn_recorder};
+use api::events::{InMemoryEventLog, JetStreamConfig, ServiceMode, spawn_recorder};
 use api::mail::{ImapConfig, ImapInbox, IncomingMail, SmtpConfig, SmtpTransport, spawn_poller};
 use api::payments::RedsysConfig;
 use api::{
-    AppState, app,
+    AppState, app, auth_app, await_auth_projection,
     credentials::active_simulator,
     jwt::{Jwt, Purpose},
     tables,
@@ -37,11 +37,12 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let mut args = env::args().skip(1);
-    let simulator_id = match (args.next(), args.next(), args.next()) {
-        (None, None, None) => None,
+    let (simulator_id, auth_only) = match (args.next(), args.next(), args.next()) {
+        (None, None, None) => (None, false),
+        (Some(flag), None, None) if flag == "--auth-service" => (None, true),
         (Some(flag), Some(id), None) if flag == "--issue-simulator-token" => {
             match id.parse::<i32>().ok().filter(|id| *id > 0) {
-                Some(id) => Some(id),
+                Some(id) => (Some(id), false),
                 None => {
                     eprintln!("A positive service account ID is required");
                     return ExitCode::FAILURE;
@@ -49,12 +50,31 @@ async fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("Usage: api [--issue-simulator-token USER_ID]");
+            eprintln!("Usage: api [--auth-service | --issue-simulator-token USER_ID]");
             return ExitCode::FAILURE;
         }
     };
-    let Ok(database_url) = env::var("DATABASE_URL") else {
-        eprintln!("DATABASE_URL must be set (see .env.example)");
+    let mode = if auth_only {
+        ServiceMode::Authentication
+    } else {
+        match env::var("AUTH_SERVICE_MODE").as_deref() {
+            Ok("auth") => ServiceMode::Authentication,
+            Ok("bridge") => ServiceMode::ManagementBridge,
+            Ok("monolith" | "") | Err(env::VarError::NotPresent) => ServiceMode::Monolith,
+            _ => {
+                eprintln!("AUTH_SERVICE_MODE must be monolith, bridge or auth");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
+
+    let database_setting = if mode == ServiceMode::Authentication {
+        "AUTH_DATABASE_URL"
+    } else {
+        "DATABASE_URL"
+    };
+    let Ok(database_url) = env::var(database_setting) else {
+        eprintln!("{database_setting} must be set (see .env.example)");
         return ExitCode::FAILURE;
     };
     // Required even when empty: a forgotten variable must not select prod.
@@ -100,6 +120,36 @@ async fn main() -> ExitCode {
         }
     };
     println!("API listening on {addr}");
+
+    if mode == ServiceMode::Authentication {
+        let config = match JetStreamConfig::from_env(&table_prefix) {
+            Ok(Some(config)) if config.registration_enabled() => config,
+            _ => {
+                eprintln!("The auth service requires JetStream registration");
+                return ExitCode::FAILURE;
+            }
+        };
+        let mut state = AppState::new(jwt, database);
+        state.events = state.events.with_durable_registration().for_service(mode);
+        if let Err(message) = config
+            .start_for(state.database.clone(), state.events.clone(), mode)
+            .await
+        {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+        if let Err(message) = await_auth_projection(&state.database).await {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+        return match axum::serve(listener, auth_app(state)).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("The auth service stopped: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
 
     let redsys = match RedsysConfig::from_env() {
         Ok(redsys) => redsys,
@@ -159,17 +209,21 @@ async fn main() -> ExitCode {
     match JetStreamConfig::from_env(&table_prefix) {
         Ok(Some(config)) => {
             state.events = if config.registration_enabled() {
-                state.events.with_durable_registration()
+                state.events.with_durable_registration().for_service(mode)
             } else {
                 state.events.with_outbox()
             };
             if let Err(message) = config
-                .start(state.database.clone(), state.events.clone())
+                .start_for(state.database.clone(), state.events.clone(), mode)
                 .await
             {
                 eprintln!("{message}");
                 return ExitCode::FAILURE;
             }
+        }
+        Ok(None) if mode != ServiceMode::Monolith => {
+            eprintln!("The authentication bridge requires JetStream");
+            return ExitCode::FAILURE;
         }
         Ok(None) => {
             spawn_recorder(&state.events, Arc::new(InMemoryEventLog::default()));

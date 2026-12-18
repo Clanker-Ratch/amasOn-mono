@@ -224,7 +224,19 @@ jobs:
       - name: Run customer account integration tests against MariaDB
         env:
           CUSTOMERS_TEST_DATABASE_URL: mysql://amason:amason@127.0.0.1:3312/amason_customers_test
-        run: cargo +stable test -p api --locked --test customer_accounts -- --ignored
+        run: cargo +stable test -p api --locked --test customer_accounts customers_register_log_in_and_stay_out_of_employee_routes -- --ignored --exact
+
+      - name: Verify the split authentication service with MariaDB and JetStream
+        env:
+          REGISTRATION_TEST_DATABASE_URL: mysql://root:fixture_only@127.0.0.1:3308/amason_registration_test
+          NATS_URL: nats://127.0.0.1:4222
+          NATS_ENV: dev
+          AUTH_JETSTREAM_REGISTRATION: "true"
+          FIXTURE_DB_CONTAINER: ${{ job.services.document-mariadb.id }}
+        run: |
+          docker exec "$FIXTURE_DB_CONTAINER" mariadb -uroot -pfixture_only \
+            -e "CREATE DATABASE amason_registration_test"
+          cargo +stable test -p api --locked --test customer_accounts jetstream_registration_confirms_and_retries_without_duplicates -- --ignored --exact
 
       - name: Run Redsys payment integration tests against MariaDB
         env:

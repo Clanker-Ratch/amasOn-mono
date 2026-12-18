@@ -167,6 +167,7 @@ async fn finish(
     tx: &mut Transaction<'_, MySql>,
     user_id: i32,
     customer_id: Option<i32>,
+    split: bool,
 ) -> Result<(), AppError> {
     let status = if customer_id.is_some() {
         "confirmed"
@@ -183,6 +184,16 @@ async fn finish(
     .await
     .map_err(failed)?;
     if change.rows_affected() != 0 {
+        if customer_id.is_some() && split {
+            sqlx::query(&sql(
+                "INSERT INTO {prefix}auth_customer_access (user_id,customer_active) VALUES (?,1)
+                 ON DUPLICATE KEY UPDATE customer_active=1",
+            ))
+            .bind(user_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(failed)?;
+        }
         let statement = if customer_id.is_some() {
             "UPDATE {prefix}app_user SET active=1, updated_at=UTC_TIMESTAMP() WHERE id=? AND type='customer'"
         } else {
@@ -225,7 +236,7 @@ pub(crate) async fn handle(
                 user_id,
                 customer_id,
             } => {
-                finish(&mut tx, user_id, customer_id).await?;
+                finish(&mut tx, user_id, customer_id, events.split()).await?;
             }
             _ => {}
         }

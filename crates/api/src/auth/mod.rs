@@ -54,7 +54,7 @@ pub(crate) fn access_user_id(headers: &HeaderMap, state: &AppState) -> Result<i3
     access_session(headers, state).map(|session| session.user_id)
 }
 
-fn access_session(headers: &HeaderMap, state: &AppState) -> Result<Session, AppError> {
+pub(crate) fn access_session(headers: &HeaderMap, state: &AppState) -> Result<Session, AppError> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
