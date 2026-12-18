@@ -53,10 +53,46 @@
           </div>
         }
       }
-      @case ('grants') {
-        @if (grantTarget(); as target) {
-          <h2 id="dialog-title">Who can open {{ target.name }}</h2>
-          @if (grantList(); as grants) {
+      @case ('permissions') {
+        @if (current(); as folder) {
+          <h2 id="dialog-title">Permissions of {{ folder.name }}</h2>
+          <p class="hint">
+            Choose a role and what it can do in this folder. Edit also lets it upload, delete and
+            move files.
+          </p>
+          <div class="panel-fields">
+            <label>
+              Role
+              <select #role [disabled]="roles() === null">
+                @for (option of roles() ?? []; track option.id) {
+                  <option [value]="option.id">{{ option.name }}</option>
+                }
+              </select>
+            </label>
+            <label>
+              Access
+              <select #access>
+                <option value="view">View</option>
+                <option value="edit">Edit</option>
+              </select>
+            </label>
+          </div>
+          <div class="row-actions">
+            <button
+              type="button"
+              [disabled]="working() || roles() === null"
+              (click)="savePermission(folder, role.value, access.value)"
+            >
+              Save
+            </button>
+            <button type="button" class="secondary" (click)="closeDialog()">Close</button>
+          </div>
+        }
+      }
+      @case ('document-permissions') {
+        @if (grantsDocument(); as document) {
+          <h2 id="dialog-title">Permissions of {{ document.name }}</h2>
+          @if (documentGrants(); as grants) {
             @if (grants.length === 0) {
               <p class="hint">
                 {{ target.kind === 'document' ? 'Same as its folder.' : 'Only the administrator.' }}
@@ -212,6 +248,15 @@
               <button type="button" [disabled]="working()" (click)="saveGrants(grants)">
                 Save
               </button>
+              <button
+                type="button"
+                class="secondary"
+                [disabled]="working()"
+                (click)="saveDocumentPermissions([])"
+              >
+                Use folder permissions
+              </button>
+              <button type="button" class="secondary" (click)="closeDialog()">Close</button>
             </div>
           } @else {
             <p class="hint">Loading…</p>
@@ -430,11 +475,7 @@
                     </button>
                   }
                   @if (canGrant()) {
-                    <button
-                      type="button"
-                      role="menuitem"
-                      (click)="openGrants({ kind: 'folder', id: folder.id, name: folder.name })"
-                    >
+                    <button type="button" role="menuitem" (click)="openPanel('permissions')">
                       Permissions
                     </button>
                   }

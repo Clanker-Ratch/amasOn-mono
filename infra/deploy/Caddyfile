@@ -29,13 +29,11 @@
 
 # Hostnames: the DuckDNS name and the sslip.io name, each with a normal Let's
 # Encrypt certificate. The deploy script lists them without repeating any.
-# This is the base host of the environment: the marketplace store, which does
-# not exist yet. Its root answers a placeholder; /app, /driver and /track stay
-# reachable by path so the old links and the IP address keep working.
+# This is the base host of the environment: the marketplace store. Its root
+# goes to the web, which sends the visitor to the store in their language;
+# /app, /driver and /track stay reachable by path so the old links and the IP
+# address keep working.
 {$SITE_ADDRESSES} {
-	handle / {
-		respond "amasOn marketplace: coming soon" 200
-	}
 	import app
 }
 

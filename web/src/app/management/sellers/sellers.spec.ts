@@ -17,6 +17,7 @@ import {
 import { DashboardService } from '../home/dashboard.service';
 import { FakeDashboardService } from '../home/fake-dashboard.service';
 import { AlertsService } from '../alerts/alerts.service';
+import { MarketplaceService } from '../marketplace/marketplace.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
 function agreement(id: number, status: AgreementStatus): AgreementDetail {
@@ -115,10 +116,12 @@ class StubSellers extends SellersService {
 describe('Sellers pages', () => {
   let harness: RouterTestingHarness;
   let stub: StubSellers;
+  let marketplace: { products: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     sessionStorage.clear();
     stub = new StubSellers();
+    marketplace = { products: vi.fn().mockResolvedValue([]) };
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes, withComponentInputBinding()),
@@ -126,6 +129,7 @@ describe('Sellers pages', () => {
         { provide: DashboardService, useClass: FakeDashboardService },
         { provide: AlertsService, useClass: FakeAlertsService },
         { provide: SellersService, useValue: stub },
+        { provide: MarketplaceService, useValue: marketplace },
       ],
     });
     harness = await RouterTestingHarness.create();
@@ -159,6 +163,14 @@ describe('Sellers pages', () => {
     if (!button) throw new Error(`No button "${text}"`);
     button.click();
   }
+
+  it('shows the products on the marketplace under the agreements', async () => {
+    const page = await open('/app/sellers');
+
+    expect(page.querySelector('h1')!.textContent).toContain('Sellers');
+    expect(page.querySelector('app-marketplace h2')!.textContent).toContain('Marketplace');
+    expect(marketplace.products).toHaveBeenCalled();
+  });
 
   it('shows the pending negotiations first', async () => {
     stub.all = [agreement(1, 'negotiating'), agreement(2, 'agreed')];
