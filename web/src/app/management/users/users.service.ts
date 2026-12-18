@@ -57,6 +57,15 @@ export interface NewUser {
   readonly department_id?: number;
   readonly type: Exclude<UserType, 'service'>;
   readonly password: string;
+  /** Required for a collaborator and refused for any other type. */
+  readonly collaborator?: NewCollaborator;
+}
+
+/** The person or company behind a collaborator account. */
+export interface NewCollaborator {
+  readonly type: 'individual' | 'company';
+  readonly tax_id: string;
+  readonly legal_name: string;
 }
 
 /** `null` clears an optional field. */

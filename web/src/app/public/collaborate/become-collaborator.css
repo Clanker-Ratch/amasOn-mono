@@ -52,3 +52,14 @@ td {
   text-align: left;
   border-bottom: 1px solid var(--border);
 }
+
+.saved {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.75rem;
+}
+
+.saved dd {
+  margin: 0;
+}

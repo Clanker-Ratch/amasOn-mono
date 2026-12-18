@@ -26,6 +26,9 @@ struct Dashboard {
     invoices: Option<InvoiceSummary>,
     /// Every task the caller can act on, also those with nothing to do.
     pending: Vec<PendingTask>,
+    /// Parts that could not be computed (`shipments`, `invoices` or a task
+    /// code). One broken query must not take the whole Home down.
+    unavailable: Vec<&'static str>,
 }
 
 /// Shipments that reached each status today.
@@ -99,36 +102,18 @@ async fn today(
     let date = domain::time::madrid_date(&Utc::now());
     let (start, end) = day_bounds(date)?;
 
+    let mut unavailable = Vec::new();
+
     let shipments = if caller.allows(database, "shipments.manage").await? {
-        Some(ShipmentSummary {
-            registered: reached(database, "registered", start, end).await?,
-            delivered: reached(database, "delivered", start, end).await?,
-            incidents: reached(database, "incident", start, end).await?,
-        })
+        let summary = shipment_summary(database, start, end).await;
+        part(summary, "shipments", &mut unavailable)
     } else {
         None
     };
 
     let invoices = if caller.allows(database, "billing.issue").await? {
-        let (issued, issued_cents): (i64, i64) = sqlx::query_as(&sql(
-            "SELECT COUNT(*), CAST(COALESCE(SUM(total_cents), 0) AS SIGNED)
-             FROM {prefix}invoice WHERE issue_date = ? AND voided = 0",
-        ))
-        .bind(date.to_string())
-        .fetch_one(database)
-        .await
-        .map_err(database_error)?;
-        let overdue = count(
-            database,
-            "SELECT COUNT(*) FROM {prefix}v_invoice WHERE status = 'overdue'",
-            0,
-        )
-        .await?;
-        Some(InvoiceSummary {
-            issued,
-            issued_cents,
-            overdue,
-        })
+        let summary = invoice_summary(database, date).await;
+        part(summary, "invoices", &mut unavailable)
     } else {
         None
     };
@@ -140,10 +125,16 @@ async fn today(
         {
             continue;
         }
-        pending.push(PendingTask {
-            task: task.task,
-            count: count(database, task.count, caller.user_id).await?,
-        });
+        match count(database, task.count, caller.user_id).await {
+            Ok(count) => pending.push(PendingTask {
+                task: task.task,
+                count,
+            }),
+            Err(error) => {
+                eprintln!("dashboard task {} failed: {error}", task.task);
+                unavailable.push(task.task);
+            }
+        }
     }
 
     Ok(Json(Dashboard {
@@ -151,7 +142,61 @@ async fn today(
         shipments,
         invoices,
         pending,
+        unavailable,
     }))
+}
+
+/// Keeps a summary that worked; one that failed is logged with its real
+/// cause and reported by name, so the page can say what is missing.
+fn part<T>(
+    result: Result<T, sqlx::Error>,
+    name: &'static str,
+    unavailable: &mut Vec<&'static str>,
+) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(error) => {
+            eprintln!("dashboard part {name} failed: {error}");
+            unavailable.push(name);
+            None
+        }
+    }
+}
+
+async fn shipment_summary(
+    database: &MySqlPool,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> Result<ShipmentSummary, sqlx::Error> {
+    Ok(ShipmentSummary {
+        registered: reached(database, "registered", start, end).await?,
+        delivered: reached(database, "delivered", start, end).await?,
+        incidents: reached(database, "incident", start, end).await?,
+    })
+}
+
+async fn invoice_summary(
+    database: &MySqlPool,
+    date: NaiveDate,
+) -> Result<InvoiceSummary, sqlx::Error> {
+    let (issued, issued_cents): (i64, i64) = sqlx::query_as(&sql(
+        "SELECT COUNT(*), CAST(COALESCE(SUM(total_cents), 0) AS SIGNED)
+         FROM {prefix}invoice WHERE issue_date = ? AND voided = 0",
+    ))
+    .bind(date.to_string())
+    .fetch_one(database)
+    .await?;
+    let overdue = count(
+        database,
+        "SELECT COUNT(*) FROM {prefix}v_invoice WHERE status = 'overdue'",
+        0,
+    )
+    .await?;
+    Ok(InvoiceSummary {
+        issued,
+        issued_cents,
+        overdue,
+    })
 }
 
 /// The UTC instants a Madrid day starts and ends at: the database keeps UTC.
@@ -169,7 +214,7 @@ async fn reached(
     status: &str,
     start: DateTime<Utc>,
     end: DateTime<Utc>,
-) -> Result<i64, AppError> {
+) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(&sql(
         "SELECT COUNT(DISTINCT shipment_id) FROM {prefix}shipment_status_history
          WHERE status = ? AND changed_at >= ? AND changed_at < ?",
@@ -179,7 +224,6 @@ async fn reached(
     .bind(stored(end))
     .fetch_one(database)
     .await
-    .map_err(database_error)
 }
 
 /// How the database's `DATETIME` columns spell an instant.
@@ -187,17 +231,13 @@ fn stored(instant: DateTime<Utc>) -> String {
     instant.format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
-async fn count(database: &MySqlPool, query: &str, user_id: i32) -> Result<i64, AppError> {
+async fn count(database: &MySqlPool, query: &str, user_id: i32) -> Result<i64, sqlx::Error> {
     let query = sql(query);
     let mut statement = sqlx::query_scalar(&query);
     for _ in 0..query.matches('?').count() {
         statement = statement.bind(user_id);
     }
-    statement.fetch_one(database).await.map_err(database_error)
-}
-
-fn database_error(_: sqlx::Error) -> AppError {
-    AppError::Internal("Dashboard query failed".into())
+    statement.fetch_one(database).await
 }
 
 #[cfg(test)]
