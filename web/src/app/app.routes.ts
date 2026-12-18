@@ -6,12 +6,12 @@ export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: homeRedirect },
   {
     path: 'login',
-    title: 'Log in · amaSón',
+    title: $localize`Log in · amaSón`,
     loadComponent: () => import('./auth/login/login').then((m) => m.Login),
   },
   {
     path: 'register',
-    title: 'Create account · amaSón',
+    title: $localize`Create account · amaSón`,
     loadComponent: () => import('./auth/register/register').then((m) => m.Register),
   },
   {

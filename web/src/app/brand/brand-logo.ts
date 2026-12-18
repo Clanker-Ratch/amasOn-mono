@@ -17,7 +17,7 @@ const LABELS: Record<Brand, string> = {
   template: `
     <img [src]="symbol()" alt="" width="64" height="64" />
     <span class="name">ama<span class="s">S</span>ón</span>
-    @if (showLabel()) {
+    @if (showLabel() && !general()) {
       <span class="label">{{ label() }}</span>
     }
   `,
@@ -57,11 +57,15 @@ export class BrandLogo {
   readonly brand = input<Brand>('logistics');
   /** Shows "Logistics" or "store" under the name. */
   readonly showLabel = input(true);
+  /** The brand of the whole platform, for pages shared by every account type: just "amaSón". */
+  readonly general = input(false);
   /** On a brand-coloured background the symbol is drawn white. */
   readonly inverse = input(false);
 
   protected readonly label = computed(() => LABELS[this.brand()]);
-  protected readonly accessibleName = computed(() => `amaSón ${this.label()}`);
+  protected readonly accessibleName = computed(() =>
+    this.general() ? 'amaSón' : `amaSón ${this.label()}`,
+  );
   protected readonly symbol = computed(
     () => `/brand/${this.brand()}-symbol${this.inverse() ? '-inverse' : ''}.svg`,
   );

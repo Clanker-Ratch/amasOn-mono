@@ -8,16 +8,35 @@
 </header>
 
 <div class="body">
-  <nav aria-label="Sections">
+  <nav class="sections" aria-label="Sections">
     <a routerLink="/app" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
       Home
     </a>
-    @for (section of sections(); track section.path) {
-      <a [routerLink]="['/app', section.path]" routerLinkActive="active">{{ section.label }}</a>
+    @for (entry of menu(); track entry.label) {
+      <a
+        [routerLink]="['/app', entry.path]"
+        [class.active]="isActive(entry)"
+        [attr.aria-current]="isActive(entry) ? 'page' : null"
+        >{{ entry.label }}</a
+      >
     }
   </nav>
 
   <main>
+    @if (currentArea(); as area) {
+      @if (area.tabs.length > 1) {
+        <nav class="tabs" [attr.aria-label]="area.label">
+          @for (tab of area.tabs; track tab.path) {
+            <a
+              [routerLink]="['/app', tab.path]"
+              routerLinkActive="active"
+              ariaCurrentWhenActive="page"
+              >{{ tab.label }}</a
+            >
+          }
+        </nav>
+      }
+    }
     <router-outlet />
   </main>
 </div>
