@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS dev_shipment_reception (
     (recalculated_amount_cents IS NULL) = (customer_decision IS NULL)),
   CONSTRAINT dev_shipment_reception_chk5 CHECK (
     (customer_decision IN ('accepted', 'rejected')) = (decided_at IS NOT NULL))
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE INDEX IF NOT EXISTS dev_fk_shipment_reception_pickup_point_id
   ON dev_shipment_reception (pickup_point_id);
