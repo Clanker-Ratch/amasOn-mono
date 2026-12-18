@@ -3,11 +3,11 @@ import { errorMessage, hasStatus } from '../api/api-error';
 import { SellerAgreement as Agreement, SellerPanelService } from './seller-panel.service';
 
 const STATUS: Record<Agreement['status'], string> = {
-  negotiating: 'Being negotiated',
-  agreed: 'Agreed',
-  rejected: 'Rejected',
-  suspended: 'Suspended',
-  terminated: 'Terminated',
+  negotiating: $localize`Being negotiated`,
+  agreed: $localize`Agreed`,
+  rejected: $localize`Rejected`,
+  suspended: $localize`Suspended`,
+  terminated: $localize`Terminated`,
 };
 
 /** The seller's agreement and its negotiation (SEL-02). */
@@ -22,6 +22,7 @@ export class SellerAgreement {
   protected readonly agreement = signal<Agreement | null>(null);
   /** The seller has never had an agreement. */
   protected readonly none = signal(false);
+  protected readonly you = $localize`You`;
   protected readonly error = signal<string | null>(null);
   protected readonly statusText = (status: Agreement['status']) => STATUS[status];
 
@@ -34,7 +35,8 @@ export class SellerAgreement {
       this.agreement.set(await this.panel.agreement());
     } catch (error) {
       if (hasStatus(error, 404)) this.none.set(true);
-      else this.error.set(errorMessage(error, 'Could not load your agreement. Try again.'));
+      else
+        this.error.set(errorMessage(error, $localize`Could not load your agreement. Try again.`));
     }
   }
 }

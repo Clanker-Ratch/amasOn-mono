@@ -42,6 +42,8 @@ export class PickupPointReception {
   protected readonly declined = signal<string | null>(null);
   protected readonly received = signal<ParcelReceived | null>(null);
   protected readonly qr = signal<string | null>(null);
+  protected readonly closeCamera = $localize`Close camera`;
+  protected readonly scanDropOff = $localize`Scan drop-off code`;
 
   protected onScanned(code: string): void {
     this.form.controls.drop_off_code.setValue(code.trim());
@@ -55,7 +57,7 @@ export class PickupPointReception {
     const code = drop_off_code.trim();
     if (this.form.invalid || !code || !Object.values(dimensions).every(Number.isInteger)) {
       this.error.set(
-        'Enter the drop-off code, weight in whole grams and dimensions in whole centimetres.',
+        $localize`Enter the drop-off code, weight in whole grams and dimensions in whole centimetres.`,
       );
       return;
     }
@@ -89,7 +91,7 @@ export class PickupPointReception {
       }
     } catch {
       if (this.received() === receipt)
-        this.error.set('The parcel was received, but the label QR could not be prepared.');
+        this.error.set($localize`The parcel was received, but the label QR could not be prepared.`);
     }
   }
 
@@ -119,7 +121,7 @@ export class PickupPointReception {
         }
       }
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not receive the parcel. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not receive the parcel. Try again.`));
     } finally {
       this.busy.set(false);
     }

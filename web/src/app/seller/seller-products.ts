@@ -11,10 +11,9 @@ import {
 
 // Our words for the API's conflicts; anything else shows the API's message.
 const CONFLICTS: Record<string, string> = {
-  NO_AGREEMENT_IN_FORCE: 'You need a sales agreement in force to publish or edit products.',
-  REFERENCE_TAKEN: 'Another product already uses this reference.',
-  PRODUCT_INACTIVE:
-    'This product is off the marketplace and cannot be put back on sale. Publish it anew.',
+  NO_AGREEMENT_IN_FORCE: $localize`You need a sales agreement in force to publish or edit products.`,
+  REFERENCE_TAKEN: $localize`Another product already uses this reference.`,
+  PRODUCT_INACTIVE: $localize`This product is off the marketplace and cannot be put back on sale. Publish it anew.`,
 };
 
 /** Euros typed by the user to cents, or null if it is not an amount with up to two decimals. */
@@ -30,10 +29,10 @@ export function toCents(text: string): number | null {
  */
 /** The Spanish VAT rates a product can have (PO, December 18, 2026). */
 const VAT_RATES = [
-  { value: '21', label: '21 % (general)' },
-  { value: '10', label: '10 % (reduced)' },
-  { value: '4', label: '4 % (super-reduced)' },
-  { value: '0', label: '0 % (exempt)' },
+  { value: '21', label: $localize`21 % (general)` },
+  { value: '10', label: $localize`10 % (reduced)` },
+  { value: '4', label: $localize`4 % (super-reduced)` },
+  { value: '0', label: $localize`0 % (exempt)` },
 ] as const;
 
 @Component({
@@ -53,6 +52,8 @@ export class SellerProducts {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly vatRates = VAT_RATES;
+  protected readonly onSale = $localize`On sale`;
+  protected readonly offSale = $localize`Off sale`;
 
   // Limits of the product table, which the API checks again.
   protected readonly form = this.fb.group({
@@ -102,7 +103,7 @@ export class SellerProducts {
     if (target === null) return;
     if (this.form.invalid || toCents(this.form.controls.price.value) === null) {
       this.form.markAllAsTouched();
-      this.error.set('Fill in the fields marked in red.');
+      this.error.set($localize`Fill in the fields marked in red.`);
       return;
     }
     await this.run(async () => {
@@ -140,7 +141,7 @@ export class SellerProducts {
       await action();
     } catch (error) {
       const known = error instanceof ApiError ? CONFLICTS[error.code] : undefined;
-      this.error.set(known ?? errorMessage(error, 'Something went wrong. Try again.'));
+      this.error.set(known ?? errorMessage(error, $localize`Something went wrong. Try again.`));
     } finally {
       this.busy.set(false);
     }
@@ -150,7 +151,9 @@ export class SellerProducts {
     try {
       this.list.set(await this.products.list());
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load your products. Reload the page.'));
+      this.error.set(
+        errorMessage(error, $localize`Could not load your products. Reload the page.`),
+      );
     }
   }
 }

@@ -1,5 +1,5 @@
 <section class="card">
-  <h2 class="no-print">Receive a prepaid parcel</h2>
+  <h2 class="no-print" i18n>Receive a prepaid parcel</h2>
 
   @if (error(); as text) {
     <p class="error no-print" role="alert">{{ text }}</p>
@@ -7,31 +7,31 @@
 
   @if (received(); as receipt) {
     <section class="no-print">
-      <p role="status">{{ receipt.tracking_code }} received.</p>
+      <p role="status" i18n>{{ receipt.tracking_code }} received.</p>
       @if (receipt.payment_url; as payment) {
-        <p>Additional payment due: {{ formatPrice(receipt.extra_payment_cents) }}.</p>
-        <a [href]="payment" target="_blank" rel="noopener noreferrer">Open Redsys payment</a>
+        <p i18n>Additional payment due: {{ formatPrice(receipt.extra_payment_cents) }}.</p>
+        <a [href]="payment" target="_blank" rel="noopener noreferrer" i18n>Open Redsys payment</a>
       }
       @if (receipt.refund_cents > 0) {
-        <p>Refund due: {{ formatPrice(receipt.refund_cents) }}.</p>
+        <p i18n>Refund due: {{ formatPrice(receipt.refund_cents) }}.</p>
       }
       @if (qr()) {
-        <button type="button" (click)="print()">Print label</button>
+        <button type="button" (click)="print()" i18n>Print label</button>
       } @else {
-        <button type="button" [disabled]="busy()" (click)="prepareLabel(receipt)">
+        <button type="button" [disabled]="busy()" (click)="prepareLabel(receipt)" i18n>
           Prepare label again
         </button>
       }
-      <button type="button" class="secondary" [disabled]="busy()" (click)="reset()">
+      <button type="button" class="secondary" [disabled]="busy()" (click)="reset()" i18n>
         Receive another parcel
       </button>
     </section>
-    <article class="shipping-label label" aria-label="Shipping label">
+    <article class="shipping-label label" aria-label="Shipping label" i18n-aria-label>
       <p>
         <strong>amaSón · {{ receipt.label.tracking_code }}</strong>
       </p>
       @if (qr(); as image) {
-        <img [src]="image" alt="Parcel QR code" width="144" height="144" />
+        <img [src]="image" alt="Parcel QR code" i18n-alt width="144" height="144" />
       }
       <p>
         <strong>{{ receipt.label.recipient_name }}</strong><br />
@@ -45,39 +45,41 @@
       <p>{{ receipt.label.pickup_point }}</p>
     </article>
   } @else if (declined(); as code) {
-    <p role="status">{{ code }} was not received. The customer declined the new price.</p>
-    <button type="button" (click)="reset()">Receive another parcel</button>
+    <p role="status" i18n>{{ code }} was not received. The customer declined the new price.</p>
+    <button type="button" (click)="reset()" i18n>Receive another parcel</button>
   } @else if (changed(); as pending) {
-    <section aria-label="Updated price">
-      <h3>Confirm the recalculated price</h3>
+    <section aria-label="Updated price" i18n-aria-label>
+      <h3 i18n>Confirm the recalculated price</h3>
       <p>{{ pending.quote.tracking_code }}</p>
       <dl>
-        <dt>Price already paid</dt>
+        <dt i18n>Price already paid</dt>
         <dd>{{ formatPrice(pending.quote.quoted_cents) }}</dd>
-        <dt>Recalculated price</dt>
+        <dt i18n>Recalculated price</dt>
         <dd>{{ formatPrice(pending.quote.real_cents) }}</dd>
         @if (pending.quote.difference_cents > 0) {
-          <dt>Additional amount</dt>
+          <dt i18n>Additional amount</dt>
           <dd>{{ formatPrice(pending.quote.difference_cents) }}</dd>
         } @else if (pending.quote.difference_cents < 0) {
-          <dt>Refund due</dt>
+          <dt i18n>Refund due</dt>
           <dd>{{ formatPrice(-pending.quote.difference_cents) }}</dd>
         }
       </dl>
-      <button type="button" [disabled]="busy()" (click)="decide(true)">Customer accepts</button>
-      <button type="button" class="secondary" [disabled]="busy()" (click)="decide(false)">
+      <button type="button" [disabled]="busy()" (click)="decide(true)" i18n>
+        Customer accepts
+      </button>
+      <button type="button" class="secondary" [disabled]="busy()" (click)="decide(false)" i18n>
         Customer declines
       </button>
-      <button type="button" class="secondary" [disabled]="busy()" (click)="changed.set(null)">
+      <button type="button" class="secondary" [disabled]="busy()" (click)="changed.set(null)" i18n>
         Edit measurements
       </button>
     </section>
   } @else {
     <form [formGroup]="form" (ngSubmit)="check()">
-      <label
-        >Drop-off code
-        <input type="text" maxlength="64" formControlName="drop_off_code" autocomplete="off"
-      /></label>
+      <label>
+        <span i18n>Drop-off code</span>
+        <input type="text" maxlength="64" formControlName="drop_off_code" autocomplete="off" />
+      </label>
       @if (active() && scanning()) {
         <app-qr-scanner (scanned)="onScanned($event)" />
       }
@@ -87,23 +89,27 @@
         [disabled]="busy()"
         (click)="scanning.set(!scanning())"
       >
-        {{ scanning() ? 'Close camera' : 'Scan drop-off code' }}
+        {{ scanning() ? closeCamera : scanDropOff }}
       </button>
       <div class="measures">
-        <label
-          >Weight (g) <input type="number" min="1" step="1" formControlName="weight_grams"
-        /></label>
-        <label
-          >Length (cm) <input type="number" min="1" step="1" formControlName="length_cm"
-        /></label>
-        <label
-          >Width (cm) <input type="number" min="1" step="1" formControlName="width_cm"
-        /></label>
-        <label
-          >Height (cm) <input type="number" min="1" step="1" formControlName="height_cm"
-        /></label>
+        <label>
+          <span i18n>Weight (g)</span>
+          <input type="number" min="1" step="1" formControlName="weight_grams" />
+        </label>
+        <label>
+          <span i18n>Length (cm)</span>
+          <input type="number" min="1" step="1" formControlName="length_cm" />
+        </label>
+        <label>
+          <span i18n>Width (cm)</span>
+          <input type="number" min="1" step="1" formControlName="width_cm" />
+        </label>
+        <label>
+          <span i18n>Height (cm)</span>
+          <input type="number" min="1" step="1" formControlName="height_cm" />
+        </label>
       </div>
-      <button type="submit" [disabled]="busy()">Check measurements</button>
+      <button type="submit" [disabled]="busy()" i18n>Check measurements</button>
     </form>
   }
 </section>

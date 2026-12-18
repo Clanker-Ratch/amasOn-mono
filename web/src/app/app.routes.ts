@@ -31,7 +31,7 @@ export const routes: Routes = [
     // Driver app (APP-01). Any logged-in account can open it, but the API
     // only gives a route to drivers.
     path: 'driver',
-    title: "Today's route · amaSón",
+    title: $localize`Today's route · amaSón`,
     canActivate: [authGuard],
     loadComponent: () => import('./driver/driver-home').then((m) => m.DriverHome),
   },
@@ -39,7 +39,7 @@ export const routes: Routes = [
     // Pickup point view (PTO-03). Any logged-in user can open it, but the API
     // only answers the user of an active pickup point.
     path: 'pickup-point',
-    title: 'Pickup point · amaSón',
+    title: $localize`Pickup point · amaSón`,
     canActivate: [authGuard],
     loadComponent: () => import('./pickup-point/pickup-point-home').then((m) => m.PickupPointHome),
   },
@@ -47,7 +47,7 @@ export const routes: Routes = [
     // Seller panel (PWA-01, SEL-01): where a seller lands. The API checks the
     // seller and its agreement on every request.
     path: 'seller',
-    title: 'Seller panel · amaSón',
+    title: $localize`Seller panel · amaSón`,
     canActivate: [authGuard],
     loadComponent: () => import('./seller/seller-layout').then((m) => m.SellerLayout),
     children: [
@@ -126,7 +126,7 @@ export const routes: Routes = [
   {
     // Become a collaborator (PUB-09): a customer applies and sees their applications.
     path: 'collaborate',
-    title: 'Become a collaborator · amaSón',
+    title: $localize`Become a collaborator · amaSón`,
     canActivate: [authGuard],
     loadComponent: () =>
       import('./public/collaborate/become-collaborator').then((m) => m.BecomeCollaborator),

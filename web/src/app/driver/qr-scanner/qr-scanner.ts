@@ -19,9 +19,9 @@ const SAME_SCAN_MS = 1_500;
   template: `
     @if (error(); as text) {
       <p class="error" role="alert">{{ text }}</p>
-      <button type="button" class="secondary" (click)="open()">Try again</button>
+      <button type="button" class="secondary" (click)="open()" i18n>Try again</button>
     }
-    <video #video [hidden]="error()" aria-label="Camera"></video>
+    <video #video [hidden]="error()" aria-label="Camera" i18n-aria-label></video>
   `,
   styles: `
     video {
@@ -82,8 +82,8 @@ export class QrScanner {
 function cameraError(error: unknown): string {
   const name = error instanceof DOMException ? error.name : '';
   if (name === 'NotAllowedError') {
-    return 'The camera is blocked. Allow it for this site in the browser settings.';
+    return $localize`The camera is blocked. Allow it for this site in the browser settings.`;
   }
-  if (name === 'NotFoundError') return 'This device has no camera.';
-  return 'The camera could not be opened. Close other apps that use it.';
+  if (name === 'NotFoundError') return $localize`This device has no camera.`;
+  return $localize`The camera could not be opened. Close other apps that use it.`;
 }

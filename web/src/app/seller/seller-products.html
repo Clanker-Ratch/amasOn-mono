@@ -1,8 +1,8 @@
 <main class="page">
   <header class="head">
-    <h1>My products</h1>
+    <h1 i18n>My products</h1>
     @if (editing() === null) {
-      <button type="button" class="button" (click)="startNew()">Publish a product</button>
+      <button type="button" class="button" (click)="startNew()" i18n>Publish a product</button>
     }
   </header>
 
@@ -12,22 +12,26 @@
 
   @if (editing() !== null) {
     <form class="card form" [formGroup]="form" (ngSubmit)="save()">
-      <h2>{{ editing() === 'new' ? 'Publish a product' : 'Edit product' }}</h2>
+      @if (editing() === 'new') {
+        <h2 i18n>Publish a product</h2>
+      } @else {
+        <h2 i18n>Edit product</h2>
+      }
       <div class="fields">
         <label>
-          Reference
+          <span i18n>Reference</span>
           <input formControlName="reference" maxlength="40" />
         </label>
         <label>
-          Name
+          <span i18n>Name</span>
           <input formControlName="name" maxlength="150" />
         </label>
         <label>
-          Price without VAT (€)
+          <span i18n>Price without VAT (€)</span>
           <input formControlName="price" inputmode="decimal" />
         </label>
         <label>
-          VAT
+          <span i18n>VAT</span>
           <select formControlName="vat_rate">
             @for (rate of vatRates; track rate.value) {
               <option [value]="rate.value">{{ rate.label }}</option>
@@ -35,39 +39,39 @@
           </select>
         </label>
         <label>
-          Weight (g)
+          <span i18n>Weight (g)</span>
           <input formControlName="weight_g" inputmode="numeric" />
         </label>
         <label>
-          Stock
+          <span i18n>Stock</span>
           <input formControlName="stock" inputmode="numeric" />
         </label>
       </div>
       <label>
-        Description
+        <span i18n>Description</span>
         <textarea formControlName="description" rows="3"></textarea>
       </label>
       <div class="actions">
-        <button type="submit" class="button" [disabled]="busy()">Save</button>
-        <button type="button" class="button secondary" (click)="cancel()">Cancel</button>
+        <button type="submit" class="button" [disabled]="busy()" i18n>Save</button>
+        <button type="button" class="button secondary" (click)="cancel()" i18n>Cancel</button>
       </div>
     </form>
   }
 
   @if (list(); as products) {
     @if (products.length === 0) {
-      <p class="hint">You have not published any product yet.</p>
+      <p class="hint" i18n>You have not published any product yet.</p>
     } @else {
-      <table aria-label="My products">
+      <table aria-label="My products" i18n-aria-label>
         <thead>
           <tr>
-            <th>Reference</th>
-            <th>Name</th>
-            <th>Price</th>
-            <th>VAT</th>
-            <th>Stock</th>
-            <th>Status</th>
-            <th><span class="visually-hidden">Actions</span></th>
+            <th i18n>Reference</th>
+            <th i18n>Name</th>
+            <th i18n>Price</th>
+            <th i18n>VAT</th>
+            <th i18n>Stock</th>
+            <th i18n>Status</th>
+            <th><span class="visually-hidden" i18n>Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -78,10 +82,10 @@
               <td>{{ product.price_cents / 100 | currency: 'EUR' }}</td>
               <td>{{ product.vat_rate }} %</td>
               <td>{{ product.stock ?? '—' }}</td>
-              <td>{{ product.active ? 'On sale' : 'Off sale' }}</td>
+              <td>{{ product.active ? onSale : offSale }}</td>
               <td class="row-actions">
                 @if (product.active) {
-                  <button type="button" class="button secondary" (click)="edit(product)">
+                  <button type="button" class="button secondary" (click)="edit(product)" i18n>
                     Edit
                   </button>
                   <button
@@ -89,6 +93,7 @@
                     class="button secondary"
                     [disabled]="busy()"
                     (click)="takeOffSale(product)"
+                    i18n
                   >
                     Take off sale
                   </button>
@@ -100,6 +105,6 @@
       </table>
     }
   } @else if (!error()) {
-    <p class="hint">Loading your products…</p>
+    <p class="hint" i18n>Loading your products…</p>
   }
 </main>

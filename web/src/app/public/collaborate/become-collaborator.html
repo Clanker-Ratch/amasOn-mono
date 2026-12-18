@@ -1,15 +1,15 @@
 <main class="page">
-  <h1>Become a collaborator</h1>
+  <h1 i18n>Become a collaborator</h1>
   @if (!isCustomer()) {
-    <p class="card" role="alert">
+    <p class="card" role="alert" i18n>
       Applying needs a customer account. Log in with your customer account to go on.
     </p>
   } @else {
-    <p class="hint">
+    <p class="hint" i18n>
       Work with amaSón as a driver, a pickup point or a seller. Each one is reviewed on its own.
     </p>
 
-    <section class="offers" aria-label="What you can apply for">
+    <section class="offers" aria-label="What you can apply for" i18n-aria-label>
       <button
         type="button"
         class="card offer"
@@ -17,8 +17,8 @@
         [disabled]="isOpen('driver')"
         (click)="choose('driver')"
       >
-        <strong>Driver</strong>
-        <span class="hint">Deliver amaSón parcels with your own vehicle.</span>
+        <strong i18n>Driver</strong>
+        <span class="hint" i18n>Deliver amaSón parcels with your own vehicle.</span>
       </button>
       <button
         type="button"
@@ -27,8 +27,8 @@
         [disabled]="isOpen('pickup_point')"
         (click)="choose('pickup_point')"
       >
-        <strong>Pickup point</strong>
-        <span class="hint">Your shop receives and hands over parcels.</span>
+        <strong i18n>Pickup point</strong>
+        <span class="hint" i18n>Your shop receives and hands over parcels.</span>
       </button>
       <button
         type="button"
@@ -37,8 +37,8 @@
         [disabled]="isOpen('seller')"
         (click)="choose('seller')"
       >
-        <strong>Seller</strong>
-        <span class="hint">Sell your products in the amaSón store.</span>
+        <strong i18n>Seller</strong>
+        <span class="hint" i18n>Sell your products in the amaSón store.</span>
       </button>
     </section>
 
@@ -46,47 +46,47 @@
       <form class="details" [formGroup]="details" (ngSubmit)="submit()">
         @if (needsDetails()) {
           <fieldset class="card">
-            <legend>Your details</legend>
+            <legend i18n>Your details</legend>
             <div class="fields">
               <label>
-                You are
+                <span i18n>You are</span>
                 <select formControlName="type">
-                  <option value="individual">A person</option>
-                  <option value="company">A company</option>
+                  <option value="individual" i18n>A person</option>
+                  <option value="company" i18n>A company</option>
                 </select>
               </label>
               <label>
-                Tax ID
+                <span i18n>Tax ID</span>
                 <input type="text" formControlName="tax_id" autocomplete="off" />
               </label>
             </div>
             <div class="fields">
               <label>
-                Legal name
+                <span i18n>Legal name</span>
                 <input type="text" formControlName="legal_name" autocomplete="name" />
               </label>
               <label>
-                Trade name (optional)
+                <span i18n>Trade name (optional)</span>
                 <input type="text" formControlName="trade_name" autocomplete="organization" />
               </label>
             </div>
             <div class="fields">
               <label>
-                Email (optional)
+                <span i18n>Email (optional)</span>
                 <input type="email" formControlName="email" autocomplete="email" />
               </label>
               <label>
-                Phone (optional)
+                <span i18n>Phone (optional)</span>
                 <input type="tel" formControlName="phone" autocomplete="tel" />
               </label>
             </div>
             <label>
-              Address (optional)
+              <span i18n>Address (optional)</span>
               <input type="text" formControlName="address" autocomplete="street-address" />
             </label>
             <div class="fields">
               <label>
-                Postal code (optional)
+                <span i18n>Postal code (optional)</span>
                 <input
                   type="text"
                   formControlName="postal_code"
@@ -95,7 +95,7 @@
                 />
               </label>
               <label>
-                City (optional)
+                <span i18n>City (optional)</span>
                 <input type="text" formControlName="city" autocomplete="address-level2" />
               </label>
             </div>
@@ -103,7 +103,7 @@
         }
         <div class="actions">
           <button type="submit" [disabled]="busy() || mine() === null">
-            {{ busy() ? 'Sending…' : 'Apply to be a ' + serviceLabels[chosen].toLowerCase() }}
+            {{ busy() ? sending : applyLabels[chosen] }}
           </button>
         </div>
       </form>
@@ -117,16 +117,16 @@
     }
 
     <section class="mine">
-      <h2>My applications</h2>
+      <h2 i18n>My applications</h2>
       @if (mine(); as mine) {
         @if (mine.length) {
           <table>
             <thead>
               <tr>
-                <th scope="col">Service</th>
-                <th scope="col">Status</th>
-                <th scope="col">Requested</th>
-                <th scope="col">Reason</th>
+                <th scope="col" i18n>Service</th>
+                <th scope="col" i18n>Status</th>
+                <th scope="col" i18n>Requested</th>
+                <th scope="col" i18n>Reason</th>
               </tr>
             </thead>
             <tbody>
@@ -141,10 +141,10 @@
             </tbody>
           </table>
         } @else {
-          <p class="hint">You have not applied yet.</p>
+          <p class="hint" i18n>You have not applied yet.</p>
         }
       } @else if (!error()) {
-        <p class="hint">Loading your applications…</p>
+        <p class="hint" i18n>Loading your applications…</p>
       }
     </section>
   }

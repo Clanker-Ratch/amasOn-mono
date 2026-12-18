@@ -32,7 +32,7 @@ export class SellerPayouts {
 
   protected async search(): Promise<void> {
     if (this.from() && this.to() && this.from() > this.to()) {
-      this.error.set('The start date must be on or before the end date.');
+      this.error.set($localize`The start date must be on or before the end date.`);
       return;
     }
     this.payouts.set(null);
@@ -65,7 +65,7 @@ export class SellerPayouts {
       this.payouts.set([...(offset ? (this.payouts() ?? []) : []), ...result.payouts]);
       this.hasMore.set(result.payouts.length === PAGE_SIZE);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load your payouts. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load your payouts. Try again.`));
       if (!offset) this.payouts.set([]);
     }
   }
