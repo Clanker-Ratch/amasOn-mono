@@ -18,6 +18,12 @@ import { AuthService } from '../auth/auth.service';
       <p i18n>
         Logged in as <strong>{{ auth.user()?.email }}</strong>
       </p>
+      <nav class="actions" i18n-aria-label aria-label="What you can do">
+        <a routerLink="/send" i18n>Send a parcel</a>
+        <a routerLink="/store" i18n>Go to the store</a>
+        <a routerLink="/store/cart" i18n>My cart</a>
+        <a routerLink="/pickup-points" i18n>Find a pickup point</a>
+      </nav>
       <p class="hint" i18n>Your shipment history and invoices will appear here.</p>
       <p i18n>
         <a routerLink="/collaborate">Become a collaborator</a>: driver, pickup point or seller.
@@ -32,6 +38,10 @@ import { AuthService } from '../auth/auth.service';
       width: min(100%, 32rem);
       margin: 0 auto;
       padding: 1.5rem 1rem;
+    }
+    .actions {
+      display: grid;
+      gap: 0.5rem;
     }
     h1 {
       margin: 0;
