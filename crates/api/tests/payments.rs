@@ -270,6 +270,8 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
          INSERT INTO dev_customer_order (id,customer_id,channel,status,total_cents)
             VALUES (1,10,'web','registered',120),(2,10,'web','registered',120);
          CREATE VIEW dev_v_customer_order AS SELECT id,total_cents,channel,status FROM dev_customer_order;
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY, order_id INT, original_shipment_id INT, amount_cents INT);
+         INSERT INTO dev_shipment VALUES (1,1,NULL,290),(2,2,NULL,290),(3,1,1,500);
          CREATE TABLE dev_event (id INT PRIMARY KEY AUTO_INCREMENT, type VARCHAR(64), data JSON,
              actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3));",
     )
@@ -305,12 +307,13 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
         call(router, "GET", &checkout, None, "").await.status(),
         StatusCode::OK
     );
-    let wrong = signed_response(reference, 100, "0000", false);
+    // The products (1.20) plus shipping with VAT (2.90 + 21% = 3.51); the return is not charged.
+    let wrong = signed_response(reference, 120, "0000", false);
     assert_eq!(
         call(router, "POST", CALLBACK, None, &wrong).await.status(),
         StatusCode::BAD_REQUEST
     );
-    let approved = signed_response(reference, 120, "0000", false);
+    let approved = signed_response(reference, 471, "0000", false);
     let (a, b) = tokio::join!(
         call(router, "POST", CALLBACK, None, &approved),
         call(router, "POST", CALLBACK, None, &approved),
@@ -338,7 +341,7 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
     assert_eq!(
         serde_json::from_str::<Value>(&events[0]).unwrap(),
         json!({
-            "order_id":1,"payment_id":payment_id,"amount_cents":120
+            "order_id":1,"payment_id":payment_id,"amount_cents":471
         })
     );
 
@@ -364,7 +367,7 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
         call(router, "GET", &checkout, None, "").await.status(),
         StatusCode::CONFLICT
     );
-    let approved = signed_response(reference, 120, "0000", false);
+    let approved = signed_response(reference, 471, "0000", false);
     assert_eq!(
         call(router, "POST", CALLBACK, None, &approved)
             .await
