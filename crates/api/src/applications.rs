@@ -36,6 +36,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/collaborator-applications", get(list).post(apply))
         .route("/api/v1/collaborator-applications/mine", get(mine))
+        .route("/api/v1/collaborator-applications/details", get(details))
         .route(
             "/api/v1/collaborator-applications/{id}/approve",
             post(approve),
@@ -89,7 +90,7 @@ fn required(text: String, max: usize, name: &str) -> Result<String, AppError> {
 /// sizes are those of `collaborator` in docs/data-model.md.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NewCollaborator {
+pub(crate) struct NewCollaborator {
     #[serde(rename = "type")]
     kind: String,
     tax_id: String,
@@ -102,7 +103,7 @@ struct NewCollaborator {
     city: Option<String>,
 }
 
-struct ValidCollaborator {
+pub(crate) struct ValidCollaborator {
     kind: &'static str,
     tax_id: String,
     legal_name: String,
@@ -114,8 +115,15 @@ struct ValidCollaborator {
     city: Option<String>,
 }
 
+impl ValidCollaborator {
+    /// Uses `email` as the contact email when none was given.
+    pub(crate) fn default_email(&mut self, email: &str) {
+        self.email.get_or_insert_with(|| email.to_owned());
+    }
+}
+
 impl NewCollaborator {
-    fn validate(self) -> Result<ValidCollaborator, AppError> {
+    pub(crate) fn validate(self) -> Result<ValidCollaborator, AppError> {
         let kind = match self.kind.as_str() {
             "individual" => "individual",
             "company" => "company",
@@ -365,7 +373,7 @@ async fn apply(
     Ok((StatusCode::CREATED, Json(row)))
 }
 
-async fn insert_collaborator(
+pub(crate) async fn insert_collaborator(
     tx: &mut Tx<'_>,
     user_id: i32,
     data: &ValidCollaborator,
@@ -432,6 +440,52 @@ async fn mine(
         HeaderValue::from_static(if registered { "true" } else { "false" }),
     );
     Ok((headers, Json(rows)))
+}
+
+/// What is saved of the caller as a collaborator, so a later application
+/// shows it for the customer to confirm instead of asking again.
+#[derive(Serialize)]
+struct CollaboratorDetails {
+    #[serde(rename = "type")]
+    kind: String,
+    tax_id: String,
+    legal_name: String,
+    trade_name: Option<String>,
+    email: Option<String>,
+    phone: Option<String>,
+    address: Option<String>,
+    postal_code: Option<String>,
+    city: Option<String>,
+}
+
+async fn details(
+    State(state): State<AppState>,
+    customer: CustomerAccess,
+) -> Result<Json<CollaboratorDetails>, AppError> {
+    let row = sqlx::query(&sql(
+        "SELECT CAST(type AS CHAR) AS type, tax_id, legal_name, trade_name, email, phone,
+                address, postal_code, city
+         FROM {prefix}collaborator WHERE user_id = ?",
+    ))
+    .bind(customer.user_id)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Collaborator"))?;
+    let read = || -> Result<CollaboratorDetails, sqlx::Error> {
+        Ok(CollaboratorDetails {
+            kind: row.try_get("type")?,
+            tax_id: row.try_get("tax_id")?,
+            legal_name: row.try_get("legal_name")?,
+            trade_name: row.try_get("trade_name")?,
+            email: row.try_get("email")?,
+            phone: row.try_get("phone")?,
+            address: row.try_get("address")?,
+            postal_code: row.try_get("postal_code")?,
+            city: row.try_get("city")?,
+        })
+    };
+    read().map(Json).map_err(database_error)
 }
 
 async fn applications_of(
@@ -617,6 +671,18 @@ mod tests {
         assert_eq!(valid.legal_name, "Bar Pepe SL");
         assert_eq!(valid.trade_name, None);
         assert_eq!(valid.kind, "company");
+    }
+
+    #[test]
+    fn an_admin_created_collaborator_uses_the_account_email_unless_it_has_one() {
+        let mut valid = collaborator("B12345678").validate().unwrap();
+        valid.default_email("ana@example.com");
+        assert_eq!(valid.email.as_deref(), Some("ana@example.com"));
+        let mut own = collaborator("B12345678");
+        own.email = Some("shop@example.com".into());
+        let mut valid = own.validate().unwrap();
+        valid.default_email("ana@example.com");
+        assert_eq!(valid.email.as_deref(), Some("shop@example.com"));
     }
 
     #[test]

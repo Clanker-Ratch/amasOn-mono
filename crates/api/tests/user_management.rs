@@ -45,6 +45,14 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
          CREATE TABLE dev_audit_log (
            id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
            entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3) NOT NULL);
+         CREATE TABLE dev_collaborator (
+           id INT PRIMARY KEY AUTO_INCREMENT, type ENUM('individual','company') NOT NULL,
+           tax_id VARCHAR(15) NOT NULL UNIQUE, legal_name VARCHAR(150) NOT NULL, trade_name VARCHAR(150),
+           email VARCHAR(150), phone VARCHAR(20), address VARCHAR(200), postal_code CHAR(5), city VARCHAR(80),
+           iban VARCHAR(34), user_id INT UNIQUE, active TINYINT(1) NOT NULL DEFAULT 1,
+           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+           updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+           row_version INT NOT NULL DEFAULT 0, FOREIGN KEY (user_id) REFERENCES dev_app_user(id));
          CREATE TABLE dev_folder (
            id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(150) NOT NULL, parent_folder_id INT, department_id INT,
            owner_id INT NOT NULL, drive_owner_id INT, created_at DATETIME NOT NULL, UNIQUE (parent_folder_id, name));",
@@ -486,6 +494,82 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         .status(),
         StatusCode::INTERNAL_SERVER_ERROR
     );
+    // The administrator creates a collaborator user together with its
+    // collaborator record; the details are required for this type only.
+    sqlx::query(
+        "INSERT INTO dev_app_user (id, email, password_hash, name, type, created_at, updated_at)
+         VALUES (90,'root@amason.test','unused','Root','admin',UTC_TIMESTAMP(),UTC_TIMESTAMP())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let collaborator = json!({"email":"Shop@amason.test","name":"Ana","password":"test fixture password",
+        "type":"collaborator","collaborator":{"type":"company","tax_id":"b-1234 5678","legal_name":"Bar Pepe SL"}});
+    let created = call(
+        &state,
+        90,
+        Method::POST,
+        "/api/v1/users",
+        Some(collaborator.clone()),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created = body(created).await;
+    let row: (String, String, Option<String>, i32) = sqlx::query_as(
+        "SELECT tax_id, legal_name, email, user_id FROM dev_collaborator WHERE user_id = ?",
+    )
+    .bind(created["id"].as_i64().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (
+            "B12345678".into(),
+            "Bar Pepe SL".into(),
+            Some("shop@amason.test".into()),
+            created["id"].as_i64().unwrap() as i32
+        )
+    );
+    let mut without_details = collaborator.clone();
+    without_details["email"] = json!("second@amason.test");
+    without_details
+        .as_object_mut()
+        .unwrap()
+        .remove("collaborator");
+    assert_eq!(
+        call(
+            &state,
+            90,
+            Method::POST,
+            "/api/v1/users",
+            Some(without_details)
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let mut on_employee = collaborator.clone();
+    on_employee["email"] = json!("third@amason.test");
+    on_employee["type"] = json!("employee");
+    assert_eq!(
+        call(&state, 90, Method::POST, "/api/v1/users", Some(on_employee))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    // A taken tax ID refuses the whole request: no user is left behind.
+    let mut taken = collaborator.clone();
+    taken["email"] = json!("fourth@amason.test");
+    let response = call(&state, 90, Method::POST, "/api/v1/users", Some(taken)).await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let left: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM dev_app_user WHERE email = 'fourth@amason.test'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, 0);
+
     // The failed request is recorded as a failed procedure of its user.
     let failed: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM dev_audit_log WHERE action = 'failed' AND user_id = 1 AND entity = 'users'",

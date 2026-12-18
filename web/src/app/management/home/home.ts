@@ -47,6 +47,17 @@ export class Home {
     return TASK_VIEWS[task.task] ?? { label: task.task };
   }
 
+  /** Names the parts of the page the API could not compute, in words. */
+  protected unavailableParts(dashboard: Dashboard): string[] {
+    return (dashboard.unavailable ?? []).map((part) =>
+      part === 'shipments'
+        ? 'Shipments'
+        : part === 'invoices'
+          ? 'Invoices'
+          : this.view({ task: part, count: 0 }).label,
+    );
+  }
+
   protected nothingPending(dashboard: Dashboard): boolean {
     return dashboard.pending.every((task) => task.count === 0);
   }

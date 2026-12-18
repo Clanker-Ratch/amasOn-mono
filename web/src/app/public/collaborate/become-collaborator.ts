@@ -5,6 +5,7 @@ import { AuthService } from '../../auth/auth.service';
 import { ApplicationStatus } from '../../management/collaborators/collaborator-applications.service';
 import {
   ApplicantService,
+  CollaboratorDetails,
   CollaboratorType,
   MyApplicationList,
   MyApplicationsService,
@@ -28,6 +29,8 @@ const CONFLICTS: Record<string, string> = {
   APPLICATION_ALREADY_OPEN: 'You already have a pending or approved application for this service.',
   TAX_ID_TAKEN: 'Another collaborator is already registered with this tax ID.',
   COLLABORATOR_INACTIVE: 'Your collaborator account is deactivated. Contact amaSón.',
+  SELLER_APPLICATIONS_UNAVAILABLE:
+    'Seller applications are temporarily unavailable. Try again later or contact amaSón.',
 };
 
 /**
@@ -56,6 +59,10 @@ export class BecomeCollaborator {
   protected readonly error = signal<string | null>(null);
   protected readonly sent = signal<string | null>(null);
   protected readonly busy = signal(false);
+
+  /** The saved details of a customer who is already a collaborator. */
+  protected readonly saved = signal<CollaboratorDetails | null>(null);
+  protected readonly confirmed = signal(false);
 
   protected readonly needsDetails = computed(
     () => this.applicationList()?.hasCollaborator === false,
@@ -92,6 +99,8 @@ export class BecomeCollaborator {
     this.offer.set(offer);
     this.error.set(null);
     this.sent.set(null);
+    this.confirmed.set(false);
+    if (this.applicationList()?.hasCollaborator) void this.loadSaved();
   }
 
   protected async submit(): Promise<void> {
@@ -100,6 +109,11 @@ export class BecomeCollaborator {
     if (this.needsDetails() && this.details.invalid) {
       this.details.markAllAsTouched();
       this.error.set('Fill in the fields marked in red.');
+      return;
+    }
+    // A returning collaborator confirms the saved details before anything is sent.
+    if (!this.needsDetails() && !this.confirmed()) {
+      this.error.set('Confirm that your details are correct.');
       return;
     }
     this.busy.set(true);
@@ -119,6 +133,19 @@ export class BecomeCollaborator {
       this.error.set(known ?? errorMessage(error, 'Something went wrong. Try again.'));
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  protected addressOf(details: CollaboratorDetails): string {
+    return [details.address, details.postal_code, details.city].filter(Boolean).join(', ');
+  }
+
+  private async loadSaved(): Promise<void> {
+    if (this.saved() !== null) return;
+    try {
+      this.saved.set(await this.applications.details());
+    } catch (error) {
+      this.error.set(errorMessage(error, 'Could not load your details. Try again.'));
     }
   }
 

@@ -40,6 +40,15 @@ describe('ApiMyApplicationsService', () => {
     expect(await mine).toEqual({ applications: [APPLICATION], hasCollaborator: true });
   });
 
+  it('reads the saved collaborator details', async () => {
+    const details = service.details();
+
+    const request = http.expectOne('/api/v1/collaborator-applications/details');
+    expect(request.request.method).toBe('GET');
+    request.flush({ type: 'company', tax_id: 'B123', legal_name: 'Ana SL' });
+    expect(await details).toEqual({ type: 'company', tax_id: 'B123', legal_name: 'Ana SL' });
+  });
+
   it('detects an imported collaborator before their first application', async () => {
     const mine = service.mine();
     http

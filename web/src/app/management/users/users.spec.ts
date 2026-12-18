@@ -235,6 +235,46 @@ describe('Users page', () => {
     ]);
     expect(page.querySelector('[role=status]')?.textContent).toContain('created');
     expect(rows(page).length).toBe(1);
+    // The form stays open on the new employee, so a role can be given at once.
+    expect(page.querySelector('[role=dialog]')?.textContent).toContain('Roles and permissions');
+  });
+
+  it('creates a collaborator with its tax ID and legal name', async () => {
+    const page = await openAs(ADMIN);
+
+    button(page, 'New user').click();
+    await harness.fixture.whenStable();
+    type(page, 'input[name=email]', 'ana@example.com');
+    type(page, 'input[name=name]', 'Ana');
+    choose(page, 'select[name=type]', 'collaborator');
+    await harness.fixture.whenStable();
+    type(page, 'input[name=tax_id]', '12345678z');
+    type(page, 'input[name=password]', 'long enough password');
+    button(page, 'Create user').click();
+    await settle();
+
+    expect(stub.created[0].collaborator).toEqual({
+      type: 'individual',
+      tax_id: '12345678z',
+      legal_name: 'Ana',
+    });
+  });
+
+  it('asks for the tax ID of a collaborator', async () => {
+    const page = await openAs(ADMIN);
+
+    button(page, 'New user').click();
+    await harness.fixture.whenStable();
+    type(page, 'input[name=email]', 'ana@example.com');
+    type(page, 'input[name=name]', 'Ana');
+    choose(page, 'select[name=type]', 'collaborator');
+    await harness.fixture.whenStable();
+    type(page, 'input[name=password]', 'long enough password');
+    button(page, 'Create user').click();
+    await harness.fixture.whenStable();
+
+    expect(stub.created).toEqual([]);
+    expect(page.querySelector('[role=dialog] .error')?.textContent).toContain('tax ID');
   });
 
   it('checks the form before sending it', async () => {
