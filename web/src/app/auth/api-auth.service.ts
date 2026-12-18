@@ -43,9 +43,11 @@ export class ApiAuthService extends AuthService {
 
   /**
    * Runs when the web starts: the refresh cookie of an earlier visit keeps
-   * the employee logged in after a reload. Without one, nobody is logged in.
+   * the employee logged in after a reload. Without one, nobody is logged in
+   * and the API is not called, so visitors get no 401 in the console.
    */
   async restore(): Promise<void> {
+    if (!this.session.hasSession()) return;
     try {
       if (await this.session.refresh()) await this.loadUser();
     } catch {

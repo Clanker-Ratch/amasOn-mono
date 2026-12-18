@@ -24,6 +24,7 @@ describe('ApiAuthService', () => {
   let http: HttpTestingController;
 
   beforeEach(() => {
+    localStorage.clear();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -151,6 +152,7 @@ describe('ApiAuthService', () => {
   });
 
   it('restores the session from the refresh cookie on start', async () => {
+    TestBed.inject(ApiSession).setToken('access-1');
     const restore = auth.restore();
 
     const refresh = http.expectOne('/api/v1/auth/refresh');
@@ -163,7 +165,26 @@ describe('ApiAuthService', () => {
     expect(auth.user()?.email).toBe('logistics@amason.com');
   });
 
+  it('does not call the API on start when this browser never logged in', async () => {
+    await auth.restore();
+
+    http.expectNone('/api/v1/auth/refresh');
+    expect(auth.user()).toBeNull();
+  });
+
+  it('forgets the session mark when the refresh fails', async () => {
+    const session = TestBed.inject(ApiSession);
+    session.setToken('access-1');
+    const restore = auth.restore();
+    http
+      .expectOne('/api/v1/auth/refresh')
+      .flush({ code: 'UNAUTHENTICATED', message: 'x' }, { status: 401, statusText: 'Unauthorized' });
+    await restore;
+    expect(session.hasSession()).toBe(false);
+  });
+
   it('starts logged out when there is no session to restore', async () => {
+    TestBed.inject(ApiSession).setToken('access-1');
     const restore = auth.restore();
 
     http
