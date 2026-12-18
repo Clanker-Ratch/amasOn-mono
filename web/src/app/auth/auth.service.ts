@@ -31,6 +31,9 @@ export abstract class AuthService {
     if (!user) return false;
     // The administrator sees and does everything.
     if (user.type === 'admin') return true;
+    // Customers and collaborators never use the management web (PO), not
+    // even the sections open to every employee, such as mail and documents.
+    if (user.type !== 'employee') return false;
     if (access.admin) return false;
     if (access.departmentHead && !user.is_department_head) return false;
     return !access.permission || user.permissions.includes(access.permission);

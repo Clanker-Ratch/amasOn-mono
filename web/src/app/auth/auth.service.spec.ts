@@ -58,4 +58,13 @@ describe('AuthService', () => {
     expect(anonymous.allows({})).toBe(false);
     expect(anonymous.hasPermission('tracking.view')).toBe(false);
   });
+
+  it('opens no management section to a customer or a collaborator', () => {
+    for (const type of ['customer', 'collaborator'] as const) {
+      const outsider = auth({ type });
+
+      expect(outsider.allows({})).toBe(false);
+      expect(outsider.allowsAny([{}, { permission: 'tracking.view' }])).toBe(false);
+    }
+  });
 });
