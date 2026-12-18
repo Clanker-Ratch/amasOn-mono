@@ -14,7 +14,7 @@ import { AuthService } from '../auth/auth.service';
   template: `
     <main class="account">
       <app-language-selector />
-      <h1><app-brand-logo /></h1>
+      <h1><app-brand-logo [general]="true" /></h1>
       <p i18n>
         Logged in as <strong>{{ auth.user()?.email }}</strong>
       </p>
