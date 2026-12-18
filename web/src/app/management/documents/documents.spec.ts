@@ -6,6 +6,7 @@ import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { DocumentNotFoundError, DocumentsService, NoPermissionError } from './documents.service';
 import { FakeDocumentsService } from './fake-documents.service';
+import { fileKind } from './documents';
 import { AlertsService } from '../alerts/alerts.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
 
@@ -43,28 +44,50 @@ describe('Documents page', () => {
   const names = (page: HTMLElement, selector: string) =>
     Array.from(page.querySelectorAll(selector)).map((element) => element.textContent!.trim());
 
-  it('shows the folder tree the user can view', async () => {
+  /** Opens a "More" menu: the folder's, or a document's by its name. */
+  async function openMenu(page: HTMLElement, documentName?: string): Promise<void> {
+    const label = documentName ? `More actions for ${documentName}` : 'More folder actions';
+    page.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
+    await harness.fixture.whenStable();
+  }
+
+  it('shows the top-level folders the user can view, collapsed', async () => {
     const page = await openAs('sales@amason.com', '/app/documents');
 
+    expect(names(page, 'button.folder')).toEqual(['All folders', 'Company', 'Customers']);
+    expect(names(page, '.document-list tbody .item-name')).toEqual(['Company', 'Customers']);
+  });
+
+  it('expands a folder in the tree', async () => {
+    const page = await openAs('sales@amason.com', '/app/documents');
+
+    page.querySelector<HTMLButtonElement>('button[aria-label="Expand Customers"]')!.click();
+    await harness.fixture.whenStable();
+
     expect(names(page, 'button.folder')).toEqual([
+      'All folders',
       'Company',
       'Customers',
       'Bodegas Jerez',
       'Ferretería López',
     ]);
-    expect(page.textContent).toContain('Pick a folder');
   });
 
-  it('lists the documents of the folder opened', async () => {
+  it('opens folders from the list and shows the path to them', async () => {
     const page = await openAs('sales@amason.com', '/app/documents');
+    const openItem = async (name: string) => {
+      Array.from(page.querySelectorAll<HTMLButtonElement>('.folder-row button'))
+        .find((button) => button.textContent!.includes(name))!
+        .click();
+      await settle();
+    };
 
-    Array.from(page.querySelectorAll<HTMLButtonElement>('button.folder'))
-      .find((button) => button.textContent!.includes('Ferretería'))!
-      .click();
-    await settle();
+    await openItem('Customers');
+    await openItem('Ferretería');
 
-    expect(names(page, '.document-list tbody td:first-child')).toEqual(['Framework agreement.txt']);
+    expect(names(page, '.document-list tbody .item-name')).toEqual(['Framework agreement.txt']);
     expect(page.querySelector('button.folder.open')!.textContent).toContain('Ferretería');
+    expect(names(page, '.breadcrumb li')).toEqual(['All folders', 'Customers', 'Ferretería López']);
   });
 
   it('hides the upload in a view-only folder', async () => {
@@ -72,9 +95,7 @@ describe('Documents page', () => {
 
     expect(page.querySelector('.drop-zone')).toBeNull();
     expect(page.textContent).toContain('View only');
-    expect(names(page, '.document-list tbody td:first-child')).toEqual([
-      'Holiday calendar 2027.txt',
-    ]);
+    expect(names(page, '.document-list tbody .item-name')).toEqual(['Holiday calendar 2027.txt']);
   });
 
   it('uploads the files dropped on the folder', async () => {
@@ -88,7 +109,7 @@ describe('Documents page', () => {
     page.querySelector('.drop-zone')!.dispatchEvent(drop);
 
     await vi.waitFor(() =>
-      expect(names(page, '.document-list tbody td:first-child')).toEqual([
+      expect(names(page, '.document-list tbody .item-name')).toEqual([
         'Order 12.txt',
         'Order 13.txt',
       ]),
@@ -110,6 +131,7 @@ describe('Documents page', () => {
 
   describe('delete', () => {
     async function askToDelete(page: HTMLElement): Promise<void> {
+      await openMenu(page, 'Framework agreement.txt');
       page.querySelector<HTMLButtonElement>('button.delete')!.click();
       await harness.fixture.whenStable();
     }
@@ -121,14 +143,17 @@ describe('Documents page', () => {
 
     it('is not offered in a view-only folder', async () => {
       const page = await openAs('sales@amason.com', '/app/documents?folder=1');
+      await openMenu(page, 'Holiday calendar 2027.txt');
 
+      expect(names(page, '[role=menu] button')).toEqual(['Download']);
       expect(page.querySelector('button.delete')).toBeNull();
     });
 
     it('looks destructive, unlike Download, and keeps the full name reachable', async () => {
       const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+      await openMenu(page, 'Framework agreement.txt');
 
-      expect(page.querySelector('button.delete')!.classList).toContain('danger');
+      expect(page.querySelector('button.delete')!.classList).toContain('danger-text');
       expect(page.querySelector('.document-name')!.getAttribute('title')).toBe(
         'Framework agreement.txt',
       );
@@ -150,9 +175,7 @@ describe('Documents page', () => {
 
       expect(remove).not.toHaveBeenCalled();
       expect(page.querySelector('.confirm-delete')).toBeNull();
-      expect(names(page, '.document-list tbody td:first-child')).toEqual([
-        'Framework agreement.txt',
-      ]);
+      expect(names(page, '.document-list tbody .item-name')).toEqual(['Framework agreement.txt']);
     });
 
     it('deletes after confirming and refreshes the list', async () => {
@@ -203,7 +226,9 @@ describe('Documents page', () => {
     it('offers create, delete and permissions only with their permissions', async () => {
       const page = await openAs('sales@amason.com', '/app/documents?folder=3');
 
-      expect(buttonNamed(page, 'New subfolder')).toBeUndefined();
+      expect(buttonNamed(page, 'New folder')).toBeUndefined();
+      expect(buttonNamed(page, 'Upload')).toBeUndefined();
+      await openMenu(page);
       expect(buttonNamed(page, 'Delete folder')).toBeUndefined();
       expect(buttonNamed(page, 'Permissions')).toBeUndefined();
       expect(buttonNamed(page, 'Move folder')).toBeDefined();
@@ -211,8 +236,9 @@ describe('Documents page', () => {
 
     it('offers no folder action in a view-only folder', async () => {
       const page = await openAs('administration@amason.com', '/app/documents?folder=5');
+      if (page.querySelector('button[aria-label="More folder actions"]')) await openMenu(page);
 
-      expect(buttonNamed(page, 'New subfolder')).toBeUndefined();
+      expect(buttonNamed(page, 'New folder')).toBeUndefined();
       expect(buttonNamed(page, 'Delete folder')).toBeUndefined();
       expect(buttonNamed(page, 'Move folder')).toBeUndefined();
     });
@@ -222,7 +248,7 @@ describe('Documents page', () => {
       const create = vi.spyOn(service, 'createFolder');
       const page = await openAs('administration@amason.com', '/app/documents?folder=2');
 
-      await press(page, 'New subfolder');
+      await press(page, 'New folder');
       await vi.waitFor(() => expect(page.querySelector('.folder-panel option')).not.toBeNull());
       const name = page.querySelector<HTMLInputElement>('.folder-panel input')!;
       name.value = 'Contracts';
@@ -239,6 +265,7 @@ describe('Documents page', () => {
     it('explains that a folder with content cannot be deleted', async () => {
       const page = await openAs('administration@amason.com', '/app/documents?folder=2');
 
+      await openMenu(page);
       await press(page, 'Delete folder');
       expect(page.querySelector('.folder-panel')!.textContent).toContain(
         'Delete the folder Customers?',
@@ -256,6 +283,7 @@ describe('Documents page', () => {
     it('deletes an empty folder', async () => {
       const page = await openAs('administration@amason.com', '/app/documents?folder=4');
 
+      await openMenu(page);
       await press(page, 'Delete folder');
       await press(page, 'Delete folder');
 
@@ -270,6 +298,7 @@ describe('Documents page', () => {
       const move = vi.spyOn(service, 'moveFolder');
       const page = await openAs('sales@amason.com', '/app/documents?folder=3');
 
+      await openMenu(page);
       await press(page, 'Move folder');
       const options = names(page, '.folder-panel option');
       expect(options).toEqual(['Bodegas Jerez']);
@@ -284,8 +313,9 @@ describe('Documents page', () => {
     it('moves a document to another folder', async () => {
       const page = await openAs('sales@amason.com', '/app/documents?folder=3');
 
+      await openMenu(page, 'Framework agreement.txt');
       await press(page, 'Move');
-      const target = page.querySelector<HTMLSelectElement>('.document-list select')!;
+      const target = page.querySelector<HTMLSelectElement>('.move-document select')!;
       target.value = '4';
       await press(page, 'Move');
 
@@ -300,6 +330,7 @@ describe('Documents page', () => {
       const grant = vi.spyOn(service, 'setPermission');
       const page = await openAs('administration@amason.com', '/app/documents?folder=1');
 
+      await openMenu(page);
       await press(page, 'Permissions');
       await vi.waitFor(() =>
         expect(names(page, '.folder-panel option')).toContain('administration'),
@@ -326,6 +357,7 @@ describe('Documents page', () => {
 
     it('are offered only to heads of department and the administrator', async () => {
       const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+      await openMenu(page, 'Framework agreement.txt');
 
       expect(buttonLabelled(page, 'Permissions of Framework agreement.txt')).toBeNull();
     });
@@ -335,6 +367,7 @@ describe('Documents page', () => {
       const save = vi.spyOn(service, 'setDocumentPermissions');
       const page = await openAs('administration@amason.com', '/app/documents?folder=1');
 
+      await openMenu(page, 'Holiday calendar 2027.txt');
       buttonLabelled(page, 'Permissions of Holiday calendar 2027.txt')!.click();
       await vi.waitFor(() =>
         expect(page.querySelector('.folder-panel')!.textContent).toContain(
@@ -363,6 +396,7 @@ describe('Documents page', () => {
       const save = vi.spyOn(service, 'setDocumentPermissions');
       const page = await openAs('administration@amason.com', '/app/documents?folder=1');
 
+      await openMenu(page, 'Holiday calendar 2027.txt');
       buttonLabelled(page, 'Permissions of Holiday calendar 2027.txt')!.click();
       await vi.waitFor(() =>
         expect(names(page, '.grant-list li > span')).toEqual(['administration']),
@@ -376,5 +410,40 @@ describe('Documents page', () => {
         'Holiday calendar 2027.txt now uses the permissions of its folder.',
       );
     });
+  });
+
+  it('closes a dialog with Escape without sending anything', async () => {
+    const service = TestBed.inject(DocumentsService);
+    const remove = vi.spyOn(service, 'delete');
+    const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+    await openMenu(page, 'Framework agreement.txt');
+    page.querySelector<HTMLButtonElement>('button.delete')!.click();
+    await harness.fixture.whenStable();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await harness.fixture.whenStable();
+
+    expect(page.querySelector('[role=alertdialog]')).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('fileKind', () => {
+  it.each([
+    ['offer.pdf', 'application/pdf', 'PDF'],
+    ['prices.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'XLS'],
+    ['export.csv', 'text/csv', 'CSV'],
+    [
+      'notes.docx',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'DOC',
+    ],
+    ['photo.jpg', 'image/jpeg', 'IMG'],
+    ['backup.zip', 'application/zip', 'ZIP'],
+    ['readme.txt', 'text/plain', 'TXT'],
+    ['drawing.dwg', 'application/octet-stream', 'DWG'],
+    ['scan.pdf', 'application/octet-stream', 'PDF'],
+  ])('labels %s (%s) as %s', (name, mime, label) => {
+    expect(fileKind({ name, mime_type: mime }).label).toBe(label);
   });
 });

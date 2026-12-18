@@ -119,7 +119,7 @@ describe('Marketplace supervision page', () => {
   it('is closed to employees without marketplace.agreements.manage', async () => {
     const page = await openAs('sales@amason.com');
 
-    expect(page.querySelector('h1')?.textContent).not.toBe('Marketplace');
+    expect(page.querySelector('h2')?.textContent).not.toBe('Marketplace');
     expect(stub.queries).toEqual([]);
   });
 

@@ -39,7 +39,7 @@
   flex: 1;
 }
 
-nav {
+.sections {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
@@ -49,18 +49,18 @@ nav {
   background: var(--surface);
 }
 
-nav a {
+.sections a {
   padding: 0.5rem 0.75rem;
   border-radius: 6px;
   color: var(--text);
   text-decoration: none;
 }
 
-nav a:hover {
+.sections a:hover {
   background: var(--background);
 }
 
-nav a.active {
+.sections a.active {
   background: var(--brand-light);
   box-shadow: inset 3px 0 var(--accent);
   color: var(--brand);
@@ -73,13 +73,38 @@ main {
   padding: 1.5rem;
 }
 
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: -0.5rem 0 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs a {
+  padding: 0.55rem 1rem;
+  border-bottom: 3px solid transparent;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.tabs a:hover {
+  color: var(--brand);
+}
+
+.tabs a.active {
+  border-bottom-color: var(--accent);
+  color: var(--brand);
+  font-weight: 600;
+}
+
 /* Narrow screens: the menu goes on top of the page. */
 @media (max-width: 48rem) {
   .body {
     flex-direction: column;
   }
 
-  nav {
+  .sections {
     flex-direction: row;
     flex-wrap: wrap;
     width: auto;

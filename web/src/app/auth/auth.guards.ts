@@ -12,11 +12,12 @@ export const authGuard: CanActivateFn = (_route, state) => {
 };
 
 /**
- * Lets the route open only when the user meets the rule. The menu hides what
- * the user cannot open; this also stops a typed URL. The API checks again.
+ * Lets the route open only when the user meets the rule, or one of the rules
+ * of a list. The menu hides what the user cannot open; this also stops a
+ * typed URL. The API checks again.
  */
-export function accessGuard(access: Access): CanActivateFn {
-  return () => inject(AuthService).allows(access) || inject(Router).createUrlTree(['/app']);
+export function accessGuard(access: Access | readonly Access[]): CanActivateFn {
+  return () => inject(AuthService).allowsAny(access) || inject(Router).createUrlTree(['/app']);
 }
 
 /** Lets the route open only with the given permission code. */

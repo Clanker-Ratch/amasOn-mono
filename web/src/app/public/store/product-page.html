@@ -1,5 +1,5 @@
 <main class="page">
-  <app-language-selector />
+  <app-store-header />
   <p><a routerLink="/store/catalogue" i18n>← Catalogue</a></p>
 
   @if (error(); as error) {
@@ -40,4 +40,5 @@
   } @else {
     <p class="hint" i18n>Loading the product…</p>
   }
+  <app-store-footer />
 </main>

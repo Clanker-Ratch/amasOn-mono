@@ -6,7 +6,8 @@ import { formatPrice } from '../../management/shipments/shipments.service';
 import { CartLine, CartService, MAX_QUANTITY } from './cart.service';
 import { priceWithVat } from './catalogue.service';
 import { PlacedOrder, StoreOrdersService } from './store-orders.service';
-import { LanguageSelector } from '../../language/language-selector';
+import { StoreHeader } from './store-header';
+import { StoreFooter } from './store-footer';
 
 /** The API's refusals, in the customer's words. */
 const MESSAGES: Record<string, string> = {
@@ -23,7 +24,7 @@ const MESSAGES: Record<string, string> = {
  */
 @Component({
   selector: 'app-cart-page',
-  imports: [RouterLink, LanguageSelector],
+  imports: [RouterLink, StoreHeader, StoreFooter],
   templateUrl: './cart-page.html',
   styleUrl: './store.css',
   styles: `
