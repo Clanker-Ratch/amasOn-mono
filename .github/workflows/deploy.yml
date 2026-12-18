@@ -47,7 +47,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        image: [api, simulator, mail-service, files-service, web, deploy]
+        image: [api, auth-service, simulator, mail-service, files-service, web, deploy]
         arch: [amd64, arm64]
     steps:
       - name: Check out the repository
@@ -66,6 +66,7 @@ jobs:
           echo "ARCH_TAG=src-$(.github/scripts/image-source-hash.sh ${{ matrix.image }})-${{ matrix.arch }}" >> "$GITHUB_ENV"
           case "${{ matrix.image }}" in
             api | simulator | mail-service | files-service) echo "CONTEXT=." >> "$GITHUB_ENV"; echo "FILE=crates/Dockerfile" >> "$GITHUB_ENV"; echo "BUILD_ARGS=BINARY=${{ matrix.image }}" >> "$GITHUB_ENV" ;;
+            auth-service) echo "CONTEXT=." >> "$GITHUB_ENV"; echo "FILE=crates/Dockerfile" >> "$GITHUB_ENV"; echo "BUILD_ARGS=BINARY=api" >> "$GITHUB_ENV"; echo "DOCKER_TARGET=auth-service" >> "$GITHUB_ENV" ;;
             web) echo "CONTEXT=web" >> "$GITHUB_ENV"; echo "FILE=web/Dockerfile" >> "$GITHUB_ENV"; echo "BUILD_ARGS=" >> "$GITHUB_ENV" ;;
             deploy) echo "CONTEXT=infra/deploy" >> "$GITHUB_ENV"; echo "FILE=infra/deploy/Dockerfile" >> "$GITHUB_ENV"; echo "BUILD_ARGS=" >> "$GITHUB_ENV" ;;
           esac
@@ -96,6 +97,7 @@ jobs:
           context: ${{ env.CONTEXT }}
           file: ${{ env.FILE }}
           build-args: ${{ env.BUILD_ARGS }}
+          target: ${{ env.DOCKER_TARGET }}
           platforms: linux/${{ matrix.arch }}
           push: true
           tags: ${{ env.IMAGE }}:${{ env.ARCH_TAG }}
@@ -141,7 +143,7 @@ jobs:
         # digest, so the servers do not restart it.
         run: |
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
-          for image in api simulator mail-service files-service web deploy; do
+          for image in api auth-service simulator mail-service files-service web deploy; do
             source_tag="src-$(.github/scripts/image-source-hash.sh "$image")"
             docker buildx imagetools create --tag "$prefix/$image:$source_tag-multi" \
               "$prefix/$image:$source_tag-amd64" "$prefix/$image:$source_tag-arm64"

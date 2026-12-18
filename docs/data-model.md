@@ -1730,3 +1730,30 @@ They reject the change with an error that the application must handle, except th
 | `trg_seller_payout_insert` | A payout is added | It is already marked as paid: its sales go first |
 | `trg_seller_payout_update` | A payout changes | It is already paid, its seller changes, or it is paid without sales |
 | `trg_shipment_status_history_sector_insert` | A shipment goes out for delivery or is at a pickup point, delivered or cancelled | Nothing: it takes the shipment out of its warehouse sector |
+
+### auth_registration
+
+Authentication owns this table. It records pending and completed customer provisioning requests for #283. Migration `0016_create_auth_registration.sql` creates it.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `user_id` | `INT` | Primary key. Internal account ID and correlation key. |
+| `request_digest` | `BINARY(32)` | Required. SHA-256 digest of normalized registration fields excluding the password. |
+| `status` | `ENUM('pending', 'confirmed', 'rejected')` | Required. Defaults to `pending`. |
+| `customer_id` | `INT` | Required if and only if the outcome is confirmed. |
+| `created_at` | `DATETIME(3)` | Required. Defaults to the database timestamp. |
+
+There are no foreign keys across services. A rejection releases the reserved account while the caller can still read the outcome.
+
+### auth_customer_access
+
+Authentication owns this projection for #283. Migration `0017_create_auth_customer_access.sql` creates it. No links to business tables are used on the authentication service.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `user_id` | `INT` | Primary key, the authentication user ID. |
+| `customer_active` | `BOOLEAN` | Required. Defaults to false. |
+| `driver` | `BOOLEAN` | Required. Defaults to false. |
+| `pickup_point` | `BOOLEAN` | Required. Defaults to false. |
+| `seller` | `BOOLEAN` | Required. Defaults to false. |
+| `event_id` | `BIGINT UNSIGNED` | Latest snapshot event applied. Defaults to zero before the first snapshot. |

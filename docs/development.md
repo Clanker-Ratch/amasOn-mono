@@ -80,6 +80,9 @@ table really moves, change its row in a new numbered script and point the job to
 
 ## JetStream outbox
 
+For durable customer registration, apply `0016_create_auth_registration.sql` to the disposable database and set `AUTH_JETSTREAM_REGISTRATION=true` along with the JetStream settings below. Without the flag, registration keeps the single-transaction path. When the broker is enabled, changes to access are read from the outbox at startup and applied to access JWTs through JetStream.
+
+
 Run `docker run --rm -p 127.0.0.1:4222:4222 nats:2.15-alpine -js`
 for a local broker. Set `NATS_URL=nats://127.0.0.1:4222` and `NATS_ENV=dev`
 to enable the API adapter. The database needs scripts 0004 and 0010.
@@ -306,7 +309,7 @@ production build fails when a translation is missing.
 The public tracking page is plain HTML, CSS and JavaScript in
 `web/public/track/`, with no build step. With `npm start` it opens at
 http://localhost:4200/track/ and reads `GET /api/v1/public/tracking/{code}`
-from the API; a link such as `/track/?code=AMS-000123` opens one shipment.
+from the API; a link such as `/track/?code=AMS-000173` opens one shipment.
 Its texts are in `es.json` and `en.json` next to it: the page takes the
 language from the `/es/` or `/en/` prefix of the path, then from the `lang`
 cookie, then Spanish, so without a prefix the dev server shows it in Spanish.
