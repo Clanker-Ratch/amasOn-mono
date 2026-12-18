@@ -1175,7 +1175,7 @@ A view with every column of [`vehicle_maintenance`](#vehicle_maintenance) with t
 
 `parent_key` with its unique key stops two folders with the same name in the same place. A subfolder has the department of its parent.
 
-A folder with `drive_owner_id` belongs to that employee's private drive, and so does every folder inside it; the root of the drive is a top-level folder named after the owner's email. Folders without it are the shared drives of departments and the company. `trashed_at` and `trashed_by` say when and by whom a folder went to the trash. Pending: these three columns are added by `docs/database/0012_add_drives_and_trash.sql` (#427), not yet run on the shared database.
+A folder with `drive_owner_id` belongs to that employee's private drive, and so does every folder inside it; the root of the drive is a top-level folder named after the owner's email. Folders without it are the shared drives of departments and the company. `trashed_at` and `trashed_by` say when and by whom a folder went to the trash. Pending: these three columns are added by `docs/database/0015_add_drives_and_trash.sql` (#427), not yet run on the shared database.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -1248,7 +1248,7 @@ Access to a folder for one person, everyone in a department or everyone in the c
 
 ### `document`
 
-`trashed_at` and `trashed_by` say when and by whom a file went to the trash; seven days later the API sets `active` to 0. Pending: both columns are added by `docs/database/0012_add_drives_and_trash.sql` (#427), not yet run on the shared database.
+`trashed_at` and `trashed_by` say when and by whom a file went to the trash; seven days later the API sets `active` to 0. Pending: both columns are added by `docs/database/0015_add_drives_and_trash.sql` (#427), not yet run on the shared database.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
