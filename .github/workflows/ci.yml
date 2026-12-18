@@ -236,6 +236,9 @@ jobs:
         run: |
           docker exec "$FIXTURE_DB_CONTAINER" mariadb -uroot -pfixture_only \
             -e "CREATE DATABASE amason_registration_test"
+          docker run --rm -d --name amason-registration-nats -p 127.0.0.1:4222:4222 nats:2.15-alpine -js
+          trap 'docker stop amason-registration-nats' EXIT
+          timeout 45 bash -c 'until (echo > /dev/tcp/127.0.0.1/4222) 2>/dev/null; do sleep 1; done'
           cargo +stable test -p api --locked --test customer_accounts jetstream_registration_confirms_and_retries_without_duplicates -- --ignored --exact
 
       - name: Run Redsys payment integration tests against MariaDB
