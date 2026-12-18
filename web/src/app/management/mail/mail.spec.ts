@@ -68,6 +68,23 @@ describe('Mail pages', () => {
     expect(inboxLink(page, 'Welcome').classList).not.toContain('unread');
   });
 
+  it('keeps the external and unverified labels on the message detail', async () => {
+    vi.spyOn(TestBed.inject(MailService), 'message').mockResolvedValue({
+      id: 1,
+      from: 'logistics@amason.com',
+      to: ['sales@amason.com'],
+      subject: 'Unverified sender',
+      body: 'Test fixture',
+      attachments: [],
+      sent_at: '2026-12-17T10:00:00Z',
+      inbound_origin: 'unverified_identity',
+      read: true,
+    });
+    const page = await openAs('sales@amason.com', '/app/mail/1');
+    expect(page.querySelector('.mail-origin')?.textContent?.trim()).toBe('External');
+    expect(page.querySelector('.mail-unverified')?.textContent?.trim()).toBe('Unverified');
+  });
+
   it('sends a message only to the colleagues picked', async () => {
     const page = await openAs('sales@amason.com', '/app/mail/new');
     const checkbox = (address: string) =>
