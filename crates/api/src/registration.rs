@@ -1,6 +1,7 @@
 //! Customer self-registration: buying in the store and sending a parcel
 //! need an account (PO, December 17), and customers log in like everyone else.
 
+use auth_service::registration::insert_customer_account;
 use axum::{
     Json, Router,
     extract::{State, rejection::JsonRejection},
@@ -112,22 +113,9 @@ async fn register(
     let hash = hash_password(request.password).await.map_err(failed)?;
     let mut tx = state.database.begin().await.map_err(failed)?;
 
-    let user = sqlx::query(&sql(
-        "INSERT INTO {prefix}app_user
-         (email, password_hash, name, last_name, phone, type, is_department_head,
-          active, failed_attempts, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'customer', 0, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
-    ))
-    .bind(&email)
-    .bind(hash)
-    .bind(name)
-    .bind(last_name)
-    .bind(phone)
-    .execute(&mut *tx)
-    .await
-    .map_err(registration_error)?;
-    let user_id = i32::try_from(user.last_insert_id())
-        .map_err(|_| AppError::Internal("Invalid inserted user ID".into()))?;
+    let user_id = insert_customer_account(&mut tx, &email, &hash, name, last_name, phone)
+        .await
+        .map_err(registration_error)?;
 
     let customer = sqlx::query(&sql("INSERT INTO {prefix}customer
          (type, tax_id, name, email, phone, user_id, active, created_at, updated_at)

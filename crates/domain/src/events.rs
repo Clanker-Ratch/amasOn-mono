@@ -43,6 +43,13 @@ pub struct StoredEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum DomainEvent {
+    /// An account was deactivated and its issued access tokens must be rejected.
+    #[serde(rename = "user.disabled")]
+    UserDisabled { user_id: i32 },
+    /// A role, department or account reactivation changed the user's access.
+    #[serde(rename = "permissions.changed")]
+    PermissionsChanged { user_id: i32 },
+
     /// The actor logged in.
     #[serde(rename = "user.logged_in")]
     UserLoggedIn {},

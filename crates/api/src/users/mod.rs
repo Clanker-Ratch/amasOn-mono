@@ -7,6 +7,7 @@ use axum::{
     http::StatusCode,
     routing::get,
 };
+use domain::events::DomainEvent;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
@@ -242,12 +243,28 @@ async fn edit_user(
     };
     actor.check_target(&user)?;
     validate(&user)?;
+    let mut invalidation = None;
     if user != previous {
         if user.department_id != previous.department_id {
             repo::check_department(&mut tx, user.department_id).await?;
             repo::check_department_transfer(&mut tx, &user).await?;
         }
         repo::update_user(&mut tx, &user).await?;
+        let event = if previous.active && !user.active {
+            Some(DomainEvent::UserDisabled { user_id: id })
+        } else if user.department_id != previous.department_id || user.active != previous.active {
+            Some(DomainEvent::PermissionsChanged { user_id: id })
+        } else {
+            None
+        };
+        if let Some(event) = event {
+            invalidation = Some(
+                state
+                    .events
+                    .stage(&mut *tx, Some(&actor.email), event)
+                    .await?,
+            );
+        }
         crate::audit::record(
             &mut tx,
             actor.id,
@@ -260,6 +277,9 @@ async fn edit_user(
         .await?;
     }
     tx.commit().await.map_err(repo::db_error)?;
+    if let Some(event) = invalidation {
+        state.events.dispatch(event);
+    }
     Ok(Json(user))
 }
 
@@ -272,7 +292,7 @@ async fn deactivate_user(
     let actor = Manager::lock(&mut tx, caller.user_id).await?;
     let mut user = User::lock(&mut tx, id).await?;
     actor.check_target(&user)?;
-    if user.active {
+    let invalidation = if user.active {
         let before = json!(user);
         user.active = false;
         repo::update_user(&mut tx, &user).await?;
@@ -286,8 +306,23 @@ async fn deactivate_user(
             Some(json!(user)),
         )
         .await?;
-    }
+        Some(
+            state
+                .events
+                .stage(
+                    &mut *tx,
+                    Some(&actor.email),
+                    DomainEvent::UserDisabled { user_id: id },
+                )
+                .await?,
+        )
+    } else {
+        None
+    };
     tx.commit().await.map_err(repo::db_error)?;
+    if let Some(event) = invalidation {
+        state.events.dispatch(event);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -330,7 +365,7 @@ async fn change_role(
         });
     }
     let before = repo::role_grant(&mut tx, id, role_id).await?;
-    if assign && before.is_none() {
+    let changed = if assign && before.is_none() {
         repo::assign_role(&mut tx, actor.id, id, role_id).await?;
         crate::audit::record(
             &mut tx,
@@ -342,6 +377,7 @@ async fn change_role(
             Some(json!({"role_id": role_id, "assigned_by": actor.id})),
         )
         .await?;
+        true
     } else if !assign && let Some(previous_actor) = before {
         repo::revoke_role(&mut tx, id, role_id).await?;
         crate::audit::record(
@@ -354,8 +390,28 @@ async fn change_role(
             None,
         )
         .await?;
-    }
+        true
+    } else {
+        false
+    };
+    let invalidation = if changed {
+        Some(
+            state
+                .events
+                .stage(
+                    &mut *tx,
+                    Some(&actor.email),
+                    DomainEvent::PermissionsChanged { user_id: id },
+                )
+                .await?,
+        )
+    } else {
+        None
+    };
     tx.commit().await.map_err(repo::db_error)?;
+    if let Some(event) = invalidation {
+        state.events.dispatch(event);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
