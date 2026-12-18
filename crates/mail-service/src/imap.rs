@@ -418,6 +418,9 @@ mod tests {
     }
 
     fn inbox(host: &str, port: u16) -> ImapInbox {
+        // In a workspace build another crate may enable a second crypto
+        // provider of rustls, and then none is chosen on its own.
+        let _ = rustls::crypto::ring::default_provider().install_default();
         ImapInbox::new(ImapConfig {
             host: host.into(),
             port,
