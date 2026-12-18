@@ -547,6 +547,14 @@ async fn pickup_point_receives_prepaid_parcels(
     let (_, body) = call(api, Some(&point), "POST", RECEIVE, Some(refused)).await;
     assert_eq!(body["result"], "declined");
     assert_eq!(status_of(pool, &heavy).await, "paid");
+    let refused_rows: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_shipment_reception r JOIN dev_shipment s ON s.id=r.shipment_id WHERE s.tracking_code=?",
+    )
+    .bind(&heavy)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(refused_rows, 0, "a refusal stores nothing");
     let waiting: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_payment p JOIN dev_shipment s ON s.id=p.shipment_id WHERE s.tracking_code=? AND p.installment_number=2")
         .bind(&heavy).fetch_one(pool).await.unwrap();
     assert_eq!(waiting, 0);
@@ -598,15 +606,6 @@ async fn pickup_point_receives_prepaid_parcels(
     .await
     .unwrap();
     assert_eq!(same_reception, (None, None));
-    // A refusal stores nothing.
-    let refused_rows: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM dev_shipment_reception r JOIN dev_shipment s ON s.id=r.shipment_id WHERE s.tracking_code=? AND s.weight_g<>1500",
-    )
-    .bind(&heavy)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    assert_eq!(refused_rows, 0);
     // Paying the difference does not move the shipment again.
     assert_eq!(
         notify(api, &reference, 300, "0000", false).await,
