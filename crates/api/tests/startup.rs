@@ -7,6 +7,9 @@ use std::{
     process::{Command, Output},
 };
 
+/// The stable end of the usage line: new flags are added before it.
+const USAGE: &str = "--issue-simulator-token USER_ID]";
+
 const SECRET: &str = "amason-isolated-integration-test-key";
 
 /// The binary in an empty directory, so that no local `.env` is read, and
@@ -28,6 +31,9 @@ fn api(vars: &[(&str, &str)], args: &[&str]) -> Output {
         "MAIL_IMAP_HOST",
         "NATS_URL",
         "NATS_ENV",
+        "AUTH_SERVICE_MODE",
+        "AUTH_DATABASE_URL",
+        "AUTH_JETSTREAM_REGISTRATION",
     ] {
         command.env_remove(name);
     }
@@ -66,21 +72,9 @@ fn it_needs_a_jwt_secret_of_at_least_32_bytes() {
 #[test]
 fn it_only_accepts_the_simulator_token_flag_with_a_positive_id() {
     let vars = [("JWT_SECRET", SECRET)];
-    fails_with(
-        &vars,
-        &["--bogus"],
-        "Usage: api [--issue-simulator-token USER_ID]",
-    );
-    fails_with(
-        &vars,
-        &["--issue-simulator-token"],
-        "Usage: api [--issue-simulator-token USER_ID]",
-    );
-    fails_with(
-        &vars,
-        &["--issue-simulator-token", "1", "extra"],
-        "Usage: api [--issue-simulator-token USER_ID]",
-    );
+    fails_with(&vars, &["--bogus"], USAGE);
+    fails_with(&vars, &["--issue-simulator-token"], USAGE);
+    fails_with(&vars, &["--issue-simulator-token", "1", "extra"], USAGE);
     for id in ["0", "-3", "abc", ""] {
         fails_with(
             &vars,
@@ -88,6 +82,45 @@ fn it_only_accepts_the_simulator_token_flag_with_a_positive_id() {
             "A positive service account ID is required",
         );
     }
+}
+
+#[test]
+fn the_authentication_service_has_its_own_database_setting() {
+    let vars = [("JWT_SECRET", SECRET), ("DB_TABLE_PREFIX", "dev_")];
+    // `--auth-service` reads AUTH_DATABASE_URL, not DATABASE_URL.
+    fails_with(&vars, &["--auth-service"], "AUTH_DATABASE_URL must be set");
+    fails_with(
+        &[
+            ("JWT_SECRET", SECRET),
+            ("DB_TABLE_PREFIX", "dev_"),
+            ("DATABASE_URL", "mysql://test:test@[invalid/app"),
+        ],
+        &["--auth-service"],
+        "AUTH_DATABASE_URL must be set",
+    );
+    fails_with(
+        &[
+            ("JWT_SECRET", SECRET),
+            ("DB_TABLE_PREFIX", "dev_"),
+            ("AUTH_SERVICE_MODE", "auth"),
+        ],
+        &[],
+        "AUTH_DATABASE_URL must be set",
+    );
+}
+
+#[test]
+fn an_unknown_service_mode_is_refused() {
+    fails_with(
+        &[
+            ("JWT_SECRET", SECRET),
+            ("DB_TABLE_PREFIX", "dev_"),
+            ("DATABASE_URL", "mysql://test:test@[invalid/app"),
+            ("AUTH_SERVICE_MODE", "everything"),
+        ],
+        &[],
+        "AUTH_SERVICE_MODE must be monolith, bridge or auth",
+    );
 }
 
 #[test]
