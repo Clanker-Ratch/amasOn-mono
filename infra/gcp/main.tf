@@ -61,7 +61,7 @@ resource "google_compute_firewall" "mail" {
   name          = "amason-mail"
   network       = google_compute_network.main.name
   source_ranges = ["0.0.0.0/0"]
-  target_tags   = ["amason-web"]
+  target_tags   = ["amason-mail"]
 
   allow {
     protocol = "tcp"
@@ -115,7 +115,8 @@ resource "google_compute_instance" "vm" {
 
   name         = "amason-${each.key}"
   machine_type = var.machine_type
-  tags         = ["amason-web"]
+  # Only the environment that runs the mail server opens the mail ports.
+  tags         = concat(["amason-web"], each.key == var.mail_server_env ? ["amason-mail"] : [])
 
   boot_disk {
     initialize_params {
@@ -149,6 +150,7 @@ resource "google_compute_instance" "vm" {
     amason-duckdns-subdomain = lookup(var.duckdns_subdomains, each.key, "")
     amason-domain            = lookup(var.domains, each.key, "")
     amason-mail-domain       = lookup(var.mail_domains, each.key, "")
+    amason-mail-server-env   = var.mail_server_env
     amason-auth-split        = lookup(var.auth_split, each.key, "off")
     user-data = templatefile("${path.module}/cloud-init.yaml", {
       environment       = each.key

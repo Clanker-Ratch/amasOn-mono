@@ -39,9 +39,21 @@ variable "domains" {
 
 variable "mail_domains" {
   type        = map(string)
-  description = "Domain of the own mail server of each environment (ADR 0011). Only prod by default: Resend's free plan verifies one domain. A missing or empty one means no mail server there and Gmail as before."
+  description = "Mail domain of each environment (ADR 0011). Every environment with one uses the mail server of mail_server_env, with its own mailbox. A missing or empty one keeps Gmail there."
   default = {
+    dev  = "amas0n.me"
     prod = "amas0n.me"
+  }
+}
+
+variable "mail_server_env" {
+  type        = string
+  description = "Environment whose VM runs the mail server and opens its ports. The others reach it over the VPC. Resend's free plan verifies one domain, so there is one server."
+  default     = "prod"
+
+  validation {
+    condition     = contains(["dev", "prod"], var.mail_server_env)
+    error_message = "Only dev or prod can run the mail server."
   }
 }
 

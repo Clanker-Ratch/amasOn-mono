@@ -155,7 +155,8 @@ services:
 
   # Applies mail/plan.ndjson to the running server (or the recovery one).
   mail-setup:
-    image: stalwartlabs/cli:latest
+    # Pinned: the plan format follows the CLI version. Change it with the server.
+    image: stalwartlabs/cli:1.0.13
     profiles: [mail-setup]
     environment:
       STALWART_URL: http://mail-admin:8080
@@ -199,6 +200,11 @@ services:
       - ${IMAGE_TAG:?}.env
     environment:
       DOCUMENT_STORAGE_DIR: /var/lib/amason/documents
+    # In environments that use another environment's mail server: the public
+    # host name of the server resolves to its internal address, so the
+    # certificate still matches. The defaults point at nothing.
+    extra_hosts:
+      - "${MAIL_REMOTE_HOST:-mail.remote.invalid}:${MAIL_SERVER_IP:-127.0.0.1}"
     volumes:
       - documents:/var/lib/amason/documents
     depends_on: [nats]

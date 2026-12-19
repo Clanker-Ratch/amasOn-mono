@@ -96,21 +96,37 @@ ftp_password=$(secret ftp-password 2> /dev/null || true)
 # starts with external mail switched off.
 mail_address=$(secret mail-address 2> /dev/null || true)
 mail_password=$(secret mail-password 2> /dev/null || true)
-# Own mail server: needs its domain (instance metadata) and the Resend key,
-# the only secret made by hand. The admin and mailbox passwords are made here
-# on the first run and kept in files of the VM: they live and die with the
-# mail data volume, so a recreated VM starts a fresh server with fresh ones.
-generated_secret() {
-	[ -s "$1" ] || openssl rand -base64 33 | tr -d '/+=\n' > "$1"
-	cat "$1"
-}
+# Own mail server (ADR 0011). One environment runs it (amason-mail-server-env,
+# prod); the others use it over TLS, from the same domain. Both need the mail
+# domain (instance metadata) and the Resend key, the only secret made by hand.
+# The admin password is made here on the first run and kept in a file of the
+# VM: it lives and dies with the mail data volume.
+# The mailbox passwords are not stored anywhere: each is an HMAC of the mailbox
+# name keyed with the Resend key, which every environment holds, so the server
+# creates the mailboxes of the other environments and each one finds its own
+# password without anyone copying it.
+MAIL_SERVER_ENV=$(setting amason-mail-server-env "$AMASON_ENV")
 own_mail=false
+remote_mail=false
 resend_api_key=$(secret resend-api-key 2> /dev/null || true)
+mailbox_password() {
+	printf 'mailbox:%s' "$1" | openssl dgst -sha256 -hmac "$resend_api_key" -binary |
+		base64 | tr -d '/+=\n' | cut -c1-32
+}
 if [ -n "$MAIL_DOMAIN" ] && [ -n "$resend_api_key" ]; then
-	own_mail=true
-	mail_admin_password=$(generated_secret mail-admin-password)
-	mailbox_password=$(generated_secret mailbox-password)
+	if [ "$MAIL_SERVER_ENV" = "$AMASON_ENV" ]; then
+		own_mail=true
+		[ -s mail-admin-password ] || openssl rand -base64 33 | tr -d '/+=\n' > mail-admin-password
+		mail_admin_password=$(cat mail-admin-password)
+	else
+		remote_mail=true
+	fi
 fi
+# Mailbox of this environment: amason in the server's, amason-<env> elsewhere.
+mailbox_name=amason
+[ "$MAIL_SERVER_ENV" = "$AMASON_ENV" ] || mailbox_name=amason-$AMASON_ENV
+mailbox_secret=
+if $own_mail || $remote_mail; then mailbox_secret=$(mailbox_password "$mailbox_name"); fi
 
 # Optional: Cloudflare API token (Zone:Read and DNS:Edit on the zone of the
 # own domain only). With it the VM keeps the domain's DNS records pointing at
@@ -122,6 +138,18 @@ mail_hostname=mail.$MAIL_DOMAIN
 # Written after the first plan was applied: until then the API keeps Gmail.
 mail_ready=false
 if $own_mail && [ -f mail-bootstrapped ]; then mail_ready=true; fi
+mail_server_ip=
+if $remote_mail; then
+	# The server's VM by its internal name: traffic stays inside the VPC, which
+	# Google lets through the submission port that it blocks to the internet.
+	project=$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/project/project-id || true)
+	zone=$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/zone | awk -F/ '{print $NF}' || true)
+	mail_server_ip=$(getent ahostsv4 "amason-$MAIL_SERVER_ENV.$zone.c.$project.internal" | awk 'NR==1{print $1}' || true)
+	# Until the server answers on IMAP the API keeps Gmail.
+	if [ -n "$mail_server_ip" ] && timeout 5 bash -c "exec 3<>/dev/tcp/$mail_server_ip/993" 2> /dev/null; then
+		mail_ready=true
+	fi
+fi
 
 # The public IP is static, so it is asked once and kept.
 [ -s public-ip ] || curl -fsS -H 'Metadata-Flavor: Google' \
@@ -169,6 +197,19 @@ first_result_id() {
 	python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r[0]["id"] if r else "")'
 }
 
+# Id of the Cloudflare zone that holds $1: the zone may be the name itself or
+# any parent of it (amas0n.me, or example.co.uk for www.example.co.uk), so each
+# suffix is asked for, longest first. Nothing is guessed from the name.
+cloudflare_zone_id() {
+	candidate=$1
+	while [ "${candidate#*.}" != "$candidate" ]; do
+		id=$(cloudflare GET "/zones?name=$candidate" | first_result_id)
+		if [ -n "$id" ]; then printf '%s' "$id"; return 0; fi
+		candidate=${candidate#*.}
+	done
+	return 1
+}
+
 if [ -n "$SITE_DOMAIN" ] && [ -n "$cloudflare_token" ]; then
 	# A records for the domain and its wildcard (the area hostnames), once per
 	# domain and IP. A failure must not stop the deploy: it is tried again on
@@ -176,7 +217,7 @@ if [ -n "$SITE_DOMAIN" ] && [ -n "$cloudflare_token" ]; then
 	dns_state="$SITE_DOMAIN $public_ip"
 	if [ "$(cat cloudflare-dns 2> /dev/null)" != "$dns_state" ]; then
 		if (
-			zone_id=$(cloudflare GET "/zones?name=$(echo "$SITE_DOMAIN" | awk -F. '{print $(NF-1)"."$NF}')" | first_result_id)
+			zone_id=$(cloudflare_zone_id "$SITE_DOMAIN")
 			[ -n "$zone_id" ]
 			for name in "$SITE_DOMAIN" "*.$SITE_DOMAIN"; do
 				# DNS only (not proxied): Caddy needs to see the visitor and to
@@ -237,6 +278,12 @@ fi
 		echo "MAIL_HOSTNAME=$mail_hostname"
 		echo "MAIL_ADMIN_PASSWORD=$(esc "$mail_admin_password")"
 	fi
+	if $remote_mail && [ -n "$mail_server_ip" ]; then
+		# The API reaches the server by its public name (the certificate), which
+		# this maps to the internal address.
+		echo "MAIL_REMOTE_HOST=$mail_hostname"
+		echo "MAIL_SERVER_IP=$mail_server_ip"
+	fi
 	if [ "$auth_split" != off ]; then
 		profiles=${profiles:+$profiles,}auth
 		echo "AUTH_SERVICE_MODE=bridge"
@@ -262,16 +309,16 @@ fi
 	if $mail_ready; then
 		# The own server. The API reaches it by its public host name, which the
 		# Compose network resolves to the container, so the certificate matches.
-		mailbox=amason@$MAIL_DOMAIN
+		mailbox=$mailbox_name@$MAIL_DOMAIN
 		echo "MAIL_SMTP_HOST=$mail_hostname"
 		echo "MAIL_SMTP_PORT=587"
 		echo "MAIL_SMTP_USERNAME=$mailbox"
-		echo "MAIL_SMTP_PASSWORD=$(esc "$mailbox_password")"
+		echo "MAIL_SMTP_PASSWORD=$(esc "$mailbox_secret")"
 		echo "MAIL_ACCOUNT_ADDRESS=$mailbox"
 		echo "MAIL_IMAP_HOST=$mail_hostname"
 		echo "MAIL_IMAP_PORT=993"
 		echo "MAIL_IMAP_USERNAME=$mailbox"
-		echo "MAIL_IMAP_PASSWORD=$(esc "$mailbox_password")"
+		echo "MAIL_IMAP_PASSWORD=$(esc "$mailbox_secret")"
 		echo "MAIL_INTERNAL_DOMAIN=$MAIL_DOMAIN"
 		# The server writes its own host name in Authentication-Results.
 		echo "MAIL_VERIFIER=$mail_hostname"
@@ -320,8 +367,7 @@ compose() { docker compose -f docker-compose.prod.yml "$@"; }
 # is idempotent. The server may still be starting, so it retries for a minute.
 # The rendered file holds the mailbox password: it is deleted right after.
 apply_mail_plan() {
-	MAIL_PASSWORD=$mailbox_password python3 mail/render-plan.py "$MAIL_DOMAIN" "$mail_hostname" \
-		"$(echo "$MAIL_DOMAIN" | awk -F. '{print $(NF-1)"."$NF}')" < mail/plan.ndjson.tpl > mail/plan.ndjson
+	MAIL_PASSWORD=$(mailbox_password amason) MAIL_PASSWORD_DEV=$(mailbox_password amason-dev) python3 mail/render-plan.py "$MAIL_DOMAIN" "$mail_hostname" < mail/plan.ndjson.tpl > mail/plan.ndjson
 	# The CLI container runs as another user and must read it.
 	chmod 644 mail/plan.ndjson
 	for _ in $(seq 12); do
@@ -338,7 +384,7 @@ apply_mail_plan() {
 # The plan is applied again when its template or a value changes (the mailbox
 # password is part of the hash).
 mail_plan_hash() {
-	printf '%s %s %s' "$(sha256sum < mail/plan.ndjson.tpl)" "$MAIL_DOMAIN" "$mailbox_password" |
+	printf '%s %s %s' "$(sha256sum < mail/plan.ndjson.tpl)" "$MAIL_DOMAIN" "$resend_api_key" |
 		sha256sum | cut -d' ' -f1
 }
 

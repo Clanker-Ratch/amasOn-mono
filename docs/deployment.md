@@ -143,25 +143,27 @@ the Let's Encrypt challenge and see the visitors itself.
 
 ## Own mail server
 
-Prod runs its own mail server for `amas0n.me` ([ADR 0011](adr/0011-own-mail-server.md)),
-set by `mail_domains` in `infra/gcp/variables.tf`. The API sends and reads mail
-only through it; dev keeps Gmail.
+The prod VM runs the mail server for `amas0n.me` ([ADR 0011](adr/0011-own-mail-server.md)),
+set by `mail_server_env` and `mail_domains` in `infra/gcp/variables.tf`. The API of
+both environments sends and reads mail only through it: prod as
+`amason@amas0n.me`, dev as `amason-dev@amas0n.me`, over TLS on the VPC. Only the
+prod VM opens the mail ports.
 
 - **By hand, once:**
   1. In [Resend](https://resend.com), add the domain `amas0n.me` and create an
      API key with permission to send. Add the DNS records Resend shows (DKIM and
      return path) in Cloudflare: they are not created by the server.
   2. In Secret Manager create `amason-prod-resend-api-key` and
-     `amason-dev-resend-api-key` (any non-empty text in dev, the secrets must
-     exist because Terraform grants access to them) and paste the key.
+     `amason-dev-resend-api-key` with **the same** API key: the mailbox
+     passwords are derived from it, so both VMs must hold the same value.
      `cloudflare-token` must exist too.
   3. Apply *Infrastructure* (opens ports 25, 465, 587 and 993) and let the
      prod VM update. Nothing else is needed: the admin and mailbox passwords are
      made by the VM.
 - **What the server does by itself.** It publishes MX, SPF, DKIM and DMARC in
   Cloudflare, gets its certificate for `mail.amas0n.me` with DNS-01, and creates
-  the mailbox `amason@amas0n.me` (the API's account; `amason+sales@amas0n.me`
-  goes to the mailbox `sales`). Until the first plan has been applied
+  the mailboxes `amason@amas0n.me` and `amason-dev@amas0n.me` (the API's accounts;
+  `amason+sales@amas0n.me` goes to the internal mailbox `sales`). Until the first plan has been applied
   (`/opt/amason/mail-bootstrapped`), the API keeps the Gmail secrets.
 - **Limits.** Google blocks outgoing ports 25, 465 and 587, so mail to other
   domains goes through Resend (100 a day on the free plan). Receiving works
@@ -169,8 +171,8 @@ only through it; dev keeps Gmail.
 - **Admin panel.** It is not public. Open an IAP tunnel to the VM and forward
   the container's port 8080; the password is in `/opt/amason/mail-admin-password`
   on the VM.
-- **Without it.** Remove the environment from `mail_domains`: the API goes back
-  to the Gmail secrets.
+- **Without it.** Remove the environment from `mail_domains`: its API goes back
+  to the Gmail secrets. The API also keeps Gmail until the server answers.
 
 ## Reaching dev without the DuckDNS domain
 

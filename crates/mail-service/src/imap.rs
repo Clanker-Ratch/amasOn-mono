@@ -560,6 +560,22 @@ mod tests {
     }
 
     #[test]
+    fn a_forged_verdict_written_by_the_sender_does_not_count() {
+        // The server's own verdict is on top and says the checks failed. The
+        // sender added a passing one with the same host name below it.
+        let failed =
+            "Authentication-Results: mail.amas0n.me; dmarc=fail header.from=example.com\r\n";
+        let forged =
+            "Authentication-Results: mail.amas0n.me; dmarc=pass header.from=example.com\r\n";
+        let raw = with_headers(&format!("{failed}{forged}"));
+        assert!(!parse_with(1, &raw, "mail.amas0n.me").unwrap().authenticated);
+        // A forged verdict from another host name, even on top, does not count either.
+        let other = "Authentication-Results: evil.test; dmarc=pass header.from=example.com\r\n";
+        let raw = with_headers(&format!("{other}{failed}"));
+        assert!(!parse_with(1, &raw, "mail.amas0n.me").unwrap().authenticated);
+    }
+
+    #[test]
     fn a_verdict_for_a_sender_without_a_domain_vouches_for_nobody() {
         assert!(!vouches_for(
             "mx.google.com; dmarc=pass header.from=example.com",

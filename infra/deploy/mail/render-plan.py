@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Renders plan.ndjson.tpl for stalwart-cli apply.
 
-Usage: render-plan.py <domain> <hostname> <zone> < plan.ndjson.tpl > plan.ndjson
-The mailbox password comes from the MAIL_PASSWORD environment variable, so it
-is never an argument (those show up in the process list). Every value is
+Usage: render-plan.py <domain> <hostname> < plan.ndjson.tpl > plan.ndjson
+The mailbox passwords come from MAIL_PASSWORD and MAIL_PASSWORD_DEV, so they
+are never arguments (those show up in the process list). Every value is
 JSON-escaped, so a password with quotes or backslashes cannot break a line.
 Other secrets (Cloudflare token, Resend key) are not in the plan: Stalwart
 reads them from its own environment (EnvironmentVariable values).
@@ -18,12 +18,12 @@ def escaped(value: str) -> str:
     return json.dumps(value)[1:-1]
 
 
-domain, hostname, zone = sys.argv[1:4]
+domain, hostname = sys.argv[1:3]
 tokens = {
     "@@DOMAIN@@": domain,
     "@@HOSTNAME@@": hostname,
-    "@@ZONE@@": zone,
     "@@MAIL_PASSWORD@@": os.environ["MAIL_PASSWORD"],
+    "@@MAIL_PASSWORD_DEV@@": os.environ["MAIL_PASSWORD_DEV"],
 }
 text = sys.stdin.read()
 for token, value in tokens.items():
