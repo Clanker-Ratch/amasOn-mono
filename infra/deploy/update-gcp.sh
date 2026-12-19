@@ -353,11 +353,17 @@ fi
 # finds the file. Secrets stay here: the plan only names them.
 {
 	if $own_mail; then
-		echo "STALWART_RECOVERY_ADMIN=admin:$(esc "$mail_admin_password")"
 		echo "CLOUDFLARE_TOKEN=$(esc "$cloudflare_token")"
 		echo "RESEND_API_KEY=$(esc "$resend_api_key")"
 	fi
 } | write_if_changed mail.env
+# The administrator exists only in recovery mode, where the plan is applied
+# (see run_mail_plan): the running server has no account with that power.
+{
+	if $own_mail; then
+		echo "STALWART_RECOVERY_ADMIN=admin:$(esc "$mail_admin_password")"
+	fi
+} | write_if_changed mail-recovery.env
 
 if [ "$auth_split" != off ]; then
 	{
@@ -397,10 +403,12 @@ mail_plan_hash() {
 		sha256sum | cut -d' ' -f1
 }
 
-compose pull --quiet
-if $own_mail && [ ! -f mail-bootstrapped ]; then
-	# First start: the server takes the plan in recovery mode. A failure must
-	# not stop the deploy; the next run tries again, and the API keeps Gmail.
+# Applies the plan with the mail server in recovery mode (the only mode that
+# takes it, and the only one with an administrator), then starts the server
+# normally. Mail is down for those seconds, which only happens on the first
+# start and when the plan changes. A failure must not stop the deploy: the next
+# run tries again, and until the first success the API keeps Gmail.
+run_mail_plan() {
 	compose stop mail 2> /dev/null || true
 	compose --profile mail-bootstrap up -d mail-recovery
 	if apply_mail_plan; then
@@ -410,16 +418,11 @@ if $own_mail && [ ! -f mail-bootstrapped ]; then
 		echo "Could not apply the mail server plan: see docker compose logs mail-recovery" >&2
 	fi
 	compose --profile mail-bootstrap stop mail-recovery
+}
+
+compose pull --quiet
+if $own_mail && [ "$(cat mail-plan-hash 2> /dev/null)" != "$(mail_plan_hash)" ]; then
+	run_mail_plan
 fi
 compose up -d --remove-orphans
 docker image prune -f > /dev/null
-
-# A changed plan is applied to the running server, which then reloads.
-if $mail_ready && [ "$(cat mail-plan-hash 2> /dev/null)" != "$(mail_plan_hash)" ]; then
-	if apply_mail_plan; then
-		mail_plan_hash > mail-plan-hash
-		compose restart mail
-	else
-		echo "Could not apply the mail server plan: see docker compose logs mail" >&2
-	fi
-fi

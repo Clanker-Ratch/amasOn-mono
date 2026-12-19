@@ -110,10 +110,11 @@ services:
 
   # Own mail server (ADR 0011), on the environments that have a mail domain.
   # update-gcp.sh writes mail.env, renders mail/plan.ndjson and applies it.
-  # Only the mail ports are published: the management API (8080) is reachable
-  # inside the Compose network only, and by the VM's IAP tunnel.
+  # The image is pinned: the plan format and the CLI follow the server version.
+  # Only the mail ports are published. The management API (8080) and the
+  # administrator exist only in recovery mode (mail-recovery), never published.
   mail:
-    image: stalwartlabs/stalwart:v1
+    image: stalwartlabs/stalwart:v1.3.1
     profiles: [mail]
     restart: unless-stopped
     env_file: mail.env
@@ -133,16 +134,14 @@ services:
         # certificate matches without any change to the API.
         aliases:
           - ${MAIL_HOSTNAME:-mail.localhost}
-          # Where mail-setup finds the management API, in either mode.
-          - mail-admin
     logging: *logging
 
   # First start only: Stalwart accepts the plan in recovery mode, where no
   # mail service runs (update-gcp.sh starts it, applies the plan and stops it).
   mail-recovery:
-    image: stalwartlabs/stalwart:v1
+    image: stalwartlabs/stalwart:v1.3.1
     profiles: [mail-bootstrap]
-    env_file: mail.env
+    env_file: [mail.env, mail-recovery.env]
     environment:
       STALWART_RECOVERY_MODE: "1"
     volumes:
@@ -155,8 +154,9 @@ services:
 
   # Applies mail/plan.ndjson to the running server (or the recovery one).
   mail-setup:
-    # Pinned: the plan format follows the CLI version. Change it with the server.
-    image: stalwartlabs/cli:1.0.13
+    # The CLI major version follows the server (CLI 1.0 does not read the schema of server 1.3):
+    # change both together.
+    image: stalwartlabs/cli:2.0.2
     profiles: [mail-setup]
     environment:
       STALWART_URL: http://mail-admin:8080
