@@ -189,6 +189,10 @@ pub struct ImapConfig {
     pub password: String,
     /// Domain of the internal mailboxes (`sales@<domain>`).
     pub internal_domain: String,
+    /// Host name that writes the `Authentication-Results` verdict the API
+    /// trusts: `mx.google.com` for Gmail, the mail server's own host name
+    /// otherwise.
+    pub verifier: String,
 }
 
 impl ImapConfig {
@@ -212,6 +216,9 @@ impl ImapConfig {
                 .ok_or("MAIL_IMAP_PASSWORD must be set when MAIL_IMAP_HOST is")?,
             internal_domain: non_empty("MAIL_INTERNAL_DOMAIN")
                 .unwrap_or_else(|| "amason.com".to_owned())
+                .to_lowercase(),
+            verifier: non_empty("MAIL_VERIFIER")
+                .unwrap_or_else(|| crate::imap::DEFAULT_VERIFIER.to_owned())
                 .to_lowercase(),
         }))
     }

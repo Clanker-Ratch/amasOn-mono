@@ -105,7 +105,7 @@ impl Inbox for ImapInbox {
                     match fetch
                         .uid
                         .zip(fetch.body())
-                        .and_then(|(uid, raw)| parse(uid, raw))
+                        .and_then(|(uid, raw)| parse_with(uid, raw, &self.config.verifier))
                     {
                         Some(mail) => found.push(mail),
                         // Unreadable: skip it from now on, so it cannot stall the batch.
@@ -161,7 +161,7 @@ impl Inbox for ImapInbox {
 
 /// Turns the raw message into what the mail service needs. A message that
 /// cannot be parsed or has no sender is skipped and stays unread.
-fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
+fn parse_with(uid: u32, raw: &[u8], verifier: &str) -> Option<InboundMail> {
     let message = MessageParser::default().parse(raw)?;
     let from = addresses(message.from()).into_iter().next()?;
     let mut recipients = addresses(message.to());
@@ -193,13 +193,13 @@ fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
             bytes: part.contents().to_vec(),
         })
         .collect();
-    // Gmail adds its verdict on top of the headers; any lower one may be the
-    // sender's own and is not trusted.
+    // The receiving server adds its verdict on top of the headers; any lower
+    // one may be the sender's own and is not trusted.
     let verdict = message
         .header_values("Authentication-Results")
         .next()
         .and_then(|value| value.as_text());
-    let authenticated = verdict.is_some_and(|verdict| vouches_for(verdict, &from));
+    let authenticated = verdict.is_some_and(|verdict| vouches_for_with(verdict, &from, verifier));
     let checks = verdict.map_or_else(|| "no verdict".to_owned(), checks_of);
     Some(InboundMail {
         id: uid,
@@ -217,13 +217,25 @@ fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
     })
 }
 
-/// The server that adds the verdict for the project's Gmail account.
-const GMAIL_VERIFIER: &str = "mx.google.com";
+/// The server that adds the verdict when `MAIL_VERIFIER` is not set: Gmail.
+pub const DEFAULT_VERIFIER: &str = "mx.google.com";
 
-/// Whether an `Authentication-Results` header written by Gmail (RFC 8601)
+/// [`parse_with`] with Gmail's verifier, for the tests.
+#[cfg(test)]
+fn parse(uid: u32, raw: &[u8]) -> Option<InboundMail> {
+    parse_with(uid, raw, DEFAULT_VERIFIER)
+}
+
+/// [`vouches_for_with`] with Gmail's verifier, for the tests.
+#[cfg(test)]
+fn vouches_for(verdict: &str, from: &str) -> bool {
+    vouches_for_with(verdict, from, DEFAULT_VERIFIER)
+}
+
+/// Whether an `Authentication-Results` header written by `verifier` (RFC 8601)
 /// proves that `from` really sent the message: DMARC passed for its domain,
 /// or DKIM or SPF passed for that same domain.
-fn vouches_for(verdict: &str, from: &str) -> bool {
+fn vouches_for_with(verdict: &str, from: &str, verifier_name: &str) -> bool {
     let Some((_, domain)) = from.rsplit_once('@') else {
         return false;
     };
@@ -231,7 +243,7 @@ fn vouches_for(verdict: &str, from: &str) -> bool {
     let text = without_comments(verdict);
     let mut parts = text.split(';');
     let verifier = parts.next().unwrap_or("").trim().to_lowercase();
-    if verifier.split_whitespace().next() != Some(GMAIL_VERIFIER) {
+    if verifier.split_whitespace().next() != Some(verifier_name.to_lowercase().as_str()) {
         return false;
     }
     let domain_of = |value: &str| {
@@ -432,6 +444,7 @@ mod tests {
             username: "amason.project@gmail.com".into(),
             password: "app-password-secret".into(),
             internal_domain: "amason.com".into(),
+            verifier: DEFAULT_VERIFIER.into(),
         })
     }
 
@@ -534,6 +547,16 @@ mod tests {
         assert_eq!(mail.attachments.len(), 1);
         assert_eq!(mail.attachments[0].name, "attachment");
         assert_eq!(mail.attachments[0].bytes, [1, 2, 3]);
+    }
+
+    #[test]
+    fn trusts_only_the_configured_verifier() {
+        let own = "Authentication-Results: mail.amas0n.me;\r\n       dkim=pass header.d=example.com;\r\n       dmarc=pass header.from=example.com\r\n";
+        let raw = with_headers(own);
+        assert!(parse_with(1, &raw, "mail.amas0n.me").unwrap().authenticated);
+        // The same verdict is worthless when another server is expected.
+        assert!(!parse_with(1, &raw, "mx.google.com").unwrap().authenticated);
+        assert!(!parse(1, &raw).unwrap().authenticated);
     }
 
     #[test]
