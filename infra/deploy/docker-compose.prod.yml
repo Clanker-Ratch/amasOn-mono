@@ -23,7 +23,7 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS:?set by the deploy workflow}
       # Every hostname that gets a certificate (default: just SITE_ADDRESS).
       SITE_ADDRESSES: ${SITE_ADDRESSES:-${SITE_ADDRESS}}
-      # Base name of the area hostnames (gestion.<base>, logistica.<base>...).
+      # Base name of the area hostnames (gestion.<base>, logistics.<base>...).
       AREA_BASE: ${SITE_ADDRESS}
       # Public IP served over HTTPS without a domain. Left unset where the
       # environment does not use it: Caddy then only answers on localhost.
