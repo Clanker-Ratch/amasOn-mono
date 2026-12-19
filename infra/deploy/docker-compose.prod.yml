@@ -117,6 +117,9 @@ services:
     image: stalwartlabs/stalwart:v1.3.1
     profiles: [mail]
     restart: unless-stopped
+    # Stalwart uses its host name until the plan sets defaultHostname, and
+    # writes it into records and Authentication-Results: never the container id.
+    hostname: ${MAIL_HOSTNAME:-mail.localhost}
     env_file: mail.env
     ports:
       - "25:25"
@@ -142,6 +145,8 @@ services:
     image: stalwartlabs/stalwart:v1.3.1
     profiles: [mail-bootstrap]
     env_file: [mail.env, mail-recovery.env]
+    # Same host name as the server: the plan publishes DKIM from here.
+    hostname: ${MAIL_HOSTNAME:-mail.localhost}
     environment:
       STALWART_RECOVERY_MODE: "1"
     volumes:

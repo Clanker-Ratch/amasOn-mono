@@ -160,8 +160,21 @@ mail ports, and `mail.amas0n.me` and the MX point at it.
   3. Apply *Infrastructure* (opens ports 25, 465, 587 and 993) and let the
      prod VM update. Nothing else is needed: the admin and mailbox passwords are
      made by the VM.
-- **What the server does by itself.** It publishes MX, SPF, DKIM and DMARC in
-  Cloudflare, gets its certificate for `mail.amas0n.me` with DNS-01, and creates
+- **DNS records.** Stalwart publishes only its DKIM keys (`v1-*._domainkey`),
+  because it rotates them. The VM that hosts the server writes the rest with
+  `infra/deploy/mail/dns.py`: MX to `mail.amas0n.me`, SPF `v=spf1 mx -all`,
+  DMARC, TLS-RPT, and SRV for IMAP (993) and submission (465). It also deletes
+  what Stalwart must not publish here: CAA (pinned to Stalwart's ACME account,
+  it blocks Caddy's certificates), autoconfig, autodiscover, MTA-STS, JMAP,
+  CalDAV, CardDAV and POP3 (services that are not exposed). Resend's records
+  (`send`, `rsend`, `resend._domainkey`) are not touched. The script runs again
+  when it changes; to run it again by hand, delete `/opt/amason/mail-dns`.
+- **DMARC.** It starts at `p=none` with reports to `postmaster@amas0n.me`. Once
+  the reports and a real message (headers `dkim=pass` and `spf=pass` aligned with
+  `amas0n.me`) show that Resend's mail passes, change `p=none` to
+  `p=quarantine` in `dns.py` and merge it.
+- **What the server does by itself.** It gets its certificate for
+  `mail.amas0n.me` with DNS-01 (a wildcard of the domain), and creates
   the mailboxes `amason@amas0n.me` and `amason-dev@amas0n.me` (the API's accounts;
   `amason+sales@amas0n.me` goes to the internal mailbox `sales`). Until the first plan has been applied
   (`/opt/amason/mail-bootstrapped`), the API keeps the Gmail secrets.

@@ -247,6 +247,23 @@ if [ -n "$dns_names" ] && [ -n "$cloudflare_token" ]; then
 	fi
 fi
 
+# Mail records of the domain (MX, SPF, DMARC, TLS-RPT, SRV), on the VM that
+# hosts the server: mail/dns.py writes them and removes the ones Stalwart must
+# not publish here. Once per domain, host name and version of the script; a
+# failure is retried on the next run and does not stop the deploy.
+if $own_mail; then
+	mail_dns_state="$MAIL_DOMAIN $mail_hostname $(sha256sum < mail/dns.py | cut -d' ' -f1)"
+	if [ "$(cat mail-dns 2> /dev/null)" != "$mail_dns_state" ]; then
+		zone_id=$(cloudflare_zone_id "$MAIL_DOMAIN" 2> /dev/null || true)
+		if [ -n "$zone_id" ] && printf '%s\n' "$cloudflare_token" |
+			python3 mail/dns.py "$zone_id" "$MAIL_DOMAIN" "$mail_hostname" 2> /dev/null; then
+			echo "$mail_dns_state" > mail-dns
+		else
+			echo "Cloudflare did not accept the mail records of $MAIL_DOMAIN: check amason-$AMASON_ENV-cloudflare-token (Zone:Read and DNS:Edit)." >&2
+		fi
+	fi
+fi
+
 if [ -n "$SITE_DOMAIN" ]; then
 	# Caddy only asks Let's Encrypt for the domain once its DNS points at this
 	# VM: before that the challenge would fail and count against the rate limits.
