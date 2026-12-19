@@ -190,7 +190,10 @@ mail ports, and `mail.amas0n.me` and the MX point at it.
   recovery server to be healthy). If the server rejects it, the next try is 10
   minutes later, then doubling up to 6 hours, and the error is in
   `journalctl -u amason-update`. A changed plan is tried at once. The normal
-  server keeps running between tries.
+  server keeps running between tries. To try again without waiting, delete
+  `/opt/amason/mail-plan-retry` and start `amason-update`. List fields in the
+  plan (`credentials`, `aliases`) are JSON objects keyed by position (`"0"`,
+  `"1"`), not arrays or named keys.
 - **Versions.** The server (`stalwartlabs/stalwart:v1.3.1`) and the CLI
   (`stalwartlabs/cli:2.0.2`) are pinned and change together: a CLI that does not
   match the server cannot read its schema and the plan is not applied.
