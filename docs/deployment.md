@@ -127,7 +127,7 @@ the Let's Encrypt challenge and see the visitors itself.
 - **DNS records.** Two `A` records per environment, with the IP of its VM
   (`terraform output dns_records`, or the run summary of *Infrastructure*):
   prod `@` and `*`, dev `dev` and `*.dev`. The wildcard covers `www` and the
-  area hostnames (`gestion.`, `logistics.`, `conductor.`, `tracking.`).
+  area hostnames (`gestion.`, `logistics.`, `delivery.`, `tracking.`).
   If the secret `amason-<env>-cloudflare-token` exists, `update-gcp.sh` creates
   and updates them by itself; otherwise create them in the Cloudflare panel.
 - **Switch-over.** The VM serves the domain once its DNS points at the VM, and
@@ -179,10 +179,10 @@ Compose file.
 | `<base>` | Marketplace store: the root opens the store in the visitor's language. `/app`, `/driver` and `/track` still work by path |
 | `gestion.<base>` | Management web: `/` redirects to `/app/` |
 | `logistics.<base>` | Management web at the live map: `/` redirects to `/app/tracking` |
-| `conductor.<base>` | Driver PWA: `/` redirects to `/driver` |
+| `delivery.<base>` | Driver PWA: `/` redirects to `/driver` |
 | `tracking.<base>` | Public tracking page: `/` redirects to `/track/` |
 
-`logistica.<base>` and `seguimiento.<base>`, the first names of two of these areas, redirect with 301 to `logistics.<base>` and `tracking.<base>`.
+`conductor.<base>`, `logistica.<base>` and `seguimiento.<base>`, the first names of three of these areas, redirect with 301 to `delivery.<base>`, `logistics.<base>` and `tracking.<base>`.
 
 Behind the edge, the web image ([`web/Caddyfile`](../web/Caddyfile)) serves one
 build per language (ADR 0009): every page lives under `/es/` or `/en/`. An

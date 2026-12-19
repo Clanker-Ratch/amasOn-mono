@@ -58,7 +58,7 @@ gestion.{$AREA_BASE:localhost} {
 logistics.{$AREA_BASE:localhost} {
 	import area /app/tracking
 }
-conductor.{$AREA_BASE:localhost} {
+delivery.{$AREA_BASE:localhost} {
 	import area /driver
 }
 tracking.{$AREA_BASE:localhost} {
@@ -67,6 +67,9 @@ tracking.{$AREA_BASE:localhost} {
 
 # The first names of the areas were Spanish. They keep working: each sends
 # the visitor, with the path, to the new name.
+conductor.{$AREA_BASE:localhost} {
+	redir https://delivery.{$AREA_BASE:localhost}{uri} permanent
+}
 logistica.{$AREA_BASE:localhost} {
 	redir https://logistics.{$AREA_BASE:localhost}{uri} permanent
 }
