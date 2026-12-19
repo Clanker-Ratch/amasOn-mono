@@ -173,6 +173,11 @@ mail ports, and `mail.amas0n.me` and the MX point at it.
   (`mail-recovery`, never published), which has the only administrator
   (`STALWART_RECOVERY_ADMIN`, password in `/opt/amason/mail-admin-password`) and
   runs only on the first start and when the plan changes, for a few seconds.
+- **A failed plan.** It is applied once per try (after waiting for the
+  recovery server to be healthy). If the server rejects it, the next try is 10
+  minutes later, then doubling up to 6 hours, and the error is in
+  `journalctl -u amason-update`. A changed plan is tried at once. The normal
+  server keeps running between tries.
 - **Versions.** The server (`stalwartlabs/stalwart:v1.3.1`) and the CLI
   (`stalwartlabs/cli:2.0.2`) are pinned and change together: a CLI that does not
   match the server cannot read its schema and the plan is not applied.
