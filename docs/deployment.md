@@ -143,61 +143,89 @@ the Let's Encrypt challenge and see the visitors itself.
 
 ## Own mail server
 
-One VM runs the mail server for `amas0n.me` ([ADR 0011](adr/0011-own-mail-server.md)):
-the one named by `mail_server_env` in `infra/gcp/variables.tf`, `dev` while it is
-tested. Its API connects in local, the other environment's API over TLS on the VPC
-(prod as `amason@amas0n.me`, dev as `amason-dev@amas0n.me`). Only that VM opens the
-mail ports, and `mail.amas0n.me` and the MX point at it.
+One VM runs the mail server ([ADR 0011](adr/0011-own-mail-server.md)): the one
+named by `mail_server_env` in `infra/gcp/variables.tf`, `dev` while it is tested.
+Its host name is `mail.amas0n.me` (`mail_hostname`) wherever it runs. Each
+environment has its own mail domain (`mail_domains`): `amas0n.me` for prod and
+`dev.amas0n.me` for dev, because both share the database and so the names. Only
+the host VM opens the mail ports; the other one reaches the server over the VPC.
 
-- **By hand, once:**
-  1. In [Resend](https://resend.com), add the domain `amas0n.me` and create an
-     API key with permission to send. Add the DNS records Resend shows (DKIM and
-     return path) in Cloudflare: they are not created by the server.
+- **Addresses come from the database.** An employee or administrator whose
+  address in `app_user` is `<name>@amason.com` (`mail_internal_domain`) receives
+  mail at `<name>@amas0n.me` in prod and `<name>@dev.amas0n.me` in dev, and sends
+  from that address. A department receives at the address of its account in the
+  database (for example `logistica@`). Nothing is created per user: every address
+  of the domain lands in the environment's mailbox (catch-all, `amason@amas0n.me`
+  or `amason-dev@dev.amas0n.me`), and the API delivers each message to the active
+  employee with that name, or drops it. New and removed employees work at once.
+  The database is not changed.
+- **Reading is instant.** The API waits on the mailbox with IMAP IDLE and reads a
+  message within seconds; it also checks every minute in case a notification is
+  lost.
+- **By hand, once per mail domain:**
+  1. In [Resend](https://resend.com), add the domain (`amas0n.me`, `dev.amas0n.me`)
+     and add the DNS records it shows (DKIM and return path) in Cloudflare: the
+     server does not create them. Mail from a domain that Resend has not verified
+     is refused. The free plan allows three domains.
   2. In Secret Manager create `amason-prod-resend-api-key` and
-     `amason-dev-resend-api-key` with **the same** API key: the mailbox
-     passwords are derived from it, so both VMs must hold the same value.
-     `cloudflare-token` must exist too.
-  3. Apply *Infrastructure* (opens ports 25, 465, 587 and 993) and let the
-     prod VM update. Nothing else is needed: the admin and mailbox passwords are
-     made by the VM.
-- **DNS records.** Stalwart publishes only its DKIM keys (`v1-*._domainkey`),
-  because it rotates them. The VM that hosts the server writes the rest with
-  `infra/deploy/mail/dns.py`: MX to `mail.amas0n.me`, SPF `v=spf1 mx -all`,
-  DMARC, TLS-RPT, and SRV for IMAP (993) and submission (465). It also deletes
-  what Stalwart must not publish here: CAA (pinned to Stalwart's ACME account,
-  it blocks Caddy's certificates), autoconfig, autodiscover, MTA-STS, JMAP,
-  CalDAV, CardDAV and POP3 (services that are not exposed). Resend's records
-  (`send`, `rsend`, `resend._domainkey`) are not touched. The script runs again
-  when it changes; to run it again by hand, delete `/opt/amason/mail-dns`.
-- **DMARC.** It starts at `p=none` with reports to `postmaster@amas0n.me`. Once
-  the reports and a real message (headers `dkim=pass` and `spf=pass` aligned with
-  `amas0n.me`) show that Resend's mail passes, change `p=none` to
-  `p=quarantine` in `dns.py` and merge it.
+     `amason-dev-resend-api-key` with **the same** API key (permission to send):
+     the mailbox passwords are derived from it, so both VMs must hold the same
+     value. `cloudflare-token` must exist too.
+  3. Apply *Infrastructure* (opens ports 25, 465, 587 and 993 on the host VM).
+     The admin and mailbox passwords are made by the VM.
+- **DNS records.** Stalwart publishes only its DKIM keys (`v1-*._domainkey` of
+  each domain), because it rotates them. The host VM writes the rest for every
+  mail domain with `infra/deploy/mail/dns.py`: MX to `mail.amas0n.me`, SPF
+  `v=spf1 mx -all`, DMARC, TLS-RPT, and SRV for IMAP (993) and submission (465 and
+  587). It also deletes what Stalwart must not publish here: CAA (pinned to
+  Stalwart's ACME account, it blocks Caddy's certificates), autoconfig,
+  autodiscover, MTA-STS, JMAP, CalDAV, CardDAV and POP3 (services that are not
+  exposed). Resend's records are not touched. The script runs again when it or
+  the domains change; to run it again by hand, delete `/opt/amason/mail-dns`.
+- **DMARC.** It starts at `p=none` with reports to `postmaster@<domain>`, which
+  stay in the environment's mailbox (readable over IMAP). Once the reports and a
+  real message (headers `dkim=pass` and `spf=pass` aligned with the domain) show
+  that Resend's mail passes, change `p=none` to `p=quarantine` in `dns.py` and
+  merge it.
+- **Security.** Not an open relay: mail for other domains needs a login
+  (checked with MXToolbox, `550 5.7.1 Relay not allowed`). Logins are only
+  offered over TLS (465 and 993 implicit, 587 STARTTLS); a session is cut after 3
+  failed logins and an IP is banned for a day after 10 in an hour. The account
+  sends with its own address as envelope sender and the employee's address in
+  `From`. The management API (8080) and the web panel (443) of the container are
+  never published, and the running server has no administrator (below). The
+  firewall opens 80/443 and FTP on every VM, the mail ports only on the host VM,
+  and SSH only from IAP with OS Login (`enable-oslogin`).
+- **Reverse DNS (optional).** Mail leaves through Resend, so the IP's PTR does
+  not affect delivery, but MXToolbox warns about it. To set it to
+  `mail.amas0n.me`: verify `amas0n.me` in Google Search Console, add the Terraform
+  service account as an owner of that property, set `mail_reverse_dns = true`,
+  merge and apply.
 - **What the server does by itself.** It gets its certificate for
-  `mail.amas0n.me` with DNS-01 (a wildcard of the domain), and creates
-  the mailboxes `amason@amas0n.me` and `amason-dev@amas0n.me` (the API's accounts;
-  `amason+sales@amas0n.me` goes to the internal mailbox `sales`). Until the first plan has been applied
-  (`/opt/amason/mail-bootstrapped`), the API keeps the Gmail secrets.
+  `mail.amas0n.me` with DNS-01 and creates the mailbox of every environment.
+  Until the first plan has been applied (`/opt/amason/mail-bootstrapped`), the
+  API keeps the Gmail secrets.
 - **Limits.** Google blocks outgoing ports 25, 465 and 587, so mail to other
   domains goes through Resend (100 a day on the free plan). Receiving works
   directly.
 - **Administrator.** The running server has no administrator account and no
-  public panel. The plan is applied with the server in recovery mode
-  (`mail-recovery`, never published), which has the only administrator
-  (`STALWART_RECOVERY_ADMIN`, password in `/opt/amason/mail-admin-password`) and
-  runs only on the first start and when the plan changes, for a few seconds.
+  public panel. The plan (`infra/deploy/mail/render-plan.py`) is applied with the
+  server in recovery mode (`mail-recovery`, never published), which has the only
+  administrator (`STALWART_RECOVERY_ADMIN`, password in
+  `/opt/amason/mail-admin-password`) and runs only on the first start and when
+  the plan changes, for a few seconds. The server starts again afterwards, which
+  also opens any new listener.
 - **A failed plan.** It is applied once per try (after waiting for the
   recovery server to be healthy). If the server rejects it, the next try is 10
   minutes later, then doubling up to 6 hours, and the error is in
   `journalctl -u amason-update`. A changed plan is tried at once. The normal
   server keeps running between tries. To try again without waiting, delete
-  `/opt/amason/mail-plan-retry` and start `amason-update`. List fields in the
-  plan (`credentials`, `aliases`) are JSON objects keyed by position (`"0"`,
-  `"1"`), not arrays or named keys.
+  `/opt/amason/mail-plan-retry` and start `amason-update`. List and set fields in
+  the plan are JSON objects (keyed by position, `"0"`, or by value, `true`), not
+  arrays.
 - **Listeners.** A fresh Stalwart listens on 25 (SMTP), 465 (submission over
   TLS) and 993 (IMAP over TLS), among others, but not on 587. The plan adds
-  `submission` on 587 with STARTTLS, the port the API sends through. A new
-  listener opens only when the server starts, which the plan run does.
+  `submission` on 587 with STARTTLS, the port the API sends through.
 - **Versions.** The server (`stalwartlabs/stalwart:v1.3.1`) and the CLI
   (`stalwartlabs/cli:2.0.2`) are pinned and change together: a CLI that does not
   match the server cannot read its schema and the plan is not applied.

@@ -130,6 +130,8 @@ resource "google_compute_instance" "vm" {
     subnetwork = google_compute_subnetwork.main.id
     access_config {
       nat_ip = google_compute_address.vm[each.key].address
+      # Reverse DNS of the mail server, when its domain is verified.
+      public_ptr_domain_name = var.mail_reverse_dns && each.key == var.mail_server_env ? "${var.mail_hostname}." : null
     }
   }
 
@@ -144,6 +146,9 @@ resource "google_compute_instance" "vm" {
 
   metadata = {
     block-project-ssh-keys = "true"
+    # SSH through IAP with OS Login: access comes from IAM roles, not from
+    # keys written into the instance.
+    enable-oslogin = "TRUE"
     # Read by update-gcp.sh on every run, so changing them here reaches the
     # running VM without recreating it (cloud-init only runs on the first boot).
     amason-image-prefix      = var.image_prefix
@@ -152,6 +157,10 @@ resource "google_compute_instance" "vm" {
     amason-mail-domain       = lookup(var.mail_domains, each.key, "")
     amason-mail-server-env   = var.mail_server_env
     amason-auth-split        = lookup(var.auth_split, each.key, "off")
+    # Every mail domain, for the VM that hosts the server: "dev=... prod=...".
+    amason-mail-domains         = join(" ", [for env, domain in var.mail_domains : "${env}=${domain}" if domain != ""])
+    amason-mail-hostname        = var.mail_hostname
+    amason-mail-internal-domain = var.mail_internal_domain
     user-data = templatefile("${path.module}/cloud-init.yaml", {
       environment       = each.key
       image_prefix      = var.image_prefix

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keeps the mail DNS records of the domain in Cloudflare.
 
-Usage: dns.py <zone id> <domain> <mail host name> < token
+Usage: dns.py <zone id> <mail host name> <domain>... < token
 The Cloudflare token comes through stdin, so it never shows up in the process
 list or the environment of another process.
 
@@ -23,9 +23,8 @@ import urllib.request
 
 API = "https://api.cloudflare.com/client/v4"
 
-zone_id, domain, host = sys.argv[1:4]
+zone_id, host, *domains = sys.argv[1:]
 token = sys.stdin.readline().strip()
-report = f"mailto:postmaster@{domain}"
 
 
 def call(method, path, body=None):
@@ -76,24 +75,32 @@ def txt_starting(prefix):
 
 everything = lambda record: True
 
-keep("MX", domain, everything, {"content": host, "priority": 10})
-keep("TXT", domain, txt_starting("v=spf1"), {"content": '"v=spf1 mx -all"'})
-# p=none while SPF and DKIM are checked with real mail: the reports go to
-# postmaster. docs/deployment.md says when to move to p=quarantine.
-keep("TXT", f"_dmarc.{domain}", txt_starting("v=DMARC1"),
-     {"content": f'"v=DMARC1; p=none; rua={report}"'})
-keep("TXT", f"_smtp._tls.{domain}", txt_starting("v=TLSRPTv1"),
-     {"content": f'"v=TLSRPTv1; rua={report}"'})
-# Only the services the firewall opens: IMAP over TLS and submission over TLS.
-for service, port in (("_imaps._tcp", 993), ("_submissions._tcp", 465)):
-    keep("SRV", f"{service}.{domain}", everything,
-         {"data": {"priority": 0, "weight": 1, "port": port, "target": host}})
 
-# Left by Stalwart's first publication (see the module comment).
-remove("CAA", domain, lambda record: "accounturi=" in record["content"] or report in record["content"])
-for name in ("autoconfig", "autodiscover", "mta-sts", "ua-auto-config"):
-    remove("CNAME", f"{name}.{domain}")
-for name in ("_mta-sts", "_ua-auto-config"):
-    remove("TXT", f"{name}.{domain}")
-for service in ("_caldavs._tcp", "_carddavs._tcp", "_jmap._tcp", "_pop3s._tcp"):
-    remove("SRV", f"{service}.{domain}")
+def mail_domain(domain):
+    report = f"mailto:postmaster@{domain}"
+    keep("MX", domain, everything, {"content": host, "priority": 10})
+    keep("TXT", domain, txt_starting("v=spf1"), {"content": '"v=spf1 mx -all"'})
+    # p=none while SPF and DKIM are checked with real mail: the reports go to
+    # postmaster. docs/deployment.md says when to move to p=quarantine.
+    keep("TXT", f"_dmarc.{domain}", txt_starting("v=DMARC1"),
+         {"content": f'"v=DMARC1; p=none; rua={report}"'})
+    keep("TXT", f"_smtp._tls.{domain}", txt_starting("v=TLSRPTv1"),
+         {"content": f'"v=TLSRPTv1; rua={report}"'})
+    # Only the services the firewall opens: IMAP over TLS and submission
+    # (implicit TLS on 465, STARTTLS on 587).
+    for service, port in (("_imaps._tcp", 993), ("_submissions._tcp", 465), ("_submission._tcp", 587)):
+        keep("SRV", f"{service}.{domain}", everything,
+             {"data": {"priority": 0, "weight": 1, "port": port, "target": host}})
+
+    # Left by Stalwart's first publication (see the module comment).
+    remove("CAA", domain, lambda record: "accounturi=" in record["content"] or report in record["content"])
+    for name in ("autoconfig", "autodiscover", "mta-sts", "ua-auto-config"):
+        remove("CNAME", f"{name}.{domain}")
+    for name in ("_mta-sts", "_ua-auto-config"):
+        remove("TXT", f"{name}.{domain}")
+    for service in ("_caldavs._tcp", "_carddavs._tcp", "_jmap._tcp", "_pop3s._tcp"):
+        remove("SRV", f"{service}.{domain}")
+
+
+for domain in domains:
+    mail_domain(domain)
