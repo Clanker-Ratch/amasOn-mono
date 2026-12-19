@@ -247,6 +247,23 @@ if [ -n "$dns_names" ] && [ -n "$cloudflare_token" ]; then
 	fi
 fi
 
+# Mail records of the domain (MX, SPF, DMARC, TLS-RPT, SRV), on the VM that
+# hosts the server: mail/dns.py writes them and removes the ones Stalwart must
+# not publish here. Once per domain, host name and version of the script; a
+# failure is retried on the next run and does not stop the deploy.
+if $own_mail; then
+	mail_dns_state="$MAIL_DOMAIN $mail_hostname $(sha256sum < mail/dns.py | cut -d' ' -f1)"
+	if [ "$(cat mail-dns 2> /dev/null)" != "$mail_dns_state" ]; then
+		zone_id=$(cloudflare_zone_id "$MAIL_DOMAIN" 2> /dev/null || true)
+		if [ -n "$zone_id" ] && printf '%s\n' "$cloudflare_token" |
+			python3 mail/dns.py "$zone_id" "$MAIL_DOMAIN" "$mail_hostname" 2> /dev/null; then
+			echo "$mail_dns_state" > mail-dns
+		else
+			echo "Cloudflare did not accept the mail records of $MAIL_DOMAIN: check amason-$AMASON_ENV-cloudflare-token (Zone:Read and DNS:Edit)." >&2
+		fi
+	fi
+fi
+
 if [ -n "$SITE_DOMAIN" ]; then
 	# Caddy only asks Let's Encrypt for the domain once its DNS points at this
 	# VM: before that the challenge would fail and count against the rate limits.
@@ -378,22 +395,28 @@ fi
 
 compose() { docker compose -f docker-compose.prod.yml "$@"; }
 
-# Renders the plan of the mail server and applies it with stalwart-cli, which
-# is idempotent. The server may still be starting, so it retries for a minute.
-# The rendered file holds the mailbox password: it is deleted right after.
+# Waits until the recovery server answers its health check (at most a minute).
+wait_mail_recovery() {
+	for _ in $(seq 30); do
+		id=$(compose --profile mail-bootstrap ps -q mail-recovery)
+		[ -n "$id" ] && [ "$(docker inspect -f '{{.State.Health.Status}}' "$id" 2> /dev/null)" = healthy ] && return 0
+		sleep 2
+	done
+	return 1
+}
+
+# Renders the plan of the mail server and applies it once with stalwart-cli,
+# which is idempotent. No retry here: a plan the server rejects would be
+# rejected again, and mail is stopped while it runs.
+# The rendered file holds the mailbox passwords: it is deleted right after.
 apply_mail_plan() {
 	MAIL_PASSWORD=$(mailbox_password amason) MAIL_PASSWORD_DEV=$(mailbox_password amason-dev) python3 mail/render-plan.py "$MAIL_DOMAIN" "$mail_hostname" < mail/plan.ndjson.tpl > mail/plan.ndjson
 	# The CLI container runs as another user and must read it.
 	chmod 644 mail/plan.ndjson
-	for _ in $(seq 12); do
-		if compose --profile mail-setup run --rm -T mail-setup apply --file /work/plan.ndjson; then
-			rm -f mail/plan.ndjson
-			return 0
-		fi
-		sleep 5
-	done
+	status=0
+	compose --profile mail-setup run --rm -T mail-setup apply --file /work/plan.ndjson || status=$?
 	rm -f mail/plan.ndjson
-	return 1
+	return "$status"
 }
 
 # The plan is applied again when its template or a value changes (the mailbox
@@ -403,26 +426,56 @@ mail_plan_hash() {
 		sha256sum | cut -d' ' -f1
 }
 
+# Backoff after a failed plan: 10 minutes after the first failure, doubling up
+# to 6 hours, so a broken plan does not stop mail every 2 minutes. A new plan
+# (another hash) is tried at once. mail-plan-retry holds "<hash> <failures>
+# <epoch of the next try>".
+mail_plan_due() {
+	read -r failed_hash failures next_try < mail-plan-retry 2> /dev/null || return 0
+	[ "$failed_hash" != "$(mail_plan_hash)" ] || [ "$(date +%s)" -ge "$next_try" ]
+}
+note_mail_plan_failure() {
+	read -r failed_hash failures _ < mail-plan-retry 2> /dev/null || failures=0
+	[ "${failed_hash:-}" = "$(mail_plan_hash)" ] || failures=0
+	failures=$((failures + 1))
+	delay=$((600 * (1 << (failures > 6 ? 6 : failures - 1))))
+	[ "$delay" -le 21600 ] || delay=21600
+	echo "$(mail_plan_hash) $failures $(($(date +%s) + delay))" > mail-plan-retry
+	echo "Could not apply the mail server plan (failure $failures): next try in $((delay / 60)) min. See docker compose logs mail-recovery" >&2
+}
+
 # Applies the plan with the mail server in recovery mode (the only mode that
 # takes it, and the only one with an administrator), then starts the server
 # normally. Mail is down for those seconds, which only happens on the first
-# start and when the plan changes. A failure must not stop the deploy: the next
-# run tries again, and until the first success the API keeps Gmail.
+# start and when the plan changes. A failure must not stop the deploy, and
+# until the first success the API keeps Gmail.
 run_mail_plan() {
 	compose stop mail 2> /dev/null || true
 	compose --profile mail-bootstrap up -d mail-recovery
-	if apply_mail_plan; then
+	if wait_mail_recovery && apply_mail_plan; then
 		touch mail-bootstrapped
 		mail_plan_hash > mail-plan-hash
+		rm -f mail-plan-retry
 	else
-		echo "Could not apply the mail server plan: see docker compose logs mail-recovery" >&2
+		note_mail_plan_failure
 	fi
 	compose --profile mail-bootstrap stop mail-recovery
 }
 
 compose pull --quiet
-if $own_mail && [ "$(cat mail-plan-hash 2> /dev/null)" != "$(mail_plan_hash)" ]; then
+if $own_mail && [ "$(cat mail-plan-hash 2> /dev/null)" != "$(mail_plan_hash)" ] && mail_plan_due; then
 	run_mail_plan
 fi
 compose up -d --remove-orphans
+if $own_mail; then
+	# Compose recreates a container whose image or environment changed, but a
+	# container it stopped by hand can be started again as it was. Make sure the
+	# running mail server is the pinned image and has no recovery administrator.
+	id=$(compose ps -q mail)
+	want=$(compose config --images mail 2> /dev/null | head -n 1)
+	if [ -n "$id" ] && [ -n "$want" ] && { [ "$(docker inspect -f '{{.Config.Image}}' "$id")" != "$want" ] ||
+		docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -q '^STALWART_RECOVERY_ADMIN='; }; then
+		compose up -d --force-recreate mail
+	fi
+fi
 docker image prune -f > /dev/null
