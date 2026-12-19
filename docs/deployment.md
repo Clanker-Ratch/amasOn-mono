@@ -143,11 +143,11 @@ the Let's Encrypt challenge and see the visitors itself.
 
 ## Own mail server
 
-The prod VM runs the mail server for `amas0n.me` ([ADR 0011](adr/0011-own-mail-server.md)),
-set by `mail_server_env` and `mail_domains` in `infra/gcp/variables.tf`. The API of
-both environments sends and reads mail only through it: prod as
-`amason@amas0n.me`, dev as `amason-dev@amas0n.me`, over TLS on the VPC. Only the
-prod VM opens the mail ports.
+One VM runs the mail server for `amas0n.me` ([ADR 0011](adr/0011-own-mail-server.md)):
+the one named by `mail_server_env` in `infra/gcp/variables.tf`, `dev` while it is
+tested. Its API connects in local, the other environment's API over TLS on the VPC
+(prod as `amason@amas0n.me`, dev as `amason-dev@amas0n.me`). Only that VM opens the
+mail ports, and `mail.amas0n.me` and the MX point at it.
 
 - **By hand, once:**
   1. In [Resend](https://resend.com), add the domain `amas0n.me` and create an
@@ -171,6 +171,12 @@ prod VM opens the mail ports.
 - **Admin panel.** It is not public. Open an IAP tunnel to the VM and forward
   the container's port 8080; the password is in `/opt/amason/mail-admin-password`
   on the VM.
+- **Move the server to prod.** Once dev has been promoted to `main` and prod runs
+  the same bundle: set `mail_server_env = "prod"`, merge, and run *Infrastructure*
+  `apply` for `gcp`. The prod VM opens the ports, starts a new server from scratch
+  (first plan, new DKIM keys, a new certificate) and points `mail.amas0n.me` at
+  itself; the dev VM stops its server and connects to prod's. Mail stored on the
+  old server is not moved. Check the logs and send a test mail before and after.
 - **Without it.** Remove the environment from `mail_domains`: its API goes back
   to the Gmail secrets. The API also keeps Gmail until the server answers.
 

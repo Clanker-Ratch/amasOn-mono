@@ -48,8 +48,8 @@ variable "mail_domains" {
 
 variable "mail_server_env" {
   type        = string
-  description = "Environment whose VM runs the mail server and opens its ports. The others reach it over the VPC. Resend's free plan verifies one domain, so there is one server."
-  default     = "prod"
+  description = "Environment whose VM runs the mail server (one for amas0n.me): it opens the mail ports, mail.<domain> and the MX point at it and its API connects locally. The other environment reaches it over the VPC. dev while it is tested; moving it to prod is this value plus apply (docs/deployment.md)."
+  default     = "dev"
 
   validation {
     condition     = contains(["dev", "prod"], var.mail_server_env)

@@ -122,9 +122,10 @@ if [ -n "$MAIL_DOMAIN" ] && [ -n "$resend_api_key" ]; then
 		remote_mail=true
 	fi
 fi
-# Mailbox of this environment: amason in the server's, amason-<env> elsewhere.
+# Mailbox of this environment, wherever the server runs: amason in prod and
+# amason-dev in dev (the server creates both, see mail/plan.ndjson.tpl).
 mailbox_name=amason
-[ "$MAIL_SERVER_ENV" = "$AMASON_ENV" ] || mailbox_name=amason-$AMASON_ENV
+[ "$AMASON_ENV" = prod ] || mailbox_name=amason-$AMASON_ENV
 mailbox_secret=
 if $own_mail || $remote_mail; then mailbox_secret=$(mailbox_password "$mailbox_name"); fi
 
@@ -210,16 +211,24 @@ cloudflare_zone_id() {
 	return 1
 }
 
-if [ -n "$SITE_DOMAIN" ] && [ -n "$cloudflare_token" ]; then
-	# A records for the domain and its wildcard (the area hostnames), once per
-	# domain and IP. A failure must not stop the deploy: it is tried again on
+# A records to keep: the site and its wildcard (the area hostnames) and, on the
+# VM that hosts the mail server, the mail host name. The mail record is a name
+# of its own, so it wins over the wildcard of another environment and moves
+# with the server when mail_server_env changes.
+dns_names=
+[ -z "$SITE_DOMAIN" ] || dns_names="$SITE_DOMAIN *.$SITE_DOMAIN"
+! $own_mail || dns_names="$dns_names $mail_hostname"
+if [ -n "$dns_names" ] && [ -n "$cloudflare_token" ]; then
+	# Once per set of names and IP. A failure must not stop the deploy: it is tried again on
 	# the next run, because the state is only saved when everything worked.
-	dns_state="$SITE_DOMAIN $public_ip"
+	dns_state="$dns_names $public_ip"
 	if [ "$(cat cloudflare-dns 2> /dev/null)" != "$dns_state" ]; then
 		if (
-			zone_id=$(cloudflare_zone_id "$SITE_DOMAIN")
+			# $dns_names holds "*.<domain>": no file name expansion.
+			set -f
+			zone_id=$(cloudflare_zone_id "${SITE_DOMAIN:-$MAIL_DOMAIN}")
 			[ -n "$zone_id" ]
-			for name in "$SITE_DOMAIN" "*.$SITE_DOMAIN"; do
+			for name in $dns_names; do
 				# DNS only (not proxied): Caddy needs to see the visitor and to
 				# answer the Let's Encrypt challenge itself.
 				body=$(printf '{"type":"A","name":"%s","content":"%s","ttl":300,"proxied":false}' "$name" "$public_ip")
@@ -233,7 +242,7 @@ if [ -n "$SITE_DOMAIN" ] && [ -n "$cloudflare_token" ]; then
 		) 2> /dev/null; then
 			echo "$dns_state" > cloudflare-dns
 		else
-			echo "Cloudflare did not accept the DNS update for $SITE_DOMAIN: check amason-$AMASON_ENV-cloudflare-token (Zone:Read and DNS:Edit)." >&2
+			echo "Cloudflare did not accept the DNS update for $dns_names: check amason-$AMASON_ENV-cloudflare-token (Zone:Read and DNS:Edit)." >&2
 		fi
 	fi
 fi
