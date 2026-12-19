@@ -7,8 +7,8 @@ your computer is in [development.md](development.md).
 
 | Environment | Branch | Image tag | Where | Address |
 |---|---|---|---|---|
-| dev | `dev` | `dev` | Google Cloud, VM `amason-dev` (`e2-medium`, `europe-southwest1`), Terraform in `infra/gcp` | `https://amason-dev.duckdns.org` |
-| prod | `main` | `prod` | Google Cloud, VM `amason-prod` (`e2-medium`, `europe-southwest1`), Terraform in `infra/gcp` | `https://amas0n.duckdns.org` |
+| dev | `dev` | `dev` | Google Cloud, VM `amason-dev` (`e2-medium`, `europe-southwest1`), Terraform in `infra/gcp` | `https://dev.amas0n.me` (also `https://amason-dev.duckdns.org`) |
+| prod | `main` | `prod` | Google Cloud, VM `amason-prod` (`e2-medium`, `europe-southwest1`), Terraform in `infra/gcp` | `https://amas0n.me` (also `https://amas0n.duckdns.org`) |
 
 The `infra/` folder holds:
 
@@ -39,6 +39,7 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 | `database-url` | `DATABASE_URL` of the shared database: its only account ([Database account](#database-account)) |
 | `jwt-secret` | At least 32 random bytes, for example from `[Convert]::ToBase64String((1..48 \| % { Get-Random -Max 256 }))` in PowerShell |
 | `duckdns-token` | DuckDNS account token. Without it, the VM serves `<ip-with-dashes>.sslip.io` |
+| `cloudflare-token` | Cloudflare API token with Zone:Read and DNS:Edit on the `amas0n.me` zone only. Optional: with it the VM creates its own DNS records |
 | `simulator-token` | Optional: the fleet simulator only runs when it has a value |
 | `ftp-password` | Optional: password of the FTP account `amason`. With a value, the FTP server runs and the API stores documents on it; without one, they stay on the local volume |
 | `mail-address` | Optional: the project's Gmail address. Together with `mail-password`, the API sends external mail through `smtp.gmail.com` (SMTP, port 587, explicit TLS) and reads the account over IMAP (`imap.gmail.com`, port 993, TLS) every minute, delivering each message to the internal mailbox named after the `+` in the address. Without both, external mail is off and sending to a collaborator answers 503. Only `update-gcp.sh` reads it for now |
@@ -116,6 +117,30 @@ gcloud compute ssh amason-<env> --zone europe-southwest1-a --tunnel-through-iap
 journalctl -u amason-update -n 50
 ```
 
+## Own domain (amas0n.me)
+
+Each environment has its own name under `amas0n.me`, set in `domains` of
+`infra/gcp/variables.tf` (prod `amas0n.me`, dev `dev.amas0n.me`). The DNS zone
+is in Cloudflare (free plan), with the proxy off (grey cloud): Caddy must answer
+the Let's Encrypt challenge and see the visitors itself.
+
+- **DNS records.** Two `A` records per environment, with the IP of its VM
+  (`terraform output dns_records`, or the run summary of *Infrastructure*):
+  prod `@` and `*`, dev `dev` and `*.dev`. The wildcard covers `www` and the
+  area hostnames (`gestion.`, `logistica.`, `conductor.`, `seguimiento.`).
+  If the secret `amason-<env>-cloudflare-token` exists, `update-gcp.sh` creates
+  and updates them by itself; otherwise create them in the Cloudflare panel.
+- **Switch-over.** The VM serves the domain once its DNS points at the VM, and
+  makes it the main name (area hostnames and FTPS certificate) once Caddy has a
+  valid certificate for it. Until then the DuckDNS and sslip.io names keep
+  working, so nothing breaks while the DNS propagates. `www.<domain>` redirects
+  to the domain.
+- **Token.** Run `infra/gcp/setup.sh` in Cloud Shell and paste the token when it
+  asks for `amason-dev-cloudflare-token` and `amason-prod-cloudflare-token`.
+  Never put it in the repository or in a chat.
+- **Without the domain.** Set its entry of `domains` to `""` and apply: the VM
+  goes back to the DuckDNS name.
+
 ## Reaching dev without the DuckDNS domain
 
 DuckDNS can fail or change, so `update-gcp.sh` makes the same site answer on
@@ -170,7 +195,7 @@ itself.
 
 - **Built from** `AREA_BASE` in `infra/deploy/docker-compose.prod.yml`, which
   takes the value of `SITE_ADDRESS`. For dev that gives
-  `gestion.amason-dev.duckdns.org`, and for prod `gestion.amas0n.duckdns.org`.
+  `gestion.dev.amas0n.me`, and for prod `gestion.amas0n.me`.
 - **Every hostname proxies** `/api` and `/ws` to the API, so each one is
   same-origin and needs no CORS. Session cookies are per host: each hostname
   has its own login.

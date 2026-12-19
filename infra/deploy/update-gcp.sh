@@ -24,6 +24,9 @@ setting() {
 }
 IMAGE_PREFIX=$(setting amason-image-prefix "$IMAGE_PREFIX")
 DUCKDNS_SUBDOMAIN=$(setting amason-duckdns-subdomain "${DUCKDNS_SUBDOMAIN:-}")
+# Own domain of the environment (amas0n.me for prod, dev.amas0n.me for dev).
+# Empty keeps the DuckDNS and sslip.io names only.
+SITE_DOMAIN=$(setting amason-domain "${SITE_DOMAIN:-}")
 
 # The updater and its timer are files of this bundle too: install the ones
 # that changed, so even they never need the VM to be recreated or opened.
@@ -90,6 +93,10 @@ ftp_password=$(secret ftp-password 2> /dev/null || true)
 # starts with external mail switched off.
 mail_address=$(secret mail-address 2> /dev/null || true)
 mail_password=$(secret mail-password 2> /dev/null || true)
+# Optional: Cloudflare API token (Zone:Read and DNS:Edit on the zone of the
+# own domain only). With it the VM keeps the domain's DNS records pointing at
+# its IP; without it they are created by hand (docs/deployment.md).
+cloudflare_token=$(secret cloudflare-token 2> /dev/null || true)
 
 # The public IP is static, so it is asked once and kept.
 [ -s public-ip ] || curl -fsS -H 'Metadata-Flavor: Google' \
@@ -119,11 +126,68 @@ if [ -n "${DUCKDNS_SUBDOMAIN:-}" ] && [ -n "$duckdns_token" ]; then
 	[ "$(cat duckdns-ip 2> /dev/null)" != "$duckdns_state" ] || site_address="$DUCKDNS_SUBDOMAIN.duckdns.org"
 fi
 # sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4: HTTPS without owning a domain.
-# It is always served, so the site survives losing or changing the DuckDNS name.
+# It is always served, so the site survives losing or changing the other names.
 sslip_address="$(tr . - < public-ip).sslip.io"
 site_address=${site_address:-$sslip_address}
 site_addresses=$site_address
-[ "$site_address" = "$sslip_address" ] || site_addresses="$site_address, $sslip_address"
+[ "$site_address" = "$sslip_address" ] || site_addresses="$site_addresses, $sslip_address"
+
+# Calls the Cloudflare API. The token goes through stdin (-K -), so it never
+# shows up in the process list. $1 is the method, $2 the path, $3 the JSON body.
+cloudflare() {
+	printf 'header = "Authorization: Bearer %s"\n' "$cloudflare_token" |
+		curl -fsS --max-time 20 -K - -X "$1" -H 'Content-Type: application/json' \
+			${3:+--data "$3"} "https://api.cloudflare.com/client/v4$2"
+}
+# Reads one field of a JSON answer: the first result's id, or "" when empty.
+first_result_id() {
+	python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r[0]["id"] if r else "")'
+}
+
+if [ -n "$SITE_DOMAIN" ] && [ -n "$cloudflare_token" ]; then
+	# A records for the domain and its wildcard (the area hostnames), once per
+	# domain and IP. A failure must not stop the deploy: it is tried again on
+	# the next run, because the state is only saved when everything worked.
+	dns_state="$SITE_DOMAIN $public_ip"
+	if [ "$(cat cloudflare-dns 2> /dev/null)" != "$dns_state" ]; then
+		if (
+			zone_id=$(cloudflare GET "/zones?name=$(echo "$SITE_DOMAIN" | awk -F. '{print $(NF-1)"."$NF}')" | first_result_id)
+			[ -n "$zone_id" ]
+			for name in "$SITE_DOMAIN" "*.$SITE_DOMAIN"; do
+				# DNS only (not proxied): Caddy needs to see the visitor and to
+				# answer the Let's Encrypt challenge itself.
+				body=$(printf '{"type":"A","name":"%s","content":"%s","ttl":300,"proxied":false}' "$name" "$public_ip")
+				record_id=$(cloudflare GET "/zones/$zone_id/dns_records?type=A&name=$name" | first_result_id)
+				if [ -n "$record_id" ]; then
+					cloudflare PUT "/zones/$zone_id/dns_records/$record_id" "$body" > /dev/null
+				else
+					cloudflare POST "/zones/$zone_id/dns_records" "$body" > /dev/null
+				fi
+			done
+		) 2> /dev/null; then
+			echo "$dns_state" > cloudflare-dns
+		else
+			echo "Cloudflare did not accept the DNS update for $SITE_DOMAIN: check amason-$AMASON_ENV-cloudflare-token (Zone:Read and DNS:Edit)." >&2
+		fi
+	fi
+fi
+
+if [ -n "$SITE_DOMAIN" ]; then
+	# Caddy only asks Let's Encrypt for the domain once its DNS points at this
+	# VM: before that the challenge would fail and count against the rate limits.
+	if getent ahostsv4 "$SITE_DOMAIN" | awk '{print $1}' | grep -qx "$public_ip"; then
+		case ", $site_addresses, " in
+			*", $SITE_DOMAIN, "*) ;;
+			*) site_addresses="$SITE_DOMAIN, $site_addresses" ;;
+		esac
+		# It becomes the main name (area hostnames, FTPS certificate) only when
+		# Caddy already serves it with a valid certificate, so the FTP server
+		# never waits for a certificate that does not exist yet.
+		if curl -fsS -o /dev/null --max-time 10 "https://$SITE_DOMAIN/" 2> /dev/null; then
+			site_address=$SITE_DOMAIN
+		fi
+	fi
+fi
 
 {
 	echo "IMAGE_PREFIX=$IMAGE_PREFIX"

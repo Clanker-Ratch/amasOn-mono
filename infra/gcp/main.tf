@@ -3,7 +3,7 @@
 locals {
   # Secrets each VM reads. setup.sh creates them and asks for the values in
   # Cloud Shell, so they never pass through Terraform or GitHub.
-  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password"]
+  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password", "cloudflare-token"]
 
   # One entry per (environment, secret), the shape for_each needs.
   vm_secrets = {
@@ -133,6 +133,7 @@ resource "google_compute_instance" "vm" {
     # running VM without recreating it (cloud-init only runs on the first boot).
     amason-image-prefix      = var.image_prefix
     amason-duckdns-subdomain = lookup(var.duckdns_subdomains, each.key, "")
+    amason-domain            = lookup(var.domains, each.key, "")
     amason-auth-split        = lookup(var.auth_split, each.key, "off")
     user-data = templatefile("${path.module}/cloud-init.yaml", {
       environment       = each.key
