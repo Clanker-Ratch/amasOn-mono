@@ -194,6 +194,10 @@ mail ports, and `mail.amas0n.me` and the MX point at it.
   `/opt/amason/mail-plan-retry` and start `amason-update`. List fields in the
   plan (`credentials`, `aliases`) are JSON objects keyed by position (`"0"`,
   `"1"`), not arrays or named keys.
+- **Listeners.** A fresh Stalwart listens on 25 (SMTP), 465 (submission over
+  TLS) and 993 (IMAP over TLS), among others, but not on 587. The plan adds
+  `submission` on 587 with STARTTLS, the port the API sends through. A new
+  listener opens only when the server starts, which the plan run does.
 - **Versions.** The server (`stalwartlabs/stalwart:v1.3.1`) and the CLI
   (`stalwartlabs/cli:2.0.2`) are pinned and change together: a CLI that does not
   match the server cannot read its schema and the plan is not applied.
