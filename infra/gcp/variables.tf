@@ -39,11 +39,29 @@ variable "domains" {
 
 variable "mail_domains" {
   type        = map(string)
-  description = "Mail domain of each environment (ADR 0011). Every environment with one uses the mail server of mail_server_env, with its own mailbox. A missing or empty one keeps Gmail there."
+  description = "Public mail domain of each environment (ADR 0011): an employee whose address in the database is <name>@<mail_internal_domain> sends and receives as <name>@<this domain>. Each one is its own domain on the mail server, because dev and prod share the database and so the names. A missing or empty one keeps Gmail there."
   default = {
-    dev  = "amas0n.me"
+    dev  = "dev.amas0n.me"
     prod = "amas0n.me"
   }
+}
+
+variable "mail_hostname" {
+  type        = string
+  description = "Host name of the mail server (MX of every mail domain, SMTP banner and certificate). It stays the same when the server moves to another VM."
+  default     = "mail.amas0n.me"
+}
+
+variable "mail_internal_domain" {
+  type        = string
+  description = "Domain of the employees' addresses in the database (app_user.email). Only its local part is used for mail; the database is not changed."
+  default     = "amason.com"
+}
+
+variable "mail_reverse_dns" {
+  type        = bool
+  description = "Set the reverse DNS (PTR) of the mail server's IP to mail_hostname. Google only accepts it once the domain is verified for the Terraform service account in Search Console (docs/deployment.md)."
+  default     = false
 }
 
 variable "mail_server_env" {

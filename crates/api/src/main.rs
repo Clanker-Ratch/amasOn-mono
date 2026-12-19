@@ -200,10 +200,14 @@ async fn main() -> ExitCode {
                 storage: state.document_storage.clone(),
             };
             let account = config.username.to_lowercase();
+            let public_domain = config.public_domain.clone();
+            // IDLE wakes the reader as soon as mail arrives; the minute is the
+            // fallback when a notification is lost.
             spawn_poller(
                 Arc::new(ImapInbox::new(config)),
                 Arc::new(sink),
                 account,
+                public_domain,
                 Duration::from_secs(60),
             );
         }

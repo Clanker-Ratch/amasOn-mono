@@ -27,9 +27,16 @@ DUCKDNS_SUBDOMAIN=$(setting amason-duckdns-subdomain "${DUCKDNS_SUBDOMAIN:-}")
 # Own domain of the environment (amas0n.me for prod, dev.amas0n.me for dev).
 # Empty keeps the DuckDNS and sslip.io names only.
 SITE_DOMAIN=$(setting amason-domain "${SITE_DOMAIN:-}")
-# Domain of the own mail server (ADR 0011), such as amas0n.me. Empty: no mail
-# server on this VM, and the API keeps using the Gmail secrets.
+# Public mail domain of this environment (ADR 0011): amas0n.me for prod,
+# dev.amas0n.me for dev. Empty: the API keeps using the Gmail secrets.
 MAIL_DOMAIN=$(setting amason-mail-domain "${MAIL_DOMAIN:-}")
+# Every environment's mail domain ("dev=dev.amas0n.me prod=amas0n.me"): the VM
+# that hosts the server serves them all.
+MAIL_DOMAINS=$(setting amason-mail-domains "${MAIL_DOMAINS:-}")
+[ -n "$MAIL_DOMAINS" ] || [ -z "$MAIL_DOMAIN" ] || MAIL_DOMAINS="$AMASON_ENV=$MAIL_DOMAIN"
+# Domain of the employees' addresses in the database: <name>@<this> sends and
+# receives as <name>@$MAIL_DOMAIN. The database itself is not changed.
+MAIL_INTERNAL_DOMAIN=$(setting amason-mail-internal-domain "${MAIL_INTERNAL_DOMAIN:-amason.com}")
 
 # The updater and its timer are files of this bundle too: install the ones
 # that changed, so even they never need the VM to be recreated or opened.
@@ -123,7 +130,8 @@ if [ -n "$MAIL_DOMAIN" ] && [ -n "$resend_api_key" ]; then
 	fi
 fi
 # Mailbox of this environment, wherever the server runs: amason in prod and
-# amason-dev in dev (the server creates both, see mail/plan.ndjson.tpl).
+# amason-<env> elsewhere, each in its environment's domain (the server creates
+# them all, see mail/render-plan.py). Every address of that domain lands in it.
 mailbox_name=amason
 [ "$AMASON_ENV" = prod ] || mailbox_name=amason-$AMASON_ENV
 mailbox_secret=
@@ -135,7 +143,8 @@ if $own_mail || $remote_mail; then mailbox_secret=$(mailbox_password "$mailbox_n
 cloudflare_token=$(secret cloudflare-token 2> /dev/null || true)
 # Stalwart publishes its DNS records and gets its certificates through it.
 [ -n "$cloudflare_token" ] || own_mail=false
-mail_hostname=mail.$MAIL_DOMAIN
+# The server's host name stays the same wherever it runs (MX, certificate).
+mail_hostname=$(setting amason-mail-hostname "mail.$MAIL_DOMAIN")
 # Written after the first plan was applied: until then the API keeps Gmail.
 mail_ready=false
 if $own_mail && [ -f mail-bootstrapped ]; then mail_ready=true; fi
@@ -211,6 +220,24 @@ cloudflare_zone_id() {
 	return 1
 }
 
+# Mail domains alone, from "env=domain" pairs.
+mail_domain_names() {
+	for pair in $MAIL_DOMAINS; do printf '%s\n' "${pair#*=}"; done
+}
+
+# Name of the Cloudflare zone that holds $1, found like cloudflare_zone_id.
+cloudflare_zone_name() {
+	candidate=$1
+	while [ "${candidate#*.}" != "$candidate" ]; do
+		if [ -n "$(cloudflare GET "/zones?name=$candidate" | first_result_id)" ]; then
+			printf '%s' "$candidate"
+			return 0
+		fi
+		candidate=${candidate#*.}
+	done
+	return 1
+}
+
 # A records to keep: the site and its wildcard (the area hostnames) and, on the
 # VM that hosts the mail server, the mail host name. The mail record is a name
 # of its own, so it wins over the wildcard of another environment and moves
@@ -252,14 +279,15 @@ fi
 # not publish here. Once per domain, host name and version of the script; a
 # failure is retried on the next run and does not stop the deploy.
 if $own_mail; then
-	mail_dns_state="$MAIL_DOMAIN $mail_hostname $(sha256sum < mail/dns.py | cut -d' ' -f1)"
+	mail_dns_state="$MAIL_DOMAINS $mail_hostname $(sha256sum < mail/dns.py | cut -d' ' -f1)"
 	if [ "$(cat mail-dns 2> /dev/null)" != "$mail_dns_state" ]; then
-		zone_id=$(cloudflare_zone_id "$MAIL_DOMAIN" 2> /dev/null || true)
+		zone_id=$(cloudflare_zone_id "$mail_hostname" 2> /dev/null || true)
+		# shellcheck disable=SC2046 # one argument per domain
 		if [ -n "$zone_id" ] && printf '%s\n' "$cloudflare_token" |
-			python3 mail/dns.py "$zone_id" "$MAIL_DOMAIN" "$mail_hostname" 2> /dev/null; then
+			python3 mail/dns.py "$zone_id" "$mail_hostname" $(mail_domain_names) 2> /dev/null; then
 			echo "$mail_dns_state" > mail-dns
 		else
-			echo "Cloudflare did not accept the mail records of $MAIL_DOMAIN: check amason-$AMASON_ENV-cloudflare-token (Zone:Read and DNS:Edit)." >&2
+			echo "Cloudflare did not accept the mail records of $MAIL_DOMAINS: check amason-$AMASON_ENV-cloudflare-token (Zone:Read and DNS:Edit)." >&2
 		fi
 	fi
 fi
@@ -345,7 +373,9 @@ fi
 		echo "MAIL_IMAP_PORT=993"
 		echo "MAIL_IMAP_USERNAME=$mailbox"
 		echo "MAIL_IMAP_PASSWORD=$(esc "$mailbox_secret")"
-		echo "MAIL_INTERNAL_DOMAIN=$MAIL_DOMAIN"
+		# <name>@$MAIL_DOMAIN is the employee <name>@$MAIL_INTERNAL_DOMAIN.
+		echo "MAIL_INTERNAL_DOMAIN=$MAIL_INTERNAL_DOMAIN"
+		echo "MAIL_PUBLIC_DOMAIN=$MAIL_DOMAIN"
 		# The server writes its own host name in Authentication-Results.
 		echo "MAIL_VERIFIER=$mail_hostname"
 	elif [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
@@ -410,7 +440,17 @@ wait_mail_recovery() {
 # rejected again, and mail is stopped while it runs.
 # The rendered file holds the mailbox passwords: it is deleted right after.
 apply_mail_plan() {
-	MAIL_PASSWORD=$(mailbox_password amason) MAIL_PASSWORD_DEV=$(mailbox_password amason-dev) python3 mail/render-plan.py "$MAIL_DOMAIN" "$mail_hostname" < mail/plan.ndjson.tpl > mail/plan.ndjson
+	zone=$(cloudflare_zone_name "$mail_hostname") || return 1
+	passwords={
+	for pair in $MAIL_DOMAINS; do
+		env=${pair%%=*}
+		name=amason
+		[ "$env" = prod ] || name=amason-$env
+		passwords="$passwords\"$env\":\"$(mailbox_password "$name")\","
+	done
+	passwords="${passwords%,}}"
+	# shellcheck disable=SC2086 # one argument per environment
+	MAIL_PASSWORDS=$passwords python3 mail/render-plan.py "$zone" "$mail_hostname" $MAIL_DOMAINS > mail/plan.ndjson || { rm -f mail/plan.ndjson; return 1; }
 	# The CLI container runs as another user and must read it.
 	chmod 644 mail/plan.ndjson
 	status=0
@@ -422,7 +462,7 @@ apply_mail_plan() {
 # The plan is applied again when its template or a value changes (the mailbox
 # password is part of the hash).
 mail_plan_hash() {
-	printf '%s %s %s' "$(sha256sum < mail/plan.ndjson.tpl)" "$MAIL_DOMAIN" "$resend_api_key" |
+	printf '%s %s %s %s' "$(sha256sum < mail/render-plan.py)" "$MAIL_DOMAINS" "$mail_hostname" "$resend_api_key" |
 		sha256sum | cut -d' ' -f1
 }
 

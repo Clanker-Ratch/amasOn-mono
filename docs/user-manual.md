@@ -75,9 +75,9 @@ Internal mail never leaves amaSón and has no limit on recipients.
 2. Type the email of the collaborator and press **Add**.
 3. Write the subject and the message, and press **Send**.
 
-External mail goes out through the company's Gmail account. You can only write to accounts registered as collaborators (outside drivers, pickup points and sellers). If an address is not a collaborator, nothing is sent and the page lists the addresses to check.
+External mail goes out from your own company address: the name of your amaSón account at `amas0n.me` (for example `logistica@amas0n.me`), and replies come back to your inbox. You can only write to accounts registered as collaborators (outside drivers, pickup points and sellers). If an address is not a collaborator, nothing is sent and the page lists the addresses to check.
 
-**Mail from outside.** Anyone can write to the company. Their mail is checked every minute and appears in the inbox of the department it was addressed to. A message that Gmail could not verify still arrives, so be careful with messages that ask for money or passwords, even if they seem to come from a colleague.
+**Mail from outside.** Anyone can write to any employee at `<name>@amas0n.me`, using the name of their amaSón account. The message appears in that person's inbox within seconds. Mail to an address that does not belong to an active employee is not delivered. A message that the mail server could not verify still arrives, so be careful with messages that ask for money or passwords, even if they seem to come from a colleague.
 
 > Messages are kept in memory for now: they are lost when the server restarts.
 

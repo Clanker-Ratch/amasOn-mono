@@ -1,8 +1,10 @@
 //! Reception of external mail over IMAP (COM-04).
 //!
-//! The project's Gmail account receives the replies. Every message sent to
-//! `<account>+<mailbox>@<domain>` is delivered to the internal mailbox
-//! `<mailbox>@<corporate domain>`. Reading goes through [`Inbox`] so tests use
+//! With Gmail, the project's account receives the replies and every message
+//! sent to `<account>+<mailbox>@<domain>` is delivered to the internal mailbox
+//! `<mailbox>@<corporate domain>`. With the own mail server, every address of
+//! the public domain lands in the account (catch-all) and
+//! `<mailbox>@<public domain>` is delivered to `<mailbox>@<corporate domain>`. Reading goes through [`Inbox`] so tests use
 //! a fake; delivery goes through [`MailSink`] so the routing can be tested
 //! without a database.
 
@@ -50,6 +52,14 @@ pub trait Inbox: Send + Sync + 'static {
     /// A delivery of this message failed. After a few failures in a row the
     /// inbox sets it aside, so a message that always fails cannot stall it.
     fn note_failure(&self, id: u32);
+    /// Returns when new mail may have arrived, or after `max` at the latest.
+    /// The default just waits: a plain periodic check.
+    fn wait_for_mail(&self, max: Duration) -> InboxFuture<'_, ()> {
+        Box::pin(async move {
+            tokio::time::sleep(max).await;
+            Ok(())
+        })
+    }
 }
 
 /// Failed deliveries of one message before the inbox sets it aside.
@@ -74,6 +84,32 @@ pub trait MailSink: Send + Sync + 'static {
 /// this account. Gmail ignores case and dots in the part before the `+`, so
 /// the comparison does too.
 pub fn mailbox_for(account: &str, recipients: &[String]) -> Option<String> {
+    mailbox_for_with(account, None, recipients)
+}
+
+/// With the own mail server (`public_domain`), the local part of the first
+/// address of that domain that is not the account itself (a `+` part is
+/// ignored). Without it, [`mailbox_for`]'s `+` routing.
+pub fn mailbox_for_with(
+    account: &str,
+    public_domain: Option<&str>,
+    recipients: &[String],
+) -> Option<String> {
+    if let Some(public_domain) = public_domain {
+        let account = account.trim().to_lowercase();
+        return recipients.iter().find_map(|address| {
+            let address = address.trim().to_lowercase();
+            let (local, domain) = address.rsplit_once('@')?;
+            let local = local.split_once('+').map_or(local, |(base, _)| base);
+            let own = format!("{local}@{domain}");
+            (domain == public_domain && !local.is_empty() && own != account)
+                .then(|| local.to_owned())
+        });
+    }
+    plus_mailbox(account, recipients)
+}
+
+fn plus_mailbox(account: &str, recipients: &[String]) -> Option<String> {
     let (account_local, account_domain) = account.rsplit_once('@')?;
     let base = normalize_local(account_local);
     let domain = canonical_domain(account_domain);
@@ -117,12 +153,23 @@ pub async fn poll_once(
     sink: &dyn MailSink,
     account: &str,
 ) -> Result<PollReport, InboxError> {
+    poll_once_with(inbox, sink, account, None).await
+}
+
+/// [`poll_once`] with the routing of the own mail server (see
+/// [`mailbox_for_with`]).
+pub async fn poll_once_with(
+    inbox: &dyn Inbox,
+    sink: &dyn MailSink,
+    account: &str,
+    public_domain: Option<&str>,
+) -> Result<PollReport, InboxError> {
     let mut report = PollReport::default();
     let mut done = Vec::new();
     // Mail Gmail did not authenticate is delivered too (issue 197): the sink
     // decides whose name it carries.
     for mail in inbox.fetch_unread().await? {
-        let Some(mailbox) = mailbox_for(account, &mail.recipients) else {
+        let Some(mailbox) = mailbox_for_with(account, public_domain, &mail.recipients) else {
             // Mail for the account itself, such as Google notices.
             report.discarded += 1;
             done.push(mail.id);
@@ -155,25 +202,42 @@ pub async fn poll_once(
     Ok(report)
 }
 
-/// Checks the inbox every minute for as long as the API runs.
+/// Delivers incoming mail for as long as the API runs: a pass, then a wait
+/// until the inbox reports new mail (IMAP IDLE) or `every` has passed, so a
+/// lost notification costs at most `every`.
 pub fn spawn_poller(
     inbox: Arc<dyn Inbox>,
     sink: Arc<dyn MailSink>,
     account: String,
+    public_domain: Option<String>,
     every: Duration,
 ) {
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(every);
-        // A slow pass must not be followed by a burst of catch-up passes.
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            ticker.tick().await;
-            if let Err(error) = poll_once(inbox.as_ref(), sink.as_ref(), &account).await {
+            let started = tokio::time::Instant::now();
+            if let Err(error) = poll_once_with(
+                inbox.as_ref(),
+                sink.as_ref(),
+                &account,
+                public_domain.as_deref(),
+            )
+            .await
+            {
                 eprintln!("incoming mail check failed: {}", error.0);
             }
+            if let Err(error) = inbox.wait_for_mail(every).await {
+                // No IDLE this time: fall back to the periodic check.
+                eprintln!("incoming mail wait failed: {}", error.0);
+                tokio::time::sleep(every).await;
+            }
+            // A server that keeps waking the reader must not make it spin.
+            tokio::time::sleep_until(started + MIN_PASS_INTERVAL).await;
         }
     });
 }
+
+/// Shortest time between two passes over the inbox.
+const MIN_PASS_INTERVAL: Duration = Duration::from_secs(2);
 
 fn non_empty(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
@@ -189,6 +253,10 @@ pub struct ImapConfig {
     pub password: String,
     /// Domain of the internal mailboxes (`sales@<domain>`).
     pub internal_domain: String,
+    /// Domain of the public addresses on the own mail server (`amas0n.me`):
+    /// `<mailbox>@<public domain>` goes to `<mailbox>@<internal domain>`.
+    /// Without it, the `+` routing of Gmail.
+    pub public_domain: Option<String>,
     /// Host name that writes the `Authentication-Results` verdict the API
     /// trusts: `mx.google.com` for Gmail, the mail server's own host name
     /// otherwise.
@@ -217,6 +285,7 @@ impl ImapConfig {
             internal_domain: non_empty("MAIL_INTERNAL_DOMAIN")
                 .unwrap_or_else(|| "amason.com".to_owned())
                 .to_lowercase(),
+            public_domain: non_empty("MAIL_PUBLIC_DOMAIN").map(|domain| domain.to_lowercase()),
             verifier: non_empty("MAIL_VERIFIER")
                 .unwrap_or_else(|| crate::imap::DEFAULT_VERIFIER.to_owned())
                 .to_lowercase(),
@@ -370,6 +439,73 @@ mod tests {
                 Ok(Delivery::Delivered)
             })
         }
+    }
+
+    const PUBLIC: Option<&str> = Some("amas0n.me");
+    const OWN_ACCOUNT: &str = "amason@amas0n.me";
+
+    #[test]
+    fn with_the_own_server_the_local_part_of_the_public_domain_is_the_mailbox() {
+        let to = recipients(&["partner@example.com", "Logistica@Amas0n.me"]);
+        assert_eq!(
+            mailbox_for_with(OWN_ACCOUNT, PUBLIC, &to).as_deref(),
+            Some("logistica")
+        );
+        // A + part is not part of the mailbox.
+        let to = recipients(&["juan+offers@amas0n.me"]);
+        assert_eq!(
+            mailbox_for_with(OWN_ACCOUNT, PUBLIC, &to).as_deref(),
+            Some("juan")
+        );
+    }
+
+    #[tokio::test]
+    async fn with_the_own_server_a_pass_delivers_by_public_address() {
+        let inbox = FakeInbox::with(vec![
+            mail(1, &["logistics@amas0n.me"]),
+            mail(2, &["nobody@amas0n.me"]),
+            mail(3, &[OWN_ACCOUNT]),
+        ]);
+        let sink = FakeSink::default();
+        let report = poll_once_with(&inbox, &sink, OWN_ACCOUNT, PUBLIC)
+            .await
+            .unwrap();
+        assert_eq!(
+            report,
+            PollReport {
+                delivered: 1,
+                discarded: 2
+            }
+        );
+        assert_eq!(
+            *sink.delivered.lock().unwrap(),
+            vec![("logistics".to_owned(), 1)]
+        );
+    }
+
+    #[test]
+    fn with_the_own_server_other_domains_and_the_account_are_not_mailboxes() {
+        assert_eq!(
+            mailbox_for_with(OWN_ACCOUNT, PUBLIC, &recipients(&[OWN_ACCOUNT])),
+            None
+        );
+        assert_eq!(
+            mailbox_for_with(OWN_ACCOUNT, PUBLIC, &recipients(&["sales@dev.amas0n.me"])),
+            None
+        );
+        assert_eq!(
+            mailbox_for_with(OWN_ACCOUNT, PUBLIC, &recipients(&["@amas0n.me"])),
+            None
+        );
+        // Gmail's + routing does not apply on the own server.
+        assert_eq!(
+            mailbox_for_with(
+                OWN_ACCOUNT,
+                PUBLIC,
+                &recipients(&["amason+sales@gmail.com"])
+            ),
+            None
+        );
     }
 
     #[tokio::test]

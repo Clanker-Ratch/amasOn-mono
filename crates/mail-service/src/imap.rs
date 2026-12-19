@@ -1,7 +1,9 @@
-//! The real inbox: the project's Gmail account over IMAP with TLS.
+//! The real inbox: the project's account (Gmail or the own mail server) over
+//! IMAP with TLS.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use async_imap::Session;
 use futures_util::TryStreamExt;
@@ -41,8 +43,8 @@ impl ImapInbox {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// One connection per pass: it happens once a minute, and a session left
-    /// open would have to survive Gmail's idle timeouts.
+    /// One connection per pass and one per wait: a session left open between
+    /// them would have to survive the server's idle timeouts.
     async fn open(&self) -> Result<Session<TlsStream<TcpStream>>, InboxError> {
         let fail =
             |what: &str, error: &dyn std::fmt::Display| InboxError(format!("{what}: {error}"));
@@ -138,6 +140,36 @@ impl Inbox for ImapInbox {
             drop(failures);
             self.aside().insert(id);
         }
+    }
+
+    /// IMAP IDLE: the server tells the open session when mail arrives, so a
+    /// message is read within seconds instead of at the next periodic pass.
+    /// Unread mail that is not set aside ends the wait at once: it may have
+    /// arrived between the last pass and the IDLE command.
+    fn wait_for_mail(&self, max: Duration) -> InboxFuture<'_, ()> {
+        Box::pin(async move {
+            let fail = |error: async_imap::error::Error| InboxError(format!("IMAP IDLE: {error}"));
+            let mut session = self.open().await?;
+            session.select("INBOX").await.map_err(fail)?;
+            let pending = session
+                .uid_search("UNSEEN")
+                .await
+                .map_err(fail)?
+                .into_iter()
+                .any(|uid| !self.aside().contains(&uid));
+            if pending {
+                let _ = session.logout().await;
+                return Ok(());
+            }
+            let mut idle = session.idle();
+            idle.init().await.map_err(fail)?;
+            let (wait, _stop) = idle.wait_with_timeout(max);
+            // New data, a timeout or an interrupt all end the wait the same way.
+            wait.await.map_err(fail)?;
+            let mut session = idle.done().await.map_err(fail)?;
+            let _ = session.logout().await;
+            Ok(())
+        })
     }
 
     fn mark_read(&self, ids: Vec<u32>) -> InboxFuture<'_, ()> {
@@ -444,6 +476,7 @@ mod tests {
             username: "amason.project@gmail.com".into(),
             password: "app-password-secret".into(),
             internal_domain: "amason.com".into(),
+            public_domain: None,
             verifier: DEFAULT_VERIFIER.into(),
         })
     }
@@ -478,6 +511,12 @@ mod tests {
         let error = inbox.fetch_unread().await.unwrap_err();
         assert!(error.0.starts_with("IMAP connection"), "{}", error.0);
         let error = inbox.mark_read(vec![1]).await.unwrap_err();
+        assert!(error.0.starts_with("IMAP connection"), "{}", error.0);
+        // The poller then falls back to its periodic check.
+        let error = inbox
+            .wait_for_mail(std::time::Duration::from_secs(1))
+            .await
+            .unwrap_err();
         assert!(error.0.starts_with("IMAP connection"), "{}", error.0);
         // The password never reaches the error that is logged.
         assert!(!error.0.contains("app-password-secret"));

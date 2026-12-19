@@ -46,3 +46,6 @@ desktop.ini
 .claude/settings.local.json
 CLAUDE.local.md
 /var/documents/
+
+# Python bytecode (infra/deploy scripts)
+__pycache__/

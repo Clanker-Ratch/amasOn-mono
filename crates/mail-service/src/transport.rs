@@ -7,6 +7,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 
+use lettre::address::Envelope;
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart, header::ContentType};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -59,9 +60,13 @@ pub struct SmtpConfig {
     pub port: u16,
     pub security: SmtpSecurity,
     pub credentials: Option<(String, String)>,
-    /// The Gmail address. It is the `From` of every message, because Gmail
-    /// rewrites any other sender.
+    /// The account that authenticates. With Gmail it is the `From` of every
+    /// message, because Gmail rewrites any other sender.
     pub account: String,
+    /// Domain of the employees' public addresses on the own mail server
+    /// (`amas0n.me`). With it, `From` is the employee's own address on that
+    /// domain; without it, the account with a `+` alias in `Reply-To`.
+    pub public_domain: Option<String>,
 }
 
 impl SmtpConfig {
@@ -98,6 +103,7 @@ impl SmtpConfig {
             security,
             credentials,
             account,
+            public_domain: non_empty("MAIL_PUBLIC_DOMAIN").map(|domain| domain.to_lowercase()),
         }))
     }
 }
@@ -110,6 +116,7 @@ fn non_empty(name: &str) -> Option<String> {
 pub struct SmtpTransport {
     mailer: AsyncSmtpTransport<Tokio1Executor>,
     account: String,
+    public_domain: Option<String>,
 }
 
 impl SmtpTransport {
@@ -133,6 +140,7 @@ impl SmtpTransport {
         Ok(Self {
             mailer: builder.build(),
             account: config.account.clone(),
+            public_domain: config.public_domain.clone(),
         })
     }
 }
@@ -140,7 +148,7 @@ impl SmtpTransport {
 impl MailTransport for SmtpTransport {
     fn send(&self, mail: OutgoingMail) -> SendFuture<'_> {
         Box::pin(async move {
-            let message = build_message(&self.account, &mail)?;
+            let message = build_message_with(&self.account, self.public_domain.as_deref(), &mail)?;
             self.mailer
                 .send(message)
                 .await
@@ -153,18 +161,52 @@ impl MailTransport for SmtpTransport {
 /// Builds the RFC 5322 message. `From` is the project account and `Reply-To`
 /// is its `+` alias for the sender's mailbox, so a reply comes back to the
 /// IMAP reader (COM-04) and reaches that employee.
+#[cfg(test)]
 pub fn build_message(account: &str, mail: &OutgoingMail) -> Result<Message, TransportError> {
+    build_message_with(account, None, mail)
+}
+
+/// Like [`build_message`], but with the own mail server (`public_domain`):
+/// `From` is the employee's address on that domain (the local part of the
+/// corporate address), so replies go straight to them. The envelope sender
+/// stays the account, which is the only address the server lets it use.
+pub fn build_message_with(
+    account: &str,
+    public_domain: Option<&str>,
+    mail: &OutgoingMail,
+) -> Result<Message, TransportError> {
     let invalid = |what: &str| TransportError(format!("invalid {what} address"));
-    let mut builder = Message::builder()
-        .from(account.parse::<Mailbox>().map_err(|_| invalid("account"))?)
-        .subject(mail.subject.clone());
-    if let Some(alias) = plus_alias(account, &mail.sender) {
-        builder = builder.reply_to(alias.parse::<Mailbox>().map_err(|_| invalid("reply"))?);
-    }
+    let account_box = account.parse::<Mailbox>().map_err(|_| invalid("account"))?;
+    let mut recipients = Vec::with_capacity(mail.to.len());
     for recipient in &mail.to {
-        builder = builder.to(recipient
-            .parse::<Mailbox>()
-            .map_err(|_| invalid("recipient"))?);
+        recipients.push(
+            recipient
+                .parse::<Mailbox>()
+                .map_err(|_| invalid("recipient"))?,
+        );
+    }
+    let mut builder = Message::builder().subject(mail.subject.clone());
+    match public_domain {
+        Some(domain) => {
+            let address = public_address(&mail.sender, domain).ok_or_else(|| invalid("sender"))?;
+            let envelope = Envelope::new(
+                Some(account_box.email.clone()),
+                recipients.iter().map(|to| to.email.clone()).collect(),
+            )
+            .map_err(|error| TransportError(error.to_string()))?;
+            builder = builder
+                .from(address.parse::<Mailbox>().map_err(|_| invalid("sender"))?)
+                .envelope(envelope);
+        }
+        None => {
+            builder = builder.from(account_box);
+            if let Some(alias) = plus_alias(account, &mail.sender) {
+                builder = builder.reply_to(alias.parse::<Mailbox>().map_err(|_| invalid("reply"))?);
+            }
+        }
+    }
+    for recipient in recipients {
+        builder = builder.to(recipient);
     }
     if mail.attachments.is_empty() {
         return builder
@@ -181,6 +223,12 @@ pub fn build_message(account: &str, mail: &OutgoingMail) -> Result<Message, Tran
     builder
         .multipart(parts)
         .map_err(|error| TransportError(error.to_string()))
+}
+
+/// `local@public_domain` for a corporate address `local@...`.
+pub fn public_address(corporate: &str, public_domain: &str) -> Option<String> {
+    let (local, _) = corporate.split_once('@')?;
+    (!local.is_empty()).then(|| format!("{}@{public_domain}", local.to_lowercase()))
 }
 
 /// `account+local@domain` for a corporate address `local@...`.
@@ -242,6 +290,31 @@ mod tests {
             body: "Body".to_owned(),
             attachments: Vec::new(),
         }
+    }
+
+    #[test]
+    fn with_the_own_server_the_employee_sends_from_their_public_address() {
+        let message = build_message_with("amason@amas0n.me", Some("amas0n.me"), &mail()).unwrap();
+        let headers = String::from_utf8(message.formatted()).unwrap();
+        assert!(headers.contains("From: sales@amas0n.me"));
+        assert!(!headers.contains("Reply-To"));
+        // The server only lets the account use its own address as sender.
+        let envelope = message.envelope();
+        assert_eq!(
+            envelope.from().map(ToString::to_string).as_deref(),
+            Some("amason@amas0n.me")
+        );
+        assert_eq!(envelope.to()[0].to_string(), "partner@example.com");
+    }
+
+    #[test]
+    fn the_public_address_keeps_the_local_part_of_the_corporate_one() {
+        assert_eq!(
+            public_address("Logistica@amason.com", "dev.amas0n.me").as_deref(),
+            Some("logistica@dev.amas0n.me")
+        );
+        assert_eq!(public_address("no-at-sign", "amas0n.me"), None);
+        assert_eq!(public_address("@amason.com", "amas0n.me"), None);
     }
 
     #[test]
@@ -344,6 +417,7 @@ mod tests {
             security: SmtpSecurity::None,
             credentials: None,
             account: "amason.project@gmail.com".into(),
+            public_domain: None,
         })
         .unwrap()
     }
@@ -426,6 +500,7 @@ mod tests {
                 security: SmtpSecurity::StartTls,
                 credentials: Some(("user".into(), "secret".into())),
                 account: "amason.project@gmail.com".into(),
+                public_domain: None,
             })
         };
         assert!(secure("smtp.gmail.com").is_ok());
