@@ -168,9 +168,14 @@ mail ports, and `mail.amas0n.me` and the MX point at it.
 - **Limits.** Google blocks outgoing ports 25, 465 and 587, so mail to other
   domains goes through Resend (100 a day on the free plan). Receiving works
   directly.
-- **Admin panel.** It is not public. Open an IAP tunnel to the VM and forward
-  the container's port 8080; the password is in `/opt/amason/mail-admin-password`
-  on the VM.
+- **Administrator.** The running server has no administrator account and no
+  public panel. The plan is applied with the server in recovery mode
+  (`mail-recovery`, never published), which has the only administrator
+  (`STALWART_RECOVERY_ADMIN`, password in `/opt/amason/mail-admin-password`) and
+  runs only on the first start and when the plan changes, for a few seconds.
+- **Versions.** The server (`stalwartlabs/stalwart:v1.3.1`) and the CLI
+  (`stalwartlabs/cli:2.0.2`) are pinned and change together: a CLI that does not
+  match the server cannot read its schema and the plan is not applied.
 - **Move the server to prod.** Once dev has been promoted to `main` and prod runs
   the same bundle: set `mail_server_env = "prod"`, merge, and run *Infrastructure*
   `apply` for `gcp`. The prod VM opens the ports, starts a new server from scratch
