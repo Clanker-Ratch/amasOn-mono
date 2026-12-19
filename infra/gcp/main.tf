@@ -110,12 +110,12 @@ resource "google_secret_manager_secret_iam_member" "vm" {
   member    = "serviceAccount:${google_service_account.vm[each.value.environment].email}"
 }
 
+# tags: only the environment that runs the mail server opens the mail ports.
 resource "google_compute_instance" "vm" {
   for_each = toset(var.vm_environments)
 
   name         = "amason-${each.key}"
   machine_type = var.machine_type
-  # Only the environment that runs the mail server opens the mail ports.
   tags         = concat(["amason-web"], each.key == var.mail_server_env ? ["amason-mail"] : [])
 
   boot_disk {
