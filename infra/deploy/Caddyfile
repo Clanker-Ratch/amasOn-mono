@@ -34,8 +34,8 @@
 	import app
 }
 
-# Hostnames: the DuckDNS name and the sslip.io name, each with a normal Let's
-# Encrypt certificate. The deploy script lists them without repeating any.
+# Hostnames: the own domain, the DuckDNS name and the sslip.io name, each with
+# a normal Let's Encrypt certificate. The deploy script lists them without repeating any.
 # This is the base host of the environment: the marketplace store. Its root
 # goes to the web, which sends the visitor to the store in their language;
 # /app, /driver and /track stay reachable by path so the old links and the IP
@@ -46,7 +46,12 @@
 
 # The other areas hang from the base host (AREA_BASE, the name of
 # SITE_ADDRESS). *.duckdns.org and *.sslip.io resolve any sub-subdomain to
-# the same IP, and Caddy requests one certificate per name.
+# the same IP, and the own domain has wildcard DNS records for the same
+# purpose (docs/deployment.md). Caddy requests one certificate per name.
+# www is not a separate site: it sends the visitor to the base host.
+www.{$AREA_BASE:localhost} {
+	redir https://{$AREA_BASE:localhost}{uri} permanent
+}
 gestion.{$AREA_BASE:localhost} {
 	import area /app/
 }

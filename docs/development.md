@@ -350,7 +350,7 @@ In the browser's developer tools, **Application** shows the manifest and the
 service worker. The `--proxy` option sends every page to `index.html`, as the
 server does. This static server does not forward `/api` to the API, so the
 login only works in `npm start` or in the deployed `dev` environment
-(`https://amason-dev.duckdns.org/driver`).
+(`https://dev.amas0n.me/driver`).
 
 The service worker caches the whole web, the management pages too. After a
 new version is deployed, the next page load downloads it and the one after

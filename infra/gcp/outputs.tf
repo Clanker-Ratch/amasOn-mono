@@ -12,3 +12,13 @@ output "hostnames" {
     )
   }
 }
+
+output "dns_records" {
+  description = "A records to create for each environment's own domain (see docs/deployment.md)."
+  value = {
+    for env, address in google_compute_address.vm : env => lookup(var.domains, env, "") == "" ? [] : [
+      "${var.domains[env]} -> ${address.address}",
+      "*.${var.domains[env]} -> ${address.address}",
+    ]
+  }
+}

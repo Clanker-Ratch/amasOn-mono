@@ -6,8 +6,8 @@ amaSón is a single web application. It works in any modern browser on a compute
 
 | Environment | Address |
 |---|---|
-| Test (`dev`) | <https://amason-dev.duckdns.org> |
-| Production | <https://amas0n.duckdns.org> |
+| Test (`dev`) | <https://dev.amas0n.me> |
+| Production | <https://amas0n.me> |
 
 ## Contents
 

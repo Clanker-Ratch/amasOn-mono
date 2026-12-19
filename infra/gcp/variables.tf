@@ -28,6 +28,15 @@ variable "duckdns_subdomains" {
   }
 }
 
+variable "domains" {
+  type        = map(string)
+  description = "Own domain name of each environment (for example amas0n.me). It is served once its DNS records point at the VM; the DuckDNS and sslip.io names keep working. A missing or empty one serves only those."
+  default = {
+    dev  = "dev.amas0n.me"
+    prod = "amas0n.me"
+  }
+}
+
 variable "vm_environments" {
   type        = list(string)
   description = "Environments that get a VM. prod costs a second e2-medium of the trial credit: see docs/deployment.md."
