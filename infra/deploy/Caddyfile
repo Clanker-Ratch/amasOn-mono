@@ -55,14 +55,26 @@ www.{$AREA_BASE:localhost} {
 gestion.{$AREA_BASE:localhost} {
 	import area /app/
 }
-logistica.{$AREA_BASE:localhost} {
+logistics.{$AREA_BASE:localhost} {
 	import area /app/tracking
 }
-conductor.{$AREA_BASE:localhost} {
+delivery.{$AREA_BASE:localhost} {
 	import area /driver
 }
-seguimiento.{$AREA_BASE:localhost} {
+tracking.{$AREA_BASE:localhost} {
 	import area /track/
+}
+
+# The first names of the areas were Spanish. They keep working: each sends
+# the visitor, with the path, to the new name.
+conductor.{$AREA_BASE:localhost} {
+	redir https://delivery.{$AREA_BASE:localhost}{uri} permanent
+}
+logistica.{$AREA_BASE:localhost} {
+	redir https://logistics.{$AREA_BASE:localhost}{uri} permanent
+}
+seguimiento.{$AREA_BASE:localhost} {
+	redir https://tracking.{$AREA_BASE:localhost}{uri} permanent
 }
 
 # The bare public IP. Let's Encrypt only issues IP certificates under its
