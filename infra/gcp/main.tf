@@ -3,7 +3,7 @@
 locals {
   # Secrets each VM reads. setup.sh creates them and asks for the values in
   # Cloud Shell, so they never pass through Terraform or GitHub.
-  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password", "cloudflare-token"]
+  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password", "cloudflare-token", "resend-api-key"]
 
   # One entry per (environment, secret), the shape for_each needs.
   vm_secrets = {
@@ -52,6 +52,20 @@ resource "google_compute_firewall" "ftp" {
   allow {
     protocol = "tcp"
     ports    = ["21", "30000-30009"]
+  }
+}
+
+# Own mail server (ADR 0011): SMTP in, submission with TLS, and IMAP over TLS.
+# Outgoing port 25 is blocked by Google, so outgoing mail goes through Resend.
+resource "google_compute_firewall" "mail" {
+  name          = "amason-mail"
+  network       = google_compute_network.main.name
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["amason-web"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["25", "465", "587", "993"]
   }
 }
 
@@ -134,6 +148,7 @@ resource "google_compute_instance" "vm" {
     amason-image-prefix      = var.image_prefix
     amason-duckdns-subdomain = lookup(var.duckdns_subdomains, each.key, "")
     amason-domain            = lookup(var.domains, each.key, "")
+    amason-mail-domain       = lookup(var.mail_domains, each.key, "")
     amason-auth-split        = lookup(var.auth_split, each.key, "off")
     user-data = templatefile("${path.module}/cloud-init.yaml", {
       environment       = each.key

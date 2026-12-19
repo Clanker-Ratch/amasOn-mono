@@ -141,6 +141,37 @@ the Let's Encrypt challenge and see the visitors itself.
 - **Without the domain.** Set its entry of `domains` to `""` and apply: the VM
   goes back to the DuckDNS name.
 
+## Own mail server
+
+Prod runs its own mail server for `amas0n.me` ([ADR 0011](adr/0011-own-mail-server.md)),
+set by `mail_domains` in `infra/gcp/variables.tf`. The API sends and reads mail
+only through it; dev keeps Gmail.
+
+- **By hand, once:**
+  1. In [Resend](https://resend.com), add the domain `amas0n.me` and create an
+     API key with permission to send. Add the DNS records Resend shows (DKIM and
+     return path) in Cloudflare: they are not created by the server.
+  2. In Secret Manager create `amason-prod-resend-api-key` and
+     `amason-dev-resend-api-key` (any non-empty text in dev, the secrets must
+     exist because Terraform grants access to them) and paste the key.
+     `cloudflare-token` must exist too.
+  3. Apply *Infrastructure* (opens ports 25, 465, 587 and 993) and let the
+     prod VM update. Nothing else is needed: the admin and mailbox passwords are
+     made by the VM.
+- **What the server does by itself.** It publishes MX, SPF, DKIM and DMARC in
+  Cloudflare, gets its certificate for `mail.amas0n.me` with DNS-01, and creates
+  the mailbox `amason@amas0n.me` (the API's account; `amason+sales@amas0n.me`
+  goes to the mailbox `sales`). Until the first plan has been applied
+  (`/opt/amason/mail-bootstrapped`), the API keeps the Gmail secrets.
+- **Limits.** Google blocks outgoing ports 25, 465 and 587, so mail to other
+  domains goes through Resend (100 a day on the free plan). Receiving works
+  directly.
+- **Admin panel.** It is not public. Open an IAP tunnel to the VM and forward
+  the container's port 8080; the password is in `/opt/amason/mail-admin-password`
+  on the VM.
+- **Without it.** Remove the environment from `mail_domains`: the API goes back
+  to the Gmail secrets.
+
 ## Reaching dev without the DuckDNS domain
 
 DuckDNS can fail or change, so `update-gcp.sh` makes the same site answer on

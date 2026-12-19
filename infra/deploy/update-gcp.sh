@@ -27,6 +27,9 @@ DUCKDNS_SUBDOMAIN=$(setting amason-duckdns-subdomain "${DUCKDNS_SUBDOMAIN:-}")
 # Own domain of the environment (amas0n.me for prod, dev.amas0n.me for dev).
 # Empty keeps the DuckDNS and sslip.io names only.
 SITE_DOMAIN=$(setting amason-domain "${SITE_DOMAIN:-}")
+# Domain of the own mail server (ADR 0011), such as amas0n.me. Empty: no mail
+# server on this VM, and the API keeps using the Gmail secrets.
+MAIL_DOMAIN=$(setting amason-mail-domain "${MAIL_DOMAIN:-}")
 
 # The updater and its timer are files of this bundle too: install the ones
 # that changed, so even they never need the VM to be recreated or opened.
@@ -93,10 +96,32 @@ ftp_password=$(secret ftp-password 2> /dev/null || true)
 # starts with external mail switched off.
 mail_address=$(secret mail-address 2> /dev/null || true)
 mail_password=$(secret mail-password 2> /dev/null || true)
+# Own mail server: needs its domain (instance metadata) and the Resend key,
+# the only secret made by hand. The admin and mailbox passwords are made here
+# on the first run and kept in files of the VM: they live and die with the
+# mail data volume, so a recreated VM starts a fresh server with fresh ones.
+generated_secret() {
+	[ -s "$1" ] || openssl rand -base64 33 | tr -d '/+=\n' > "$1"
+	cat "$1"
+}
+own_mail=false
+resend_api_key=$(secret resend-api-key 2> /dev/null || true)
+if [ -n "$MAIL_DOMAIN" ] && [ -n "$resend_api_key" ]; then
+	own_mail=true
+	mail_admin_password=$(generated_secret mail-admin-password)
+	mailbox_password=$(generated_secret mailbox-password)
+fi
+
 # Optional: Cloudflare API token (Zone:Read and DNS:Edit on the zone of the
 # own domain only). With it the VM keeps the domain's DNS records pointing at
 # its IP; without it they are created by hand (docs/deployment.md).
 cloudflare_token=$(secret cloudflare-token 2> /dev/null || true)
+# Stalwart publishes its DNS records and gets its certificates through it.
+[ -n "$cloudflare_token" ] || own_mail=false
+mail_hostname=mail.$MAIL_DOMAIN
+# Written after the first plan was applied: until then the API keeps Gmail.
+mail_ready=false
+if $own_mail && [ -f mail-bootstrapped ]; then mail_ready=true; fi
 
 # The public IP is static, so it is asked once and kept.
 [ -s public-ip ] || curl -fsS -H 'Metadata-Flavor: Google' \
@@ -207,6 +232,11 @@ fi
 		echo "FTP_PASSWORD=$(esc "$ftp_password")"
 		echo "FTP_PUBLIC_IP=$public_ip"
 	fi
+	if $own_mail; then
+		profiles=${profiles:+$profiles,}mail
+		echo "MAIL_HOSTNAME=$mail_hostname"
+		echo "MAIL_ADMIN_PASSWORD=$(esc "$mail_admin_password")"
+	fi
 	if [ "$auth_split" != off ]; then
 		profiles=${profiles:+$profiles,}auth
 		echo "AUTH_SERVICE_MODE=bridge"
@@ -229,7 +259,23 @@ fi
 		echo "DOCUMENT_FTP_PASSWORD=$(esc "$ftp_password")"
 		echo "DOCUMENT_FTP_TLS_NAME=$site_address"
 	fi
-	if [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
+	if $mail_ready; then
+		# The own server. The API reaches it by its public host name, which the
+		# Compose network resolves to the container, so the certificate matches.
+		mailbox=amason@$MAIL_DOMAIN
+		echo "MAIL_SMTP_HOST=$mail_hostname"
+		echo "MAIL_SMTP_PORT=587"
+		echo "MAIL_SMTP_USERNAME=$mailbox"
+		echo "MAIL_SMTP_PASSWORD=$(esc "$mailbox_password")"
+		echo "MAIL_ACCOUNT_ADDRESS=$mailbox"
+		echo "MAIL_IMAP_HOST=$mail_hostname"
+		echo "MAIL_IMAP_PORT=993"
+		echo "MAIL_IMAP_USERNAME=$mailbox"
+		echo "MAIL_IMAP_PASSWORD=$(esc "$mailbox_password")"
+		echo "MAIL_INTERNAL_DOMAIN=$MAIL_DOMAIN"
+		# The server writes its own host name in Authentication-Results.
+		echo "MAIL_VERIFIER=$mail_hostname"
+	elif [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
 		# Gmail needs the app password and the full address as user name.
 		echo "MAIL_SMTP_HOST=smtp.gmail.com"
 		echo "MAIL_SMTP_PORT=587"
@@ -247,6 +293,16 @@ fi
 	fi
 } | write_if_changed api.env
 
+# Environment of the mail server. Always written, even when empty, so Compose
+# finds the file. Secrets stay here: the plan only names them.
+{
+	if $own_mail; then
+		echo "STALWART_RECOVERY_ADMIN=admin:$(esc "$mail_admin_password")"
+		echo "CLOUDFLARE_TOKEN=$(esc "$cloudflare_token")"
+		echo "RESEND_API_KEY=$(esc "$resend_api_key")"
+	fi
+} | write_if_changed mail.env
+
 if [ "$auth_split" != off ]; then
 	{
 		echo "AUTH_DATABASE_URL=$(esc "$auth_database_url")"
@@ -258,6 +314,57 @@ elif [ -f auth.env ]; then
 	rm -f auth.env
 fi
 
-docker compose -f docker-compose.prod.yml pull --quiet
-docker compose -f docker-compose.prod.yml up -d --remove-orphans
+compose() { docker compose -f docker-compose.prod.yml "$@"; }
+
+# Renders the plan of the mail server and applies it with stalwart-cli, which
+# is idempotent. The server may still be starting, so it retries for a minute.
+# The rendered file holds the mailbox password: it is deleted right after.
+apply_mail_plan() {
+	MAIL_PASSWORD=$mailbox_password python3 mail/render-plan.py "$MAIL_DOMAIN" "$mail_hostname" \
+		"$(echo "$MAIL_DOMAIN" | awk -F. '{print $(NF-1)"."$NF}')" < mail/plan.ndjson.tpl > mail/plan.ndjson
+	# The CLI container runs as another user and must read it.
+	chmod 644 mail/plan.ndjson
+	for _ in $(seq 12); do
+		if compose --profile mail-setup run --rm -T mail-setup apply --file /work/plan.ndjson; then
+			rm -f mail/plan.ndjson
+			return 0
+		fi
+		sleep 5
+	done
+	rm -f mail/plan.ndjson
+	return 1
+}
+
+# The plan is applied again when its template or a value changes (the mailbox
+# password is part of the hash).
+mail_plan_hash() {
+	printf '%s %s %s' "$(sha256sum < mail/plan.ndjson.tpl)" "$MAIL_DOMAIN" "$mailbox_password" |
+		sha256sum | cut -d' ' -f1
+}
+
+compose pull --quiet
+if $own_mail && [ ! -f mail-bootstrapped ]; then
+	# First start: the server takes the plan in recovery mode. A failure must
+	# not stop the deploy; the next run tries again, and the API keeps Gmail.
+	compose stop mail 2> /dev/null || true
+	compose --profile mail-bootstrap up -d mail-recovery
+	if apply_mail_plan; then
+		touch mail-bootstrapped
+		mail_plan_hash > mail-plan-hash
+	else
+		echo "Could not apply the mail server plan: see docker compose logs mail-recovery" >&2
+	fi
+	compose --profile mail-bootstrap stop mail-recovery
+fi
+compose up -d --remove-orphans
 docker image prune -f > /dev/null
+
+# A changed plan is applied to the running server, which then reloads.
+if $mail_ready && [ "$(cat mail-plan-hash 2> /dev/null)" != "$(mail_plan_hash)" ]; then
+	if apply_mail_plan; then
+		mail_plan_hash > mail-plan-hash
+		compose restart mail
+	else
+		echo "Could not apply the mail server plan: see docker compose logs mail" >&2
+	fi
+fi

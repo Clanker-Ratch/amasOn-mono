@@ -37,6 +37,14 @@ variable "domains" {
   }
 }
 
+variable "mail_domains" {
+  type        = map(string)
+  description = "Domain of the own mail server of each environment (ADR 0011). Only prod by default: Resend's free plan verifies one domain. A missing or empty one means no mail server there and Gmail as before."
+  default = {
+    prod = "amas0n.me"
+  }
+}
+
 variable "vm_environments" {
   type        = list(string)
   description = "Environments that get a VM. prod costs a second e2-medium of the trial credit: see docs/deployment.md."
