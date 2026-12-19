@@ -37,6 +37,26 @@ variable "domains" {
   }
 }
 
+variable "mail_domains" {
+  type        = map(string)
+  description = "Mail domain of each environment (ADR 0011). Every environment with one uses the mail server of mail_server_env, with its own mailbox. A missing or empty one keeps Gmail there."
+  default = {
+    dev  = "amas0n.me"
+    prod = "amas0n.me"
+  }
+}
+
+variable "mail_server_env" {
+  type        = string
+  description = "Environment whose VM runs the mail server (one for amas0n.me): it opens the mail ports, mail.<domain> and the MX point at it and its API connects locally. The other environment reaches it over the VPC. dev while it is tested; moving it to prod is this value plus apply (docs/deployment.md)."
+  default     = "dev"
+
+  validation {
+    condition     = contains(["dev", "prod"], var.mail_server_env)
+    error_message = "Only dev or prod can run the mail server."
+  }
+}
+
 variable "vm_environments" {
   type        = list(string)
   description = "Environments that get a VM. prod costs a second e2-medium of the trial credit: see docs/deployment.md."

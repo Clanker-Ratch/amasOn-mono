@@ -8,4 +8,5 @@ FROM alpine:3
 RUN apk add --no-cache vsftpd
 COPY docker-compose.prod.yml Caddyfile update.sh update-gcp.sh dev.env prod.env /deploy/
 COPY ftp/ /deploy/ftp/
+COPY mail/ /deploy/mail/
 COPY gcp-vm/ /deploy/gcp-vm/

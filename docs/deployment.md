@@ -141,6 +141,45 @@ the Let's Encrypt challenge and see the visitors itself.
 - **Without the domain.** Set its entry of `domains` to `""` and apply: the VM
   goes back to the DuckDNS name.
 
+## Own mail server
+
+One VM runs the mail server for `amas0n.me` ([ADR 0011](adr/0011-own-mail-server.md)):
+the one named by `mail_server_env` in `infra/gcp/variables.tf`, `dev` while it is
+tested. Its API connects in local, the other environment's API over TLS on the VPC
+(prod as `amason@amas0n.me`, dev as `amason-dev@amas0n.me`). Only that VM opens the
+mail ports, and `mail.amas0n.me` and the MX point at it.
+
+- **By hand, once:**
+  1. In [Resend](https://resend.com), add the domain `amas0n.me` and create an
+     API key with permission to send. Add the DNS records Resend shows (DKIM and
+     return path) in Cloudflare: they are not created by the server.
+  2. In Secret Manager create `amason-prod-resend-api-key` and
+     `amason-dev-resend-api-key` with **the same** API key: the mailbox
+     passwords are derived from it, so both VMs must hold the same value.
+     `cloudflare-token` must exist too.
+  3. Apply *Infrastructure* (opens ports 25, 465, 587 and 993) and let the
+     prod VM update. Nothing else is needed: the admin and mailbox passwords are
+     made by the VM.
+- **What the server does by itself.** It publishes MX, SPF, DKIM and DMARC in
+  Cloudflare, gets its certificate for `mail.amas0n.me` with DNS-01, and creates
+  the mailboxes `amason@amas0n.me` and `amason-dev@amas0n.me` (the API's accounts;
+  `amason+sales@amas0n.me` goes to the internal mailbox `sales`). Until the first plan has been applied
+  (`/opt/amason/mail-bootstrapped`), the API keeps the Gmail secrets.
+- **Limits.** Google blocks outgoing ports 25, 465 and 587, so mail to other
+  domains goes through Resend (100 a day on the free plan). Receiving works
+  directly.
+- **Admin panel.** It is not public. Open an IAP tunnel to the VM and forward
+  the container's port 8080; the password is in `/opt/amason/mail-admin-password`
+  on the VM.
+- **Move the server to prod.** Once dev has been promoted to `main` and prod runs
+  the same bundle: set `mail_server_env = "prod"`, merge, and run *Infrastructure*
+  `apply` for `gcp`. The prod VM opens the ports, starts a new server from scratch
+  (first plan, new DKIM keys, a new certificate) and points `mail.amas0n.me` at
+  itself; the dev VM stops its server and connects to prod's. Mail stored on the
+  old server is not moved. Check the logs and send a test mail before and after.
+- **Without it.** Remove the environment from `mail_domains`: its API goes back
+  to the Gmail secrets. The API also keeps Gmail until the server answers.
+
 ## Reaching dev without the DuckDNS domain
 
 DuckDNS can fail or change, so `update-gcp.sh` makes the same site answer on

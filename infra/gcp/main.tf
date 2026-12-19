@@ -3,7 +3,7 @@
 locals {
   # Secrets each VM reads. setup.sh creates them and asks for the values in
   # Cloud Shell, so they never pass through Terraform or GitHub.
-  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password", "cloudflare-token"]
+  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password", "cloudflare-token", "resend-api-key"]
 
   # One entry per (environment, secret), the shape for_each needs.
   vm_secrets = {
@@ -55,6 +55,20 @@ resource "google_compute_firewall" "ftp" {
   }
 }
 
+# Own mail server (ADR 0011): SMTP in, submission with TLS, and IMAP over TLS.
+# Outgoing port 25 is blocked by Google, so outgoing mail goes through Resend.
+resource "google_compute_firewall" "mail" {
+  name          = "amason-mail"
+  network       = google_compute_network.main.name
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["amason-mail"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["25", "465", "587", "993"]
+  }
+}
+
 # SSH only through Identity-Aware Proxy ("gcloud compute ssh --tunnel-through-iap"
 # from Cloud Shell): port 22 is closed to the internet.
 resource "google_compute_firewall" "iap_ssh" {
@@ -96,12 +110,13 @@ resource "google_secret_manager_secret_iam_member" "vm" {
   member    = "serviceAccount:${google_service_account.vm[each.value.environment].email}"
 }
 
+# tags: only the environment that runs the mail server opens the mail ports.
 resource "google_compute_instance" "vm" {
   for_each = toset(var.vm_environments)
 
   name         = "amason-${each.key}"
   machine_type = var.machine_type
-  tags         = ["amason-web"]
+  tags         = concat(["amason-web"], each.key == var.mail_server_env ? ["amason-mail"] : [])
 
   boot_disk {
     initialize_params {
@@ -134,6 +149,8 @@ resource "google_compute_instance" "vm" {
     amason-image-prefix      = var.image_prefix
     amason-duckdns-subdomain = lookup(var.duckdns_subdomains, each.key, "")
     amason-domain            = lookup(var.domains, each.key, "")
+    amason-mail-domain       = lookup(var.mail_domains, each.key, "")
+    amason-mail-server-env   = var.mail_server_env
     amason-auth-split        = lookup(var.auth_split, each.key, "off")
     user-data = templatefile("${path.module}/cloud-init.yaml", {
       environment       = each.key

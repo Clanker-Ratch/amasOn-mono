@@ -27,6 +27,9 @@ DUCKDNS_SUBDOMAIN=$(setting amason-duckdns-subdomain "${DUCKDNS_SUBDOMAIN:-}")
 # Own domain of the environment (amas0n.me for prod, dev.amas0n.me for dev).
 # Empty keeps the DuckDNS and sslip.io names only.
 SITE_DOMAIN=$(setting amason-domain "${SITE_DOMAIN:-}")
+# Domain of the own mail server (ADR 0011), such as amas0n.me. Empty: no mail
+# server on this VM, and the API keeps using the Gmail secrets.
+MAIL_DOMAIN=$(setting amason-mail-domain "${MAIL_DOMAIN:-}")
 
 # The updater and its timer are files of this bundle too: install the ones
 # that changed, so even they never need the VM to be recreated or opened.
@@ -93,10 +96,61 @@ ftp_password=$(secret ftp-password 2> /dev/null || true)
 # starts with external mail switched off.
 mail_address=$(secret mail-address 2> /dev/null || true)
 mail_password=$(secret mail-password 2> /dev/null || true)
+# Own mail server (ADR 0011). One environment runs it (amason-mail-server-env,
+# prod); the others use it over TLS, from the same domain. Both need the mail
+# domain (instance metadata) and the Resend key, the only secret made by hand.
+# The admin password is made here on the first run and kept in a file of the
+# VM: it lives and dies with the mail data volume.
+# The mailbox passwords are not stored anywhere: each is an HMAC of the mailbox
+# name keyed with the Resend key, which every environment holds, so the server
+# creates the mailboxes of the other environments and each one finds its own
+# password without anyone copying it.
+MAIL_SERVER_ENV=$(setting amason-mail-server-env "$AMASON_ENV")
+own_mail=false
+remote_mail=false
+resend_api_key=$(secret resend-api-key 2> /dev/null || true)
+mailbox_password() {
+	printf 'mailbox:%s' "$1" | openssl dgst -sha256 -hmac "$resend_api_key" -binary |
+		base64 | tr -d '/+=\n' | cut -c1-32
+}
+if [ -n "$MAIL_DOMAIN" ] && [ -n "$resend_api_key" ]; then
+	if [ "$MAIL_SERVER_ENV" = "$AMASON_ENV" ]; then
+		own_mail=true
+		[ -s mail-admin-password ] || openssl rand -base64 33 | tr -d '/+=\n' > mail-admin-password
+		mail_admin_password=$(cat mail-admin-password)
+	else
+		remote_mail=true
+	fi
+fi
+# Mailbox of this environment, wherever the server runs: amason in prod and
+# amason-dev in dev (the server creates both, see mail/plan.ndjson.tpl).
+mailbox_name=amason
+[ "$AMASON_ENV" = prod ] || mailbox_name=amason-$AMASON_ENV
+mailbox_secret=
+if $own_mail || $remote_mail; then mailbox_secret=$(mailbox_password "$mailbox_name"); fi
+
 # Optional: Cloudflare API token (Zone:Read and DNS:Edit on the zone of the
 # own domain only). With it the VM keeps the domain's DNS records pointing at
 # its IP; without it they are created by hand (docs/deployment.md).
 cloudflare_token=$(secret cloudflare-token 2> /dev/null || true)
+# Stalwart publishes its DNS records and gets its certificates through it.
+[ -n "$cloudflare_token" ] || own_mail=false
+mail_hostname=mail.$MAIL_DOMAIN
+# Written after the first plan was applied: until then the API keeps Gmail.
+mail_ready=false
+if $own_mail && [ -f mail-bootstrapped ]; then mail_ready=true; fi
+mail_server_ip=
+if $remote_mail; then
+	# The server's VM by its internal name: traffic stays inside the VPC, which
+	# Google lets through the submission port that it blocks to the internet.
+	project=$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/project/project-id || true)
+	zone=$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/zone | awk -F/ '{print $NF}' || true)
+	mail_server_ip=$(getent ahostsv4 "amason-$MAIL_SERVER_ENV.$zone.c.$project.internal" | awk 'NR==1{print $1}' || true)
+	# Until the server answers on IMAP the API keeps Gmail.
+	if [ -n "$mail_server_ip" ] && timeout 5 bash -c "exec 3<>/dev/tcp/$mail_server_ip/993" 2> /dev/null; then
+		mail_ready=true
+	fi
+fi
 
 # The public IP is static, so it is asked once and kept.
 [ -s public-ip ] || curl -fsS -H 'Metadata-Flavor: Google' \
@@ -144,16 +198,37 @@ first_result_id() {
 	python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r[0]["id"] if r else "")'
 }
 
-if [ -n "$SITE_DOMAIN" ] && [ -n "$cloudflare_token" ]; then
-	# A records for the domain and its wildcard (the area hostnames), once per
-	# domain and IP. A failure must not stop the deploy: it is tried again on
+# Id of the Cloudflare zone that holds $1: the zone may be the name itself or
+# any parent of it (amas0n.me, or example.co.uk for www.example.co.uk), so each
+# suffix is asked for, longest first. Nothing is guessed from the name.
+cloudflare_zone_id() {
+	candidate=$1
+	while [ "${candidate#*.}" != "$candidate" ]; do
+		id=$(cloudflare GET "/zones?name=$candidate" | first_result_id)
+		if [ -n "$id" ]; then printf '%s' "$id"; return 0; fi
+		candidate=${candidate#*.}
+	done
+	return 1
+}
+
+# A records to keep: the site and its wildcard (the area hostnames) and, on the
+# VM that hosts the mail server, the mail host name. The mail record is a name
+# of its own, so it wins over the wildcard of another environment and moves
+# with the server when mail_server_env changes.
+dns_names=
+[ -z "$SITE_DOMAIN" ] || dns_names="$SITE_DOMAIN *.$SITE_DOMAIN"
+! $own_mail || dns_names="$dns_names $mail_hostname"
+if [ -n "$dns_names" ] && [ -n "$cloudflare_token" ]; then
+	# Once per set of names and IP. A failure must not stop the deploy: it is tried again on
 	# the next run, because the state is only saved when everything worked.
-	dns_state="$SITE_DOMAIN $public_ip"
+	dns_state="$dns_names $public_ip"
 	if [ "$(cat cloudflare-dns 2> /dev/null)" != "$dns_state" ]; then
 		if (
-			zone_id=$(cloudflare GET "/zones?name=$(echo "$SITE_DOMAIN" | awk -F. '{print $(NF-1)"."$NF}')" | first_result_id)
+			# $dns_names holds "*.<domain>": no file name expansion.
+			set -f
+			zone_id=$(cloudflare_zone_id "${SITE_DOMAIN:-$MAIL_DOMAIN}")
 			[ -n "$zone_id" ]
-			for name in "$SITE_DOMAIN" "*.$SITE_DOMAIN"; do
+			for name in $dns_names; do
 				# DNS only (not proxied): Caddy needs to see the visitor and to
 				# answer the Let's Encrypt challenge itself.
 				body=$(printf '{"type":"A","name":"%s","content":"%s","ttl":300,"proxied":false}' "$name" "$public_ip")
@@ -167,7 +242,7 @@ if [ -n "$SITE_DOMAIN" ] && [ -n "$cloudflare_token" ]; then
 		) 2> /dev/null; then
 			echo "$dns_state" > cloudflare-dns
 		else
-			echo "Cloudflare did not accept the DNS update for $SITE_DOMAIN: check amason-$AMASON_ENV-cloudflare-token (Zone:Read and DNS:Edit)." >&2
+			echo "Cloudflare did not accept the DNS update for $dns_names: check amason-$AMASON_ENV-cloudflare-token (Zone:Read and DNS:Edit)." >&2
 		fi
 	fi
 fi
@@ -207,6 +282,17 @@ fi
 		echo "FTP_PASSWORD=$(esc "$ftp_password")"
 		echo "FTP_PUBLIC_IP=$public_ip"
 	fi
+	if $own_mail; then
+		profiles=${profiles:+$profiles,}mail
+		echo "MAIL_HOSTNAME=$mail_hostname"
+		echo "MAIL_ADMIN_PASSWORD=$(esc "$mail_admin_password")"
+	fi
+	if $remote_mail && [ -n "$mail_server_ip" ]; then
+		# The API reaches the server by its public name (the certificate), which
+		# this maps to the internal address.
+		echo "MAIL_REMOTE_HOST=$mail_hostname"
+		echo "MAIL_SERVER_IP=$mail_server_ip"
+	fi
 	if [ "$auth_split" != off ]; then
 		profiles=${profiles:+$profiles,}auth
 		echo "AUTH_SERVICE_MODE=bridge"
@@ -229,7 +315,23 @@ fi
 		echo "DOCUMENT_FTP_PASSWORD=$(esc "$ftp_password")"
 		echo "DOCUMENT_FTP_TLS_NAME=$site_address"
 	fi
-	if [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
+	if $mail_ready; then
+		# The own server. The API reaches it by its public host name, which the
+		# Compose network resolves to the container, so the certificate matches.
+		mailbox=$mailbox_name@$MAIL_DOMAIN
+		echo "MAIL_SMTP_HOST=$mail_hostname"
+		echo "MAIL_SMTP_PORT=587"
+		echo "MAIL_SMTP_USERNAME=$mailbox"
+		echo "MAIL_SMTP_PASSWORD=$(esc "$mailbox_secret")"
+		echo "MAIL_ACCOUNT_ADDRESS=$mailbox"
+		echo "MAIL_IMAP_HOST=$mail_hostname"
+		echo "MAIL_IMAP_PORT=993"
+		echo "MAIL_IMAP_USERNAME=$mailbox"
+		echo "MAIL_IMAP_PASSWORD=$(esc "$mailbox_secret")"
+		echo "MAIL_INTERNAL_DOMAIN=$MAIL_DOMAIN"
+		# The server writes its own host name in Authentication-Results.
+		echo "MAIL_VERIFIER=$mail_hostname"
+	elif [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
 		# Gmail needs the app password and the full address as user name.
 		echo "MAIL_SMTP_HOST=smtp.gmail.com"
 		echo "MAIL_SMTP_PORT=587"
@@ -247,6 +349,16 @@ fi
 	fi
 } | write_if_changed api.env
 
+# Environment of the mail server. Always written, even when empty, so Compose
+# finds the file. Secrets stay here: the plan only names them.
+{
+	if $own_mail; then
+		echo "STALWART_RECOVERY_ADMIN=admin:$(esc "$mail_admin_password")"
+		echo "CLOUDFLARE_TOKEN=$(esc "$cloudflare_token")"
+		echo "RESEND_API_KEY=$(esc "$resend_api_key")"
+	fi
+} | write_if_changed mail.env
+
 if [ "$auth_split" != off ]; then
 	{
 		echo "AUTH_DATABASE_URL=$(esc "$auth_database_url")"
@@ -258,6 +370,56 @@ elif [ -f auth.env ]; then
 	rm -f auth.env
 fi
 
-docker compose -f docker-compose.prod.yml pull --quiet
-docker compose -f docker-compose.prod.yml up -d --remove-orphans
+compose() { docker compose -f docker-compose.prod.yml "$@"; }
+
+# Renders the plan of the mail server and applies it with stalwart-cli, which
+# is idempotent. The server may still be starting, so it retries for a minute.
+# The rendered file holds the mailbox password: it is deleted right after.
+apply_mail_plan() {
+	MAIL_PASSWORD=$(mailbox_password amason) MAIL_PASSWORD_DEV=$(mailbox_password amason-dev) python3 mail/render-plan.py "$MAIL_DOMAIN" "$mail_hostname" < mail/plan.ndjson.tpl > mail/plan.ndjson
+	# The CLI container runs as another user and must read it.
+	chmod 644 mail/plan.ndjson
+	for _ in $(seq 12); do
+		if compose --profile mail-setup run --rm -T mail-setup apply --file /work/plan.ndjson; then
+			rm -f mail/plan.ndjson
+			return 0
+		fi
+		sleep 5
+	done
+	rm -f mail/plan.ndjson
+	return 1
+}
+
+# The plan is applied again when its template or a value changes (the mailbox
+# password is part of the hash).
+mail_plan_hash() {
+	printf '%s %s %s' "$(sha256sum < mail/plan.ndjson.tpl)" "$MAIL_DOMAIN" "$resend_api_key" |
+		sha256sum | cut -d' ' -f1
+}
+
+compose pull --quiet
+if $own_mail && [ ! -f mail-bootstrapped ]; then
+	# First start: the server takes the plan in recovery mode. A failure must
+	# not stop the deploy; the next run tries again, and the API keeps Gmail.
+	compose stop mail 2> /dev/null || true
+	compose --profile mail-bootstrap up -d mail-recovery
+	if apply_mail_plan; then
+		touch mail-bootstrapped
+		mail_plan_hash > mail-plan-hash
+	else
+		echo "Could not apply the mail server plan: see docker compose logs mail-recovery" >&2
+	fi
+	compose --profile mail-bootstrap stop mail-recovery
+fi
+compose up -d --remove-orphans
 docker image prune -f > /dev/null
+
+# A changed plan is applied to the running server, which then reloads.
+if $mail_ready && [ "$(cat mail-plan-hash 2> /dev/null)" != "$(mail_plan_hash)" ]; then
+	if apply_mail_plan; then
+		mail_plan_hash > mail-plan-hash
+		compose restart mail
+	else
+		echo "Could not apply the mail server plan: see docker compose logs mail" >&2
+	fi
+fi
