@@ -53,6 +53,21 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
            row_version INT NOT NULL DEFAULT 0, FOREIGN KEY (user_id) REFERENCES dev_app_user(id));
+         -- Only the columns the user list reads, with the real view's rules.
+         CREATE TABLE dev_logistics_application (
+           id INT PRIMARY KEY AUTO_INCREMENT, collaborator_id INT NOT NULL,
+           service ENUM('driver','pickup_point') NOT NULL,
+           status ENUM('pending','approved','rejected','revoked') NOT NULL);
+         CREATE TABLE dev_v_sales_agreement (collaborator_id INT NOT NULL, in_force TINYINT(1) NOT NULL);
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY, user_id INT, active TINYINT(1) NOT NULL);
+         CREATE VIEW dev_v_collaborator AS SELECT c.id, c.user_id, c.active,
+           c.active = 1 AND EXISTS(SELECT 1 FROM dev_logistics_application a WHERE a.collaborator_id = c.id
+             AND a.service = 'driver' AND a.status = 'approved') AS is_driver,
+           c.active = 1 AND EXISTS(SELECT 1 FROM dev_logistics_application a WHERE a.collaborator_id = c.id
+             AND a.service = 'pickup_point' AND a.status = 'approved') AS is_pickup_point,
+           c.active = 1 AND EXISTS(SELECT 1 FROM dev_v_sales_agreement s WHERE s.collaborator_id = c.id
+             AND s.in_force = 1) AS is_seller
+           FROM dev_collaborator c;
          CREATE TABLE dev_folder (
            id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(150) NOT NULL, parent_folder_id INT, department_id INT,
            owner_id INT NOT NULL, drive_owner_id INT, created_at DATETIME NOT NULL, UNIQUE (parent_folder_id, name));",
@@ -569,6 +584,89 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
             .await
             .unwrap();
     assert_eq!(left, 0);
+
+    // The screen's tabs: staff, collaborators (by account type or by a
+    // service the customer was admitted to) and accounts that are only
+    // customers. A pending application or an inactive collaborator does not
+    // make a customer a collaborator.
+    let shop = created["id"].as_i64().unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO dev_app_user (id, email, password_hash, name, type, created_at, updated_at) VALUES
+           (91,'buyer@amason.test','unused','Buyer','customer',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+           (92,'pending@amason.test','unused','Pending','customer',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+           (93,'driver@amason.test','unused','Driver','customer',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+           (94,'seller@amason.test','unused','Seller','customer',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+           (95,'gone@amason.test','unused','Gone','customer',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+           (96,'point@amason.test','unused','Point','customer',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+           (97,'robot@amason.test','unused','Robot','service',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+         INSERT INTO dev_collaborator (id, type, tax_id, legal_name, user_id, active) VALUES
+           (92,'individual','X92','Pending',92,1), (93,'individual','X93','Driver',93,1),
+           (94,'company','X94','Seller SL',94,1), (95,'individual','X95','Gone',95,0);
+         INSERT INTO dev_logistics_application (collaborator_id, service, status) VALUES
+           (92,'driver','pending'), (93,'driver','approved'), (93,'pickup_point','rejected'),
+           (95,'driver','approved');
+         INSERT INTO dev_v_sales_agreement VALUES (94, 1);
+         INSERT INTO dev_pickup_point VALUES (1, 96, 1);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let group = |name: &'static str| {
+        let state = state.clone();
+        async move {
+            let response = call(
+                &state,
+                90,
+                Method::GET,
+                &format!("/api/v1/users?group={name}"),
+                None,
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            body(response)
+                .await
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|user| (user["id"].as_i64().unwrap(), user["services"].clone()))
+                .collect::<Vec<_>>()
+        }
+    };
+    let collaborators = group("collaborators").await;
+    let mut expected = vec![
+        (shop, json!([])),
+        (93, json!(["driver"])),
+        (94, json!(["seller"])),
+        (96, json!(["pickup_point"])),
+    ];
+    expected.sort_by_key(|(id, _)| *id);
+    assert_eq!(collaborators, expected);
+    let customers: Vec<i64> = group("customers")
+        .await
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(customers, vec![91, 92, 95]);
+    let system: Vec<i64> = group("system")
+        .await
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert!(system.contains(&1) && system.contains(&90) && system.contains(&97));
+    assert!(
+        !system
+            .iter()
+            .any(|id| *id == shop || (91..=96).contains(id))
+    );
+    let invalid = call(
+        &state,
+        90,
+        Method::GET,
+        "/api/v1/users?group=everyone",
+        None,
+    )
+    .await;
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
 
     // The failed request is recorded as a failed procedure of its user.
     let failed: i64 = sqlx::query_scalar(

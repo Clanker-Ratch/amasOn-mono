@@ -206,8 +206,58 @@ describe('Users page', () => {
     button(page, 'Search').click();
     await settle();
 
-    expect(stub.filters.at(-1)).toEqual({ type: undefined, department_id: 20, active: true });
+    expect(stub.filters.at(-1)).toEqual({
+      group: 'system',
+      type: undefined,
+      department_id: 20,
+      active: true,
+    });
     expect(rows(page).length).toBe(1);
+  });
+
+  it('shows system users, collaborators and customers in separate tabs', async () => {
+    stub.rows = [
+      sample(1),
+      sample(2, { type: 'customer', department_id: null, services: ['driver', 'seller'] }),
+    ];
+    const page = await openAs(ADMIN);
+
+    const tabs = Array.from(page.querySelectorAll('[role=tab]'));
+    expect(tabs.map((t) => t.textContent?.trim())).toEqual([
+      'System',
+      'Collaborators',
+      'Customers',
+    ]);
+    expect(stub.filters.at(-1)?.group).toBe('system');
+    expect(page.querySelector('thead')?.textContent).toContain('Department');
+
+    button(page, 'Collaborators').click();
+    await settle();
+    expect(stub.filters.at(-1)?.group).toBe('collaborators');
+    expect(page.querySelector('[role=tab][aria-selected=true]')?.textContent?.trim()).toBe(
+      'Collaborators',
+    );
+    expect(page.querySelector('thead')?.textContent).toContain('Services');
+    expect(page.querySelector('thead')?.textContent).not.toContain('Department');
+    expect(page.querySelector('select[name=type-filter]')).toBeNull();
+    expect(rows(page)[1].textContent).toContain('Driver, Seller');
+
+    button(page, 'Customers').click();
+    await settle();
+    expect(stub.filters.at(-1)?.group).toBe('customers');
+    expect(page.querySelector('thead')?.textContent).not.toContain('Services');
+    button(page, 'New user').click();
+    await harness.fixture.whenStable();
+    const types = page.querySelectorAll('select[name=type] option');
+    expect(Array.from(types).map((o) => o.textContent?.trim())).toEqual(['Customer']);
+  });
+
+  it('shows no tabs to a head of department', async () => {
+    stub.departmentList = [{ id: 10, name: 'Ventas' }];
+    const page = await openAs(HEAD);
+
+    expect(page.querySelector('[role=tablist]')).toBeNull();
+    expect(stub.filters.at(-1)?.group).toBeUndefined();
   });
 
   it('creates a user', async () => {
@@ -242,12 +292,12 @@ describe('Users page', () => {
   it('creates a collaborator with its tax ID and legal name', async () => {
     const page = await openAs(ADMIN);
 
+    button(page, 'Collaborators').click();
+    await settle();
     button(page, 'New user').click();
     await harness.fixture.whenStable();
     type(page, 'input[name=email]', 'ana@example.com');
     type(page, 'input[name=name]', 'Ana');
-    choose(page, 'select[name=type]', 'collaborator');
-    await harness.fixture.whenStable();
     type(page, 'input[name=tax_id]', '12345678z');
     type(page, 'input[name=password]', 'long enough password');
     button(page, 'Create user').click();
@@ -263,12 +313,12 @@ describe('Users page', () => {
   it('asks for the tax ID of a collaborator', async () => {
     const page = await openAs(ADMIN);
 
+    button(page, 'Collaborators').click();
+    await settle();
     button(page, 'New user').click();
     await harness.fixture.whenStable();
     type(page, 'input[name=email]', 'ana@example.com');
     type(page, 'input[name=name]', 'Ana');
-    choose(page, 'select[name=type]', 'collaborator');
-    await harness.fixture.whenStable();
     type(page, 'input[name=password]', 'long enough password');
     button(page, 'Create user').click();
     await harness.fixture.whenStable();

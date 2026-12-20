@@ -5,6 +5,12 @@
   gap: 1rem;
 }
 
+.tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
 .user-form {
   margin-bottom: 1rem;
 }

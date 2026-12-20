@@ -138,6 +138,40 @@
             <p class="hint" i18n>To change them, contact amaSón.</p>
           </fieldset>
         }
+        @if (chosen === 'pickup_point') {
+          <fieldset class="card location" [formGroup]="location">
+            <legend i18n>Where your pickup point is</legend>
+            <label>
+              <span i18n>Address</span>
+              <input type="text" formControlName="address" autocomplete="street-address" />
+            </label>
+            <div class="fields">
+              <label>
+                <span i18n>Postal code</span>
+                <input
+                  type="text"
+                  formControlName="postal_code"
+                  inputmode="numeric"
+                  autocomplete="postal-code"
+                />
+              </label>
+              <label>
+                <span i18n>City</span>
+                <input type="text" formControlName="city" autocomplete="address-level2" />
+              </label>
+            </div>
+            <label>
+              <span i18n>Opening hours (optional)</span>
+              <input
+                type="text"
+                formControlName="opening_hours"
+                placeholder="Mon-Fri 9:00-20:00, Sat 10:00-14:00"
+              />
+            </label>
+            <span i18n>Mark your shop on the map</span>
+            <app-location-picker [value]="position()" (picked)="position.set($event)" />
+          </fieldset>
+        }
         <div class="actions">
           <button type="submit" [disabled]="busy() || mine() === null">
             {{ busy() ? sending : applyLabels[chosen] }}

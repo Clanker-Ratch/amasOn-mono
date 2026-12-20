@@ -14,7 +14,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
 
 mod models;
-mod opening_hours;
+pub(crate) mod opening_hours;
 use models::{Customer, PickupPoint, Vehicle};
 
 type Tx<'a> = Transaction<'a, MySql>;
@@ -584,7 +584,11 @@ async fn vehicle_model(tx: &mut Tx<'_>, name: &str) -> Result<i64, AppError> {
         .map_err(|_| AppError::Internal("Invalid inserted ID".into()))
 }
 
-async fn save_opening_hours(tx: &mut Tx<'_>, id: i32, hours: &Value) -> Result<(), AppError> {
+pub(crate) async fn save_opening_hours(
+    tx: &mut Tx<'_>,
+    id: i32,
+    hours: &Value,
+) -> Result<(), AppError> {
     sqlx::query(&sql(
         "DELETE FROM {prefix}pickup_point_hours WHERE pickup_point_id=?",
     ))
