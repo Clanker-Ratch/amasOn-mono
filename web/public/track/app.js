@@ -37,19 +37,21 @@ const isKnown = (texts, status) =>
   typeof status === 'string' && Object.prototype.hasOwnProperty.call(texts.statuses, status);
 
 /**
- * The page's language: the `/es/` or `/en/` prefix of the path, then the
- * cookie the language links set, then Spanish.
+ * The page's language: the `/es/`, `/en/` or `/it/` prefix of the path, then
+ * the cookie the language links set, then Spanish. The rest of the web is
+ * also in Italian, but this page is not translated yet, so Italian shows the
+ * Spanish texts.
  */
 export function pageLanguage(pathname, cookie = '') {
-  const prefix = /^\/(es|en)(?=\/|$)/.exec(pathname);
-  if (prefix) return prefix[1];
-  const stored = /(?:^|;\s*)lang=(es|en)(?:;|$)/.exec(cookie);
-  return stored ? stored[1] : 'es';
+  const prefix = /^\/(es|en|it)(?=\/|$)/.exec(pathname);
+  const stored = /(?:^|;\s*)lang=(es|en|it)(?:;|$)/.exec(cookie);
+  const language = prefix?.[1] ?? stored?.[1] ?? 'es';
+  return language === 'it' ? 'es' : language;
 }
 
 /** The same address in another language, swapping or adding the prefix. */
 export function languageUrl(language, location) {
-  const path = location.pathname.replace(/^\/(es|en)(?=\/|$)/, '') || '/';
+  const path = location.pathname.replace(/^\/(es|en|it)(?=\/|$)/, '') || '/';
   return `/${language}${path}${location.search}${location.hash}`;
 }
 
