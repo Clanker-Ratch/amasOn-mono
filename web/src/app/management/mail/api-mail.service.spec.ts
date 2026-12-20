@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ApiError } from '../../api/api-error';
+import { AuthService } from '../../auth/auth.service';
 import { ApiMailService } from './api-mail.service';
 import {
   AttachmentNotFoundError,
@@ -15,7 +16,12 @@ describe('ApiMailService', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [ApiMailService, provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        ApiMailService,
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { user: () => ({ email: 'Ana.Ruiz@amason.com' }) } },
+      ],
     });
     mail = TestBed.inject(ApiMailService);
     http = TestBed.inject(HttpTestingController);
@@ -131,7 +137,24 @@ describe('ApiMailService', () => {
     await expect(missing).rejects.toBeInstanceOf(AttachmentNotFoundError);
   });
 
-  it('has no directory of colleagues: addresses are typed', async () => {
-    expect(await mail.colleagues()).toEqual([]);
+  it('finds colleagues by name through the people search, without the user', async () => {
+    const found = mail.findColleagues(' ruiz  an ');
+    const request = http.expectOne(
+      (req) => req.url === '/api/v1/documents/people' && req.params.get('q') === 'ruiz',
+    );
+    request.flush([
+      { id: 1, name: 'Ana Ruiz', email: 'ana.ruiz@amason.com', department: 'administration' },
+      { id: 2, name: 'Andrés Ruiz', email: 'andres@amason.com', department: null },
+      { id: 3, name: 'Luis Gómez', email: 'ruiz.backup@amason.com', department: 'logistics' },
+      { id: 4, name: 'Juan Truizo', email: 'juan@amason.com', department: 'logistics' },
+    ]);
+
+    // Ana is the user; Luis matched only by address; Juan only inside a word.
+    expect(await found).toEqual([{ name: 'Andrés Ruiz', email: 'andres@amason.com' }]);
+  });
+
+  it('does not search for blank text', async () => {
+    expect(await mail.findColleagues('   ')).toEqual([]);
+    http.expectNone('/api/v1/documents/people');
   });
 });

@@ -1,22 +1,29 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { apiCall, hasStatus } from '../../api/api-error';
+import { AuthService } from '../../auth/auth.service';
 import {
   AttachmentNotFoundError,
+  Colleague,
   MailService,
   Message,
   MessageNotFoundError,
   MessageSummary,
   NewMessage,
+  nameMatches,
   RecipientNotCollaboratorError,
+  searchWords,
 } from './mail.service';
 
 const MESSAGES_URL = '/api/v1/messages';
+/** Any employee may search people here, as the spec says for #406. */
+const PEOPLE_URL = '/api/v1/documents/people';
 
 /** Internal mail through `/api/v1/messages` (COM-01). */
 @Injectable()
 export class ApiMailService extends MailService {
   private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
 
   async inbox(): Promise<MessageSummary[]> {
     const messages = await apiCall(
@@ -64,11 +71,26 @@ export class ApiMailService extends MailService {
   }
 
   /**
-   * The API has no directory of colleagues for every employee (`/users` is
-   * for administrators), so addresses are typed in the compose form.
+   * `GET /documents/people` is the only search of employees open to all of
+   * them (`/users` is for administrators). It also matches addresses and
+   * whole substrings, so the longest word is sent and the answer is narrowed
+   * to names here.
    */
-  async colleagues(): Promise<string[]> {
-    return [];
+  async findColleagues(text: string): Promise<Colleague[]> {
+    const words = searchWords(text);
+    if (words.length === 0) return [];
+    const longest = text
+      .trim()
+      .split(/\s+/)
+      .reduce((a, b) => (b.length > a.length ? b : a))
+      .slice(0, 100);
+    const people = await apiCall(
+      this.http.get<Colleague[]>(PEOPLE_URL, { params: { q: longest } }),
+    );
+    const me = this.auth.user()?.email.toLowerCase();
+    return people
+      .filter((person) => person.email.toLowerCase() !== me && nameMatches(person.name, words))
+      .map(({ name, email }) => ({ name, email }));
   }
 
   async downloadAttachment(messageId: number, attachmentId: number): Promise<Blob> {

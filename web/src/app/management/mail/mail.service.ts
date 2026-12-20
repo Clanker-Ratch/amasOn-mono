@@ -24,11 +24,36 @@ export abstract class MailService {
    */
   abstract sendExternal(message: NewMessage): Promise<void>;
 
-  /** Addresses the user can write to, without their own. */
-  abstract colleagues(): Promise<string[]>;
+  /**
+   * Active colleagues whose first name or surname starts with each word of
+   * `text` (case and accents ignored), without the user. Never by address.
+   */
+  abstract findColleagues(text: string): Promise<Colleague[]>;
 
   /** The file of one attachment of a message the user sent or received. */
   abstract downloadAttachment(messageId: number, attachmentId: number): Promise<Blob>;
+}
+
+export interface Colleague {
+  /** First name and surname. */
+  readonly name: string;
+  readonly email: string;
+}
+
+/** Lower case, without accents, so "jose" finds "José". */
+function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/** The words of a search, folded; empty when there is nothing to look for. */
+export function searchWords(text: string): string[] {
+  return fold(text).split(/\s+/).filter(Boolean);
+}
+
+/** Whether every word of the search starts a word of the name. */
+export function nameMatches(name: string, words: readonly string[]): boolean {
+  const parts = fold(name).split(/[\s-]+/);
+  return words.every((word) => parts.some((part) => part.startsWith(word)));
 }
 
 export interface MessageSummary {

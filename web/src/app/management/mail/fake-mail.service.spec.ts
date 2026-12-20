@@ -47,13 +47,15 @@ describe('FakeMailService', () => {
     await expect(mail.markAsRead(2)).rejects.toBeInstanceOf(MessageNotFoundError);
   });
 
-  it('offers every colleague except the user', async () => {
+  it('finds colleagues by name, never the user or by address', async () => {
     await auth.login('sales@amason.com', 'secret');
 
-    const colleagues = await mail.colleagues();
-
-    expect(colleagues).toContain('logistics@amason.com');
-    expect(colleagues).not.toContain('sales@amason.com');
+    expect(await mail.findColleagues('jose nu')).toEqual([
+      { name: 'José Núñez', email: 'delivery@amason.com' },
+    ]);
+    expect(await mail.findColleagues('sara')).toEqual([]);
+    expect(await mail.findColleagues('logistics')).toEqual([]);
+    expect(await mail.findColleagues('  ')).toEqual([]);
   });
 
   it('sends external email only to registered collaborators', async () => {
