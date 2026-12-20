@@ -1,6 +1,7 @@
 import {
   CollaboratorApplication,
   CollaboratorService,
+  PickupLocation,
 } from '../../management/collaborators/collaborator-applications.service';
 
 /**
@@ -52,4 +53,11 @@ export interface CollaboratorDetails {
 export interface ApplicationRequest {
   readonly service: ApplicantService;
   readonly collaborator?: CollaboratorDetails;
+  /** Required for a pickup point: logistics needs to know where it will be. */
+  readonly pickup_point?: NewPickupPoint;
+}
+
+export interface NewPickupPoint extends PickupLocation {
+  /** Such as `Mon-Fri 9:00-20:00, Sat 10:00-14:00`. */
+  readonly opening_hours: string | null;
 }
