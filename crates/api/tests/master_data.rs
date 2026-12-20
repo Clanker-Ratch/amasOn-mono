@@ -59,7 +59,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
          CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150) NOT NULL,type ENUM('own','external') NOT NULL,
            tax_id VARCHAR(15),phone VARCHAR(20),email VARCHAR(150),address VARCHAR(200) NOT NULL,postal_code CHAR(5) NOT NULL,
            city VARCHAR(80) NOT NULL,latitude DECIMAL(9,6) NOT NULL,longitude DECIMAL(9,6) NOT NULL,
-           commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0,user_id INT UNIQUE,active TINYINT(1) NOT NULL DEFAULT 1,
+           commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0,user_id INT UNIQUE,collaborator_id INT,active TINYINT(1) NOT NULL DEFAULT 1,
            created_by INT NOT NULL,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,row_version INT NOT NULL DEFAULT 0);
          CREATE TABLE dev_pickup_point_hours (pickup_point_id INT NOT NULL,weekday TINYINT NOT NULL,opens_at TIME NOT NULL,
            closes_at TIME NOT NULL,PRIMARY KEY (pickup_point_id,weekday,opens_at),
@@ -313,6 +313,21 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     }
     let (_, listed) = call(&api, &state, 4, "GET", points, None).await;
     assert_eq!(listed[0]["opening_hours"], hours);
+    // The collaborator of a point comes from its application and is only read.
+    assert!(listed[0]["collaborator_id"].is_null());
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            4,
+            "PATCH",
+            &path,
+            Some(json!({"collaborator_id":1}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
     assert_eq!(
         public_points(&api).await,
         json!([{

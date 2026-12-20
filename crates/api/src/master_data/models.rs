@@ -232,6 +232,9 @@ impl MasterData for PickupPoint {
         "longitude",
         "commission_pct",
     ];
+    /// Set when a collaborator applies with the point (applications.rs); the
+    /// web uses it to revoke that collaborator from the point's row.
+    const READ_ONLY: &'static [&'static str] = &["collaborator_id"];
     const OPENING_HOURS: bool = true;
 
     fn validate(&mut self) -> Result<(), AppError> {

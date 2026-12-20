@@ -15,6 +15,7 @@ const APPLICATION: CollaboratorApplication = {
   reviewed_by: null,
   reviewed_at: null,
   reason: null,
+  pickup_point: null,
 };
 
 describe('ApiMyApplicationsService', () => {

@@ -87,7 +87,17 @@ async fn customers_apply_and_logistics_decides() {
            CONSTRAINT dev_fk_logistics_application_collaborator_id FOREIGN KEY (collaborator_id) REFERENCES dev_collaborator (id),
            CONSTRAINT dev_fk_logistics_application_reviewed_by FOREIGN KEY (reviewed_by) REFERENCES dev_app_user (id),
            CONSTRAINT dev_logistics_application_chk1 CHECK (status = 'pending' = (reviewed_by is null) and status = 'pending' = (reviewed_at is null)),
-           CONSTRAINT dev_logistics_application_chk2 CHECK (status not in ('rejected','revoked') or reason is not null));",
+           CONSTRAINT dev_logistics_application_chk2 CHECK (status not in ('rejected','revoked') or reason is not null));
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(150) NOT NULL,
+           type ENUM('own','external') NOT NULL, tax_id VARCHAR(15), address VARCHAR(200) NOT NULL,
+           postal_code CHAR(5) NOT NULL, city VARCHAR(80) NOT NULL, latitude DECIMAL(9,6) NOT NULL,
+           longitude DECIMAL(9,6) NOT NULL, commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+           collaborator_id INT REFERENCES dev_collaborator (id), active TINYINT(1) NOT NULL DEFAULT 1,
+           created_by INT, row_version INT NOT NULL DEFAULT 0,
+           CONSTRAINT dev_pickup_point_chk2 CHECK (collaborator_id is null or type = 'external' and tax_id is null));
+         CREATE TABLE dev_pickup_point_hours (pickup_point_id INT NOT NULL, weekday TINYINT NOT NULL,
+           opens_at TIME NOT NULL, closes_at TIME NOT NULL, PRIMARY KEY (pickup_point_id, weekday, opens_at),
+           FOREIGN KEY (pickup_point_id) REFERENCES dev_pickup_point (id) ON DELETE CASCADE);",
     )
     .execute(&pool)
     .await
@@ -97,6 +107,8 @@ async fn customers_apply_and_logistics_decides() {
     let mut events = state.events.subscribe();
     let shop = json!({"type":"company","tax_id":"b-12345678","legal_name":"Bar Pepe SL",
                       "trade_name":"Bar Pepe","postal_code":"28001","city":"Madrid"});
+    let place = json!({"address":"Calle de Goya 5","postal_code":"28001","city":"Madrid",
+                       "latitude":40.4247,"longitude":-3.6835,"opening_hours":"Mon-Fri 9:00-14:00"});
 
     // A customer who never applied has no applications, and the first
     // application needs the collaborator's details.
@@ -145,6 +157,24 @@ async fn customers_apply_and_logistics_decides() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "only customers apply");
 
+    // A pickup point is not reviewed without knowing where it will be, and
+    // only a pickup point has a location.
+    for request in [
+        json!({"service":"pickup_point","collaborator":shop}),
+        json!({"service":"driver","collaborator":shop,"pickup_point":place}),
+    ] {
+        let (status, _) = customer(
+            &client,
+            &state,
+            CUSTOMER,
+            "POST",
+            "/api/v1/collaborator-applications",
+            &request,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{request}");
+    }
+
     // Apply: the customer becomes a collaborator and logistics is told.
     let (status, body) = customer(
         &client,
@@ -152,10 +182,12 @@ async fn customers_apply_and_logistics_decides() {
         CUSTOMER,
         "POST",
         "/api/v1/collaborator-applications",
-        &json!({"service":"pickup_point","collaborator":shop}),
+        &json!({"service":"pickup_point","collaborator":shop,"pickup_point":place}),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["pickup_point"]["address"], "Calle de Goya 5");
+    assert_eq!(body["pickup_point"]["latitude"], 40.4247);
     assert_eq!(body["status"], "pending");
     assert_eq!(body["collaborator_name"], "Bar Pepe");
     let pickup = body["id"].as_i64().unwrap();
@@ -167,6 +199,28 @@ async fn customers_apply_and_logistics_decides() {
             .await
             .unwrap();
     assert_eq!((tax_id.as_str(), user), ("B12345678", CUSTOMER));
+    // The point waits, out of service, for the decision.
+    let point: (String, String, Option<String>, i32, bool) = sqlx::query_as(
+        "SELECT name, CAST(type AS CHAR), tax_id, collaborator_id, active = 1 FROM dev_pickup_point",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        point,
+        (
+            "Bar Pepe".into(),
+            "external".into(),
+            None,
+            collaborator as i32,
+            false
+        )
+    );
+    let hours: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_pickup_point_hours")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(hours, 5);
     let envelope = events.try_recv().unwrap();
     assert_eq!(envelope.actor.as_deref(), Some("shop@example.com"));
     assert_eq!(
@@ -186,7 +240,7 @@ async fn customers_apply_and_logistics_decides() {
         CUSTOMER,
         "POST",
         "/api/v1/collaborator-applications",
-        &json!({"service":"pickup_point"}),
+        &json!({"service":"pickup_point","pickup_point":place}),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -281,6 +335,12 @@ async fn customers_apply_and_logistics_decides() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["status"], "approved");
     assert_eq!(body["reviewed_by"], MANAGER);
+    let active: Vec<bool> =
+        sqlx::query_scalar("SELECT active = 1 FROM dev_pickup_point ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(active, [true], "approving puts the point in service");
     let (status, body) = employee(
         &client,
         &state,
@@ -365,10 +425,20 @@ async fn customers_apply_and_logistics_decides() {
         CUSTOMER,
         "POST",
         "/api/v1/collaborator-applications",
-        &json!({"service":"pickup_point"}),
+        &json!({"service":"pickup_point","pickup_point":place}),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
+    let active: Vec<bool> =
+        sqlx::query_scalar("SELECT active = 1 FROM dev_pickup_point ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        active,
+        [false, false],
+        "revoking takes the point out of service; the new application has its own"
+    );
     let (status, _) = employee(
         &client,
         &state,

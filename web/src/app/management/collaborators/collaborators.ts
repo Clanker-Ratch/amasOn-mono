@@ -1,9 +1,21 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { errorMessage } from '../../api/api-error';
 import {
   CollaboratorApplication,
   CollaboratorApplicationsService,
   CollaboratorService,
+  PickupLocation,
   REASON_MAX,
 } from './collaborator-applications.service';
 
@@ -17,6 +29,8 @@ interface PendingDecision {
  * Collaborators (COL-01): logistics approves or rejects the pending
  * applications of outside drivers and pickup points, and revokes approved
  * ones. It needs `logistics.collaborators.approve`; the API checks it again.
+ * Where the pickup point list is on the same page, the approved pickup points
+ * are revoked from their row there instead of from a second list here.
  */
 @Component({
   selector: 'app-collaborators',
@@ -25,6 +39,13 @@ interface PendingDecision {
 })
 export class Collaborators {
   private readonly applications = inject(CollaboratorApplicationsService);
+  private readonly injector = inject(Injector);
+  private readonly reasonInput = viewChild<ElementRef<HTMLInputElement>>('reasonInput');
+
+  /** The page also shows the pickup point list, which has their Revoke buttons. */
+  readonly pointsElsewhere = input(false);
+  /** A pickup point went in or out of service, so its list is out of date. */
+  readonly pointsChanged = output<void>();
 
   protected readonly all = signal<CollaboratorApplication[]>([]);
   protected readonly loading = signal(true);
@@ -37,6 +58,12 @@ export class Collaborators {
   protected readonly pending = computed(() => this.all().filter((a) => a.status === 'pending'));
   protected readonly drivers = computed(() => this.approved('driver'));
   protected readonly pickupPoints = computed(() => this.approved('pickup_point'));
+  protected readonly groups = computed(() => [
+    { title: 'Drivers', css: 'drivers', rows: this.drivers() },
+    ...(this.pointsElsewhere()
+      ? []
+      : [{ title: 'Pickup points', css: 'pickup-points', rows: this.pickupPoints() }]),
+  ]);
 
   constructor() {
     void this.load();
@@ -44,6 +71,31 @@ export class Collaborators {
 
   protected serviceLabel(service: CollaboratorService): string {
     return service === 'driver' ? 'Driver' : 'Pickup point';
+  }
+
+  protected locationOf(location: PickupLocation): string {
+    return `${location.address}, ${location.postal_code} ${location.city}`;
+  }
+
+  /** Whether the collaborator is approved as a pickup point, so it can be revoked. */
+  isApprovedPoint(collaboratorId: number): boolean {
+    return this.pickupPoints().some((a) => a.collaborator_id === collaboratorId);
+  }
+
+  /** Asks for the reason to revoke the collaborator of a pickup point's row. */
+  revokePointOf(collaboratorId: number): void {
+    const application = this.pickupPoints().find((a) => a.collaborator_id === collaboratorId);
+    if (!application) return;
+    this.ask(application.id, 'revoke');
+    // The reason form is at the top of the page, far from the row that was clicked.
+    afterNextRender(
+      () => {
+        const field = this.reasonInput()?.nativeElement;
+        field?.scrollIntoView?.({ block: 'center' });
+        field?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   protected async approve(id: number): Promise<void> {
@@ -106,6 +158,7 @@ export class Collaborators {
     try {
       const updated = await call();
       this.all.update((rows) => rows.map((row) => (row.id === updated.id ? updated : row)));
+      if (updated.service === 'pickup_point') this.pointsChanged.emit();
       return true;
     } catch (error) {
       this.error.set(errorMessage(error, fallback));

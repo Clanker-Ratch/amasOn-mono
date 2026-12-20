@@ -3,6 +3,7 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { ApiError, errorMessage } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
 import { ApplicationStatus } from '../../management/collaborators/collaborator-applications.service';
+import { LocationPicker, Position } from './location-picker';
 import {
   ApplicantService,
   CollaboratorDetails,
@@ -52,7 +53,7 @@ const CONFLICTS: Record<string, string> = {
  */
 @Component({
   selector: 'app-become-collaborator',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, LocationPicker],
   templateUrl: './become-collaborator.html',
   styleUrl: './become-collaborator.css',
   host: { class: 'brand-store' },
@@ -92,6 +93,15 @@ export class BecomeCollaborator {
     city: ['', Validators.maxLength(80)],
   });
 
+  // Where a pickup point will be: logistics does not approve one without it.
+  protected readonly location = this.fb.group({
+    address: ['', [Validators.required, Validators.maxLength(200)]],
+    postal_code: ['', [Validators.required, Validators.pattern(/^\d{5}$/)]],
+    city: ['', [Validators.required, Validators.maxLength(80)]],
+    opening_hours: ['', Validators.maxLength(255)],
+  });
+  protected readonly position = signal<Position | null>(null);
+
   protected readonly serviceLabels = SERVICE_LABELS;
   protected readonly statusLabels = STATUS_LABELS;
   protected readonly applyLabels = APPLY_LABELS;
@@ -124,6 +134,15 @@ export class BecomeCollaborator {
       this.error.set($localize`Fill in the fields marked in red.`);
       return;
     }
+    if (service === 'pickup_point' && (this.location.invalid || this.position() === null)) {
+      this.location.markAllAsTouched();
+      this.error.set(
+        this.location.invalid
+          ? $localize`Fill in the fields marked in red.`
+          : $localize`Mark your shop on the map.`,
+      );
+      return;
+    }
     // A returning collaborator confirms the saved details before anything is sent.
     if (!this.needsDetails() && !this.confirmed()) {
       this.error.set($localize`Confirm that your details are correct.`);
@@ -132,9 +151,11 @@ export class BecomeCollaborator {
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.applications.apply(
-        this.needsDetails() ? { service, collaborator: this.detailsValue() } : { service },
-      );
+      await this.applications.apply({
+        service,
+        ...(this.needsDetails() ? { collaborator: this.detailsValue() } : {}),
+        ...(service === 'pickup_point' ? { pickup_point: this.locationValue() } : {}),
+      });
       this.sent.set(SENT_LABELS[service]);
       this.offer.set(null);
       await this.load();
@@ -167,6 +188,20 @@ export class BecomeCollaborator {
         errorMessage(error, $localize`Could not load your applications. Reload the page.`),
       );
     }
+  }
+
+  private locationValue() {
+    const value = this.location.getRawValue();
+    const position = this.position();
+    if (position === null) throw new Error('The position is checked before sending');
+    return {
+      address: value.address.trim(),
+      postal_code: value.postal_code.trim(),
+      city: value.city.trim(),
+      latitude: position.latitude,
+      longitude: position.longitude,
+      opening_hours: value.opening_hours.trim() || null,
+    };
   }
 
   private detailsValue() {
