@@ -5,6 +5,13 @@ import { MasterDataForm } from './master-data-form';
 import { MasterDataKind } from './kinds';
 import { MasterDataService, MasterRecord, PAGE_SIZE } from './master-data.service';
 
+/** One more button on the rows it applies to, given by the page around the list. */
+export interface RowAction {
+  readonly label: string;
+  readonly applies: (record: MasterRecord) => boolean;
+  readonly run: (record: MasterRecord) => void;
+}
+
 /**
  * The list with search, and the create and edit form, of one kind of master
  * data (WEB-05). Records are deactivated, never deleted. Buttons the user may
@@ -21,6 +28,7 @@ export class MasterDataPage implements OnInit {
   private readonly auth = inject(AuthService);
 
   readonly kind = input.required<MasterDataKind>();
+  readonly rowAction = input<RowAction | null>(null);
 
   protected readonly query = signal('');
   protected readonly includeInactive = signal(false);
@@ -44,6 +52,11 @@ export class MasterDataPage implements OnInit {
   );
 
   ngOnInit(): void {
+    void this.load();
+  }
+
+  /** Reads the current page again, after a change made outside the list. */
+  reload(): void {
     void this.load();
   }
 

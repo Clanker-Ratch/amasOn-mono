@@ -19,10 +19,11 @@ describe('ApiUsersService', () => {
   afterEach(() => http.verify());
 
   it('sends only the filters that are set', async () => {
-    const list = users.list({ department_id: 10, active: false });
+    const list = users.list({ group: 'collaborators', department_id: 10, active: false });
 
     const request = http.expectOne((r) => r.url === '/api/v1/users');
-    expect(request.request.params.keys()).toEqual(['department_id', 'active']);
+    expect(request.request.params.keys()).toEqual(['group', 'department_id', 'active']);
+    expect(request.request.params.get('group')).toBe('collaborators');
     expect(request.request.params.get('department_id')).toBe('10');
     expect(request.request.params.get('active')).toBe('false');
     request.flush([]);

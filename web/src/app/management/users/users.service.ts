@@ -28,6 +28,12 @@ export abstract class UsersService {
 /** `service` accounts are created by the backend, never from this screen. */
 export type UserType = 'admin' | 'employee' | 'collaborator' | 'customer' | 'service';
 
+/** The tabs of the users screen (`group` of `GET /api/v1/users`). */
+export type UserGroup = 'system' | 'collaborators' | 'customers';
+
+/** What a collaborator was admitted to, whatever its account type. */
+export type CollaboratorService = 'driver' | 'pickup_point' | 'seller';
+
 export interface User {
   readonly id: number;
   readonly email: string;
@@ -37,6 +43,8 @@ export interface User {
   readonly type: UserType;
   readonly department_id: number | null;
   readonly active: boolean;
+  /** Only in the list. */
+  readonly services?: readonly CollaboratorService[];
 }
 
 export interface UserWithRoles extends User {
@@ -44,6 +52,7 @@ export interface UserWithRoles extends User {
 }
 
 export interface UserFilters {
+  readonly group?: UserGroup;
   readonly type?: UserType;
   readonly department_id?: number;
   readonly active?: boolean;
@@ -105,4 +114,16 @@ export const USER_TYPE_LABELS: Readonly<Record<UserType, string>> = {
   collaborator: 'Collaborator',
   customer: 'Customer',
   service: 'Service',
+};
+
+export const USER_GROUP_LABELS: Readonly<Record<UserGroup, string>> = {
+  system: 'System',
+  collaborators: 'Collaborators',
+  customers: 'Customers',
+};
+
+export const SERVICE_LABELS: Readonly<Record<CollaboratorService, string>> = {
+  driver: 'Driver',
+  pickup_point: 'Pickup point',
+  seller: 'Seller',
 };

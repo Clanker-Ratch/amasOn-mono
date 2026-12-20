@@ -2,15 +2,26 @@
   <h1>Users</h1>
   <button type="button" [disabled]="editing() !== null" (click)="startCreating()">New user</button>
 </div>
-<p class="hint">
-  @if (isAdmin()) {
-    Employees, collaborators and customers: create and edit them, activate or deactivate their
-    account and give them roles.
-  } @else {
+@if (isAdmin()) {
+  <nav class="tabs" role="tablist">
+    @for (option of groups; track option) {
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="group() === option"
+        [class.secondary]="group() !== option"
+        (click)="showGroup(option)"
+      >
+        {{ groupLabels[option] }}
+      </button>
+    }
+  </nav>
+} @else {
+  <p class="hint">
     The employees of your department: create and edit them, activate or deactivate their account and
     give them the roles of your department.
-  }
-</p>
+  </p>
+}
 
 @if (notice(); as notice) {
   <p class="card success" role="status">{{ notice }}</p>
@@ -197,7 +208,7 @@
 }
 
 <form class="card user-filters" (submit)="$event.preventDefault(); search()">
-  @if (isAdmin()) {
+  @if (isAdmin() && group() === 'system') {
     <label>
       Type
       <select name="type-filter" (change)="typeFilter.set($any($event.target).value)">
@@ -250,8 +261,12 @@
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Email</th>
-            <th scope="col">Type</th>
-            <th scope="col">Department</th>
+            @if (group() === 'system') {
+              <th scope="col">Type</th>
+              <th scope="col">Department</th>
+            } @else if (group() === 'collaborators') {
+              <th scope="col">Services</th>
+            }
             <th scope="col">Status</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -266,8 +281,12 @@
                 }
               </td>
               <td>{{ user.email }}</td>
-              <td>{{ typeLabels[user.type] }}</td>
-              <td>{{ departmentName(user.department_id) }}</td>
+              @if (group() === 'system') {
+                <td>{{ typeLabels[user.type] }}</td>
+                <td>{{ departmentName(user.department_id) }}</td>
+              } @else if (group() === 'collaborators') {
+                <td>{{ services(user) }}</td>
+              }
               <td>{{ user.active ? 'Active' : 'Inactive' }}</td>
               <td class="row-actions">
                 <button

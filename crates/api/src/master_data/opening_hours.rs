@@ -6,15 +6,15 @@ const MIDNIGHT: u16 = 24 * 60;
 
 /// Times are minutes since the start of the day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Slot {
+pub(crate) struct Slot {
     /// 1 is Monday and 7 is Sunday, as in the database.
-    pub(super) weekday: u8,
-    pub(super) opens: u16,
-    pub(super) closes: u16,
+    pub(crate) weekday: u8,
+    pub(crate) opens: u16,
+    pub(crate) closes: u16,
 }
 
 /// Returns nothing if the text has another format or two ranges overlap.
-pub(super) fn parse(text: &str) -> Option<Vec<Slot>> {
+pub(crate) fn parse(text: &str) -> Option<Vec<Slot>> {
     let mut slots = Vec::new();
     for part in text.split(',') {
         let (days, range) = part.trim().split_once(' ')?;
@@ -39,7 +39,7 @@ pub(super) fn parse(text: &str) -> Option<Vec<Slot>> {
 }
 
 /// Joins consecutive days with the same range. Expects the slots in order.
-pub(super) fn display(slots: &[Slot]) -> String {
+pub(crate) fn display(slots: &[Slot]) -> String {
     let mut runs: Vec<(Slot, u8)> = Vec::new();
     for slot in slots {
         match runs.iter_mut().find(|(first, last)| {
@@ -62,7 +62,7 @@ pub(super) fn display(slots: &[Slot]) -> String {
 }
 
 /// Reads `weekday opens closes` rows joined by commas, as the query returns them.
-pub(super) fn from_rows(rows: &str) -> Option<Vec<Slot>> {
+pub(crate) fn from_rows(rows: &str) -> Option<Vec<Slot>> {
     rows.split(',')
         .map(|row| {
             let mut values = row.split(' ');
@@ -76,7 +76,7 @@ pub(super) fn from_rows(rows: &str) -> Option<Vec<Slot>> {
         .collect()
 }
 
-pub(super) fn clock(minutes: u16) -> String {
+pub(crate) fn clock(minutes: u16) -> String {
     format!("{}:{:02}", minutes / 60, minutes % 60)
 }
 
