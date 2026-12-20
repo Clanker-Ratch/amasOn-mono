@@ -148,7 +148,7 @@ async fn list_users(
     }
     let mut tx = state.database.begin().await.map_err(repo::db_error)?;
     let actor = Manager::lock(&mut tx, caller.user_id).await?;
-    let result = repo::list_users(&mut tx, actor.department, &filters).await?;
+    let result = repo::list_users(&mut tx, state.auth_only, actor.department, &filters).await?;
     tx.commit().await.map_err(repo::db_error)?;
     Ok(Json(result))
 }

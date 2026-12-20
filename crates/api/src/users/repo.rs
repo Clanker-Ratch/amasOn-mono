@@ -159,23 +159,39 @@ impl FromRow<'_, MySqlRow> for ListedUser {
 /// account type stays `customer`; a pending application does not count.
 pub(super) async fn list_users(
     tx: &mut Tx<'_>,
+    auth_only: bool,
     department: Option<i32>,
     filters: &super::UserFilters,
 ) -> Result<Vec<ListedUser>, AppError> {
     let kind = filters.kind.map(super::UserType::as_str);
     let group = filters.group.map(super::UserGroup::as_str);
-    sqlx::query_as(&sql("SELECT * FROM (
-           SELECT u.id, u.email, u.name, u.last_name, u.phone, CAST(u.type AS CHAR) AS kind,
-                  u.department_id, u.active,
-                  EXISTS(SELECT 1 FROM {prefix}v_collaborator c
+    // The split auth service cannot read business tables: there it uses the
+    // access it projects from them, as `GET /auth/me` does.
+    let (services, join) = if auth_only {
+        (
+            "COALESCE(a.driver, 0) AS is_driver, COALESCE(a.pickup_point, 0) AS is_pickup_point,
+                  COALESCE(a.seller, 0) AS is_seller",
+            "LEFT JOIN {prefix}auth_customer_access a ON a.user_id = u.id",
+        )
+    } else {
+        (
+            "EXISTS(SELECT 1 FROM {prefix}v_collaborator c
                          WHERE c.user_id = u.id AND c.active = 1 AND c.is_driver <> 0) AS is_driver,
                   EXISTS(SELECT 1 FROM {prefix}v_collaborator c
                          WHERE c.user_id = u.id AND c.active = 1 AND c.is_pickup_point <> 0)
                     OR EXISTS(SELECT 1 FROM {prefix}pickup_point p
                               WHERE p.user_id = u.id AND p.active = 1) AS is_pickup_point,
                   EXISTS(SELECT 1 FROM {prefix}v_collaborator c
-                         WHERE c.user_id = u.id AND c.active = 1 AND c.is_seller <> 0) AS is_seller
-           FROM {prefix}app_user u
+                         WHERE c.user_id = u.id AND c.active = 1 AND c.is_seller <> 0) AS is_seller",
+            "",
+        )
+    };
+    sqlx::query_as(&sql(&format!(
+        "SELECT * FROM (
+           SELECT u.id, u.email, u.name, u.last_name, u.phone, CAST(u.type AS CHAR) AS kind,
+                  u.department_id, u.active,
+                  {services}
+           FROM {{prefix}}app_user u {join}
            WHERE (? IS NULL OR (u.department_id = ? AND u.type = 'employee'))
              AND (? IS NULL OR u.type = ?) AND (? IS NULL OR u.department_id = ?)
              AND (? IS NULL OR u.active = ?)
@@ -186,7 +202,8 @@ pub(super) async fn list_users(
                 OR (kind = 'customer' AND (is_driver OR is_pickup_point OR is_seller))))
             OR (? = 'customers' AND kind = 'customer'
                 AND NOT (is_driver OR is_pickup_point OR is_seller))
-         ORDER BY id"))
+         ORDER BY id"
+    )))
     .bind(department)
     .bind(department)
     .bind(kind)
