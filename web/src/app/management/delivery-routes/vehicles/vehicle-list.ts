@@ -61,7 +61,8 @@ export class VehicleList {
         this.vehicles.set(
           [...vehicles].sort((a, b) => a.plate_number.localeCompare(b.plate_number)),
         ),
-      (error) => this.error.set(errorMessage(error, 'Could not load the vehicles. Try again.')),
+      (error) =>
+        this.error.set(errorMessage(error, $localize`Could not load the vehicles. Try again.`)),
     );
   }
 
@@ -77,10 +78,14 @@ export class VehicleList {
         ),
       );
       this.notice.set(
-        `${vehicle.plate_number} is ${available ? 'available for routes' : 'out of routes'}.`,
+        available
+          ? $localize`${vehicle.plate_number} is available for routes.`
+          : $localize`${vehicle.plate_number} is out of routes.`,
       );
     } catch (error) {
-      this.error.set(errorMessage(error, `Could not change ${vehicle.plate_number}. Try again.`));
+      this.error.set(
+        errorMessage(error, $localize`Could not change ${vehicle.plate_number}. Try again.`),
+      );
     } finally {
       this.busy.set(false);
     }

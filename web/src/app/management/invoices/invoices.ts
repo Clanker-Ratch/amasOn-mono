@@ -21,6 +21,10 @@ function today(): string {
   styleUrl: './invoices.css',
 })
 export class Invoices {
+  protected readonly aria = {
+    pick: (number: string) => $localize`Pick ${number}`,
+  };
+
   private readonly invoices = inject(InvoicesService);
   private readonly documents = inject(DocumentsService);
 
@@ -58,7 +62,7 @@ export class Invoices {
   protected async search(): Promise<void> {
     const id = Number(this.customerId());
     if (!Number.isInteger(id) || id < 1) {
-      this.error.set('Type the customer ID.');
+      this.error.set($localize`Type the customer ID.`);
       return;
     }
     await this.run(async () => {
@@ -77,7 +81,7 @@ export class Invoices {
   protected async issue(): Promise<void> {
     const ids = [...this.selected()];
     if (ids.length === 0) {
-      this.error.set('Pick at least one delivery note.');
+      this.error.set($localize`Pick at least one delivery note.`);
       return;
     }
     await this.run(async () => {
@@ -122,7 +126,7 @@ export class Invoices {
     try {
       await action();
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not complete the request.'));
+      this.error.set(errorMessage(error, $localize`Could not complete the request.`));
     } finally {
       this.busy.set(false);
     }

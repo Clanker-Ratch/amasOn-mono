@@ -100,9 +100,9 @@ export const USER_LIMITS = {
 } as const;
 
 export const USER_TYPE_LABELS: Readonly<Record<UserType, string>> = {
-  admin: 'Administrator',
-  employee: 'Employee',
-  collaborator: 'Collaborator',
-  customer: 'Customer',
-  service: 'Service',
+  admin: $localize`Administrator`,
+  employee: $localize`Employee`,
+  collaborator: $localize`Collaborator`,
+  customer: $localize`Customer`,
+  service: $localize`Service`,
 };

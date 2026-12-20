@@ -93,7 +93,7 @@ export const ATTACHMENT_EXTENSIONS: readonly string[] = [
  */
 export function attachmentsProblem(files: readonly File[]): string | null {
   if (files.length > MAX_ATTACHMENTS) {
-    return `A message can carry at most ${MAX_ATTACHMENTS} files.`;
+    return $localize`A message can carry at most ${MAX_ATTACHMENTS} files.`;
   }
   const wrongType = files.find((file) => !ATTACHMENT_EXTENSIONS.includes(extension(file.name)));
   if (wrongType) {
@@ -105,7 +105,7 @@ export function attachmentsProblem(files: readonly File[]): string | null {
   }
   const total = files.reduce((sum, file) => sum + file.size, 0);
   if (total > MAX_ATTACHMENTS_TOTAL_BYTES) {
-    return `The files add up to more than ${formatSize(MAX_ATTACHMENTS_TOTAL_BYTES)}.`;
+    return $localize`The files add up to more than ${formatSize(MAX_ATTACHMENTS_TOTAL_BYTES)}.`;
   }
   return null;
 }
@@ -117,7 +117,7 @@ function extension(name: string): string {
 
 export class MessageNotFoundError extends Error {
   constructor() {
-    super('This message does not exist.');
+    super($localize`This message does not exist.`);
     this.name = 'MessageNotFoundError';
   }
 }
@@ -125,7 +125,7 @@ export class MessageNotFoundError extends Error {
 /** The API answered 409: some recipients are not registered collaborators. */
 export class RecipientNotCollaboratorError extends Error {
   constructor(readonly recipients: readonly string[]) {
-    super(`Not registered collaborators: ${recipients.join(', ')}.`);
+    super($localize`Not registered collaborators: ${recipients.join(', ')}.`);
     this.name = 'RecipientNotCollaboratorError';
   }
 }
@@ -133,7 +133,7 @@ export class RecipientNotCollaboratorError extends Error {
 /** The API answered 404: the attachment is gone or the message is not the user's. */
 export class AttachmentNotFoundError extends Error {
   constructor() {
-    super('This attachment does not exist.');
+    super($localize`This attachment does not exist.`);
     this.name = 'AttachmentNotFoundError';
   }
 }

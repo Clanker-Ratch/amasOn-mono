@@ -1,11 +1,11 @@
-<h1>Audit log</h1>
-<p class="hint">
+<h1 i18n>Audit log</h1>
+<p i18n class="hint">
   Completed actions, processes started and abandoned, and failed procedures of every block, newest
   first.
 </p>
 
 <form class="card audit-filters" (submit)="$event.preventDefault(); search()">
-  <label>
+  <label i18n>
     Block or entity
     <input
       name="entity"
@@ -15,7 +15,7 @@
       (input)="entity.set($any($event.target).value)"
     />
   </label>
-  <label>
+  <label i18n>
     Action
     <select name="action" [value]="action()" (change)="action.set($any($event.target).value)">
       <option value="">Any</option>
@@ -31,16 +31,16 @@
       </optgroup>
     </select>
   </label>
-  <label>
+  <label i18n>
     From
     <input name="from" type="date" [value]="from()" (input)="from.set($any($event.target).value)" />
   </label>
-  <label>
+  <label i18n>
     To
     <input name="to" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
   </label>
-  <button type="submit">Search</button>
-  <button type="button" class="secondary" (click)="clearFilters()">Clear</button>
+  <button i18n type="submit">Search</button>
+  <button i18n type="button" class="secondary" (click)="clearFilters()">Clear</button>
   <span class="export">
     @for (format of exportFormats; track format) {
       <button
@@ -50,14 +50,18 @@
         [disabled]="exporting() !== null"
         (click)="export(format)"
       >
-        {{ exporting() === format ? 'Exporting…' : 'Export ' + format.toUpperCase() }}
+        @if (exporting() === format) {
+          <ng-container i18n>Exporting…</ng-container>
+        } @else {
+          <ng-container i18n>Export {{ format.toUpperCase() }}</ng-container>
+        }
       </button>
     }
   </span>
 </form>
 
 @if (user(); as user) {
-  <p class="active-filter">
+  <p i18n class="active-filter">
     Only <strong>{{ user.email }}</strong>
     <button type="button" class="secondary" (click)="clearUser()">Show everyone</button>
   </p>
@@ -71,18 +75,18 @@
   @if (entries(); as entries) {
     @if (entries.length === 0) {
       @if (!error()) {
-        <p class="hint">No activity matches these filters.</p>
+        <p i18n class="hint">No activity matches these filters.</p>
       }
     } @else {
       <table class="audit-list">
         <thead>
           <tr>
-            <th scope="col">Date</th>
-            <th scope="col">User</th>
-            <th scope="col">Action</th>
-            <th scope="col">Block or entity</th>
-            <th scope="col">Record</th>
-            <th scope="col">Process</th>
+            <th i18n scope="col">Date</th>
+            <th i18n scope="col">User</th>
+            <th i18n scope="col">Action</th>
+            <th i18n scope="col">Block or entity</th>
+            <th i18n scope="col">Record</th>
+            <th i18n scope="col">Process</th>
           </tr>
         </thead>
         <tbody>
@@ -93,6 +97,7 @@
               </td>
               <td>
                 <button
+                  i18n-title
                   type="button"
                   class="link"
                   title="Show only this user"
@@ -120,11 +125,15 @@
           [disabled]="loadingMore()"
           (click)="loadMore()"
         >
-          {{ loadingMore() ? 'Loading…' : 'Load more' }}
+          @if (loadingMore()) {
+            <ng-container i18n>Loading…</ng-container>
+          } @else {
+            <ng-container i18n>Load more</ng-container>
+          }
         </button>
       }
     }
   } @else {
-    <p class="hint">Loading activity…</p>
+    <p i18n class="hint">Loading activity…</p>
   }
 </section>

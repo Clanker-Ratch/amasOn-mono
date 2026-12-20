@@ -21,6 +21,10 @@
           "es": {
             "translation": "src/locale/messages.es.json",
             "baseHref": "/es/"
+          },
+          "it": {
+            "translation": "src/locale/messages.it.json",
+            "baseHref": "/it/"
           }
         }
       },
@@ -66,6 +70,9 @@
             },
             "es": {
               "localize": ["es"]
+            },
+            "it": {
+              "localize": ["it"]
             }
           },
           "defaultConfiguration": "production"
@@ -81,6 +88,9 @@
             },
             "es": {
               "buildTarget": "amason-web:build:development,es"
+            },
+            "it": {
+              "buildTarget": "amason-web:build:development,it"
             }
           },
           "defaultConfiguration": "development",

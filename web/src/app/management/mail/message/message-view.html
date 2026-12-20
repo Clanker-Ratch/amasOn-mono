@@ -1,4 +1,4 @@
-<a routerLink="/app/mail">← Back to the inbox</a>
+<a i18n routerLink="/app/mail">← Back to the inbox</a>
 
 @if (error(); as error) {
   <p class="error" role="alert">{{ error }}</p>
@@ -6,19 +6,19 @@
   <article class="card">
     <h1>{{ message.subject }}</h1>
     <dl class="message-meta">
-      <dt>From</dt>
+      <dt i18n="mail sender|">From</dt>
       <dd>
         {{ message.from }}
         @if (message.inbound_origin) {
-          <span class="badge mail-origin">External</span>
+          <span i18n class="badge mail-origin">External</span>
           @if (message.inbound_origin === 'unverified_identity') {
-            <span class="badge mail-unverified">Unverified</span>
+            <span i18n class="badge mail-unverified">Unverified</span>
           }
         }
       </dd>
-      <dt>To</dt>
+      <dt i18n="mail recipients|">To</dt>
       <dd>{{ message.to.join(', ') }}</dd>
-      <dt>Sent</dt>
+      <dt i18n>Sent</dt>
       <dd>
         <time [attr.datetime]="message.sent_at">{{ formatSentAt(message.sent_at) }}</time>
       </dd>
@@ -26,15 +26,16 @@
     <p class="message-body">{{ message.body }}</p>
     @if (message.attachments.length) {
       <section class="attachments">
-        <h2>Attachments</h2>
+        <h2 i18n>Attachments</h2>
         <ul>
           @for (attachment of message.attachments; track attachment.id) {
             <li>
               <span>{{ attachment.name }} ({{ formatSize(attachment.size_bytes) }})</span>
               <button
+                i18n
                 type="button"
                 class="secondary"
-                [attr.aria-label]="'Download ' + attachment.name"
+                [attr.aria-label]="aria.download(attachment.name)"
                 (click)="download(message, attachment)"
               >
                 Download
@@ -49,5 +50,5 @@
     }
   </article>
 } @else {
-  <p class="hint">Loading message…</p>
+  <p i18n class="hint">Loading message…</p>
 }

@@ -1,10 +1,10 @@
-<h2>Marketplace</h2>
-<p class="hint">
+<h2 i18n>Marketplace</h2>
+<p i18n class="hint">
   Products that sellers publish. Search by seller and withdraw a product or a seller.
 </p>
 
 <form class="card marketplace-filters" (submit)="$event.preventDefault(); load()">
-  <label>
+  <label i18n>
     Search
     <input
       name="q"
@@ -15,7 +15,7 @@
       (input)="search.set($any($event.target).value)"
     />
   </label>
-  <label>
+  <label i18n>
     Seller
     <select name="seller" (change)="selectSeller($any($event.target).value)">
       <option value="" [selected]="sellerId() === null">All sellers</option>
@@ -24,7 +24,7 @@
       }
     </select>
   </label>
-  <label>
+  <label i18n>
     Status
     <select name="status" (change)="selectStatus($any($event.target).value)">
       <option value="active" [selected]="status() === 'active'">On the marketplace</option>
@@ -32,8 +32,8 @@
       <option value="all" [selected]="status() === 'all'">All</option>
     </select>
   </label>
-  <button type="submit">Search</button>
-  <button type="button" class="secondary" (click)="clearFilters()">Clear</button>
+  <button i18n type="submit">Search</button>
+  <button i18n type="button" class="secondary" (click)="clearFilters()">Clear</button>
 </form>
 
 @if (notice(); as notice) {
@@ -46,18 +46,22 @@
 @if (pending(); as pending) {
   <form class="card confirm" (submit)="$event.preventDefault(); confirm()">
     @if (pending.kind === 'product') {
-      <p>
+      <p i18n>
         Withdraw <strong>{{ pending.product.name }}</strong> ({{ pending.product.reference }}) from
         the marketplace?
       </p>
     } @else {
-      <p>
+      <p i18n>
         Withdraw the permissions of <strong>{{ pending.seller.name }}</strong>? Its agreement is
         suspended and all its products leave the marketplace.
       </p>
     }
     <label>
-      Reason{{ pending.kind === 'seller' ? '' : ' (optional)' }}
+      @if (pending.kind === 'seller') {
+        <ng-container i18n>Reason</ng-container>
+      } @else {
+        <ng-container i18n>Reason (optional)</ng-container>
+      }
       <textarea
         name="reason"
         rows="2"
@@ -69,9 +73,13 @@
     </label>
     <div class="actions">
       <button type="submit" class="danger" [disabled]="!canConfirm()">
-        {{ saving() ? 'Withdrawing…' : 'Withdraw' }}
+        @if (saving()) {
+          <ng-container i18n>Withdrawing…</ng-container>
+        } @else {
+          <ng-container i18n>Withdraw</ng-container>
+        }
       </button>
-      <button type="button" class="secondary" [disabled]="saving()" (click)="cancel()">
+      <button i18n type="button" class="secondary" [disabled]="saving()" (click)="cancel()">
         Cancel
       </button>
     </div>
@@ -89,19 +97,19 @@
               {{ group.seller.tax_id }} ·
               @switch (group.seller.agreement_status) {
                 @case ('agreed') {
-                  Agreement in force
+                  <ng-container i18n>Agreement in force</ng-container>
                 }
                 @case ('suspended') {
-                  Agreement suspended
+                  <ng-container i18n>Agreement suspended</ng-container>
                 }
                 @default {
-                  No agreement in force
+                  <ng-container i18n>No agreement in force</ng-container>
                 }
               }
             </span>
           </div>
           @if (group.seller.agreement_status === 'agreed') {
-            <button type="button" class="danger" (click)="askSeller(group.seller)">
+            <button i18n type="button" class="danger" (click)="askSeller(group.seller)">
               Withdraw permissions
             </button>
           }
@@ -109,12 +117,12 @@
         <table class="product-list">
           <thead>
             <tr>
-              <th>Reference</th>
-              <th>Product</th>
-              <th>Price</th>
-              <th>Stock</th>
-              <th>Status</th>
-              <th aria-label="Actions"></th>
+              <th i18n>Reference</th>
+              <th i18n>Product</th>
+              <th i18n>Price</th>
+              <th i18n>Stock</th>
+              <th i18n>Status</th>
+              <th i18n-aria-label aria-label="Actions"></th>
             </tr>
           </thead>
           <tbody>
@@ -124,10 +132,16 @@
                 <td>{{ product.name }}</td>
                 <td>{{ price(product.price_cents) }}</td>
                 <td>{{ product.stock ?? '—' }}</td>
-                <td>{{ product.active ? 'On the marketplace' : 'Withdrawn' }}</td>
                 <td>
                   @if (product.active) {
-                    <button type="button" class="danger" (click)="askProduct(product)">
+                    <ng-container i18n>On the marketplace</ng-container>
+                  } @else {
+                    <ng-container i18n>Withdrawn</ng-container>
+                  }
+                </td>
+                <td>
+                  @if (product.active) {
+                    <button i18n type="button" class="danger" (click)="askProduct(product)">
                       Withdraw
                     </button>
                   }
@@ -139,10 +153,10 @@
       </article>
     } @empty {
       @if (!error()) {
-        <p class="card hint">No products match these filters.</p>
+        <p i18n class="card hint">No products match these filters.</p>
       }
     }
   } @else {
-    <p class="hint">Loading…</p>
+    <p i18n class="hint">Loading…</p>
   }
 </section>

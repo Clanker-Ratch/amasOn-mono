@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { errorMessage } from '../../api/api-error';
 import { Alert, AlertsService, formatCreatedAt } from './alerts.service';
 
@@ -14,6 +14,9 @@ export class NotificationBell implements OnInit {
 
   protected readonly open = signal(false);
   protected readonly unread = signal(0);
+  protected readonly bellLabel = computed(() =>
+    this.unread() ? $localize`Alerts, ${this.unread()} unread` : $localize`Alerts`,
+  );
   protected readonly alerts = signal<readonly Alert[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly formatCreatedAt = formatCreatedAt;
@@ -32,7 +35,7 @@ export class NotificationBell implements OnInit {
     try {
       await this.service.markRead(alert.id);
     } catch (error) {
-      this.error.set(errorMessage(error, 'The alert could not be marked as read.'));
+      this.error.set(errorMessage(error, $localize`The alert could not be marked as read.`));
       return;
     }
     this.error.set(null);
@@ -49,7 +52,7 @@ export class NotificationBell implements OnInit {
       this.alerts.set(list.alerts);
       this.error.set(null);
     } catch (error) {
-      this.error.set(errorMessage(error, 'The alerts could not be loaded.'));
+      this.error.set(errorMessage(error, $localize`The alerts could not be loaded.`));
     }
   }
 }

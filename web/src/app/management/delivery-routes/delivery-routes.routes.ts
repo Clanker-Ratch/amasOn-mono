@@ -9,18 +9,18 @@ export const deliveryRoutes: Routes = [
     children: [
       {
         path: '',
-        title: "Today's routes · amaSón",
+        title: $localize`Today's routes · amaSón`,
         loadComponent: () => import('./todays-routes/todays-routes').then((m) => m.TodaysRoutes),
       },
       {
         path: 'scan',
-        title: 'Warehouse scan · amaSón',
+        title: $localize`Warehouse scan · amaSón`,
         loadComponent: () => import('./scan/warehouse-scan').then((m) => m.WarehouseScan),
       },
       {
         // The vehicle list of the API needs the fleet permission.
         path: 'vehicles',
-        title: 'Vehicles · amaSón',
+        title: $localize`Vehicles · amaSón`,
         canActivate: [permissionGuard('fleet.manage')],
         loadComponent: () => import('./vehicles/vehicle-list').then((m) => m.VehicleList),
       },

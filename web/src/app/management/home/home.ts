@@ -38,7 +38,7 @@ export class Home {
     try {
       this.dashboard.set(await this.service.today());
     } catch (error) {
-      this.error.set(errorMessage(error, 'The dashboard could not be loaded.'));
+      this.error.set(errorMessage(error, $localize`The dashboard could not be loaded.`));
     }
   }
 
@@ -51,9 +51,9 @@ export class Home {
   protected unavailableParts(dashboard: Dashboard): string[] {
     return (dashboard.unavailable ?? []).map((part) =>
       part === 'shipments'
-        ? 'Shipments'
+        ? $localize`Shipments`
         : part === 'invoices'
-          ? 'Invoices'
+          ? $localize`Invoices`
           : this.view({ task: part, count: 0 }).label,
     );
   }

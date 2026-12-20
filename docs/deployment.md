@@ -282,7 +282,7 @@ Compose file.
 `conductor.<base>`, `logistica.<base>` and `seguimiento.<base>`, the first names of three of these areas, redirect with 301 to `delivery.<base>`, `logistics.<base>` and `tracking.<base>`.
 
 Behind the edge, the web image ([`web/Caddyfile`](../web/Caddyfile)) serves one
-build per language (ADR 0009): every page lives under `/es/` or `/en/`. An
+build per language (ADR 0009): every page lives under `/es/`, `/en/` or `/it/`. An
 address without the prefix, such as `/app/` or `/track/?code=...`, is
 redirected to the visitor's language, keeping the rest of the address: the
 `lang` cookie that the language links set wins, then the first language of

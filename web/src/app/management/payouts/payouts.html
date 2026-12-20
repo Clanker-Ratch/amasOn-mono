@@ -1,8 +1,11 @@
-<h1>Seller payouts</h1>
-<p class="hint">What each seller is owed (sale minus commission) and the payouts already made.</p>
+<h1 i18n>Seller payouts</h1>
+<p i18n class="hint">
+  What each seller is owed (sale minus commission) and the payouts already made.
+</p>
 
 <nav class="tabs" role="tablist">
   <button
+    i18n
     type="button"
     role="tab"
     [attr.aria-selected]="tab() === 'pending'"
@@ -12,6 +15,7 @@
     Pending
   </button>
   <button
+    i18n
     type="button"
     role="tab"
     [attr.aria-selected]="tab() === 'history'"
@@ -37,14 +41,14 @@
       aria-labelledby="confirm-title"
       (submit)="$event.preventDefault(); confirmPaid()"
     >
-      <h2 id="confirm-title">Mark as paid</h2>
-      <p>
+      <h2 i18n id="confirm-title">Mark as paid</h2>
+      <p i18n>
         <strong>{{ formatPrice(payout.amount_cents) }}</strong> to {{ payout.trade_name }} ({{
           payout.tax_id
         }}), for {{ payout.sales_count }} sales from {{ payout.first_sale_date }} to
         {{ payout.last_sale_date }}.
       </p>
-      <label>
+      <label i18n>
         Transfer reference
         <input
           name="reference"
@@ -60,9 +64,13 @@
       }
       <div class="actions">
         <button type="submit" [disabled]="saving()">
-          {{ saving() ? 'Saving…' : 'Confirm payout' }}
+          @if (saving()) {
+            <ng-container i18n>Saving…</ng-container>
+          } @else {
+            <ng-container i18n>Confirm payout</ng-container>
+          }
         </button>
-        <button type="button" class="secondary" [disabled]="saving()" (click)="cancelPaying()">
+        <button i18n type="button" class="secondary" [disabled]="saving()" (click)="cancelPaying()">
           Cancel
         </button>
       </div>
@@ -73,20 +81,20 @@
     @if (pending(); as rows) {
       @if (rows.length === 0) {
         @if (!pendingError()) {
-          <p class="hint">No seller is owed anything.</p>
+          <p i18n class="hint">No seller is owed anything.</p>
         }
       } @else {
         <table class="payout-list pending">
           <thead>
             <tr>
-              <th scope="col">Seller</th>
-              <th scope="col">Sales</th>
-              <th scope="col" class="amount">Sales total</th>
-              <th scope="col" class="amount">Commission</th>
-              <th scope="col" class="amount">To pay</th>
-              <th scope="col">Payout day</th>
-              <th scope="col">IBAN</th>
-              <th scope="col"><span class="visually-hidden">Actions</span></th>
+              <th i18n scope="col">Seller</th>
+              <th i18n scope="col">Sales</th>
+              <th i18n scope="col" class="amount">Sales total</th>
+              <th i18n scope="col" class="amount">Commission</th>
+              <th i18n scope="col" class="amount">To pay</th>
+              <th i18n scope="col">Payout day</th>
+              <th i18n scope="col">IBAN</th>
+              <th scope="col"><span i18n class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -108,7 +116,12 @@
                 <td>{{ row.payout_day ?? '—' }}</td>
                 <td>{{ row.iban_last4 ? '•••• ' + row.iban_last4 : '—' }}</td>
                 <td>
-                  <button type="button" [disabled]="paying() !== null" (click)="startPaying(row)">
+                  <button
+                    i18n
+                    type="button"
+                    [disabled]="paying() !== null"
+                    (click)="startPaying(row)"
+                  >
                     Mark as paid
                   </button>
                 </td>
@@ -118,12 +131,12 @@
         </table>
       }
     } @else {
-      <p class="hint">Loading pending payouts…</p>
+      <p i18n class="hint">Loading pending payouts…</p>
     }
   </section>
 } @else {
   <form class="card payout-filters" (submit)="$event.preventDefault(); search()">
-    <label>
+    <label i18n>
       From
       <input
         name="from"
@@ -132,16 +145,16 @@
         (input)="from.set($any($event.target).value)"
       />
     </label>
-    <label>
+    <label i18n>
       To
       <input name="to" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
     </label>
-    <button type="submit">Search</button>
-    <button type="button" class="secondary" (click)="clearFilters()">Clear</button>
+    <button i18n type="submit">Search</button>
+    <button i18n type="button" class="secondary" (click)="clearFilters()">Clear</button>
   </form>
 
   @if (seller(); as seller) {
-    <p class="active-filter">
+    <p i18n class="active-filter">
       Only <strong>{{ seller.name }}</strong>
       <button type="button" class="secondary" (click)="clearSeller()">Show every seller</button>
     </p>
@@ -155,20 +168,20 @@
     @if (history(); as payouts) {
       @if (payouts.length === 0) {
         @if (!historyError()) {
-          <p class="hint">No payout matches these filters.</p>
+          <p i18n class="hint">No payout matches these filters.</p>
         }
       } @else {
         <table class="payout-list history">
           <thead>
             <tr>
-              <th scope="col">Paid</th>
-              <th scope="col">Seller</th>
-              <th scope="col">Sales</th>
-              <th scope="col" class="amount">Sales total</th>
-              <th scope="col" class="amount">Commission</th>
-              <th scope="col" class="amount">Paid amount</th>
-              <th scope="col">Reference</th>
-              <th scope="col">Recorded by</th>
+              <th i18n scope="col">Paid</th>
+              <th i18n scope="col">Seller</th>
+              <th i18n scope="col">Sales</th>
+              <th i18n scope="col" class="amount">Sales total</th>
+              <th i18n scope="col" class="amount">Commission</th>
+              <th i18n scope="col" class="amount">Paid amount</th>
+              <th i18n scope="col">Reference</th>
+              <th i18n scope="col">Recorded by</th>
             </tr>
           </thead>
           <tbody>
@@ -179,6 +192,7 @@
                 </td>
                 <td>
                   <button
+                    i18n-title
                     type="button"
                     class="link"
                     title="Show only this seller"
@@ -210,12 +224,16 @@
             [disabled]="loadingMore()"
             (click)="loadMore()"
           >
-            {{ loadingMore() ? 'Loading…' : 'Load more' }}
+            @if (loadingMore()) {
+              <ng-container i18n>Loading…</ng-container>
+            } @else {
+              <ng-container i18n>Load more</ng-container>
+            }
           </button>
         }
       }
     } @else {
-      <p class="hint">Loading payout history…</p>
+      <p i18n class="hint">Loading payout history…</p>
     }
   </section>
 }

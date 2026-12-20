@@ -5,7 +5,7 @@ import { Component, input } from '@angular/core';
   selector: 'app-section-placeholder',
   template: `
     <h1>{{ label() }}</h1>
-    <p class="hint">This section is not built yet.</p>
+    <p i18n class="hint">This section is not built yet.</p>
   `,
 })
 export class SectionPlaceholder {

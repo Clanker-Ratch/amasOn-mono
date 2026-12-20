@@ -62,30 +62,38 @@ function labelled(options: readonly Option[], field: string): (record: MasterRec
 }
 
 const CUSTOMER_TYPES: readonly Option[] = [
-  { value: 'individual', label: 'Individual' },
-  { value: 'company', label: 'Company' },
+  { value: 'individual', label: $localize`Individual` },
+  { value: 'company', label: $localize`Company` },
 ];
 
 const BILLING_MODES: readonly Option[] = [
-  { value: 'immediate', label: 'Pay at once' },
-  { value: 'fixed_date', label: 'Fixed day of the month' },
+  { value: 'immediate', label: $localize`Pay at once` },
+  { value: 'fixed_date', label: $localize`Fixed day of the month` },
 ];
 
 const PICKUP_TYPES: readonly Option[] = [
-  { value: 'own', label: 'Own' },
-  { value: 'external', label: 'External' },
+  { value: 'own', label: $localize`Own` },
+  { value: 'external', label: $localize`External` },
 ];
 
 const contact: readonly Field[] = [
-  { key: 'email', label: 'Email', input: 'email', maxlength: 150 },
-  { key: 'phone', label: 'Phone', input: 'text', maxlength: 20 },
+  { key: 'email', label: $localize`Email`, input: 'email', maxlength: 150 },
+  { key: 'phone', label: $localize`Phone`, input: 'text', maxlength: 20 },
 ];
 
 const coordinates = (required: boolean): readonly Field[] => [
-  { key: 'latitude', label: 'Latitude', input: 'number', required, min: -90, max: 90, step: 'any' },
+  {
+    key: 'latitude',
+    label: $localize`Latitude`,
+    input: 'number',
+    required,
+    min: -90,
+    max: 90,
+    step: 'any',
+  },
   {
     key: 'longitude',
-    label: 'Longitude',
+    label: $localize`Longitude`,
     input: 'number',
     required,
     min: -180,
@@ -96,36 +104,48 @@ const coordinates = (required: boolean): readonly Field[] => [
 
 export const CUSTOMERS: MasterDataKind = {
   resource: 'customers',
-  title: 'Customers',
-  singular: 'customer',
+  title: $localize`Customers`,
+  singular: $localize`customer`,
   permission: 'customers.manage',
-  searchLabel: 'Name or tax ID',
+  searchLabel: $localize`Name or tax ID`,
   columns: [
-    { label: 'Name', value: text('name') },
-    { label: 'Tax ID', value: text('tax_id') },
-    { label: 'Type', value: labelled(CUSTOMER_TYPES, 'type') },
-    { label: 'City', value: text('city') },
-    { label: 'Email', value: text('email') },
+    { label: $localize`Name`, value: text('name') },
+    { label: $localize`Tax ID`, value: text('tax_id') },
+    { label: $localize`Type`, value: labelled(CUSTOMER_TYPES, 'type') },
+    { label: $localize`City`, value: text('city') },
+    { label: $localize`Email`, value: text('email') },
   ],
   fields: [
-    { key: 'type', label: 'Type', input: 'select', required: true, options: CUSTOMER_TYPES },
-    { key: 'name', label: 'Name', input: 'text', required: true, maxlength: 150 },
-    { key: 'tax_id', label: 'Tax ID', input: 'text', required: true, maxlength: 15 },
+    {
+      key: 'type',
+      label: $localize`Type`,
+      input: 'select',
+      required: true,
+      options: CUSTOMER_TYPES,
+    },
+    { key: 'name', label: $localize`Name`, input: 'text', required: true, maxlength: 150 },
+    { key: 'tax_id', label: $localize`Tax ID`, input: 'text', required: true, maxlength: 15 },
     ...contact,
-    { key: 'address', label: 'Address', input: 'text', maxlength: 200 },
-    { key: 'postal_code', label: 'Postal code', input: 'text', maxlength: 5, placeholder: '28001' },
-    { key: 'city', label: 'City', input: 'text', maxlength: 80 },
+    { key: 'address', label: $localize`Address`, input: 'text', maxlength: 200 },
+    {
+      key: 'postal_code',
+      label: $localize`Postal code`,
+      input: 'text',
+      maxlength: 5,
+      placeholder: '28001',
+    },
+    { key: 'city', label: $localize`City`, input: 'text', maxlength: 80 },
     ...coordinates(false),
     {
       key: 'billing_mode',
-      label: 'Payment',
+      label: $localize`Payment`,
       input: 'select',
       required: true,
       options: BILLING_MODES,
     },
     {
       key: 'billing_day',
-      label: 'Payment day',
+      label: $localize`Payment day`,
       input: 'number',
       required: true,
       min: 1,
@@ -135,21 +155,21 @@ export const CUSTOMERS: MasterDataKind = {
     },
     {
       key: 'max_installments',
-      label: 'Maximum instalments',
+      label: $localize`Maximum instalments`,
       input: 'select',
       required: true,
       numeric: true,
       options: ['1', '2', '3'].map((value) => ({ value, label: value })),
     },
   ],
-  deactivateLabel: 'Deactivate',
-  inactiveLabel: 'Inactive',
+  deactivateLabel: $localize`Deactivate`,
+  inactiveLabel: $localize`Inactive`,
 };
 
 const VEHICLE_TYPES: readonly Option[] = [
-  { value: 'motorbike', label: 'Motorbike' },
-  { value: 'van', label: 'Van' },
-  { value: 'truck', label: 'Truck' },
+  { value: 'motorbike', label: $localize`Motorbike` },
+  { value: 'van', label: $localize`Van` },
+  { value: 'truck', label: $localize`Truck` },
 ];
 
 /**
@@ -159,18 +179,24 @@ const VEHICLE_TYPES: readonly Option[] = [
  */
 export const VEHICLES: MasterDataKind = {
   resource: 'vehicles',
-  title: 'Vehicles',
-  singular: 'vehicle',
+  title: $localize`Vehicles`,
+  singular: $localize`vehicle`,
   permission: 'fleet.manage',
-  searchLabel: 'Plate',
+  searchLabel: $localize`Plate`,
   columns: [],
   fields: [
-    { key: 'plate_number', label: 'Plate', input: 'text', required: true, maxlength: 10 },
-    { key: 'type', label: 'Type', input: 'select', required: true, options: VEHICLE_TYPES },
-    { key: 'make_model', label: 'Make and model', input: 'text', maxlength: 80 },
+    { key: 'plate_number', label: $localize`Plate`, input: 'text', required: true, maxlength: 10 },
+    {
+      key: 'type',
+      label: $localize`Type`,
+      input: 'select',
+      required: true,
+      options: VEHICLE_TYPES,
+    },
+    { key: 'make_model', label: $localize`Make and model`, input: 'text', maxlength: 80 },
     {
       key: 'max_load_kg',
-      label: 'Maximum load (kg)',
+      label: $localize`Maximum load (kg)`,
       input: 'number',
       required: true,
       min: 0,
@@ -179,7 +205,7 @@ export const VEHICLES: MasterDataKind = {
     },
     {
       key: 'max_volume_m3',
-      label: 'Volume (m³)',
+      label: $localize`Volume (m³)`,
       input: 'number',
       min: 0,
       max: 9999.99,
@@ -188,48 +214,48 @@ export const VEHICLES: MasterDataKind = {
   ],
   // Mileage is out of scope (specification, Vehicles); a new vehicle is available.
   createDefaults: { mileage: 0, status: 'active' },
-  deactivateLabel: 'Retire',
-  inactiveLabel: 'Retired',
+  deactivateLabel: $localize`Retire`,
+  inactiveLabel: $localize`Retired`,
 };
 
 export const PICKUP_POINTS: MasterDataKind = {
   resource: 'pickup-points',
-  title: 'Pickup points',
-  singular: 'pickup point',
+  title: $localize`Pickup points`,
+  singular: $localize`pickup point`,
   permission: 'settings.manage',
-  searchLabel: 'Name',
+  searchLabel: $localize`Name`,
   columns: [
-    { label: 'Name', value: text('name') },
-    { label: 'Type', value: labelled(PICKUP_TYPES, 'type') },
-    { label: 'Address', value: text('address') },
-    { label: 'City', value: text('city') },
-    { label: 'Opening hours', value: text('opening_hours') },
+    { label: $localize`Name`, value: text('name') },
+    { label: $localize`Type`, value: labelled(PICKUP_TYPES, 'type') },
+    { label: $localize`Address`, value: text('address') },
+    { label: $localize`City`, value: text('city') },
+    { label: $localize`Opening hours`, value: text('opening_hours') },
   ],
   fields: [
-    { key: 'name', label: 'Name', input: 'text', required: true, maxlength: 150 },
-    { key: 'type', label: 'Type', input: 'select', required: true, options: PICKUP_TYPES },
-    { key: 'tax_id', label: 'Tax ID', input: 'text', maxlength: 15 },
+    { key: 'name', label: $localize`Name`, input: 'text', required: true, maxlength: 150 },
+    { key: 'type', label: $localize`Type`, input: 'select', required: true, options: PICKUP_TYPES },
+    { key: 'tax_id', label: $localize`Tax ID`, input: 'text', maxlength: 15 },
     ...contact,
-    { key: 'address', label: 'Address', input: 'text', required: true, maxlength: 200 },
+    { key: 'address', label: $localize`Address`, input: 'text', required: true, maxlength: 200 },
     {
       key: 'postal_code',
-      label: 'Postal code',
+      label: $localize`Postal code`,
       input: 'text',
       required: true,
       maxlength: 5,
       placeholder: '28001',
     },
-    { key: 'city', label: 'City', input: 'text', required: true, maxlength: 80 },
+    { key: 'city', label: $localize`City`, input: 'text', required: true, maxlength: 80 },
     ...coordinates(true),
     {
       key: 'opening_hours',
-      label: 'Opening hours',
+      label: $localize`Opening hours`,
       input: 'text',
-      placeholder: 'Mon-Fri 9:00-20:00, Sat 10:00-14:00',
+      placeholder: $localize`Mon-Fri 9:00-20:00, Sat 10:00-14:00`,
     },
     {
       key: 'commission_pct',
-      label: 'Commission %',
+      label: $localize`Commission %`,
       input: 'number',
       required: true,
       min: 0,
@@ -238,8 +264,8 @@ export const PICKUP_POINTS: MasterDataKind = {
     },
   ],
   adminControlsAvailability: true,
-  deactivateLabel: 'Disable',
-  inactiveLabel: 'Disabled',
+  deactivateLabel: $localize`Disable`,
+  inactiveLabel: $localize`Disabled`,
 };
 
 /** The form of a new record: the first choice of each select, the rest empty. */

@@ -1,4 +1,4 @@
-<h1>Documents</h1>
+<h1 i18n>Documents</h1>
 
 @if (error(); as error) {
   <p class="error banner" role="alert">{{ error }}</p>
@@ -16,8 +16,8 @@
     @switch (action) {
       @case ('move-folder') {
         @if (current(); as folder) {
-          <h2 id="dialog-title">Move folder</h2>
-          <label>
+          <h2 i18n id="dialog-title">Move folder</h2>
+          <label i18n>
             Move <strong>{{ folder.name }}</strong> into
             <select #target>
               @for (option of folderTargets(); track option.id) {
@@ -26,26 +26,31 @@
             </select>
           </label>
           <div class="row-actions">
-            <button type="button" [disabled]="working()" (click)="moveFolder(folder, target.value)">
+            <button
+              i18n
+              type="button"
+              [disabled]="working()"
+              (click)="moveFolder(folder, target.value)"
+            >
               Move
             </button>
-            <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
+            <button i18n type="button" class="secondary" (click)="closeDialog()">Cancel</button>
           </div>
         }
       }
       @case ('grants') {
         @if (grantTarget(); as target) {
-          <h2 id="dialog-title">Share {{ target.name }}</h2>
+          <h2 i18n id="dialog-title">Share {{ target.name }}</h2>
           @if (grantList(); as grants) {
             @if (grants.length === 0) {
               <p class="hint">
-                {{
-                  target.kind === 'document'
-                    ? 'Same as its folder.'
-                    : current()?.drive === 'shared'
-                      ? 'Only the administrator.'
-                      : 'Only the owner.'
-                }}
+                @if (target.kind === 'document') {
+                  <ng-container i18n>Same as its folder.</ng-container>
+                } @else if (current()?.drive === 'shared') {
+                  <ng-container i18n>Only the administrator.</ng-container>
+                } @else {
+                  <ng-container i18n>Only the owner.</ng-container>
+                }
               </p>
             } @else {
               <ul class="grant-list">
@@ -58,19 +63,20 @@
                       }
                     </span>
                     <label>
-                      <span class="visually-hidden">Access of {{ grantLabel(grant) }}</span>
+                      <span i18n class="visually-hidden">Access of {{ grantLabel(grant) }}</span>
                       <select
                         [value]="grant.access_level"
                         (change)="changeLevel(grant, $any($event.target).value)"
                       >
-                        <option value="view">Can view</option>
-                        <option value="edit">Can edit</option>
+                        <option i18n value="view">Can view</option>
+                        <option i18n value="edit">Can edit</option>
                       </select>
                     </label>
                     <button
+                      i18n
                       type="button"
                       class="secondary remove"
-                      [attr.aria-label]="'Remove ' + grantLabel(grant)"
+                      [attr.aria-label]="aria.remove(grantLabel(grant))"
                       (click)="removeListed(grant)"
                     >
                       Remove
@@ -81,9 +87,9 @@
             }
 
             <fieldset class="add-grant">
-              <legend>Add</legend>
-              <div class="segmented" role="radiogroup" aria-label="Add">
-                <label [class.selected]="addMode() === 'user'">
+              <legend i18n>Add</legend>
+              <div i18n-aria-label class="segmented" role="radiogroup" aria-label="Add">
+                <label i18n [class.selected]="addMode() === 'user'">
                   <input
                     type="radio"
                     name="add-mode"
@@ -93,7 +99,7 @@
                   />
                   A person
                 </label>
-                <label [class.selected]="addMode() === 'department'">
+                <label i18n [class.selected]="addMode() === 'department'">
                   <input
                     type="radio"
                     name="add-mode"
@@ -103,7 +109,7 @@
                   />
                   A department
                 </label>
-                <label [class.selected]="addMode() === 'company'">
+                <label i18n [class.selected]="addMode() === 'company'">
                   <input
                     type="radio"
                     name="add-mode"
@@ -117,8 +123,9 @@
               @switch (addMode()) {
                 @case ('user') {
                   <label class="person-search">
-                    <span class="visually-hidden">Search a person</span>
+                    <span i18n class="visually-hidden">Search a person</span>
                     <input
+                      i18n-placeholder
                       #personSearch
                       type="search"
                       placeholder="Type a name or email"
@@ -128,7 +135,7 @@
                     />
                   </label>
                   @if (people(); as found) {
-                    <ul class="people" aria-label="People found">
+                    <ul i18n-aria-label class="people" aria-label="People found">
                       @for (person of found; track person.id) {
                         <li>
                           <button
@@ -145,7 +152,7 @@
                           </button>
                         </li>
                       } @empty {
-                        <li class="hint">Nobody found.</li>
+                        <li i18n class="hint">Nobody found.</li>
                       }
                     </ul>
                   }
@@ -153,7 +160,7 @@
                 @case ('department') {
                   <div class="panel-fields">
                     <label>
-                      <span class="visually-hidden">Department</span>
+                      <span i18n class="visually-hidden">Department</span>
                       <select #department [disabled]="!departmentOptions()?.length">
                         @for (option of departmentOptions() ?? []; track option.id) {
                           <option [value]="option.id">{{ option.name }}</option>
@@ -161,6 +168,7 @@
                       </select>
                     </label>
                     <button
+                      i18n
                       type="button"
                       class="secondary"
                       [disabled]="!departmentOptions()?.length"
@@ -172,6 +180,7 @@
                 }
                 @case ('company') {
                   <button
+                    i18n
                     type="button"
                     class="secondary"
                     [disabled]="hasCompany()"
@@ -186,6 +195,7 @@
             <div class="row-actions">
               @if (target.kind === 'document' && grants.length) {
                 <button
+                  i18n
                   type="button"
                   class="secondary"
                   [disabled]="working()"
@@ -194,26 +204,26 @@
                   Same as folder
                 </button>
               }
-              <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
-              <button type="button" [disabled]="working()" (click)="saveGrants(grants)">
+              <button i18n type="button" class="secondary" (click)="closeDialog()">Cancel</button>
+              <button i18n type="button" [disabled]="working()" (click)="saveGrants(grants)">
                 Save
               </button>
             </div>
           } @else {
-            <p class="hint">Loading…</p>
+            <p i18n class="hint">Loading…</p>
           }
         }
       }
       @default {
         <h2 id="dialog-title">
           @if (newFolderParent() === null) {
-            New shared drive
+            <ng-container i18n>New shared drive</ng-container>
           } @else if (current(); as parent) {
-            New folder in {{ label(parent) }}
+            <ng-container i18n>New folder in {{ label(parent) }}</ng-container>
           }
         </h2>
         <div class="panel-fields">
-          <label>
+          <label i18n>
             Name
             <input
               #folderName
@@ -224,8 +234,13 @@
           </label>
         </div>
         <div class="row-actions">
-          <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
-          <button type="button" [disabled]="working()" (click)="createFolder(folderName.value)">
+          <button i18n type="button" class="secondary" (click)="closeDialog()">Cancel</button>
+          <button
+            i18n
+            type="button"
+            [disabled]="working()"
+            (click)="createFolder(folderName.value)"
+          >
             Create
           </button>
         </div>
@@ -245,8 +260,8 @@
         aria-modal="true"
         aria-labelledby="dialog-title"
       >
-        <h2 id="dialog-title">Move file</h2>
-        <label>
+        <h2 i18n id="dialog-title">Move file</h2>
+        <label i18n>
           Move <strong>{{ document.name }}</strong> to
           <select #documentTarget>
             @for (option of documentTargets(); track option.id) {
@@ -255,8 +270,11 @@
           </select>
         </label>
         <div class="row-actions">
-          <button type="button" class="secondary" (click)="movingDocument.set(null)">Cancel</button>
+          <button i18n type="button" class="secondary" (click)="movingDocument.set(null)">
+            Cancel
+          </button>
           <button
+            i18n
             type="button"
             [disabled]="working()"
             (click)="moveDocument(document, documentTarget.value)"
@@ -270,11 +288,12 @@
 }
 
 <div class="card file-manager">
-  <nav class="folder-tree" aria-label="Drives">
+  <nav i18n-aria-label class="folder-tree" aria-label="Drives">
     @if (myDrive(); as drive) {
       <div class="tree-row">
         <ng-container *ngTemplateOutlet="twisty; context: { $implicit: drive }" />
         <button
+          i18n
           type="button"
           class="folder section"
           [class.open]="current()?.id === drive.id"
@@ -292,6 +311,7 @@
     <div class="tree-row">
       <span class="twisty-space"></span>
       <button
+        i18n
         type="button"
         class="folder section"
         [class.open]="section() === 'shared'"
@@ -305,6 +325,7 @@
     <div class="tree-row">
       <span class="twisty-space"></span>
       <button
+        i18n
         type="button"
         class="folder section"
         [class.open]="section() === 'drives' && !current()"
@@ -317,7 +338,7 @@
     </div>
     @if (folders() === null) {
       @if (!error()) {
-        <p class="hint">Loading folders…</p>
+        <p i18n class="hint">Loading folders…</p>
       }
     } @else if (sharedDrives().length) {
       <ng-container *ngTemplateOutlet="branch; context: { $implicit: sharedDrives() }" />
@@ -325,6 +346,7 @@
     <div class="tree-row">
       <span class="twisty-space"></span>
       <button
+        i18n
         type="button"
         class="folder section"
         [class.open]="section() === 'trash'"
@@ -347,7 +369,7 @@
     (drop)="current()?.can_edit && onDrop($event)"
   >
     <header class="toolbar">
-      <nav class="breadcrumb" aria-label="Path">
+      <nav i18n-aria-label class="breadcrumb" aria-label="Path">
         <ol>
           @if (section() === 'shared' || section() === 'drives' || section() === 'trash') {
             <li>
@@ -357,19 +379,23 @@
                   class="crumb"
                   (click)="openView(section() === 'shared' ? 'shared' : 'drives')"
                 >
-                  {{ section() === 'shared' ? 'Shared with me' : 'Shared drives' }}
+                  @if (section() === 'shared') {
+                    <ng-container i18n>Shared with me</ng-container>
+                  } @else {
+                    <ng-container i18n>Shared drives</ng-container>
+                  }
                 </button>
               } @else {
                 <h2 aria-current="page">
                   @switch (section()) {
                     @case ('shared') {
-                      Shared with me
+                      <ng-container i18n>Shared with me</ng-container>
                     }
                     @case ('drives') {
-                      Shared drives
+                      <ng-container i18n>Shared drives</ng-container>
                     }
                     @default {
-                      Trash
+                      <ng-container i18n>Trash</ng-container>
                     }
                   }
                 </h2>
@@ -392,17 +418,17 @@
 
       @if (current(); as folder) {
         @if (!folder.can_edit) {
-          <span class="badge">View only</span>
+          <span i18n class="badge">View only</span>
         }
         @if (folder.owner) {
           <span class="badge">{{ folder.owner }}</span>
         }
         <div class="row-actions folder-actions">
           @if (folder.can_edit) {
-            <button type="button" class="secondary" (click)="openPanel('new-folder')">
+            <button i18n type="button" class="secondary" (click)="openPanel('new-folder')">
               New folder
             </button>
-            <label class="button upload" [class.disabled]="uploading()">
+            <label i18n class="button upload" [class.disabled]="uploading()">
               Upload
               <input
                 #picker
@@ -419,6 +445,7 @@
           ) {
             <div class="menu-anchor">
               <button
+                i18n-aria-label
                 type="button"
                 class="secondary icon-button"
                 aria-label="More folder actions"
@@ -432,6 +459,7 @@
                 <div #menuList class="menu" role="menu">
                   @if (canShare(folder)) {
                     <button
+                      i18n
                       type="button"
                       role="menuitem"
                       (click)="openGrants({ kind: 'folder', id: folder.id, name: label(folder) })"
@@ -440,12 +468,13 @@
                     </button>
                   }
                   @if (folder.can_edit && folderTargets().length) {
-                    <button type="button" role="menuitem" (click)="openPanel('move-folder')">
+                    <button i18n type="button" role="menuitem" (click)="openPanel('move-folder')">
                       Move folder
                     </button>
                   }
                   @if (canTrash(folder)) {
                     <button
+                      i18n
                       type="button"
                       role="menuitem"
                       class="danger-text"
@@ -462,7 +491,7 @@
         </div>
       } @else if (section() === 'drives' && isAdmin()) {
         <div class="row-actions folder-actions">
-          <button type="button" class="secondary" (click)="openPanel('new-drive')">
+          <button i18n type="button" class="secondary" (click)="openPanel('new-drive')">
             New shared drive
           </button>
         </div>
@@ -473,29 +502,29 @@
       <p class="banner success-text notice" role="status">
         {{ notice }}
         @if (undo(); as item) {
-          <button type="button" class="link-button" (click)="restore(item)">Undo</button>
+          <button i18n type="button" class="link-button" (click)="restore(item)">Undo</button>
         }
       </p>
     }
     @if (uploading()) {
-      <p class="banner hint" role="status">Uploading…</p>
+      <p i18n class="banner hint" role="status">Uploading…</p>
     }
 
     @if (section() === 'trash') {
       @if (trash(); as trash) {
-        <p class="hint">Items in the trash are deleted for good after {{ trashDays }} days.</p>
+        <p i18n class="hint">Items in the trash are deleted for good after {{ trashDays }} days.</p>
         @if (trash.folders.length === 0 && trash.documents.length === 0) {
           <div class="empty">
             <ng-container *ngTemplateOutlet="trashIcon; context: { $implicit: 'large' }" />
-            <p><strong>The trash is empty.</strong></p>
+            <p><strong i18n>The trash is empty.</strong></p>
           </div>
         } @else {
           <table class="document-list trash-list">
             <thead>
               <tr>
-                <th scope="col">Name</th>
-                <th scope="col" class="document-date">Moved to trash</th>
-                <th scope="col"><span class="visually-hidden">Actions</span></th>
+                <th i18n scope="col">Name</th>
+                <th i18n scope="col" class="document-date">Moved to trash</th>
+                <th scope="col"><span i18n class="visually-hidden">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -514,9 +543,10 @@
                   </td>
                   <td class="document-actions">
                     <button
+                      i18n
                       type="button"
                       class="secondary"
-                      [attr.aria-label]="'Restore ' + folder.name"
+                      [attr.aria-label]="aria.restore(folder.name)"
                       (click)="restore({ kind: 'folder', id: folder.id, name: folder.name })"
                     >
                       Restore
@@ -542,9 +572,10 @@
                   </td>
                   <td class="document-actions">
                     <button
+                      i18n
                       type="button"
                       class="secondary"
-                      [attr.aria-label]="'Restore ' + document.name"
+                      [attr.aria-label]="aria.restore(document.name)"
                       (click)="restore({ kind: 'document', id: document.id, name: document.name })"
                     >
                       Restore
@@ -556,32 +587,32 @@
           </table>
         }
       } @else {
-        <p class="hint">Loading the trash…</p>
+        <p i18n class="hint">Loading the trash…</p>
       }
     } @else if (folders() !== null && documents() !== null) {
       @if (subfolders().length === 0 && (documents() ?? []).length === 0) {
         <div class="empty">
           <ng-container *ngTemplateOutlet="folderIcon; context: { $implicit: 'large' }" />
           @if (current(); as folder) {
-            <p><strong>This folder is empty.</strong></p>
+            <p><strong i18n>This folder is empty.</strong></p>
             @if (folder.can_edit) {
-              <p class="hint">Drag files here or press Upload.</p>
+              <p i18n class="hint">Drag files here or press Upload.</p>
             }
           } @else if (section() === 'shared') {
-            <p><strong>Nobody has shared anything with you yet.</strong></p>
+            <p><strong i18n>Nobody has shared anything with you yet.</strong></p>
           } @else {
-            <p><strong>You cannot open any shared drive.</strong></p>
+            <p><strong i18n>You cannot open any shared drive.</strong></p>
           }
         </div>
       } @else {
         <table class="document-list">
           <thead>
             <tr>
-              <th scope="col">Name</th>
-              <th scope="col" class="document-owner">Owner</th>
-              <th scope="col" class="document-date">Date</th>
-              <th scope="col" class="document-size">Size</th>
-              <th scope="col"><span class="visually-hidden">Actions</span></th>
+              <th i18n scope="col">Name</th>
+              <th i18n scope="col" class="document-owner">Owner</th>
+              <th i18n scope="col" class="document-date">Date</th>
+              <th i18n scope="col" class="document-size">Size</th>
+              <th scope="col"><span i18n class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -595,7 +626,7 @@
                 </td>
                 <td class="document-owner">{{ section() === 'shared' ? node.owner : '' }}</td>
                 <td class="document-date"></td>
-                <td class="document-size hint">Folder</td>
+                <td i18n class="document-size hint">Folder</td>
                 <td></td>
               </tr>
             }
@@ -606,7 +637,7 @@
                   <button
                     type="button"
                     class="item-link"
-                    [attr.aria-label]="'Download ' + document.name"
+                    [attr.aria-label]="aria.download(document.name)"
                     (click)="download(document)"
                   >
                     <span class="file-icon" [attr.data-kind]="type.kind" aria-hidden="true">{{
@@ -627,7 +658,7 @@
                     <button
                       type="button"
                       class="icon-button ghost"
-                      [attr.aria-label]="'More actions for ' + document.name"
+                      [attr.aria-label]="aria.more(document.name)"
                       aria-haspopup="menu"
                       [attr.aria-expanded]="menu() === document.id"
                       (click)="toggleMenu($event, document.id)"
@@ -636,14 +667,15 @@
                     </button>
                     @if (menu() === document.id) {
                       <div #menuList class="menu" role="menu">
-                        <button type="button" role="menuitem" (click)="download(document)">
+                        <button i18n type="button" role="menuitem" (click)="download(document)">
                           Download
                         </button>
                         @if (current()?.can_edit && documentTargets().length) {
                           <button
+                            i18n
                             type="button"
                             role="menuitem"
-                            [attr.aria-label]="'Move ' + document.name"
+                            [attr.aria-label]="aria.move(document.name)"
                             (click)="movingDocument.set(document.id)"
                           >
                             Move
@@ -652,9 +684,10 @@
                         @if (current(); as folder) {
                           @if (canShare(folder)) {
                             <button
+                              i18n
                               type="button"
                               role="menuitem"
-                              [attr.aria-label]="'Share ' + document.name"
+                              [attr.aria-label]="aria.share(document.name)"
                               (click)="
                                 openGrants({
                                   kind: 'document',
@@ -668,10 +701,11 @@
                           }
                           @if (folder.can_edit) {
                             <button
+                              i18n
                               type="button"
                               role="menuitem"
                               class="danger-text delete"
-                              [attr.aria-label]="'Move ' + document.name + ' to trash'"
+                              [attr.aria-label]="aria.trash(document.name)"
                               (click)="delete(document)"
                             >
                               Move to trash
@@ -688,12 +722,12 @@
         </table>
       }
     } @else if (folders() !== null) {
-      <p class="hint">Loading documents…</p>
+      <p i18n class="hint">Loading documents…</p>
     }
 
     @if (dragging()) {
       <div class="drop-overlay" aria-hidden="true">
-        <p>
+        <p i18n>
           Drop the files to upload them to <strong>{{ current() ? label(current()!) : '' }}</strong>
         </p>
       </div>
@@ -734,7 +768,7 @@
       class="twisty"
       [class.expanded]="expanded().has(node.id)"
       [attr.aria-expanded]="expanded().has(node.id)"
-      [attr.aria-label]="(expanded().has(node.id) ? 'Collapse ' : 'Expand ') + label(node)"
+      [attr.aria-label]="twistyLabel(node)"
       (click)="toggle(node)"
     >
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">

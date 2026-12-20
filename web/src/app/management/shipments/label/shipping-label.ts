@@ -15,6 +15,10 @@ import { Shipment, ShipmentsService } from '../shipments.service';
   styleUrl: '../shipments.css',
 })
 export class ShippingLabel implements OnInit {
+  protected readonly aria = {
+    qr: (code: string) => $localize`QR code ${code}`,
+  };
+
   private readonly service = inject(ShipmentsService);
 
   readonly id = input.required({ transform: numberAttribute });
@@ -31,7 +35,7 @@ export class ShippingLabel implements OnInit {
       this.qr.set(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
       this.shipment.set(shipment);
     } catch {
-      this.error.set('Could not prepare the label. Try again.');
+      this.error.set($localize`Could not prepare the label. Try again.`);
     }
   }
 

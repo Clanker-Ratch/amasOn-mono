@@ -30,6 +30,10 @@ const RECENT_ORDERS = 20;
   styleUrl: './orders.css',
 })
 export class Orders {
+  protected readonly aria = {
+    quantity: (product: string) => $localize`Quantity of ${product}`,
+  };
+
   private readonly orders = inject(OrdersService);
   private readonly reports = inject(ReportsService);
   private readonly documents = inject(DocumentsService);
@@ -73,7 +77,7 @@ export class Orders {
     try {
       this.customerResults.set(await this.orders.customers(this.customerQuery()));
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not search the customers. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not search the customers. Try again.`));
     }
   }
 
@@ -87,7 +91,7 @@ export class Orders {
     try {
       this.productResults.set(await this.orders.products(this.productQuery()));
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not search the products. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not search the products. Try again.`));
     }
   }
 
@@ -130,7 +134,7 @@ export class Orders {
       this.reset();
       void this.loadRecent();
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not place the order. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not place the order. Try again.`));
     } finally {
       this.sending.set(false);
     }
@@ -146,18 +150,18 @@ export class Orders {
       }).click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      this.error.set(errorMessage(error, `Could not download ${placed.invoice.name}.`));
+      this.error.set(errorMessage(error, $localize`Could not download ${placed.invoice.name}.`));
     }
   }
 
   /** The request body, or the message that says what to fix. */
   private order(): ManualOrder | string {
     const customer = this.customer();
-    if (!customer) return 'Choose the customer first.';
+    if (!customer) return $localize`Choose the customer first.`;
     if (!customer.can_ship) {
       return `${customer.name} has no full address. Complete it in Customers first.`;
     }
-    if (this.lines().length === 0) return 'Add at least one product.';
+    if (this.lines().length === 0) return $localize`Add at least one product.`;
     const lines = [];
     for (const line of this.lines()) {
       const quantity = Number(line.quantity);

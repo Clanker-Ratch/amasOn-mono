@@ -48,11 +48,11 @@ export interface TaskView {
 }
 
 export const TASK_VIEWS: Readonly<Record<string, TaskView>> = {
-  unread_alerts: { label: 'Unread alerts' },
+  unread_alerts: { label: $localize`Unread alerts` },
   collaborator_applications: {
-    label: 'Collaborator applications to review',
+    label: $localize`Collaborator applications to review`,
     path: 'collaborators',
   },
-  agreements_negotiating: { label: 'Seller agreements in negotiation', path: 'sellers' },
-  seller_payouts: { label: 'Sellers waiting for a payout', path: 'payouts' },
+  agreements_negotiating: { label: $localize`Seller agreements in negotiation`, path: 'sellers' },
+  seller_payouts: { label: $localize`Sellers waiting for a payout`, path: 'payouts' },
 };

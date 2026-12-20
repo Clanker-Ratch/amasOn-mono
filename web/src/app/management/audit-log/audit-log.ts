@@ -103,7 +103,7 @@ export class AuditLog {
       // in the same task as the click.
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not export the audit log. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not export the audit log. Try again.`));
     } finally {
       this.exporting.set(null);
     }
@@ -111,7 +111,7 @@ export class AuditLog {
 
   private validDates(): boolean {
     if (this.from() && this.to() && this.from() > this.to()) {
-      this.error.set('The start date must be on or before the end date.');
+      this.error.set($localize`The start date must be on or before the end date.`);
       return false;
     }
     return true;
@@ -138,7 +138,7 @@ export class AuditLog {
       this.entries.set([...(offset ? (this.entries() ?? []) : []), ...page]);
       this.hasMore.set(page.length === AUDIT_PAGE_SIZE);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the audit log. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load the audit log. Try again.`));
       if (!offset) this.entries.set([]);
     }
   }

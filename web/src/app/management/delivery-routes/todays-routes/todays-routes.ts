@@ -18,6 +18,12 @@ import {
   styleUrl: '../delivery-routes.css',
 })
 export class TodaysRoutes {
+  protected readonly aria = {
+    route: (plate: string) => $localize`Route of ${plate}`,
+    up: (code: string | null) => $localize`Move ${code ?? $localize`stop`} up`,
+    down: (code: string | null) => $localize`Move ${code ?? $localize`stop`} down`,
+  };
+
   private readonly service = inject(DeliveryRoutesService);
 
   protected readonly routes = signal<DeliveryRoute[] | null>(null);
@@ -29,32 +35,42 @@ export class TodaysRoutes {
   constructor() {
     this.service.routes().then(
       (routes) => this.routes.set(routes),
-      (error) => this.error.set(errorMessage(error, 'Could not load the routes. Try again.')),
+      (error) =>
+        this.error.set(errorMessage(error, $localize`Could not load the routes. Try again.`)),
     );
   }
 
   protected async propose(): Promise<void> {
-    await this.run(async () => {
-      const routes = await this.service.propose();
-      this.routes.set(routes);
-      return routes.length
-        ? `${routes.length} ${routes.length === 1 ? 'route' : 'routes'} proposed.`
-        : 'No vehicle has parcels assigned for today.';
-    }, 'Could not propose the routes. Try again.');
+    await this.run(
+      async () => {
+        const routes = await this.service.propose();
+        this.routes.set(routes);
+        return routes.length
+          ? `${routes.length} ${routes.length === 1 ? 'route' : 'routes'} proposed.`
+          : $localize`No vehicle has parcels assigned for today.`;
+      },
+      $localize`Could not propose the routes. Try again.`,
+    );
   }
 
   protected async move(route: DeliveryRoute, index: number, step: -1 | 1): Promise<void> {
-    await this.run(async () => {
-      this.update(await this.service.reorder(route.id, moveStop(route.stops, index, step)));
-      return null;
-    }, 'Could not change the order. Try again.');
+    await this.run(
+      async () => {
+        this.update(await this.service.reorder(route.id, moveStop(route.stops, index, step)));
+        return null;
+      },
+      $localize`Could not change the order. Try again.`,
+    );
   }
 
   protected async confirm(route: DeliveryRoute): Promise<void> {
-    await this.run(async () => {
-      this.update(await this.service.confirm(route.id));
-      return `Route of ${route.vehicle.plate_number} confirmed.`;
-    }, 'Could not confirm the route. Try again.');
+    await this.run(
+      async () => {
+        this.update(await this.service.confirm(route.id));
+        return $localize`Route of ${route.vehicle.plate_number} confirmed.`;
+      },
+      $localize`Could not confirm the route. Try again.`,
+    );
   }
 
   private update(route: DeliveryRoute): void {

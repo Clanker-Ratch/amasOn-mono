@@ -56,7 +56,7 @@ export class Reports {
 
   protected async search(): Promise<void> {
     if (this.from() && this.to() && this.from() > this.to()) {
-      this.error.set('The start date must be on or before the end date.');
+      this.error.set($localize`The start date must be on or before the end date.`);
       return;
     }
     this.orders.set(null);
@@ -95,14 +95,14 @@ export class Reports {
         if (page.length < REPORT_PAGE_SIZE) break;
         if (all.length >= REPORT_EXPORT_MAX) {
           this.error.set(
-            `The export has the first ${REPORT_EXPORT_MAX} orders. Narrow the dates to get the rest.`,
+            $localize`The export has the first ${REPORT_EXPORT_MAX} orders. Narrow the dates to get the rest.`,
           );
           break;
         }
       }
       this.download(ordersToCsv(all));
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not export the orders. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not export the orders. Try again.`));
     } finally {
       this.exporting.set(false);
     }
@@ -133,7 +133,7 @@ export class Reports {
       this.orders.set([...(offset ? (this.orders() ?? []) : []), ...page]);
       this.hasMore.set(page.length === REPORT_PAGE_SIZE);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the orders. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load the orders. Try again.`));
       if (!offset) this.orders.set([]);
     }
   }

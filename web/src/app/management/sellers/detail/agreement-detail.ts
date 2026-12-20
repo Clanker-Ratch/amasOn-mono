@@ -22,9 +22,9 @@ import {
 import { TermsForm } from '../terms-form/terms-form';
 
 const ACTION_LABELS: Readonly<Record<ClosingAction, string>> = {
-  reject: 'Reject',
-  suspend: 'Suspend',
-  terminate: 'Terminate',
+  reject: $localize`Reject`,
+  suspend: $localize`Suspend`,
+  terminate: $localize`Terminate`,
 };
 
 /**
@@ -44,6 +44,7 @@ export class AgreementDetailPage implements OnInit {
 
   readonly id = input.required({ transform: numberAttribute });
 
+  protected readonly sellerLabel = $localize`Seller`;
   protected readonly agreement = signal<AgreementDetail | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly actionError = signal<string | null>(null);
@@ -70,8 +71,8 @@ export class AgreementDetailPage implements OnInit {
       (error) =>
         this.error.set(
           hasStatus(error, 404)
-            ? 'This agreement does not exist.'
-            : errorMessage(error, 'Could not load the agreement. Try again.'),
+            ? $localize`This agreement does not exist.`
+            : errorMessage(error, $localize`Could not load the agreement. Try again.`),
         ),
     );
   }
@@ -88,7 +89,7 @@ export class AgreementDetailPage implements OnInit {
   protected async agree(): Promise<void> {
     const document = Number(this.contract());
     if (!Number.isInteger(document) || document < 1) {
-      this.actionError.set('Enter the number of the signed contract in Documents.');
+      this.actionError.set($localize`Enter the number of the signed contract in Documents.`);
       return;
     }
     await this.run(() => this.service.agree(this.id(), document));
@@ -105,7 +106,7 @@ export class AgreementDetailPage implements OnInit {
     if (!action) return;
     const reason = this.reason().trim();
     if (!reason) {
-      this.actionError.set('A reason is required.');
+      this.actionError.set($localize`A reason is required.`);
       return;
     }
     if (await this.run(() => this.service.close(this.id(), action, reason))) {
@@ -122,7 +123,7 @@ export class AgreementDetailPage implements OnInit {
       this.agreement.set(await change());
       return true;
     } catch (error) {
-      this.actionError.set(errorMessage(error, 'Could not save the change. Try again.'));
+      this.actionError.set(errorMessage(error, $localize`Could not save the change. Try again.`));
       return false;
     } finally {
       this.saving.set(false);

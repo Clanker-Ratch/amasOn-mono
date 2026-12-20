@@ -56,13 +56,15 @@ export class MasterDataForm implements OnInit {
     try {
       if (record) {
         await this.service.update(kind.resource, record.id, body);
-        this.saved.emit(`The ${kind.singular} was saved.`);
+        this.saved.emit($localize`The ${kind.singular} was saved.`);
       } else {
         await this.service.create(kind.resource, { ...kind.createDefaults, ...body });
-        this.saved.emit(`The ${kind.singular} was created.`);
+        this.saved.emit($localize`The ${kind.singular} was created.`);
       }
     } catch (error) {
-      this.error.set(errorMessage(error, `Could not save the ${kind.singular}. Try again.`));
+      this.error.set(
+        errorMessage(error, $localize`Could not save the ${kind.singular}. Try again.`),
+      );
     } finally {
       this.saving.set(false);
     }

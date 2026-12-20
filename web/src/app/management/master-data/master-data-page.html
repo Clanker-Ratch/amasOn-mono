@@ -1,7 +1,7 @@
 <div class="page-header">
   <h1>{{ kind().title }}</h1>
   @if (canControl() && !editing()) {
-    <button type="button" (click)="openNew()">New {{ kind().singular }}</button>
+    <button i18n type="button" (click)="openNew()">New {{ kind().singular }}</button>
   }
 </div>
 
@@ -29,8 +29,8 @@
       (input)="query.set($any($event.target).value)"
     />
   </label>
-  <button type="submit">Search</button>
-  <label class="inline">
+  <button i18n type="submit">Search</button>
+  <label i18n class="inline">
     <input
       name="include_inactive"
       type="checkbox"
@@ -47,7 +47,7 @@
 
 @if (records(); as records) {
   @if (records.length === 0) {
-    <p class="hint">Nothing found.</p>
+    <p i18n class="hint">Nothing found.</p>
   } @else {
     <table class="data-table">
       <thead>
@@ -55,7 +55,7 @@
           @for (column of kind().columns; track column.label) {
             <th scope="col">{{ column.label }}</th>
           }
-          <th scope="col" aria-label="Actions"></th>
+          <th i18n-aria-label scope="col" aria-label="Actions"></th>
         </tr>
       </thead>
       <tbody>
@@ -68,17 +68,23 @@
               @if (!record.active) {
                 <span class="badge incident">{{ kind().inactiveLabel }}</span>
                 @if (canControl()) {
-                  <button type="button" class="secondary" (click)="reactivate(record)">
+                  <button i18n type="button" class="secondary" (click)="reactivate(record)">
                     Reactivate
                   </button>
                 }
               } @else {
                 @if (canEdit()) {
-                  <button type="button" class="secondary" (click)="openEdit(record)">Edit</button>
+                  <button i18n type="button" class="secondary" (click)="openEdit(record)">
+                    Edit
+                  </button>
                 }
                 @if (canControl()) {
                   <button type="button" class="secondary" (click)="deactivate(record)">
-                    {{ confirming() === record.id ? 'Confirm' : kind().deactivateLabel }}
+                    @if (confirming() === record.id) {
+                      <ng-container i18n>Confirm</ng-container>
+                    } @else {
+                      {{ kind().deactivateLabel }}
+                    }
                   </button>
                 }
               }
@@ -90,10 +96,11 @@
   }
   @if (offset() > 0 || records.length === pageSize) {
     <div class="actions pager">
-      <button type="button" class="secondary" [disabled]="offset() === 0" (click)="page(-1)">
+      <button i18n type="button" class="secondary" [disabled]="offset() === 0" (click)="page(-1)">
         Previous
       </button>
       <button
+        i18n
         type="button"
         class="secondary"
         [disabled]="records.length < pageSize"
@@ -104,5 +111,5 @@
     </div>
   }
 } @else {
-  <p class="hint">Loading…</p>
+  <p i18n class="hint">Loading…</p>
 }

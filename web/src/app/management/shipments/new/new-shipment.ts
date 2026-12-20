@@ -66,8 +66,8 @@ export class NewShipmentPage {
       (error: unknown) =>
         this.error.set(
           error instanceof CustomersNotAllowedError
-            ? 'You cannot see the customer list, so you cannot register shipments yet. Ask an administrator.'
-            : 'Could not load the customers and rates. Try again.',
+            ? $localize`You cannot see the customer list, so you cannot register shipments yet. Ask an administrator.`
+            : $localize`Could not load the customers and rates. Try again.`,
         ),
     );
   }
@@ -76,11 +76,11 @@ export class NewShipmentPage {
     const value = this.form.getRawValue();
     if (this.form.invalid) {
       this.form.markAllAsTouched();
-      this.error.set('Fill in the fields marked in red.');
+      this.error.set($localize`Fill in the fields marked in red.`);
       return;
     }
     if (!this.rate()) {
-      this.error.set('No rate takes this weight and size. Check them.');
+      this.error.set($localize`No rate takes this weight and size. Check them.`);
       return;
     }
     this.busy.set(true);
@@ -97,7 +97,7 @@ export class NewShipmentPage {
       });
     } catch (error) {
       // A 422 explains which field the API refused.
-      this.error.set(errorMessage(error, 'Could not register the shipment. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not register the shipment. Try again.`));
     } finally {
       this.busy.set(false);
     }

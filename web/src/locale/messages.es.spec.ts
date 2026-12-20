@@ -18,3 +18,18 @@ describe('Spanish messages of the collaborator views', () => {
     expect(spanish).toContain(text);
   });
 });
+
+describe('Spanish messages of the management web', () => {
+  const spanish = Object.values(messages.translations);
+
+  it.each([
+    ['menu', 'Envíos'],
+    ['documents', 'Mi unidad'],
+    ['mail', 'Nuevo mensaje'],
+    ['users', 'Nuevo usuario'],
+    ['orders', 'Últimos pedidos'],
+    ['audit log', 'Registro de actividad'],
+  ])('has the text of the %s', (_view, text) => {
+    expect(spanish).toContain(text);
+  });
+});

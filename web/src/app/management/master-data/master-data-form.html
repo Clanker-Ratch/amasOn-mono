@@ -1,5 +1,11 @@
 <form class="card master-form" (submit)="$event.preventDefault(); save()">
-  <h2>{{ (record() ? 'Edit ' : 'New ') + kind().singular }}</h2>
+  <h2>
+    @if (record()) {
+      <ng-container i18n>Edit {{ kind().singular }}</ng-container>
+    } @else {
+      <ng-container i18n>New {{ kind().singular }}</ng-container>
+    }
+  </h2>
   <fieldset>
     @for (field of shownFields(); track field.key) {
       <label>
@@ -37,7 +43,13 @@
     <p class="error" role="alert">{{ error }}</p>
   }
   <div class="actions">
-    <button type="submit" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save' }}</button>
-    <button type="button" class="secondary" (click)="cancelled.emit()">Cancel</button>
+    <button type="submit" [disabled]="saving()">
+      @if (saving()) {
+        <ng-container i18n>Saving…</ng-container>
+      } @else {
+        <ng-container i18n>Save</ng-container>
+      }
+    </button>
+    <button i18n type="button" class="secondary" (click)="cancelled.emit()">Cancel</button>
   </div>
 </form>

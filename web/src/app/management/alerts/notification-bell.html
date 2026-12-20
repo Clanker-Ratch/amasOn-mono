@@ -3,7 +3,7 @@
   class="bell"
   [attr.aria-expanded]="open()"
   aria-controls="alerts-panel"
-  [attr.aria-label]="unread() ? 'Alerts, ' + unread() + ' unread' : 'Alerts'"
+  [attr.aria-label]="bellLabel()"
   (click)="toggle()"
 >
   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
@@ -18,8 +18,8 @@
 </button>
 
 @if (open()) {
-  <section id="alerts-panel" class="panel" aria-label="Alerts">
-    <h2>Alerts</h2>
+  <section i18n-aria-label id="alerts-panel" class="panel" aria-label="Alerts">
+    <h2 i18n>Alerts</h2>
     @if (error(); as message) {
       <p class="error" role="alert">{{ message }}</p>
     }
@@ -29,13 +29,13 @@
         <div class="meta">
           <time [attr.datetime]="alert.created_at">{{ formatCreatedAt(alert.created_at) }}</time>
           @if (!alert.is_read) {
-            <button type="button" class="link" (click)="markRead(alert)">Mark as read</button>
+            <button i18n type="button" class="link" (click)="markRead(alert)">Mark as read</button>
           }
         </div>
       </article>
     } @empty {
       @if (!error()) {
-        <p class="empty">No alerts.</p>
+        <p i18n class="empty">No alerts.</p>
       }
     }
   </section>

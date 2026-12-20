@@ -69,12 +69,14 @@ export class ExternalCompose {
     const { subject, body } = this.form.getRawValue();
     this.refused.set([]);
     if (this.selected().length === 0) {
-      this.error.set('Add at least one collaborator.');
+      this.error.set($localize`Add at least one collaborator.`);
       return;
     }
     if (this.form.invalid || !subject.trim() || !body.trim()) {
       this.form.markAllAsTouched();
-      this.error.set(`Write a subject (up to ${MAX_SUBJECT_LENGTH} characters) and a message.`);
+      this.error.set(
+        $localize`Write a subject (up to ${MAX_SUBJECT_LENGTH} characters) and a message.`,
+      );
       return;
     }
     // The picker already shows why; sending would only get the API's refusal.
@@ -93,7 +95,7 @@ export class ExternalCompose {
       if (error instanceof RecipientNotCollaboratorError) {
         this.refused.set(error.recipients);
       } else {
-        this.error.set(errorMessage(error, 'Could not send the email. Try again.'));
+        this.error.set(errorMessage(error, $localize`Could not send the email. Try again.`));
       }
     } finally {
       this.busy.set(false);

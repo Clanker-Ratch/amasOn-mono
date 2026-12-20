@@ -1,19 +1,23 @@
 <header class="page-header">
-  <h1>Sellers</h1>
+  <h1 i18n>Sellers</h1>
   <button type="button" (click)="opening.set(!opening())">
-    {{ opening() ? 'Cancel' : 'New negotiation' }}
+    @if (opening()) {
+      <ng-container i18n>Cancel</ng-container>
+    } @else {
+      <ng-container i18n>New negotiation</ng-container>
+    }
   </button>
 </header>
-<p class="hint">
+<p i18n class="hint">
   Pending negotiations with sellers, and every agreement with its status. A seller can only sell
   while its agreement is in force.
 </p>
 
 @if (opening()) {
   <form class="card agreement-form" (submit)="$event.preventDefault(); open()">
-    <h2>New negotiation</h2>
-    <p class="hint">amaSón's first proposal to the seller.</p>
-    <label>
+    <h2 i18n>New negotiation</h2>
+    <p i18n class="hint">amaSón's first proposal to the seller.</p>
+    <label i18n>
       Seller number
       <input
         name="collaborator_id"
@@ -30,12 +34,16 @@
       <p class="error" role="alert">{{ error }}</p>
     }
     <button type="submit" [disabled]="saving()">
-      {{ saving() ? 'Opening…' : 'Open negotiation' }}
+      @if (saving()) {
+        <ng-container i18n>Opening…</ng-container>
+      } @else {
+        <ng-container i18n>Open negotiation</ng-container>
+      }
     </button>
   </form>
 }
 
-<label class="status-filter">
+<label i18n class="status-filter">
   Status
   <select name="status" (change)="filter($any($event.target).value)">
     @for (option of statuses; track option) {
@@ -53,19 +61,19 @@
   @if (agreements(); as agreements) {
     @if (agreements.length === 0) {
       @if (!error()) {
-        <p class="hint">No agreement has this status.</p>
+        <p i18n class="hint">No agreement has this status.</p>
       }
     } @else {
       <table class="agreement-table">
         <thead>
           <tr>
-            <th scope="col">Agreement</th>
-            <th scope="col">Seller</th>
-            <th scope="col">Status</th>
-            <th scope="col">Commission</th>
-            <th scope="col">Payout day</th>
-            <th scope="col">Start</th>
-            <th scope="col">In force</th>
+            <th i18n scope="col">Agreement</th>
+            <th i18n scope="col">Seller</th>
+            <th i18n scope="col">Status</th>
+            <th i18n scope="col">Commission</th>
+            <th i18n scope="col">Payout day</th>
+            <th i18n scope="col">Start</th>
+            <th i18n scope="col">In force</th>
           </tr>
         </thead>
         <tbody>
@@ -74,7 +82,7 @@
               <td>
                 <a [routerLink]="['/app/sellers', agreement.id]">#{{ agreement.id }}</a>
               </td>
-              <td>Seller {{ agreement.collaborator_id }}</td>
+              <td i18n>Seller {{ agreement.collaborator_id }}</td>
               <td>
                 <span class="badge" [class]="agreement.status">{{ labels[agreement.status] }}</span>
               </td>
@@ -84,13 +92,19 @@
               </td>
               <td>{{ agreement.payout_day ?? '—' }}</td>
               <td>{{ agreement.start_date ?? '—' }}</td>
-              <td>{{ agreement.in_force ? 'Yes' : 'No' }}</td>
+              <td>
+                @if (agreement.in_force) {
+                  <ng-container i18n>Yes</ng-container>
+                } @else {
+                  <ng-container i18n>No</ng-container>
+                }
+              </td>
             </tr>
           }
         </tbody>
       </table>
     }
   } @else {
-    <p class="hint">Loading…</p>
+    <p i18n class="hint">Loading…</p>
   }
 </section>

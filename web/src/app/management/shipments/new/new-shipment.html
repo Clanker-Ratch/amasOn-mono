@@ -1,14 +1,14 @@
-<a routerLink="/app/shipments">← Back to the shipments</a>
-<h1>New shipment</h1>
+<a i18n routerLink="/app/shipments">← Back to the shipments</a>
+<h1 i18n>New shipment</h1>
 
 @if (customers() === null && !error()) {
-  <p class="hint">Loading customers…</p>
+  <p i18n class="hint">Loading customers…</p>
 }
 
 <form class="shipment-form" [formGroup]="form" (ngSubmit)="submit()">
   <fieldset class="card">
-    <legend>Parcel</legend>
-    <label>
+    <legend i18n>Parcel</legend>
+    <label i18n>
       Customer company
       <select formControlName="customer_id">
         <option [ngValue]="0" disabled>Pick the customer</option>
@@ -18,26 +18,26 @@
       </select>
     </label>
     <div class="fields">
-      <label>
+      <label i18n>
         Type
         <select formControlName="type">
           <option value="parcel">Parcel</option>
           <option value="letter">Letter</option>
         </select>
       </label>
-      <label>
+      <label i18n>
         Weight (kg)
         <input type="number" formControlName="weight_kg" min="0" step="0.001" />
       </label>
-      <label>
+      <label i18n>
         Length (cm)
         <input type="number" formControlName="length_cm" min="0" />
       </label>
-      <label>
+      <label i18n>
         Width (cm)
         <input type="number" formControlName="width_cm" min="0" />
       </label>
-      <label>
+      <label i18n>
         Height (cm)
         <input type="number" formControlName="height_cm" min="0" />
       </label>
@@ -48,51 +48,51 @@
         <span>{{ rate.name }}</span>
         <strong>{{ formatPrice(rate.price_cents) }}</strong>
       } @else if (started()) {
-        <span class="error">No rate takes this weight and size.</span>
+        <span i18n class="error">No rate takes this weight and size.</span>
       } @else {
-        <span class="hint">The price appears when you enter the weight and size.</span>
+        <span i18n class="hint">The price appears when you enter the weight and size.</span>
       }
     </p>
   </fieldset>
 
   <fieldset class="card">
-    <legend>Sender</legend>
-    <label>
+    <legend i18n>Sender</legend>
+    <label i18n>
       Name
       <input type="text" formControlName="sender_name" />
     </label>
-    <label>
+    <label i18n>
       Address
       <input type="text" formControlName="sender_address" />
     </label>
   </fieldset>
 
   <fieldset class="card">
-    <legend>Recipient</legend>
+    <legend i18n>Recipient</legend>
     <div class="fields">
-      <label>
+      <label i18n>
         Name
         <input type="text" formControlName="recipient_name" />
       </label>
-      <label>
+      <label i18n>
         Phone
         <input type="tel" formControlName="recipient_phone" />
       </label>
-      <label>
+      <label i18n>
         Email (optional)
         <input type="email" formControlName="recipient_email" />
       </label>
     </div>
-    <label>
+    <label i18n>
       Address
       <input type="text" formControlName="recipient_address" />
     </label>
     <div class="fields">
-      <label>
+      <label i18n>
         Postal code
         <input type="text" formControlName="recipient_postal_code" inputmode="numeric" />
       </label>
-      <label>
+      <label i18n>
         City
         <input type="text" formControlName="recipient_city" />
       </label>
@@ -104,7 +104,11 @@
   }
   <div class="actions">
     <button type="submit" [disabled]="busy()">
-      {{ busy() ? 'Registering…' : 'Register shipment' }}
+      @if (busy()) {
+        <ng-container i18n>Registering…</ng-container>
+      } @else {
+        <ng-container i18n>Register shipment</ng-container>
+      }
     </button>
   </div>
 </form>

@@ -1,6 +1,6 @@
 <header class="page-header">
-  <h1>Today's routes</h1>
-  <button type="button" class="propose" [disabled]="busy()" (click)="propose()">
+  <h1 i18n>Today's routes</h1>
+  <button i18n type="button" class="propose" [disabled]="busy()" (click)="propose()">
     Propose routes
   </button>
 </header>
@@ -14,13 +14,13 @@
 
 @if (routes(); as routes) {
   @if (routes.length === 0) {
-    <p class="hint">
+    <p i18n class="hint">
       There are no routes for today yet. Assign the parcels in the warehouse scan, then propose the
       routes.
     </p>
   }
   @for (route of routes; track route.id) {
-    <section class="card route-card" [attr.aria-label]="'Route of ' + route.vehicle.plate_number">
+    <section class="card route-card" [attr.aria-label]="aria.route(route.vehicle.plate_number)">
       <header class="route-header">
         <h2>{{ route.vehicle.plate_number }}</h2>
         <span>{{ route.driver.name }}</span>
@@ -28,14 +28,14 @@
           labels[route.status]
         }}</span>
         @if (route.status === 'proposed') {
-          <button type="button" class="confirm" [disabled]="busy()" (click)="confirm(route)">
+          <button i18n type="button" class="confirm" [disabled]="busy()" (click)="confirm(route)">
             Confirm route
           </button>
         }
       </header>
 
       @if (route.stops.length === 0) {
-        <p class="hint">This route has no stops.</p>
+        <p i18n class="hint">This route has no stops.</p>
       } @else {
         <ol class="stops">
           @for (stop of route.stops; track stop.id; let index = $index, last = $last) {
@@ -49,7 +49,7 @@
                   type="button"
                   class="secondary"
                   [disabled]="busy() || index === 0"
-                  [attr.aria-label]="'Move ' + (stop.tracking_code ?? 'stop') + ' up'"
+                  [attr.aria-label]="aria.up(stop.tracking_code)"
                   (click)="move(route, index, -1)"
                 >
                   ↑
@@ -58,7 +58,7 @@
                   type="button"
                   class="secondary"
                   [disabled]="busy() || last"
-                  [attr.aria-label]="'Move ' + (stop.tracking_code ?? 'stop') + ' down'"
+                  [attr.aria-label]="aria.down(stop.tracking_code)"
                   (click)="move(route, index, 1)"
                 >
                   ↓
@@ -71,5 +71,5 @@
     </section>
   }
 } @else if (!error()) {
-  <p class="hint">Loading routes…</p>
+  <p i18n class="hint">Loading routes…</p>
 }

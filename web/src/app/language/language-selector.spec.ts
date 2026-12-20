@@ -10,12 +10,13 @@ describe('LanguageSelector', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('marks the language of the build and links to the other one', () => {
+  it('marks the language of the build and links to the other ones', () => {
     const element = render('es');
     expect(element.querySelector('[aria-current]')?.textContent).toBe('Español');
     const links = [...element.querySelectorAll('a')];
-    expect(links.map((link) => link.textContent)).toEqual(['English']);
+    expect(links.map((link) => link.textContent)).toEqual(['English', 'Italiano']);
     expect(links[0].getAttribute('href')).toMatch(/^\/en\//);
+    expect(links[1].getAttribute('href')).toMatch(/^\/it\//);
   });
 
   it('remembers the choice in the cookie before leaving', () => {

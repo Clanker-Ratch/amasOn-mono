@@ -81,7 +81,9 @@ export class Marketplace {
       this.products.set(products);
       this.rememberSellers(products);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the marketplace products. Try again.'));
+      this.error.set(
+        errorMessage(error, $localize`Could not load the marketplace products. Try again.`),
+      );
       this.products.set([]);
     }
   }
@@ -136,7 +138,7 @@ export class Marketplace {
       this.cancel();
       await this.load();
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not complete the withdrawal. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not complete the withdrawal. Try again.`));
     } finally {
       this.saving.set(false);
     }

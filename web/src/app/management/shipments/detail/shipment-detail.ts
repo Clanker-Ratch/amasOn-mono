@@ -42,7 +42,7 @@ export class ShipmentDetail implements OnInit {
         this.error.set(
           error instanceof ShipmentNotFoundError
             ? error.message
-            : 'Could not load the shipment. Try again.',
+            : $localize`Could not load the shipment. Try again.`,
         ),
     );
   }

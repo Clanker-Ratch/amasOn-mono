@@ -18,6 +18,10 @@ import {
   styleUrl: '../mail.css',
 })
 export class MessageView implements OnInit {
+  protected readonly aria = {
+    download: (name: string) => $localize`Download ${name}`,
+  };
+
   private readonly mail = inject(MailService);
 
   /** From the route. */
@@ -42,7 +46,7 @@ export class MessageView implements OnInit {
       this.error.set(
         error instanceof MessageNotFoundError
           ? error.message
-          : errorMessage(error, 'Could not open the message. Try again.'),
+          : errorMessage(error, $localize`Could not open the message. Try again.`),
       );
     }
   }
@@ -63,7 +67,7 @@ export class MessageView implements OnInit {
       this.downloadError.set(
         error instanceof AttachmentNotFoundError
           ? error.message
-          : errorMessage(error, `Could not download ${attachment.name}. Try again.`),
+          : errorMessage(error, $localize`Could not download ${attachment.name}. Try again.`),
       );
     }
   }

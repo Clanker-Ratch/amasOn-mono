@@ -1,7 +1,7 @@
 <fieldset class="card attachments">
-  <legend>Attachments</legend>
+  <legend i18n>Attachments</legend>
   <p class="hint">{{ limits }}</p>
-  <label>
+  <label i18n>
     Attach files
     <input #picker type="file" multiple [accept]="accept" (change)="onPick(picker)" />
   </label>
@@ -11,9 +11,10 @@
         <li>
           <span>{{ file.name }} ({{ formatSize(file.size) }})</span>
           <button
+            i18n
             type="button"
             class="secondary"
-            [attr.aria-label]="'Remove ' + file.name"
+            [attr.aria-label]="aria.remove(file.name)"
             (click)="remove($index)"
           >
             Remove

@@ -15,15 +15,17 @@ import {
   styleUrl: '../mail.css',
 })
 export class AttachmentPicker {
+  protected readonly aria = {
+    remove: (name: string) => $localize`Remove ${name}`,
+  };
+
   readonly files = model<File[]>([]);
 
   /** Shown before sending, so the form can refuse to send. */
   readonly problem = computed(() => attachmentsProblem(this.files()));
 
   protected readonly accept = ATTACHMENT_EXTENSIONS.map((extension) => `.${extension}`).join(',');
-  protected readonly limits =
-    `Up to ${MAX_ATTACHMENTS} files of ${formatSize(MAX_ATTACHMENT_BYTES)} each, ` +
-    `${formatSize(MAX_ATTACHMENTS_TOTAL_BYTES)} in total.`;
+  protected readonly limits = $localize`Up to ${MAX_ATTACHMENTS} files of ${formatSize(MAX_ATTACHMENT_BYTES)} each, ${formatSize(MAX_ATTACHMENTS_TOTAL_BYTES)} in total.`;
   protected readonly formatSize = formatSize;
 
   protected onPick(input: HTMLInputElement): void {

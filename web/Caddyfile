@@ -1,7 +1,7 @@
 # Static server for the built Angular app, behind the edge Caddy.
 #
-# The public web is built once per language (ADR 0009): /srv/es and /srv/en,
-# each with base href /es/ or /en/. Every page lives under a language prefix;
+# The web is built once per language (ADR 0009): /srv/es, /srv/en and
+# /srv/it, each with base href /es/, /en/ or /it/. Every page lives under a language prefix;
 # an address without one is sent to the visitor's language.
 
 # One language build: its files, the static /track page and the client-side
@@ -34,13 +34,15 @@
 	# The visitor's language: the cookie set by the language links wins, then
 	# the first language of the browser, then Spanish.
 	map "{http.request.cookie.lang}|{http.request.header.Accept-Language}" {lang} {
-		~^(es|en)\| ${1}
+		~^(es|en|it)\| ${1}
 		~^[^|]*\|\s*en\b en
+		~^[^|]*\|\s*it\b it
 		default es
 	}
 
 	import language es
 	import language en
+	import language it
 
 	# route keeps the order below: the 404s, then the shared files, then the
 	# redirect for everything else.
@@ -55,7 +57,7 @@
 			respond /ngsw-worker.js 404
 
 			# Shared files that pages link by absolute path (favicon, logos,
-			# fonts, icons) are the same in both builds.
+			# fonts, icons) are the same in every build.
 			@shared {
 				path /favicon.ico /brand/* /fonts/* /icons/*
 				file {

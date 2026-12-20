@@ -132,7 +132,7 @@ export class Users {
     try {
       this.users.set(await this.service.list(filters));
     } catch (error) {
-      this.listError.set(errorMessage(error, 'Could not load the users. Try again.'));
+      this.listError.set(errorMessage(error, $localize`Could not load the users. Try again.`));
       this.users.set([]);
     }
   }
@@ -181,7 +181,7 @@ export class Users {
         roleIds: details.role_ids,
       });
     } catch (error) {
-      this.listError.set(errorMessage(error, 'Could not open the user. Try again.'));
+      this.listError.set(errorMessage(error, $localize`Could not open the user. Try again.`));
     }
   }
 
@@ -207,7 +207,7 @@ export class Users {
     try {
       if (editing.id === null) {
         const created = await this.service.create(newUser(form));
-        this.notice.set(`User ${created.email} created.`);
+        this.notice.set($localize`User ${created.email} created.`);
         if (created.type === 'employee') {
           // Roles come after the account exists, so the form stays open on
           // the new employee: a company driver is an employee with a role
@@ -219,12 +219,12 @@ export class Users {
         }
       } else {
         const updated = await this.service.update(editing.id, patch(form));
-        this.notice.set(`User ${updated.email} saved.`);
+        this.notice.set($localize`User ${updated.email} saved.`);
       }
       this.editing.set(null);
       await this.search();
     } catch (error) {
-      this.formError.set(errorMessage(error, 'Could not save the user. Try again.'));
+      this.formError.set(errorMessage(error, $localize`Could not save the user. Try again.`));
     } finally {
       this.saving.set(false);
     }
@@ -238,9 +238,11 @@ export class Users {
     try {
       const updated = await this.service.update(user.id, { active });
       this.users.update((rows) => (rows ?? []).map((row) => (row.id === user.id ? updated : row)));
-      this.notice.set(`${updated.email} ${active ? 'activated' : 'deactivated'}.`);
+      this.notice.set(
+        active ? $localize`${updated.email} activated.` : $localize`${updated.email} deactivated.`,
+      );
     } catch (error) {
-      this.listError.set(errorMessage(error, 'Could not change the account. Try again.'));
+      this.listError.set(errorMessage(error, $localize`Could not change the account. Try again.`));
     } finally {
       this.toggling.set(null);
     }
@@ -263,7 +265,7 @@ export class Users {
         : editing.roleIds.filter((id) => id !== role.id);
       this.editing.set({ ...editing, roleIds });
     } catch (error) {
-      this.roleError.set(errorMessage(error, 'Could not change the role. Try again.'));
+      this.roleError.set(errorMessage(error, $localize`Could not change the role. Try again.`));
     } finally {
       this.changingRole.set(null);
     }
@@ -285,29 +287,29 @@ function validate(form: UserForm, creating: boolean): string | null {
   const email = form.email.trim();
   const [local, domain, ...rest] = email.split('@');
   if (!local || !domain || rest.length || /\s/.test(email) || email.length > USER_LIMITS.email) {
-    return 'Enter a valid email.';
+    return $localize`Enter a valid email.`;
   }
   const name = form.name.trim();
   if (!name || name.length > USER_LIMITS.name) {
-    return `Enter a name of up to ${USER_LIMITS.name} characters.`;
+    return $localize`Enter a name of up to ${USER_LIMITS.name} characters.`;
   }
   if (form.lastName.trim().length > USER_LIMITS.lastName) {
-    return `The last name has up to ${USER_LIMITS.lastName} characters.`;
+    return $localize`The last name has up to ${USER_LIMITS.lastName} characters.`;
   }
   if (form.phone.trim().length > USER_LIMITS.phone) {
-    return `The phone has up to ${USER_LIMITS.phone} characters.`;
+    return $localize`The phone has up to ${USER_LIMITS.phone} characters.`;
   }
   if (form.type === 'employee' && !form.department) {
-    return 'Choose the department of the employee.';
+    return $localize`Choose the department of the employee.`;
   }
   if (creating && form.type === 'collaborator') {
     const taxId = form.taxId.replace(/[\s-]/g, '');
     if (!/^[A-Za-z0-9]{1,15}$/.test(taxId)) {
-      return 'Enter the tax ID of the collaborator: up to 15 letters and digits.';
+      return $localize`Enter the tax ID of the collaborator: up to 15 letters and digits.`;
     }
   }
   if (creating && form.password.length < USER_LIMITS.minPassword) {
-    return `The password needs at least ${USER_LIMITS.minPassword} characters.`;
+    return $localize`The password needs at least ${USER_LIMITS.minPassword} characters.`;
   }
   return null;
 }
