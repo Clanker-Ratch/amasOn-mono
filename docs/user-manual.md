@@ -64,7 +64,7 @@ Open **Mail** in the menu. The inbox lists your messages, newest first. Unread m
 **Write to a colleague (internal mail)**
 
 1. Press **New message**.
-2. In **To**, search a colleague by name or address and tick them. You can also type a full address, such as `name@amason.com`, and press **Add**.
+2. In **To**, start typing a colleague's first name or surname and pick them from the suggestions (or press **Enter** for the first one). You can also type a full address, such as `name@amason.com`, and press **Add**.
 3. Write the **Subject** and the **Message**, and press **Send**.
 
 Internal mail never leaves amaSón and has no limit on recipients.
