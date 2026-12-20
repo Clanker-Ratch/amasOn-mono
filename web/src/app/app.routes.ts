@@ -131,5 +131,11 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./public/collaborate/become-collaborator').then((m) => m.BecomeCollaborator),
   },
+  {
+    // Help (#509): the FAQ for everyone; opening a ticket needs an account.
+    path: 'help',
+    title: $localize`Help · amaSón`,
+    loadComponent: () => import('./public/help/help-page').then((m) => m.HelpPage),
+  },
   { path: '**', redirectTo: homeRedirect },
 ];

@@ -1,6 +1,7 @@
 //! Billing CSV for Spanish-locale spreadsheets, using the same sheet as the PDF.
 
 use super::pdf::{Sheet, percent};
+use crate::documents::csv_text as text;
 
 const HEADER: &str = "number;type;date;due_date;customer_name;tax_id;address;delivery_address;line;description;quantity;unit_price;line_total";
 
@@ -78,19 +79,6 @@ fn row(csv: &mut String, prefix: &str, values: [&str; 5]) {
 
 fn money(cents: i64) -> String {
     format!("{},{:02}", cents / 100, cents % 100)
-}
-
-fn text(value: &str) -> String {
-    let mut escaped = String::new();
-    if value.trim_start().starts_with(['=', '+', '-', '@']) {
-        escaped.push('\'');
-    }
-    escaped.push_str(value);
-    if escaped.contains([';', '"', '\r', '\n']) {
-        format!("\"{}\"", escaped.replace('"', "\"\""))
-    } else {
-        escaped
-    }
 }
 
 #[cfg(test)]

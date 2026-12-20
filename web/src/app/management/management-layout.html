@@ -2,6 +2,7 @@
   <a class="brand" routerLink="/app"><app-brand-logo [inverse]="true" /></a>
   <div class="account">
     <app-notification-bell />
+    <a class="help" routerLink="/help">Help</a>
     <span>{{ user()?.email }}</span>
     <button type="button" class="secondary" (click)="logout()">Log out</button>
   </div>
