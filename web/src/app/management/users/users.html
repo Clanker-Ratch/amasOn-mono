@@ -4,19 +4,26 @@
     New user
   </button>
 </div>
-<p class="hint">
-  @if (isAdmin()) {
-    <ng-container i18n
-      >Employees, collaborators and customers: create and edit them, activate or deactivate their
-      account and give them roles.</ng-container
-    >
-  } @else {
-    <ng-container i18n
-      >The employees of your department: create and edit them, activate or deactivate their account
-      and give them the roles of your department.</ng-container
-    >
-  }
-</p>
+@if (isAdmin()) {
+  <nav class="tabs" role="tablist">
+    @for (option of groups; track option) {
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="group() === option"
+        [class.secondary]="group() !== option"
+        (click)="showGroup(option)"
+      >
+        {{ groupLabels[option] }}
+      </button>
+    }
+  </nav>
+} @else {
+  <p i18n class="hint">
+    The employees of your department: create and edit them, activate or deactivate their account and
+    give them the roles of your department.
+  </p>
+}
 
 @if (notice(); as notice) {
   <p class="card success" role="status">{{ notice }}</p>
@@ -215,7 +222,7 @@
 }
 
 <form class="card user-filters" (submit)="$event.preventDefault(); search()">
-  @if (isAdmin()) {
+  @if (isAdmin() && group() === 'system') {
     <label i18n>
       Type
       <select name="type-filter" (change)="typeFilter.set($any($event.target).value)">
@@ -268,8 +275,12 @@
           <tr>
             <th i18n scope="col">Name</th>
             <th i18n scope="col">Email</th>
-            <th i18n scope="col">Type</th>
-            <th i18n scope="col">Department</th>
+            @if (group() === 'system') {
+              <th i18n scope="col">Type</th>
+              <th i18n scope="col">Department</th>
+            } @else if (group() === 'collaborators') {
+              <th i18n scope="col">Services</th>
+            }
             <th i18n scope="col">Status</th>
             <th scope="col"><span i18n class="visually-hidden">Actions</span></th>
           </tr>
@@ -284,8 +295,12 @@
                 }
               </td>
               <td>{{ user.email }}</td>
-              <td>{{ typeLabels[user.type] }}</td>
-              <td>{{ departmentName(user.department_id) }}</td>
+              @if (group() === 'system') {
+                <td>{{ typeLabels[user.type] }}</td>
+                <td>{{ departmentName(user.department_id) }}</td>
+              } @else if (group() === 'collaborators') {
+                <td>{{ services(user) }}</td>
+              }
               <td>
                 @if (user.active) {
                   <ng-container i18n>Active</ng-container>

@@ -32,6 +32,17 @@ export interface CollaboratorApplication {
   readonly reviewed_by: number | null;
   readonly reviewed_at: string | null;
   readonly reason: string | null;
+  /** Where a pickup point will be; null for drivers and older applications. */
+  readonly pickup_point: PickupLocation | null;
+}
+
+/** The location a collaborator gives when applying to be a pickup point. */
+export interface PickupLocation {
+  readonly address: string;
+  readonly postal_code: string;
+  readonly city: string;
+  readonly latitude: number;
+  readonly longitude: number;
 }
 
 /** The longest reason the API accepts. */

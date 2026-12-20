@@ -5,10 +5,13 @@ import {
   Department,
   NewUser,
   Role,
+  SERVICE_LABELS,
+  USER_GROUP_LABELS,
   USER_LIMITS,
   USER_TYPE_LABELS,
   User,
   UserFilters,
+  UserGroup,
   UserPatch,
   UserType,
   UsersService,
@@ -53,8 +56,16 @@ interface Editing {
   readonly roleIds: readonly number[];
 }
 
+/** The types created from each tab, the first one chosen by default. */
+const GROUP_TYPES: Readonly<Record<UserGroup, UserForm['type'][]>> = {
+  system: ['employee', 'admin'],
+  collaborators: ['collaborator'],
+  customers: ['customer'],
+};
+
 /**
- * Users and permissions (USR-07): list users with filters, create and edit
+ * Users and permissions (USR-07): the administrator sees them in three tabs
+ * (system staff, collaborators and customers); list users with filters, create and edit
  * them, activate or deactivate their account and give them the roles of
  * their department. The administrator manages everybody; a head of department
  * only the employees and roles of their own department, which the API
@@ -72,10 +83,15 @@ export class Users {
   protected readonly String = String;
   protected readonly limits = USER_LIMITS;
   protected readonly typeLabels = USER_TYPE_LABELS;
+  protected readonly groupLabels = USER_GROUP_LABELS;
+  protected readonly serviceLabels = SERVICE_LABELS;
+  protected readonly groups = Object.keys(USER_GROUP_LABELS) as UserGroup[];
   /** A head of department only creates employees of their department. */
   protected readonly isAdmin = computed(() => this.auth.user()?.type === 'admin');
+  /** The administrator's tab; a head of department only sees staff. */
+  protected readonly group = signal<UserGroup>('system');
   protected readonly creatableTypes = computed<UserForm['type'][]>(() =>
-    this.isAdmin() ? ['employee', 'admin', 'collaborator', 'customer'] : ['employee'],
+    this.isAdmin() ? GROUP_TYPES[this.group()] : ['employee'],
   );
 
   protected readonly users = signal<User[] | null>(null);
@@ -117,6 +133,21 @@ export class Users {
     return this.departments().find((d) => d.id === id)?.name ?? `#${id}`;
   }
 
+  protected services(user: User): string {
+    const services = user.services ?? [];
+    return services.length ? services.map((s) => SERVICE_LABELS[s]).join(', ') : '—';
+  }
+
+  protected showGroup(group: UserGroup): void {
+    if (group === this.group()) return;
+    this.group.set(group);
+    // Type and department only filter staff, so they do not carry over.
+    this.typeFilter.set('');
+    this.departmentFilter.set('');
+    if (this.editing()?.id === null) this.editing.set(null);
+    void this.search();
+  }
+
   protected fullName(user: User): string {
     return user.last_name ? `${user.name} ${user.last_name}` : user.name;
   }
@@ -125,6 +156,7 @@ export class Users {
     this.users.set(null);
     this.listError.set(null);
     const filters: UserFilters = {
+      group: this.isAdmin() ? this.group() : undefined,
       type: (this.typeFilter() || undefined) as UserType | undefined,
       department_id: this.departmentFilter() ? Number(this.departmentFilter()) : undefined,
       active: this.activeFilter() ? this.activeFilter() === 'true' : undefined,
@@ -148,6 +180,7 @@ export class Users {
     const departments = this.departments();
     this.form.set({
       ...EMPTY_FORM,
+      type: this.creatableTypes()[0],
       // A head of department can only pick their own, the only one listed.
       department: !this.isAdmin() && departments.length ? String(departments[0].id) : '',
     });
@@ -237,7 +270,10 @@ export class Users {
     this.listError.set(null);
     try {
       const updated = await this.service.update(user.id, { active });
-      this.users.update((rows) => (rows ?? []).map((row) => (row.id === user.id ? updated : row)));
+      // The answer has no services: keep those of the list.
+      this.users.update((rows) =>
+        (rows ?? []).map((row) => (row.id === user.id ? { ...row, ...updated } : row)),
+      );
       this.notice.set(
         active ? $localize`${updated.email} activated.` : $localize`${updated.email} deactivated.`,
       );

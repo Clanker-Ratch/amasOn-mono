@@ -87,6 +87,13 @@
                     }
                   </button>
                 }
+                @if (rowAction(); as action) {
+                  @if (action.applies(record)) {
+                    <button type="button" class="secondary" (click)="action.run(record)">
+                      {{ action.label }}
+                    </button>
+                  }
+                }
               }
             </td>
           </tr>

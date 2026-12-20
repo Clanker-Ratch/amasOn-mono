@@ -926,8 +926,6 @@
     "1384415977197297256": "Conexión perdida. Reconectando… Las posiciones pueden no estar al día.",
     "6002319238668145616": "El servicio de seguimiento ha rechazado la sesión. Vuelve a iniciar sesión.",
     "6329095042300847514": " Nuevo usuario ",
-    "197073101720087796": "Empleados, colaboradores y clientes: créalos y edítalos, activa o desactiva su cuenta y dales roles.",
-    "3865328191033822960": "Los empleados de tu departamento: créalos y edítalos, activa o desactiva su cuenta y dales los roles de tu departamento.",
     "9220894978749198624": "Nuevo usuario",
     "7187838764371214919": "Editar usuario",
     "8545670149821155717": " Correo {$TAG_INPUT}",
@@ -972,6 +970,14 @@
     "3420603490755684775": "De",
     "5223832995752253274": "Destinatario",
     "6895366764528738962": "Remitente",
-    "2346512912917623853": " Añadir a {$INTERPOLATION} "
+    "2346512912917623853": " Añadir a {$INTERPOLATION} ",
+    "471816275243265264": "Ubicación",
+    "8788673311635773861": " Los empleados de tu departamento: créalos y edítalos, activa o desactiva su cuenta y dales los roles de tu departamento. ",
+    "7143579180750436311": "Servicios",
+    "29832309535656200": "Sistema",
+    "6059976209481457399": "Dónde está tu punto de recogida",
+    "1544520456946827476": "Horario (opcional)",
+    "4262186200657745307": "Marca tu tienda en el mapa",
+    "2224308148208941388": "Marca tu tienda en el mapa."
   }
 }

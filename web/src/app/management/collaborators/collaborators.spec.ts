@@ -4,7 +4,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { ApiError } from '../../api/api-error';
 import { routes } from '../../app.routes';
 import { AuthService } from '../../auth/auth.service';
-import { FakeAuthService } from '../../auth/fake-auth.service';
+import { FakeAdminAuthService, FakeAuthService } from '../../auth/fake-auth.service';
 import {
   ApplicationStatus,
   CollaboratorApplication,
@@ -14,6 +14,12 @@ import { DashboardService } from '../home/dashboard.service';
 import { FakeDashboardService } from '../home/fake-dashboard.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
+import {
+  MasterDataFilters,
+  MasterDataResource,
+  MasterDataService,
+  MasterRecord,
+} from '../master-data/master-data.service';
 
 function application(
   id: number,
@@ -30,6 +36,16 @@ function application(
     reviewed_by: status === 'pending' ? null : 1,
     reviewed_at: status === 'pending' ? null : '2026-12-17 09:00:00',
     reason: null,
+    pickup_point:
+      service === 'pickup_point'
+        ? {
+            address: `Calle ${id}`,
+            postal_code: '28001',
+            city: 'Madrid',
+            latitude: 40.42,
+            longitude: -3.68,
+          }
+        : null,
   };
 }
 
@@ -125,6 +141,7 @@ describe('Collaborators page', () => {
     const page = await openAs('logistics@amason.com');
 
     expect(rows(page, 'pending')).toHaveLength(2);
+    expect(rows(page, 'pending')[1]).toContain('Calle 2, 28001 Madrid');
     expect(rows(page, 'drivers')).toEqual([expect.stringContaining('Collaborator 3')]);
     expect(rows(page, 'pickup-points')).toEqual([expect.stringContaining('Collaborator 4')]);
     expect(page.textContent).not.toContain('Collaborator 5');
@@ -188,5 +205,123 @@ describe('Collaborators page', () => {
 
     expect(page.querySelector('[role="alert"]')?.textContent).toContain('already decided');
     expect(rows(page, 'pending')).toHaveLength(2);
+  });
+});
+
+/** The points of the pickup point list; only reads are used here. */
+class StubPoints extends MasterDataService {
+  lists = 0;
+  records: MasterRecord[] = [
+    point(10, 'amaSón Centro', null),
+    point(11, 'Collaborator 4', 4),
+    point(12, 'Collaborator 2', 2, false),
+  ];
+
+  async list(_resource: MasterDataResource, filters: MasterDataFilters): Promise<MasterRecord[]> {
+    this.lists++;
+    return this.records.filter((record) => filters.includeInactive || record.active);
+  }
+
+  async create(): Promise<MasterRecord> {
+    throw new Error('not used');
+  }
+
+  async update(): Promise<MasterRecord> {
+    throw new Error('not used');
+  }
+
+  async deactivate(): Promise<void> {
+    throw new Error('not used');
+  }
+}
+
+function point(id: number, name: string, collaborator: number | null, active = true): MasterRecord {
+  return {
+    id,
+    active,
+    name,
+    type: collaborator === null ? 'own' : 'external',
+    address: `Calle ${id}`,
+    city: 'Madrid',
+    opening_hours: null,
+    collaborator_id: collaborator,
+  };
+}
+
+describe('Drivers and points with both parts', () => {
+  let harness: RouterTestingHarness;
+  let stub: StubApplications;
+  let points: StubPoints;
+
+  beforeEach(async () => {
+    sessionStorage.clear();
+    stub = new StubApplications();
+    points = new StubPoints();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(routes, withComponentInputBinding()),
+        { provide: AuthService, useClass: FakeAdminAuthService },
+        { provide: DashboardService, useClass: FakeDashboardService },
+        { provide: AlertsService, useClass: FakeAlertsService },
+        { provide: CollaboratorApplicationsService, useValue: stub },
+        { provide: MasterDataService, useValue: points },
+      ],
+    });
+    harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/app/collaborators');
+    await settle();
+  });
+
+  async function settle(): Promise<void> {
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+  }
+
+  function pointRow(page: HTMLElement, name: string): HTMLTableRowElement {
+    return [...page.querySelectorAll<HTMLTableRowElement>('.data-table tbody tr')].find((row) =>
+      row.textContent?.includes(name),
+    )!;
+  }
+
+  function button(scope: Element, label: string): HTMLButtonElement | undefined {
+    return [...scope.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+  }
+
+  it('lists the pickup points once, with Revoke on the approved collaborators', async () => {
+    const page = harness.routeNativeElement!;
+
+    const headings = [...page.querySelectorAll('h1, h2')].map((h) => h.textContent?.trim());
+    expect(headings.filter((text) => text === 'Pickup points')).toHaveLength(1);
+    expect(page.querySelector('section.pickup-points')).toBeNull();
+    expect(page.querySelector('section.drivers')).not.toBeNull();
+    expect(button(pointRow(page, 'Collaborator 4'), 'Revoke')).toBeDefined();
+    expect(button(pointRow(page, 'amaSón Centro'), 'Revoke')).toBeUndefined();
+  });
+
+  it('revokes from the point row and reads the points again', async () => {
+    const page = harness.routeNativeElement!;
+    const before = points.lists;
+
+    button(pointRow(page, 'Collaborator 4'), 'Revoke')!.click();
+    await settle();
+    const input = page.querySelector<HTMLInputElement>('.reason-form input')!;
+    input.value = 'Closed shop';
+    input.dispatchEvent(new Event('input'));
+    page.querySelector<HTMLFormElement>('.reason-form')!.requestSubmit();
+    await settle();
+
+    expect(stub.calls).toEqual(['revoke 4 Closed shop']);
+    expect(points.lists).toBe(before + 1);
+  });
+
+  it('reads the points again when a pickup point is approved', async () => {
+    const page = harness.routeNativeElement!;
+    const before = points.lists;
+
+    button(page.querySelectorAll('section.pending tbody tr')[1], 'Approve')!.click();
+    await settle();
+
+    expect(stub.calls).toEqual(['approve 2']);
+    expect(points.lists).toBe(before + 1);
   });
 });

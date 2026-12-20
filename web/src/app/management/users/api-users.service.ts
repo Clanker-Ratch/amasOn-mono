@@ -20,6 +20,7 @@ export class ApiUsersService extends UsersService {
   list(filters: UserFilters): Promise<User[]> {
     // Only the filters that are set, so the API does not get empty ones.
     const params: Record<string, string | number | boolean> = {};
+    if (filters.group) params['group'] = filters.group;
     if (filters.type) params['type'] = filters.type;
     if (filters.department_id !== undefined) params['department_id'] = filters.department_id;
     if (filters.active !== undefined) params['active'] = filters.active;

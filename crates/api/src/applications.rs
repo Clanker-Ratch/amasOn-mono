@@ -21,6 +21,7 @@ use crate::{
     AppState, audit,
     auth::{CustomerAccess, RequirePermission, RoutePermission},
     error::AppError,
+    master_data::{opening_hours, save_opening_hours},
     tables::sql,
 };
 
@@ -181,6 +182,72 @@ struct Application {
     /// collaborator yet; refused afterwards, because the collaborator's data
     /// is not changed through an application.
     collaborator: Option<NewCollaborator>,
+    /// Where the point will be: required for a pickup point, because logistics
+    /// does not approve one without knowing it (PO decision), and refused for
+    /// the other services.
+    pickup_point: Option<NewPickupPoint>,
+}
+
+/// The location of a pickup point, with the limits of `pickup_point` in
+/// docs/data-model.md.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewPickupPoint {
+    address: String,
+    postal_code: String,
+    city: String,
+    latitude: f64,
+    longitude: f64,
+    opening_hours: Option<String>,
+}
+
+struct ValidPickupPoint {
+    address: String,
+    postal_code: String,
+    city: String,
+    latitude: f64,
+    longitude: f64,
+    /// Normalized, as the master data saves it.
+    opening_hours: Option<String>,
+}
+
+impl NewPickupPoint {
+    fn validate(self) -> Result<ValidPickupPoint, AppError> {
+        let postal_code = self.postal_code.trim().to_owned();
+        if postal_code.len() != 5 || !postal_code.chars().all(|c| c.is_ascii_digit()) {
+            return Err(invalid("The postal code has five digits"));
+        }
+        if !(-90.0..=90.0).contains(&self.latitude) || !(-180.0..=180.0).contains(&self.longitude) {
+            return Err(invalid("Mark the point on the map"));
+        }
+        let opening_hours = clean(self.opening_hours, 255, "The opening hours")?
+            .map(|text| {
+                opening_hours::parse(&text)
+                    .map(|slots| opening_hours::display(&slots))
+                    .ok_or_else(|| {
+                        invalid("Write the opening hours as Mon-Fri 9:00-20:00, Sat 10:00-14:00")
+                    })
+            })
+            .transpose()?;
+        Ok(ValidPickupPoint {
+            address: required(self.address, 200, "The address")?,
+            postal_code,
+            city: required(self.city, 80, "The city")?,
+            latitude: self.latitude,
+            longitude: self.longitude,
+            opening_hours,
+        })
+    }
+}
+
+/// Where a pickup-point application says the point will be.
+#[derive(Serialize)]
+struct PickupLocation {
+    address: String,
+    postal_code: String,
+    city: String,
+    latitude: f64,
+    longitude: f64,
 }
 
 fn service(value: &str) -> Result<&'static str, AppError> {
@@ -201,6 +268,9 @@ struct ApplicationRow {
     reviewed_by: Option<i32>,
     reviewed_at: Option<String>,
     reason: Option<String>,
+    /// The point of a pickup-point application; null for the other services
+    /// and for applications sent before the location was asked.
+    pickup_point: Option<PickupLocation>,
 }
 
 impl ApplicationRow {
@@ -215,6 +285,16 @@ impl ApplicationRow {
             reviewed_by: row.try_get("reviewed_by")?,
             reviewed_at: row.try_get("reviewed_at")?,
             reason: row.try_get("reason")?,
+            pickup_point: match row.try_get::<Option<String>, _>("point_address")? {
+                Some(address) => Some(PickupLocation {
+                    address,
+                    postal_code: row.try_get("point_postal_code")?,
+                    city: row.try_get("point_city")?,
+                    latitude: row.try_get("point_latitude")?,
+                    longitude: row.try_get("point_longitude")?,
+                }),
+                None => None,
+            },
         })
     }
 }
@@ -223,14 +303,20 @@ const APPLICATION_SELECT: &str = "SELECT a.id, a.collaborator_id,
     COALESCE(c.trade_name, c.legal_name) AS collaborator_name,
     CAST(a.service AS CHAR) AS service, CAST(a.status AS CHAR) AS status,
     CAST(a.requested_at AS CHAR) AS requested_at, a.reviewed_by,
-    CAST(a.reviewed_at AS CHAR) AS reviewed_at, a.reason
-  FROM {prefix}logistics_application a JOIN {prefix}collaborator c ON c.id = a.collaborator_id";
+    CAST(a.reviewed_at AS CHAR) AS reviewed_at, a.reason,
+    p.address AS point_address, p.postal_code AS point_postal_code, p.city AS point_city,
+    CAST(p.latitude AS DOUBLE) AS point_latitude, CAST(p.longitude AS DOUBLE) AS point_longitude
+  FROM {prefix}logistics_application a JOIN {prefix}collaborator c ON c.id = a.collaborator_id
+  LEFT JOIN {prefix}pickup_point p ON a.service = 'pickup_point' AND p.id = (
+    SELECT MAX(id) FROM {prefix}pickup_point WHERE collaborator_id = a.collaborator_id)";
 
 const SELLER_SELECT: &str = "SELECT a.id, a.collaborator_id,
     COALESCE(c.trade_name, c.legal_name) AS collaborator_name,
     'seller' AS service, CAST(a.status AS CHAR) AS status,
     CAST(a.requested_at AS CHAR) AS requested_at, a.reviewed_by,
-    CAST(a.reviewed_at AS CHAR) AS reviewed_at, a.reason
+    CAST(a.reviewed_at AS CHAR) AS reviewed_at, a.reason,
+    NULL AS point_address, NULL AS point_postal_code, NULL AS point_city,
+    NULL AS point_latitude, NULL AS point_longitude
   FROM {prefix}seller_application a JOIN {prefix}collaborator c ON c.id = a.collaborator_id";
 
 async fn seller_applications_available(database: &sqlx::MySqlPool) -> Result<bool, AppError> {
@@ -284,6 +370,14 @@ async fn apply(
         .collaborator
         .map(NewCollaborator::validate)
         .transpose()?;
+    let point = match (service, input.pickup_point) {
+        ("pickup_point", Some(point)) => Some(point.validate()?),
+        ("pickup_point", None) => {
+            return Err(invalid("A pickup point needs its location"));
+        }
+        (_, Some(_)) => return Err(invalid("Only a pickup point has a location")),
+        (_, None) => None,
+    };
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let email: String = sqlx::query_scalar(&sql(
         "SELECT email FROM {prefix}app_user WHERE id = ? AND active = 1 FOR UPDATE",
@@ -350,6 +444,9 @@ async fn apply(
             }
         })?
         .last_insert_id() as i32;
+    if let Some(point) = &point {
+        insert_pickup_point(&mut tx, collaborator_id, customer.user_id, point).await?;
+    }
     let row = fetch_application(&mut tx, id, select).await?;
     if service == "seller" {
         tx.commit().await.map_err(database_error)?;
@@ -371,6 +468,35 @@ async fn apply(
     tx.commit().await.map_err(database_error)?;
     state.events.dispatch(event);
     Ok((StatusCode::CREATED, Json(row)))
+}
+
+/// Saves the location as an external point of the collaborator, inactive until
+/// logistics approves the application. It takes the collaborator's name; its
+/// tax ID and contact are the collaborator's (`pickup_point_chk2`). The
+/// commission is agreed later and edited in the master data.
+async fn insert_pickup_point(
+    tx: &mut Tx<'_>,
+    collaborator_id: i32,
+    user_id: i32,
+    point: &ValidPickupPoint,
+) -> Result<(), AppError> {
+    let id = sqlx::query(&sql("INSERT INTO {prefix}pickup_point
+           (name, type, address, postal_code, city, latitude, longitude, collaborator_id, active,
+            created_by)
+         SELECT COALESCE(trade_name, legal_name), 'external', ?, ?, ?, ?, ?, id, 0, ?
+         FROM {prefix}collaborator WHERE id = ?"))
+    .bind(&point.address)
+    .bind(&point.postal_code)
+    .bind(&point.city)
+    .bind(point.latitude)
+    .bind(point.longitude)
+    .bind(user_id)
+    .bind(collaborator_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .last_insert_id() as i32;
+    save_opening_hours(tx, id, &json!(point.opening_hours)).await
 }
 
 pub(crate) async fn insert_collaborator(
@@ -619,6 +745,7 @@ async fn decide(
             message: "The application is not in a status that allows this action",
         });
     }
+    let points = pickup_point_change(&mut tx, id, to).await?;
     sqlx::query(&sql("UPDATE {prefix}logistics_application
          SET status = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(), reason = ?,
              row_version = row_version + 1
@@ -639,11 +766,61 @@ async fn decide(
         id,
         Some(json!({"status": before})),
         Some(json!({"status": to, "service": row.service,
-                    "collaborator_id": row.collaborator_id, "reason": reason})),
+                    "collaborator_id": row.collaborator_id, "reason": reason,
+                    "pickup_points": points})),
     )
     .await?;
     tx.commit().await.map_err(database_error)?;
     Ok(Json(row))
+}
+
+/// Approving a pickup point puts its point in service and revoking takes
+/// the collaborator's points out of it. Returns the points it changed.
+async fn pickup_point_change(tx: &mut Tx<'_>, id: i32, to: &str) -> Result<Vec<i32>, AppError> {
+    let (collaborator, service): (i32, String) = sqlx::query_as(&sql(
+        "SELECT collaborator_id, CAST(service AS CHAR) FROM {prefix}logistics_application WHERE id = ?",
+    ))
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    if service != "pickup_point" {
+        return Ok(Vec::new());
+    }
+    let points: Vec<i32> = match to {
+        "approved" => sqlx::query_scalar(&sql(
+            "SELECT MAX(id) FROM {prefix}pickup_point WHERE collaborator_id = ? HAVING MAX(id) IS NOT NULL",
+        ))
+        .bind(collaborator)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(database_error)?,
+        "revoked" => sqlx::query_scalar(&sql(
+            "SELECT id FROM {prefix}pickup_point WHERE collaborator_id = ? AND active = 1 FOR UPDATE",
+        ))
+        .bind(collaborator)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(database_error)?,
+        _ => return Ok(Vec::new()),
+    };
+    if to == "approved" && points.is_empty() {
+        return Err(AppError::Conflict {
+            code: "PICKUP_POINT_LOCATION_MISSING",
+            message: "The application has no location for the pickup point",
+        });
+    }
+    for point in &points {
+        sqlx::query(&sql(
+            "UPDATE {prefix}pickup_point SET active = ?, row_version = row_version + 1 WHERE id = ?",
+        ))
+        .bind(to == "approved")
+        .bind(point)
+        .execute(&mut **tx)
+        .await
+        .map_err(database_error)?;
+    }
+    Ok(points)
 }
 
 #[cfg(test)]
@@ -708,10 +885,41 @@ mod tests {
     fn only_logistics_services_and_known_fields() {
         assert_eq!(service("driver").unwrap(), "driver");
         assert!(service("seller").is_err());
-        let body = r#"{"service":"pickup_point"}"#;
+        let body = r#"{"service":"pickup_point","pickup_point":{"address":"Calle Mayor 1",
+            "postal_code":"28013","city":"Madrid","latitude":40.4,"longitude":-3.7}}"#;
         assert!(serde_json::from_str::<Application>(body).is_ok());
         let extra = r#"{"service":"driver","status":"approved"}"#;
         assert!(serde_json::from_str::<Application>(extra).is_err());
+    }
+
+    fn location() -> NewPickupPoint {
+        NewPickupPoint {
+            address: " Calle Mayor 1 ".into(),
+            postal_code: "28013".into(),
+            city: "Madrid".into(),
+            latitude: 40.4168,
+            longitude: -3.7038,
+            opening_hours: Some("Mon-Fri 9:00-14:00".into()),
+        }
+    }
+
+    #[test]
+    fn checks_the_location_of_a_pickup_point() {
+        let valid = location().validate().unwrap();
+        assert_eq!(valid.address, "Calle Mayor 1");
+        assert!(valid.opening_hours.is_some());
+        let mut postal = location();
+        postal.postal_code = "2801".into();
+        assert!(postal.validate().is_err());
+        let mut far = location();
+        far.latitude = 91.0;
+        assert!(far.validate().is_err());
+        let mut hours = location();
+        hours.opening_hours = Some("mornings".into());
+        assert!(hours.validate().is_err());
+        let mut address = location();
+        address.address = "  ".into();
+        assert!(address.validate().is_err());
     }
 
     #[test]

@@ -17,6 +17,7 @@
         <ng-container i18n>Reason for revoking</ng-container>
       }
       <input
+        #reasonInput
         name="reason"
         required
         [maxLength]="reasonMax"
@@ -46,6 +47,7 @@
           <tr>
             <th i18n scope="col">Collaborator</th>
             <th i18n scope="col">Service</th>
+            <th i18n scope="col">Location</th>
             <th i18n scope="col">Requested</th>
             <th scope="col"><span i18n class="visually-hidden">Actions</span></th>
           </tr>
@@ -55,6 +57,11 @@
             <tr>
               <td>{{ application.collaborator_name }}</td>
               <td>{{ serviceLabel(application.service) }}</td>
+              <td>
+                @if (application.pickup_point; as location) {
+                  {{ locationOf(location) }}
+                }
+              </td>
               <td>{{ application.requested_at }}</td>
               <td class="actions">
                 <button i18n type="button" [disabled]="busy()" (click)="approve(application.id)">
@@ -79,13 +86,7 @@
     }
   </section>
 
-  @for (
-    group of [
-      { title: driversTitle, css: 'drivers', rows: drivers() },
-      { title: pickupPointsTitle, css: 'pickup-points', rows: pickupPoints() },
-    ];
-    track group.css
-  ) {
+  @for (group of groups(); track group.css) {
     <section [class]="group.css">
       <h2>{{ group.title }}</h2>
       @if (group.rows.length) {

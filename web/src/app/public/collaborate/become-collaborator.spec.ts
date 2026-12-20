@@ -1,10 +1,12 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ApiError } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
 import { SessionUser } from '../../auth/session-user';
 import { CollaboratorApplication } from '../../management/collaborators/collaborator-applications.service';
 import { BecomeCollaborator } from './become-collaborator';
+import { LocationPicker } from './location-picker';
 import { MyApplication, MyApplicationsService } from './my-applications.service';
 
 const CUSTOMER: SessionUser = {
@@ -25,6 +27,7 @@ const DRIVER: CollaboratorApplication = {
   reviewed_by: 1,
   reviewed_at: '2026-12-17 11:00:00',
   reason: 'No driving licence',
+  pickup_point: null,
 };
 
 describe('BecomeCollaborator', () => {
@@ -57,8 +60,10 @@ describe('BecomeCollaborator', () => {
     const fixture = TestBed.createComponent(BecomeCollaborator);
     const page = fixture.nativeElement as HTMLElement;
     await fixture.whenStable();
-    const type = async (name: string, value: string) => {
-      const field = page.querySelector<HTMLInputElement>(`[formcontrolname="${name}"]`)!;
+    const type = async (name: string, value: string, scope = '') => {
+      const field = page.querySelector<HTMLInputElement>(
+        `${scope} [formcontrolname="${name}"]`.trim(),
+      )!;
       field.value = value;
       field.dispatchEvent(new Event('input'));
       await fixture.whenStable();
@@ -75,7 +80,22 @@ describe('BecomeCollaborator', () => {
       box.dispatchEvent(new Event('change'));
       await fixture.whenStable();
     };
-    return { fixture, page, applications, type, button, press, confirm };
+    /** Fills in where the pickup point is and clicks the map. */
+    const locate = async (mark = true) => {
+      await type('address', ' Calle de Goya 5 ', '.location');
+      await type('postal_code', '28001', '.location');
+      await type('city', 'Madrid', '.location');
+      await type('opening_hours', 'Mon-Fri 9:00-14:00', '.location');
+      if (mark) {
+        const picker = fixture.debugElement.query(By.directive(LocationPicker));
+        (picker.componentInstance as LocationPicker).picked.emit({
+          latitude: 40.4247,
+          longitude: -3.6835,
+        });
+      }
+      await fixture.whenStable();
+    };
+    return { fixture, page, applications, type, button, press, confirm, locate };
   }
 
   it('asks for a customer account to anyone else', async () => {
@@ -131,21 +151,53 @@ describe('BecomeCollaborator', () => {
     expect(page.querySelector('[role="alert"]')!.textContent).toContain('marked in red');
   });
 
-  it('shows the saved details and sends only the service once they are confirmed', async () => {
-    const { page, applications, press, confirm } = await setUp([DRIVER]);
+  it('shows the saved details and sends them only once they are confirmed', async () => {
+    const { page, applications, press, confirm, locate } = await setUp([DRIVER]);
 
     await press('Pickup point');
     expect(page.querySelector('[formcontrolname="tax_id"]')).toBeNull();
     expect(page.textContent).toContain('12345678Z');
     expect(page.textContent).toContain('Ana López');
 
+    await locate();
     await press('Apply to be a pickup point');
     expect(applications.apply).not.toHaveBeenCalled();
     expect(page.querySelector('[role="alert"]')!.textContent).toContain('Confirm that');
 
     await confirm();
     await press('Apply to be a pickup point');
-    expect(applications.apply).toHaveBeenCalledWith({ service: 'pickup_point' });
+    expect(applications.apply).toHaveBeenCalledWith({
+      service: 'pickup_point',
+      pickup_point: {
+        address: 'Calle de Goya 5',
+        postal_code: '28001',
+        city: 'Madrid',
+        latitude: 40.4247,
+        longitude: -3.6835,
+        opening_hours: 'Mon-Fri 9:00-14:00',
+      },
+    });
+  });
+
+  it('does not send a pickup point without where it is', async () => {
+    const { page, applications, press, confirm, locate } = await setUp([DRIVER]);
+
+    await press('Pickup point');
+    await confirm();
+    await press('Apply to be a pickup point');
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('marked in red');
+
+    await locate(false);
+    await press('Apply to be a pickup point');
+    expect(applications.apply).not.toHaveBeenCalled();
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('Mark your shop');
+  });
+
+  it('asks a driver for no location', async () => {
+    const { page, press } = await setUp([DRIVER]);
+
+    await press('Driver');
+    expect(page.querySelector('app-location-picker')).toBeNull();
   });
 
   it('explains when seller applications are unavailable', async () => {
