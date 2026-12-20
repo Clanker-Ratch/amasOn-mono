@@ -22,6 +22,7 @@ pub(crate) mod billing;
 mod grants;
 mod organization;
 mod permissions;
+mod tickets;
 mod trash;
 pub(crate) use access::hand_over_drive;
 use files_service::{DocumentStorage, MAX_FILE_BYTES};
@@ -58,6 +59,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(grants::routes())
         .merge(trash::routes())
         .merge(billing::routes())
+        .merge(tickets::routes())
 }
 
 #[derive(Serialize)]
@@ -326,33 +328,7 @@ async fn read_upload(mut form: Multipart) -> Result<Upload, AppError> {
                 }
             }
             Some("file") if document.is_none() => {
-                let name = field
-                    .file_name()
-                    .and_then(|name| name.rsplit(['/', '\\']).next())
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned();
-                if name.is_empty()
-                    || name.chars().count() > 255
-                    || name.chars().any(char::is_control)
-                {
-                    return Err(invalid("Invalid document name"));
-                }
-                let mime = field
-                    .content_type()
-                    .unwrap_or("application/octet-stream")
-                    .to_owned();
-                if mime.len() > 100 {
-                    return Err(invalid("Invalid document media type"));
-                }
-                let bytes = field
-                    .bytes()
-                    .await
-                    .map_err(|_| invalid("Invalid multipart file"))?;
-                if bytes.len() > MAX_FILE_BYTES {
-                    return Err(invalid("Document must be at most 10 MiB"));
-                }
-                document = Some((name, mime, bytes));
+                document = Some(read_file(field).await?);
             }
             _ => return Err(invalid("Expected one folder_id and one file")),
         }
@@ -366,6 +342,37 @@ async fn read_upload(mut form: Multipart) -> Result<Upload, AppError> {
         mime_type,
         file,
     })
+}
+
+/// One uploaded file: its name without any path, its media type and its
+/// bytes, at most `MAX_FILE_BYTES`.
+async fn read_file(
+    field: axum::extract::multipart::Field<'_>,
+) -> Result<(String, String, Bytes), AppError> {
+    let name = field
+        .file_name()
+        .and_then(|name| name.rsplit(['/', '\\']).next())
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if name.is_empty() || name.chars().count() > 255 || name.chars().any(char::is_control) {
+        return Err(invalid("Invalid document name"));
+    }
+    let mime = field
+        .content_type()
+        .unwrap_or("application/octet-stream")
+        .to_owned();
+    if mime.len() > 100 {
+        return Err(invalid("Invalid document media type"));
+    }
+    let bytes = field
+        .bytes()
+        .await
+        .map_err(|_| invalid("Invalid multipart file"))?;
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(invalid("Document must be at most 10 MiB"));
+    }
+    Ok((name, mime, bytes))
 }
 
 async fn upload(
@@ -628,6 +635,21 @@ async fn load_document(tx: &mut Tx<'_>, id: i32) -> Result<(Document, String), A
 
 fn record_id(value: u64) -> Result<i32, AppError> {
     i32::try_from(value).map_err(|_| AppError::Internal("Invalid inserted ID".into()))
+}
+
+/// One CSV cell for Spanish-locale spreadsheets (`;` separator). Text that
+/// starts like a formula is neutralized, so opening the file runs nothing.
+fn csv_text(value: &str) -> String {
+    let mut escaped = String::new();
+    if value.trim_start().starts_with(['=', '+', '-', '@']) {
+        escaped.push('\'');
+    }
+    escaped.push_str(value);
+    if escaped.contains([';', '"', '\r', '\n']) {
+        format!("\"{}\"", escaped.replace('"', "\"\""))
+    } else {
+        escaped
+    }
 }
 
 fn invalid(message: &str) -> AppError {

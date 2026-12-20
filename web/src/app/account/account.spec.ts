@@ -26,6 +26,7 @@ describe('Account', () => {
       '/store',
       '/store/cart',
       '/pickup-points',
+      '/help',
       '/collaborate',
     ]);
   });

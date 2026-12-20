@@ -23,6 +23,7 @@ import { AuthService } from '../auth/auth.service';
         <a routerLink="/store" i18n>Go to the store</a>
         <a routerLink="/store/cart" i18n>My cart</a>
         <a routerLink="/pickup-points" i18n>Find a pickup point</a>
+        <a routerLink="/help" i18n>Help</a>
       </nav>
       <p class="hint" i18n>Your shipment history and invoices will appear here.</p>
       <p i18n>

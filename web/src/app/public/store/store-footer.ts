@@ -11,6 +11,7 @@ import { BrandLogo } from '../../brand/brand-logo';
       <app-brand-logo brand="store" [showLabel]="false" />
       <p class="hint" i18n>Products from local sellers, delivered by amaSón.</p>
       <a routerLink="/store/catalogue" i18n>All products</a>
+      <a routerLink="/help" i18n>Help</a>
     </footer>
   `,
   styles: `

@@ -56,6 +56,8 @@ import { SellerPanelService } from './seller/seller-panel.service';
 import { SellerProductsService } from './seller/seller-products.service';
 import { ApiMyApplicationsService } from './public/collaborate/api-my-applications.service';
 import { MyApplicationsService } from './public/collaborate/my-applications.service';
+import { ApiHelpTicketsService } from './public/help/api-help-tickets.service';
+import { HelpTicketsService } from './public/help/help-tickets.service';
 import { CatalogueService } from './public/store/catalogue.service';
 import { ApiCatalogueService } from './public/store/api-catalogue.service';
 import { StoreOrdersService } from './public/store/store-orders.service';
@@ -95,6 +97,7 @@ export const appConfig: ApplicationConfig = {
     // TODO: switch to the API implementation once the public catalogue endpoints exist (#237).
     { provide: CatalogueService, useClass: ApiCatalogueService },
     { provide: StoreOrdersService, useClass: ApiStoreOrdersService },
+    { provide: HelpTicketsService, useClass: ApiHelpTicketsService },
     // Makes the web installable as the driver app (APP-01). Off with `npm start`,
     // so the dev server always serves fresh files instead of a cached copy.
     provideServiceWorker('ngsw-worker.js', {

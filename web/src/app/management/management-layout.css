@@ -112,3 +112,7 @@ main {
     border-bottom: 1px solid var(--border);
   }
 }
+
+.account .help {
+  color: #fff;
+}
