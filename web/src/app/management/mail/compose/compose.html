@@ -4,38 +4,49 @@
 <form class="compose" [formGroup]="form" (ngSubmit)="submit()">
   <fieldset class="card">
     <legend i18n="mail recipients|">To</legend>
-    <p class="hint">
-      @if (selected().length) {
-        {{ selected().join(', ') }}
-      } @else {
-        <ng-container i18n>Nobody picked yet.</ng-container>
+    @if (selected().length === 0) {
+      <p i18n class="hint">Nobody picked yet.</p>
+    }
+    <div class="colleagues">
+      @for (recipient of selected(); track recipient.email) {
+        <label>
+          <input type="checkbox" checked (change)="remove(recipient.email)" />
+          {{ label(recipient) }}
+        </label>
       }
-    </p>
+    </div>
     <label i18n>
-      Search colleagues or type an address
-      <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" />
+      Search colleagues by name or type an address
+      <input
+        type="search"
+        autocomplete="off"
+        aria-controls="colleague-suggestions"
+        [value]="search()"
+        (input)="find($any($event.target).value)"
+        (keydown.enter)="pickFirst($event)"
+      />
     </label>
+    <ul id="colleague-suggestions" class="suggestions" aria-live="polite">
+      @for (colleague of suggestions(); track colleague.email) {
+        <li>
+          <button type="button" (click)="add(colleague)">
+            <strong>{{ colleague.name }}</strong>
+            <span class="hint">{{ colleague.email }}</span>
+          </button>
+        </li>
+      }
+    </ul>
     @if (typed(); as address) {
-      <button i18n type="button" class="secondary" (click)="add(address)">Add {{ address }}</button>
-    } @else if (colleagues() === null) {
-      <p i18n class="hint">Loading colleagues…</p>
-    } @else if (matches().length === 0) {
+      <button i18n type="button" class="secondary" (click)="add({ email: address })">
+        Add {{ address }}
+      </button>
+    } @else if (searching()) {
+      <p i18n class="hint">Searching…</p>
+    } @else if (search().trim() && suggestions().length === 0) {
       <p i18n class="hint">
         No colleague matches. Type their full address, such as name&#64;amason.com.
       </p>
     }
-    <div class="colleagues">
-      @for (address of matches(); track address) {
-        <label>
-          <input
-            type="checkbox"
-            [checked]="selected().includes(address)"
-            (change)="toggle(address)"
-          />
-          {{ address }}
-        </label>
-      }
-    </div>
   </fieldset>
 
   <label i18n>

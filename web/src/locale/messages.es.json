@@ -623,14 +623,14 @@
     "1189782059401382859": "← Volver a la bandeja de entrada",
     "7833439309018904726": "Nuevo mensaje",
     "2279746717386902844": "Todavía no has elegido a nadie.",
-    "3121391881484545332": " Busca compañeros o escribe una dirección {$TAG_INPUT}",
+    "1386651579931219732": " Busca compañeros por nombre o escribe una dirección {$TAG_INPUT}",
     "1260099573097287890": "Añadir a {$INTERPOLATION}",
-    "3551617350422817953": "Cargando los compañeros…",
+    "6277392156435513308": "Buscando…",
     "6462240447670950991": " Ningún compañero coincide. Escribe su dirección completa, como nombre@amason.com. ",
     "240228686250981258": " Asunto {$TAG_INPUT}",
     "5077130111544695316": " Mensaje {$START_TAG_TEXTAREA}{$CLOSE_TAG_TEXTAREA}",
     "6490688569532630280": "Enviar",
-    "5106418045006400691": "No se han podido cargar tus compañeros. Inténtalo de nuevo.",
+    "869073981409227205": "No se ha podido buscar a tus compañeros. Inténtalo de nuevo.",
     "6394840343355120107": "Elige al menos un compañero.",
     "4084276865225107931": "Escribe un asunto (hasta {$PH} caracteres) y un mensaje.",
     "8475990830529998036": "No se ha podido enviar el mensaje. Inténtalo de nuevo.",
@@ -971,6 +971,7 @@
     "7023592754639785072": "Para",
     "3420603490755684775": "De",
     "5223832995752253274": "Destinatario",
-    "6895366764528738962": "Remitente"
+    "6895366764528738962": "Remitente",
+    "2346512912917623853": " Añadir a {$INTERPOLATION} "
   }
 }

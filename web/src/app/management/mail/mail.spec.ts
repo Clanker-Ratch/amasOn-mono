@@ -85,15 +85,30 @@ describe('Mail pages', () => {
     expect(page.querySelector('.mail-unverified')?.textContent?.trim()).toBe('Unverified');
   });
 
-  it('sends a message only to the colleagues picked', async () => {
+  it('suggests colleagues by name as one types and sends only to those picked', async () => {
     const page = await openAs('sales@amason.com', '/app/mail/new');
-    const checkbox = (address: string) =>
-      Array.from(page.querySelectorAll('.colleagues label'))
-        .find((label) => label.textContent!.trim() === address)
-        ?.querySelector('input');
 
-    expect(checkbox('sales@amason.com')).toBeUndefined();
-    checkbox('logistics@amason.com')!.click();
+    await search(page, 'LU');
+    expect(suggestionTexts(page)).toEqual(['Luis Gómez logistics@amason.com']);
+    // By name only: part of an address is not a match.
+    await search(page, 'logis');
+    expect(suggestionTexts(page)).toEqual([]);
+    expect(page.textContent).toContain('No colleague matches');
+    // Accents and the order of first name and surname do not matter.
+    await search(page, 'gomez lu');
+    expect(suggestionTexts(page)).toEqual(['Luis Gómez logistics@amason.com']);
+    // The user is never suggested.
+    await search(page, 'sara');
+    expect(suggestionTexts(page)).toEqual([]);
+
+    await pickColleague(page, 'Luis', 'logistics@amason.com');
+    expect(page.querySelector<HTMLInputElement>('input[type=search]')!.value).toBe('');
+    expect(page.querySelector('.colleagues')!.textContent).toContain(
+      'Luis Gómez (logistics@amason.com)',
+    );
+    await search(page, 'luis');
+    expect(suggestionTexts(page)).toEqual([]);
+
     type(page, 'input[formControlName=subject]', 'Urgent order');
     type(page, 'textarea', 'It leaves today.');
     page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
@@ -107,6 +122,35 @@ describe('Mail pages', () => {
     expect(accounting.textContent).not.toContain('Urgent order');
   });
 
+  it('picks the first suggestion with Enter instead of sending', async () => {
+    const send = vi.spyOn(TestBed.inject(MailService), 'send');
+    const page = await openAs('sales@amason.com', '/app/mail/new');
+    await search(page, 'sanz');
+    const input = page.querySelector<HTMLInputElement>('input[type=search]')!;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    await harness.fixture.whenStable();
+
+    expect(page.querySelector('.colleagues')!.textContent).toContain('Marta Sanz');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('keeps only the answer to the latest search', async () => {
+    const mail = TestBed.inject(MailService);
+    let answerOld!: (found: { name: string; email: string }[]) => void;
+    vi.spyOn(mail, 'findColleagues')
+      .mockImplementationOnce(() => new Promise((resolve) => (answerOld = resolve)))
+      .mockResolvedValueOnce([{ name: 'Marta Sanz', email: 'accounting@amason.com' }]);
+    const page = await openAs('sales@amason.com', '/app/mail/new');
+
+    type(page, 'input[type=search]', 'm');
+    type(page, 'input[type=search]', 'mar');
+    await harness.fixture.whenStable();
+    answerOld([{ name: 'Miguel Mora', email: 'miguel@amason.com' }]);
+    await harness.fixture.whenStable();
+
+    expect(suggestionTexts(page)).toEqual(['Marta Sanz accounting@amason.com']);
+  });
+
   it('does not send a message without recipients', async () => {
     const page = await openAs('sales@amason.com', '/app/mail/new');
     type(page, 'input[formControlName=subject]', 'Hello');
@@ -118,12 +162,10 @@ describe('Mail pages', () => {
     expect(await TestBed.inject(MailService).inbox()).toHaveLength(1);
   });
 
-  it('sends to an address typed by hand when there is no list of colleagues', async () => {
-    vi.spyOn(TestBed.inject(MailService), 'colleagues').mockResolvedValue([]);
+  it('sends to an address typed by hand', async () => {
     const page = await openAs('sales@amason.com', '/app/mail/new');
 
-    type(page, 'input[type=search]', 'Logistics@amason.com ');
-    await harness.fixture.whenStable();
+    await search(page, 'Logistics@amason.com ');
     const add = page.querySelector<HTMLButtonElement>('fieldset button')!;
     expect(add.textContent).toContain('Add logistics@amason.com');
     add.click();
@@ -143,10 +185,7 @@ describe('Mail pages', () => {
       new ApiError(422, 'UNKNOWN_RECIPIENT', 'Unknown recipient: ghost@amason.com'),
     );
     const page = await openAs('sales@amason.com', '/app/mail/new');
-    Array.from(page.querySelectorAll('.colleagues label'))
-      .find((label) => label.textContent!.trim() === 'logistics@amason.com')!
-      .querySelector('input')!
-      .click();
+    await pickColleague(page, 'luis', 'logistics@amason.com');
     type(page, 'input[formControlName=subject]', 'Hello');
     type(page, 'textarea', 'Hi');
     page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
@@ -160,7 +199,7 @@ describe('Mail pages', () => {
 
   it('sends attachments and lets the recipient download them', async () => {
     const page = await openAs('sales@amason.com', '/app/mail/new');
-    pickColleague(page, 'logistics@amason.com');
+    await pickColleague(page, 'luis', 'logistics@amason.com');
     await attach(page, [
       new File(['%PDF'], 'label.pdf', { type: 'application/pdf' }),
       new File(['a,b'], 'stock.csv', { type: 'text/csv' }),
@@ -197,7 +236,7 @@ describe('Mail pages', () => {
   it('does not send files over the size limit and says why', async () => {
     const send = vi.spyOn(TestBed.inject(MailService), 'send');
     const page = await openAs('sales@amason.com', '/app/mail/new');
-    pickColleague(page, 'logistics@amason.com');
+    await pickColleague(page, 'luis', 'logistics@amason.com');
     const huge = new File(['x'], 'scan.pdf', { type: 'application/pdf' });
     Object.defineProperty(huge, 'size', { value: 11 * 1024 * 1024 });
     await attach(page, [huge]);
@@ -217,7 +256,7 @@ describe('Mail pages', () => {
       new ApiError(413, 'ATTACHMENTS_TOO_LARGE', 'The attachments add up to more than 15 MiB'),
     );
     const page = await openAs('sales@amason.com', '/app/mail/new');
-    pickColleague(page, 'logistics@amason.com');
+    await pickColleague(page, 'luis', 'logistics@amason.com');
     await attach(page, [new File(['hi'], 'note.txt', { type: 'text/plain' })]);
     type(page, 'input[formControlName=subject]', 'Note');
     type(page, 'textarea', 'Hi');
@@ -230,11 +269,26 @@ describe('Mail pages', () => {
     );
   });
 
-  function pickColleague(page: HTMLElement, address: string): void {
-    Array.from(page.querySelectorAll('.colleagues label'))
-      .find((label) => label.textContent!.trim() === address)!
-      .querySelector('input')!
+  /** Types in the search and waits for the suggestions to the text. */
+  async function search(page: HTMLElement, text: string): Promise<void> {
+    type(page, 'input[type=search]', text);
+    await vi.waitFor(() => expect(page.textContent).not.toContain('Searching'));
+    await harness.fixture.whenStable();
+  }
+
+  function suggestionTexts(page: HTMLElement): string[] {
+    return Array.from(page.querySelectorAll('.suggestions button')).map(
+      (button) =>
+        `${button.querySelector('strong')!.textContent!.trim()} ${button.querySelector('span')!.textContent!.trim()}`,
+    );
+  }
+
+  async function pickColleague(page: HTMLElement, name: string, address: string): Promise<void> {
+    await search(page, name);
+    Array.from(page.querySelectorAll<HTMLButtonElement>('.suggestions button'))
+      .find((button) => button.textContent!.includes(address))!
       .click();
+    await harness.fixture.whenStable();
   }
 
   async function attach(page: HTMLElement, files: File[]): Promise<void> {

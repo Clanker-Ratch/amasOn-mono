@@ -3,12 +3,20 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { Router, RouterLink } from '@angular/router';
 import {
   attachmentsProblem,
+  Colleague,
   MailService,
   MAX_BODY_LENGTH,
   MAX_SUBJECT_LENGTH,
+  searchWords,
 } from '../mail.service';
 import { errorMessage } from '../../../api/api-error';
 import { AttachmentPicker } from '../attachments/attachment-picker';
+
+interface Recipient {
+  /** Missing for an address typed by hand. */
+  readonly name?: string;
+  readonly email: string;
+}
 
 /** Internal addresses only: external mail has its own page. */
 const INTERNAL_ADDRESS = /^[^\s@]+@amason\.com$/;
@@ -29,49 +37,77 @@ export class Compose {
     body: ['', [Validators.required, Validators.maxLength(MAX_BODY_LENGTH)]],
   });
 
-  protected readonly colleagues = signal<string[] | null>(null);
-  protected readonly selected = signal<string[]>([]);
+  private readonly found = signal<Colleague[]>([]);
+  /** A colleague picked from the suggestions, or an address typed by hand. */
+  protected readonly selected = signal<Recipient[]>([]);
   protected readonly search = signal('');
-  protected readonly matches = computed(() => {
-    const text = this.search().trim().toLowerCase();
-    // Typed addresses stay in the list, so they can be unticked like the rest.
-    const colleagues = this.colleagues() ?? [];
-    const typed = this.selected().filter((address) => !colleagues.includes(address));
-    return [...colleagues, ...typed].filter((address) => address.includes(text));
+  /** Colleagues matching the search by name, without those already picked. */
+  protected readonly suggestions = computed(() => {
+    const picked = this.selected().map((recipient) => recipient.email);
+    return this.found().filter((colleague) => !picked.includes(colleague.email));
   });
+  protected readonly searching = signal(false);
   /**
-   * A typed internal address that is not in the list yet. The API has no
-   * directory of colleagues, so they can be written by hand; the API rejects
-   * an address that does not exist.
+   * A typed internal address that is not picked yet. Anyone can be written to
+   * by address; the API rejects an address that does not exist.
    */
   protected readonly typed = computed(() => {
     const text = this.search().trim().toLowerCase();
-    const known = [...(this.colleagues() ?? []), ...this.selected()];
-    return INTERNAL_ADDRESS.test(text) && !known.includes(text) ? text : null;
+    const picked = this.selected().some((recipient) => recipient.email === text);
+    return INTERNAL_ADDRESS.test(text) && !picked ? text : null;
   });
+  /** Counts searches, so the answer to an older one never replaces a newer one. */
+  private searches = 0;
   protected readonly files = signal<File[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
-  constructor() {
-    this.mail.colleagues().then(
-      (colleagues) => this.colleagues.set(colleagues),
-      (error) =>
-        this.error.set(errorMessage(error, $localize`Could not load your colleagues. Try again.`)),
+  protected find(text: string): void {
+    this.search.set(text);
+    const search = ++this.searches;
+    if (searchWords(text).length === 0) {
+      this.found.set([]);
+      this.searching.set(false);
+      return;
+    }
+    this.searching.set(true);
+    this.mail.findColleagues(text).then(
+      (colleagues) => {
+        if (search !== this.searches) return;
+        this.found.set(colleagues);
+        this.searching.set(false);
+      },
+      (error) => {
+        if (search !== this.searches) return;
+        this.found.set([]);
+        this.searching.set(false);
+        this.error.set(
+          errorMessage(error, $localize`Could not search your colleagues. Try again.`),
+        );
+      },
     );
   }
 
-  protected add(address: string): void {
-    this.selected.update((selected) => [...selected, address]);
-    this.search.set('');
+  /** Enter picks the first suggestion, or the typed address, instead of sending. */
+  protected pickFirst(event: Event): void {
+    event.preventDefault();
+    const address = this.typed();
+    const first = this.suggestions()[0];
+    if (address) this.add({ email: address });
+    else if (first) this.add(first);
   }
 
-  protected toggle(address: string): void {
-    this.selected.update((selected) =>
-      selected.includes(address)
-        ? selected.filter((other) => other !== address)
-        : [...selected, address],
-    );
+  protected add(recipient: Recipient): void {
+    this.selected.update((selected) => [...selected, recipient]);
+    this.find('');
+  }
+
+  protected remove(email: string): void {
+    this.selected.update((selected) => selected.filter((recipient) => recipient.email !== email));
+  }
+
+  protected label({ name, email }: Recipient): string {
+    return name ? `${name} (${email})` : email;
   }
 
   protected async submit(): Promise<void> {
@@ -94,7 +130,7 @@ export class Compose {
     this.error.set(null);
     try {
       await this.mail.send({
-        to: this.selected(),
+        to: this.selected().map((recipient) => recipient.email),
         subject: subject.trim(),
         body,
         attachments: this.files(),

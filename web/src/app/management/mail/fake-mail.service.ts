@@ -6,18 +6,30 @@ import {
   Attachment,
   AttachmentNotFoundError,
   attachmentsProblem,
+  Colleague,
   MailService,
   Message,
   MessageNotFoundError,
   MessageSummary,
+  nameMatches,
   NewMessage,
   RecipientNotCollaboratorError,
+  searchWords,
 } from './mail.service';
+
+/** Made-up people behind the sample accounts, one per department. */
+const SAMPLE_NAMES: Readonly<Record<string, string>> = {
+  administration: 'Ana Ruiz',
+  logistics: 'Luis Gómez',
+  accounting: 'Marta Sanz',
+  sales: 'Sara López',
+  purchasing: 'Pablo Martín',
+  delivery: 'José Núñez',
+};
 
 // TODO(#27): sendExternal calls the external mail API of COM-03 once it exists.
 // TODO(#17): replace with an implementation that calls /api/v1/messages once
-// the mail API is merged. The API needs a way to list the colleagues a user
-// can write to; until then they are the sample employees.
+// the mail API is merged. Colleagues are the sample accounts, with made-up names.
 
 interface StoredMessage extends Omit<Message, 'read' | 'attachments'> {
   readonly readBy: string[];
@@ -145,10 +157,15 @@ export class FakeMailService extends MailService {
     return (await fetch(attachment.content)).blob();
   }
 
-  async colleagues(): Promise<string[]> {
+  async findColleagues(text: string): Promise<Colleague[]> {
+    const words = searchWords(text);
+    if (words.length === 0) return [];
     return Object.keys(SAMPLE_PERMISSIONS)
-      .map((department) => `${department}@amason.com`)
-      .filter((address) => address !== this.me());
+      .map((department) => ({
+        name: SAMPLE_NAMES[department] ?? department,
+        email: `${department}@amason.com`,
+      }))
+      .filter(({ name, email }) => email !== this.me() && nameMatches(name, words));
   }
 
   private me(): string {
