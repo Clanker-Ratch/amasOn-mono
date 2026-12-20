@@ -20,7 +20,7 @@ use crate::{
 };
 
 mod repo;
-use repo::{Department, Manager, Role, User};
+use repo::{Department, ListedUser, Manager, Role, User};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -56,6 +56,26 @@ impl UserType {
             Self::Collaborator => "collaborator",
             Self::Customer => "customer",
             Self::Service => "service",
+        }
+    }
+}
+
+/// The tabs of the users screen: staff of the system, collaborators (outside
+/// drivers, pickup points and sellers) and accounts that are only customers.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum UserGroup {
+    System,
+    Collaborators,
+    Customers,
+}
+
+impl UserGroup {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Collaborators => "collaborators",
+            Self::Customers => "customers",
         }
     }
 }
@@ -96,6 +116,7 @@ struct UserPatch {
 struct UserFilters {
     #[serde(rename = "type")]
     kind: Option<UserType>,
+    group: Option<UserGroup>,
     department_id: Option<i32>,
     active: Option<bool>,
 }
@@ -119,7 +140,7 @@ async fn list_users(
     State(state): State<AppState>,
     caller: EmployeeAccess,
     query: Result<Query<UserFilters>, QueryRejection>,
-) -> Result<Json<Vec<User>>, AppError> {
+) -> Result<Json<Vec<ListedUser>>, AppError> {
     let Query(filters) =
         query.map_err(|_| AppError::InvalidRequest("Invalid user filters".into()))?;
     if filters.department_id.is_some_and(|id| id <= 0) {

@@ -127,18 +127,66 @@ impl Role {
     }
 }
 
+/// A row of the user list: the user and the collaborator services of the
+/// account, which the screen needs to group users into tabs.
+#[derive(Serialize)]
+pub(super) struct ListedUser {
+    #[serde(flatten)]
+    user: User,
+    services: Vec<&'static str>,
+}
+
+impl FromRow<'_, MySqlRow> for ListedUser {
+    fn from_row(row: &MySqlRow) -> Result<Self, sqlx::Error> {
+        let services = [
+            ("driver", row.try_get::<bool, _>("is_driver")?),
+            ("pickup_point", row.try_get::<bool, _>("is_pickup_point")?),
+            ("seller", row.try_get::<bool, _>("is_seller")?),
+        ]
+        .into_iter()
+        .filter_map(|(service, held)| held.then_some(service))
+        .collect();
+        Ok(Self {
+            user: User::from_row(row)?,
+            services,
+        })
+    }
+}
+
+/// The services come from the same sources as `credentials::account_services`
+/// (`GET /auth/me`). A customer who was admitted to a service, or has an
+/// agreement in force, belongs to the collaborators group even though its
+/// account type stays `customer`; a pending application does not count.
 pub(super) async fn list_users(
     tx: &mut Tx<'_>,
     department: Option<i32>,
     filters: &super::UserFilters,
-) -> Result<Vec<User>, AppError> {
+) -> Result<Vec<ListedUser>, AppError> {
     let kind = filters.kind.map(super::UserType::as_str);
-    sqlx::query_as(
-        &sql("SELECT id, email, name, last_name, phone, CAST(type AS CHAR) AS kind, department_id, active
-         FROM {prefix}app_user WHERE (? IS NULL OR (department_id = ? AND type = 'employee'))
-           AND (? IS NULL OR type = ?) AND (? IS NULL OR department_id = ?) AND (? IS NULL OR active = ?)
-         ORDER BY id"),
-    )
+    let group = filters.group.map(super::UserGroup::as_str);
+    sqlx::query_as(&sql("SELECT * FROM (
+           SELECT u.id, u.email, u.name, u.last_name, u.phone, CAST(u.type AS CHAR) AS kind,
+                  u.department_id, u.active,
+                  EXISTS(SELECT 1 FROM {prefix}v_collaborator c
+                         WHERE c.user_id = u.id AND c.active = 1 AND c.is_driver <> 0) AS is_driver,
+                  EXISTS(SELECT 1 FROM {prefix}v_collaborator c
+                         WHERE c.user_id = u.id AND c.active = 1 AND c.is_pickup_point <> 0)
+                    OR EXISTS(SELECT 1 FROM {prefix}pickup_point p
+                              WHERE p.user_id = u.id AND p.active = 1) AS is_pickup_point,
+                  EXISTS(SELECT 1 FROM {prefix}v_collaborator c
+                         WHERE c.user_id = u.id AND c.active = 1 AND c.is_seller <> 0) AS is_seller
+           FROM {prefix}app_user u
+           WHERE (? IS NULL OR (u.department_id = ? AND u.type = 'employee'))
+             AND (? IS NULL OR u.type = ?) AND (? IS NULL OR u.department_id = ?)
+             AND (? IS NULL OR u.active = ?)
+         ) listed
+         WHERE ? IS NULL
+            OR (? = 'system' AND kind IN ('admin', 'employee', 'service'))
+            OR (? = 'collaborators' AND (kind = 'collaborator'
+                OR (kind = 'customer' AND (is_driver OR is_pickup_point OR is_seller))))
+            OR (? = 'customers' AND kind = 'customer'
+                AND NOT (is_driver OR is_pickup_point OR is_seller))
+         ORDER BY id"))
     .bind(department)
     .bind(department)
     .bind(kind)
@@ -147,6 +195,10 @@ pub(super) async fn list_users(
     .bind(filters.department_id)
     .bind(filters.active)
     .bind(filters.active)
+    .bind(group)
+    .bind(group)
+    .bind(group)
+    .bind(group)
     .fetch_all(&mut **tx)
     .await
     .map_err(db_error)
