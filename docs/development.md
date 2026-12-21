@@ -220,33 +220,52 @@ for a private CA's PEM bundle. See [ADR 0008](adr/0008-document-storage-over-ftp
 Set `DOCUMENTS_TEST_FTP=1` to run the document integration test against a
 dedicated FTPS test server and an empty disposable MariaDB database.
 
-## Local mail capture
+## Local mail
 
-Run `docker compose up -d --wait` to start Mailpit. Its SMTP port is `1025`
-and the inbox is at <http://127.0.0.1:8025>. Override the host ports with
-`MAILPIT_SMTP_PORT` and `MAILPIT_UI_PORT` if needed. Run
-`docker compose down` to stop it.
+Every employee's mail is in their own mailbox on the mail server (Stalwart,
+[ADR 0011](adr/0011-own-mail-server.md)); nothing is stored in the database.
+Without a mail server (`MAIL_ACCOUNT_KEY` unset) the mail routes answer 503
+`MAIL_UNAVAILABLE`. To run one locally, create it with its plan once (the plan
+is only accepted in recovery mode), then start it normally:
 
-The API sends mail to collaborators through the `MAIL_SMTP_*` and
-`MAIL_ACCOUNT_ADDRESS` variables of `.env.example`, which point to Mailpit by
-default. Replies are addressed to `<account>+<mailbox>@<domain>` so that they
-can be routed to that mailbox when they come back. Without `MAIL_SMTP_HOST`,
-sending to a collaborator answers 503.
+```text
+docker volume create amason-mail
+docker network create amason-mail
+docker run -d --rm --name amason-mail --network amason-mail -e STALWART_RECOVERY_MODE=1 -e STALWART_RECOVERY_ADMIN=admin:local-admin -v ./infra/deploy/mail/config.json:/etc/stalwart/config.json:ro -v amason-mail:/var/lib/stalwart stalwartlabs/stalwart:v1.3.1
+docker run --rm --network amason-mail -e STALWART_URL=http://amason-mail:8080 -e STALWART_USER=admin -e STALWART_PASSWORD=local-admin -v ./infra/deploy/mail:/work:ro stalwartlabs/cli:2.0.2 apply --file /work/local-plan.ndjson
+docker stop amason-mail
+docker run -d --rm --name amason-mail --hostname localhost -p 127.0.0.1:1993:993 -p 127.0.0.1:1587:587 -p 127.0.0.1:18443:443 -v ./infra/deploy/mail/config.json:/etc/stalwart/config.json:ro -v amason-mail:/var/lib/stalwart stalwartlabs/stalwart:v1.3.1
+```
 
-Incoming external mail needs a real Gmail account: set the `MAIL_IMAP_*`
-variables of `.env.example` to read it. Without `MAIL_IMAP_HOST` the reader is
-off. The reader marks the messages it delivers as read in Gmail, and also the
-ones that cannot reach any mailbox, such as Google notices. Mail from anyone
-is delivered, with or without an account. It is attributed to a registered
-user's account only when Gmail authenticated its sender (DMARC, or SPF or DKIM
-for the domain in `From`); otherwise it is stored with no sender account,
-still showing the address in `From`, and the API log names the checks Gmail
-reported.
+`infra/deploy/mail/local-plan.ndjson` creates the domain `amas0n.localhost` and
+the account `amason-local@amas0n.localhost` (password
+`local-only-Mailbox-Pass-7f3k`, for this local server only). Then set the
+`MAIL_*` variables of the own server in `.env` (see `.env.example`):
+`MAIL_IMAP_HOST=localhost`, `MAIL_IMAP_PORT=1993`, `MAIL_SUBMISSION_PORT=1587`,
+`MAIL_ADMIN_URL=https://localhost:18443`, that account as
+`MAIL_IMAP_USERNAME`/`MAIL_IMAP_PASSWORD`, `MAIL_PUBLIC_DOMAIN=amas0n.localhost`
+and any `MAIL_ACCOUNT_KEY`. The server's certificate is self-signed for
+`localhost`: save it with
+`openssl s_client -connect 127.0.0.1:1993 < /dev/null | openssl x509 > amason-mail.pem`
+and start the API with `SSL_CERT_FILE` pointing to it. The API creates each
+employee's mailbox the first time they open their mail. The local server does
+not deliver to other domains: mail to collaborators stays in its queue.
 
-Messages are stored in the `message` and `message_recipient` tables, so they
-survive a restart of the API. Mail from a sender without an account keeps its
-address in `message.sender_email`. The mail tests in `crates/api/tests` run
-against the disposable database of `AUTH_TEST_DATABASE_URL`.
+The test of the mailboxes against that server is ignored by default:
+
+```text
+SSL_CERT_FILE=amason-mail.pem MAIL_TEST_HOST=localhost MAIL_TEST_IMAP_PORT=1993 MAIL_TEST_SMTP_PORT=1587 MAIL_TEST_ADMIN_URL=https://localhost:18443 MAIL_TEST_ACCOUNT=amason-local MAIL_TEST_ACCOUNT_PASSWORD=local-only-Mailbox-Pass-7f3k MAIL_TEST_DOMAIN=amas0n.localhost cargo test -p mail-service --test stalwart -- --ignored
+```
+
+The mail tests in `crates/api/tests` use mailboxes in memory
+(`MemoryMailboxes`) and the disposable database of `AUTH_TEST_DATABASE_URL`.
+
+The mail the system writes, such as the invoice of a manual order, goes
+through `MAIL_SMTP_*` and `MAIL_ACCOUNT_ADDRESS`, which point to Mailpit by
+default: run `docker compose up -d --wait` to start it. Its SMTP port is `1025`
+and the inbox is at <http://127.0.0.1:8025> (override the host ports with
+`MAILPIT_SMTP_PORT` and `MAILPIT_UI_PORT`). Run `docker compose down` to stop
+it. Without `MAIL_SMTP_HOST`, those notices are off.
 
 ## Fleet simulator
 
@@ -392,7 +411,17 @@ npm run e2e
 
 A request the test did not plan for answers 500, so a new API call fails the
 test until it is mocked. The load tests (k6) are in `load/`; see
-[load/README.md](../load/README.md).
+[load/README.md](../load/README.md). The security tests and the automated
+load runs against `dev` are described in [testing.md](testing.md).
+
+The three main flows are also checked against the deployed dev environment,
+with the real API and database, by `web/e2e-dev/` (*Dev E2E* workflow, after
+each dev deploy). What each step checks, and the last results, are in
+[e2e-checklist.md](e2e-checklist.md). From `web/`:
+
+```text
+E2E_ADMIN_EMAIL=... E2E_ADMIN_PASSWORD=... npx playwright test -c playwright.dev.config.ts
+```
 
 ### Test and build
 

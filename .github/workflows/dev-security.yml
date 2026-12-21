@@ -1,0 +1,99 @@
+name: Security of dev
+
+# Dynamic security tests of the deployed dev environment (docs/testing.md):
+# - security/smoke.js (k6): HTTPS, browser headers, API and socket
+#   authentication and hostile input. A few dozen requests, so it also runs
+#   after every deploy.
+# - OWASP ZAP baseline: spiders the web and reports passive findings. It
+#   never attacks, so it is safe on a shared server. Weekly and on demand.
+# Only dev is tested: prod has no server yet, and these tests should not be
+# pointed at anything the team does not own.
+on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [dev]
+  schedule:
+    # Mondays 05:30 UTC, after the Security workflow.
+    - cron: '30 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      zap:
+        description: Also run the OWASP ZAP baseline scan (about 5 minutes)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-security
+  cancel-in-progress: false
+
+env:
+  BASE_URL: https://dev.amas0n.me
+
+jobs:
+  smoke:
+    name: Security smoke test
+    # After a deploy only when it succeeded.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # The server pulls its new images every 2 minutes (infra/deploy), so
+      # right after Deploy the old release may still be answering.
+      - name: Wait for the server to take the new release
+        if: github.event_name == 'workflow_run'
+        run: sleep 300
+
+      - name: Run security/smoke.js
+        run: |
+          mkdir -p results
+          docker run --rm -u "$(id -u)" -v "$PWD:/work" -w /work -e BASE_URL \
+            grafana/k6:2.4.0 run --no-usage-report \
+            --summary-export results/smoke-summary.json security/smoke.js
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-smoke
+          path: results/
+          if-no-files-found: ignore
+
+  zap:
+    name: OWASP ZAP baseline
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.zap)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # -j adds the AJAX spider, which runs the Angular app in a browser to
+      # find its routes. Findings listed in security/zap-rules.tsv are
+      # accepted with a reason; any other warning or failure fails the job.
+      # The image is run directly instead of zaproxy/action-baseline, which
+      # opens GitHub issues with the findings.
+      - name: Scan dev
+        run: |
+          mkdir -p results
+          chmod 777 results
+          cp security/zap-rules.tsv results/
+          docker run --rm -v "$PWD/results:/zap/wrk:rw" zaproxy/zap-stable:2.17.1 \
+            zap-baseline.py -t "$BASE_URL/es/" -j -m 3 -c zap-rules.tsv \
+            -r zap-report.html -J zap-report.json -w zap-report.md
+
+      - name: Keep the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-baseline
+          path: results/
+          if-no-files-found: ignore

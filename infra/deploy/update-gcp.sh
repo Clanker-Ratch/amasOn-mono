@@ -410,6 +410,18 @@ fi
 		echo "MAIL_PUBLIC_DOMAIN=$MAIL_DOMAIN"
 		# The server writes its own host name in Authentication-Results.
 		echo "MAIL_VERIFIER=$mail_hostname"
+		# Each employee has a mailbox of their own, which the API creates with
+		# the server's API (HTTPS; 8443 on the hosting VM for the other one) and
+		# logs in to with a password derived from this key. The key comes from
+		# this environment's JWT secret, so the other environment cannot derive
+		# its passwords, and nothing new has to be stored.
+		if $remote_mail; then
+			echo "MAIL_ADMIN_URL=https://$mail_hostname:8443"
+		else
+			echo "MAIL_ADMIN_URL=https://$mail_hostname"
+		fi
+		echo "MAIL_SUBMISSION_PORT=587"
+		echo "MAIL_ACCOUNT_KEY=$(printf 'mail-accounts' | openssl dgst -sha256 -hmac "$jwt_secret" -binary | base64 | tr -d '\n')"
 	elif [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
 		# Gmail needs the app password and the full address as user name.
 		echo "MAIL_SMTP_HOST=smtp.gmail.com"

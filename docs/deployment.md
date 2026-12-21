@@ -42,7 +42,7 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 | `cloudflare-token` | Cloudflare API token with Zone:Read and DNS:Edit on the `amas0n.me` zone only. Optional: with it the VM creates its own DNS records |
 | `simulator-token` | Optional: the fleet simulator only runs when it has a value |
 | `ftp-password` | Optional: password of the FTP account `amason`. With a value, the FTP server runs and the API stores documents on it; without one, they stay on the local volume |
-| `mail-address` | Optional: the project's Gmail address. Together with `mail-password`, the API sends external mail through `smtp.gmail.com` (SMTP, port 587, explicit TLS) and reads the account over IMAP (`imap.gmail.com`, port 993, TLS) every minute, delivering each message to the internal mailbox named after the `+` in the address. Without both, external mail is off and sending to a collaborator answers 503. Only `update-gcp.sh` reads it for now |
+| `mail-address` | Optional: the project's Gmail address. Together with `mail-password`, and only where the environment has no own mail server, the API sends the mail the system writes (the invoice of a manual order) through `smtp.gmail.com` (SMTP, port 587, explicit TLS). Employees' mail needs the own mail server (below). Without both, those notices are off. Only `update-gcp.sh` reads it for now |
 | `mail-password` | Optional: a Gmail app password (Google account > Security > 2-step verification > App passwords), never the account password. IMAP must be enabled in the Gmail settings |
 | `redsys-signing-key` | Optional: the Base64 key of the Redsys terminal in `redsys_terminals` (`infra/gcp/variables.tf`). With both, card payments of the store and of *Send a parcel* work ([Card payments](#card-payments-redsys-sandbox)); without them they answer 503 |
 
@@ -151,18 +151,21 @@ environment has its own mail domain (`mail_domains`): `amas0n.me` for prod and
 `dev.amas0n.me` for dev, because both share the database and so the names. Only
 the host VM opens the mail ports; the other one reaches the server over the VPC.
 
-- **Addresses come from the database.** An employee or administrator whose
-  address in `app_user` is `<name>@amason.com` (`mail_internal_domain`) receives
-  mail at `<name>@amas0n.me` in prod and `<name>@dev.amas0n.me` in dev, and sends
-  from that address. A department receives at the address of its account in the
-  database (for example `logistica@`). Nothing is created per user: every address
-  of the domain lands in the environment's mailbox (catch-all, `amason@amas0n.me`
-  or `amason-dev@dev.amas0n.me`), and the API delivers each message to the active
-  employee with that name, or drops it. New and removed employees work at once.
-  The database is not changed.
-- **Reading is instant.** The API waits on the mailbox with IMAP IDLE and reads a
-  message within seconds; it also checks every minute in case a notification is
-  lost.
+- **One mailbox per employee** (PO, December 21, 2026). An employee or
+  administrator whose address in `app_user` is `<name>@amason.com`
+  (`mail_internal_domain`) has the mailbox `<name>@amas0n.me` in prod and
+  `<name>@dev.amas0n.me` in dev, and sends from it. A department has the mailbox
+  of its account in the database (for example `logistica@`). The API creates the
+  mailbox the first time it is used, through the server's HTTPS API, with the
+  environment's own account (`amason@amas0n.me`, `amason-dev@dev.amas0n.me`),
+  which may only create, find and read accounts. Employees never log in to the
+  server: the API logs in for them with a password derived from
+  `MAIL_ACCOUNT_KEY`, which `update-gcp.sh` derives from the environment's JWT
+  secret, so dev cannot log in to prod's mailboxes. Mail to an address without a
+  mailbox is refused (no catch-all). No message is kept in the database: the
+  inbox, Sent, the read state (`\Seen`) and the files are on the server.
+- **Reading is immediate.** The API reads the mailbox over IMAP on every request,
+  so a message is there as soon as the server delivers it.
 - **By hand, once per mail domain:**
   1. In [Resend](https://resend.com), add the domain (`amas0n.me`, `dev.amas0n.me`)
      and add the DNS records it shows (DKIM and return path) in Cloudflare: the
@@ -193,17 +196,21 @@ the host VM opens the mail ports; the other one reaches the server over the VPC.
   offered over TLS (465 and 993 implicit, 587 STARTTLS); a session is cut after 3
   failed logins and an IP is banned for a day after 10 in an hour. The account
   sends with its own address as envelope sender and the employee's address in
-  `From`. The management API (8080) and the web panel (443) of the container are
-  never published, and the running server has no administrator (below). The
-  firewall opens 80/443 and FTP on every VM, the mail ports only on the host VM,
-  and SSH only from IAP with OS Login (`enable-oslogin`).
+  `From` (only for system notices such as invoices); each employee sends from
+  their own mailbox. The container's HTTPS (443) is published as 8443 for the API of the
+  other environment, and the firewall opens it only to the project's subnet
+  (`amason-mail-api`); the management API on 8080 is never published, and the
+  running server has no administrator (below). The firewall opens 80/443 and FTP
+  on every VM, the mail ports only on the host VM, and SSH only from IAP with OS
+  Login (`enable-oslogin`).
 - **Reverse DNS (optional).** Mail leaves through Resend, so the IP's PTR does
   not affect delivery, but MXToolbox warns about it. To set it to
   `mail.amas0n.me`: verify `amas0n.me` in Google Search Console, add the Terraform
   service account as an owner of that property, set `mail_reverse_dns = true`,
   merge and apply.
 - **What the server does by itself.** It gets its certificate for
-  `mail.amas0n.me` with DNS-01 and creates the mailbox of every environment.
+  `mail.amas0n.me` with DNS-01 and creates the account of every environment; the
+  API creates the employees' mailboxes.
   Until the first plan has been applied (`/opt/amason/mail-bootstrapped`), the
   API keeps the Gmail secrets.
 - **Limits.** Google blocks outgoing ports 25, 465 and 587, so mail to other
@@ -224,9 +231,12 @@ the host VM opens the mail ports; the other one reaches the server over the VPC.
   `/opt/amason/mail-plan-retry` and start `amason-update`. List and set fields in
   the plan are JSON objects (keyed by position, `"0"`, or by value, `true`), not
   arrays.
-- **Listeners.** A fresh Stalwart listens on 25 (SMTP), 465 (submission over
-  TLS) and 993 (IMAP over TLS), among others, but not on 587. The plan adds
-  `submission` on 587 with STARTTLS, the port the API sends through.
+- **Listeners.** The plan declares every listener: 25 (SMTP), 465 (submission
+  over TLS), 587 (submission with STARTTLS, where the API sends), 993 (IMAP over
+  TLS), 443 (HTTPS, where the API creates mailboxes) and 8080 (plain HTTP inside
+  the container). Stalwart only creates its defaults when it starts normally
+  with no listener, and the first start applies the plan in recovery mode, so a
+  plan with only 587 would leave the server listening on nothing else.
 - **Versions.** The server (`stalwartlabs/stalwart:v1.3.1`) and the CLI
   (`stalwartlabs/cli:2.0.2`) are pinned and change together: a CLI that does not
   match the server cannot read its schema and the plan is not applied.
@@ -235,9 +245,11 @@ the host VM opens the mail ports; the other one reaches the server over the VPC.
   `apply` for `gcp`. The prod VM opens the ports, starts a new server from scratch
   (first plan, new DKIM keys, a new certificate) and points `mail.amas0n.me` at
   itself; the dev VM stops its server and connects to prod's. Mail stored on the
-  old server is not moved. Check the logs and send a test mail before and after.
+  old server, which is every employee's mail, is not moved. Check the logs and send a test mail before and after.
 - **Without it.** Remove the environment from `mail_domains`: its API goes back
-  to the Gmail secrets. The API also keeps Gmail until the server answers.
+  to the Gmail secrets, which then only send system notices (invoices). Internal
+  mail needs the server and answers 503 `MAIL_UNAVAILABLE` without it. The API
+  also keeps Gmail until the server answers.
 
 ## Reaching dev without the DuckDNS domain
 

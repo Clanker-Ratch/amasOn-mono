@@ -41,6 +41,9 @@ jobs:
             web:
               - 'web/**'
               - '.github/workflows/ci.yml'
+              # The CSP of the edge Caddy must allow the inline scripts of the build.
+              - 'infra/deploy/Caddyfile'
+              - '.github/scripts/csp-inline-scripts.sh'
 
   rust:
     # Keeps the name of the old required check, so the ruleset works
@@ -398,6 +401,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Check the inline scripts against the CSP
+        run: ../.github/scripts/csp-inline-scripts.sh dist
 
       - name: Run tests
         run: npm test -- --watch=false

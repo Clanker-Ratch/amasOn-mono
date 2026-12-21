@@ -4,7 +4,7 @@ use std::{env, io, time::Duration};
 
 use api::alerts::spawn_alert_writer;
 use api::events::{InMemoryEventLog, JetStreamConfig, ServiceMode, spawn_recorder};
-use api::mail::{ImapConfig, ImapInbox, IncomingMail, SmtpConfig, SmtpTransport, spawn_poller};
+use api::mail::{MailboxConfig, SmtpConfig, SmtpTransport, StalwartMailboxes};
 use api::payments::RedsysConfig;
 use api::{
     AppState, app, auth_app, await_auth_projection,
@@ -192,31 +192,22 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match ImapConfig::from_env() {
+    // Every employee's mail is in their own mailbox on the mail server
+    // (ADR 0011): without one, the mail routes answer 503.
+    let state = match MailboxConfig::from_env() {
         Ok(Some(config)) => {
-            let sink = IncomingMail {
-                service: state.mail.clone(),
-                internal_domain: config.internal_domain.clone(),
-                storage: state.document_storage.clone(),
-            };
-            let account = config.username.to_lowercase();
-            let public_domain = config.public_domain.clone();
-            // IDLE wakes the reader as soon as mail arrives; the minute is the
-            // fallback when a notification is lost.
-            spawn_poller(
-                Arc::new(ImapInbox::new(config)),
-                Arc::new(sink),
-                account,
-                public_domain,
-                Duration::from_secs(60),
-            );
+            let addresses = config.addresses.clone();
+            state.with_mailboxes(Arc::new(StalwartMailboxes::new(config)), addresses)
         }
-        Ok(None) => println!("MAIL_IMAP_HOST is not set: incoming external mail is off"),
+        Ok(None) => {
+            println!("MAIL_ACCOUNT_KEY is not set: internal mail is off");
+            state
+        }
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::FAILURE;
         }
-    }
+    };
     let mut state = state;
     let deferred_checkout = match std::env::var("STORE_DEFERRED_CHECKOUT").as_deref() {
         Ok("true") => true,

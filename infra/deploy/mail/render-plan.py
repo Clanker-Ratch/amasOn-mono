@@ -8,8 +8,8 @@ Usage: render-plan.py <zone> <hostname> <env>=<domain>... > plan.ndjson
   name its certificate covers. It must belong to one of the mail domains.
 - Each <env>=<domain> is the public mail domain of an environment
   (prod=amas0n.me dev=dev.amas0n.me). dev and prod share the database, so
-  each has its own domain and its own catch-all mailbox, which the API of
-  that environment reads.
+  each has its own domain. Each employee has a mailbox there, which the API of
+  that environment creates with the environment's own account.
 
 The mailbox passwords come as JSON in MAIL_PASSWORDS ({"prod": "...", ...}),
 never as arguments (those show up in the process list). Other secrets
@@ -36,6 +36,24 @@ def upsert(kind: str, match_on: list, values: dict) -> dict:
 
 def update(kind: str, value: dict) -> dict:
     return {"@type": "update", "object": kind, "value": value}
+
+
+def listeners() -> dict:
+    """SMTP in, submission (465 with TLS, 587 with STARTTLS, where the API
+    sends), IMAP with TLS, and HTTPS for the API, which creates the employees'
+    mailboxes there. 8080 is plain HTTP inside the container, never published."""
+    ports = [
+        ("smtp", "smtp", 25, False),
+        ("submissions", "smtp", 465, True),
+        ("submission", "smtp", 587, False),
+        ("imaps", "imap", 993, True),
+        ("https", "http", 443, True),
+        ("http", "http", 8080, False),
+    ]
+    return {
+        name: {"name": name, "protocol": protocol, "bind": {f"[::]:{port}": True}, "implicitTls": tls}
+        for name, protocol, port, tls in ports
+    }
 
 
 def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
@@ -69,9 +87,9 @@ def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
             "subAddressing": {"@type": "Enabled"},
             "allowRelaying": False,
             "reportAddressUri": f"mailto:postmaster@{domain}",
-            # Every address lands in the environment's mailbox; its API
-            # delivers it to the employee with that name (or drops it).
-            "catchAllAddress": f"{mailbox_name(env)}@{domain}",
+            # Every employee has a mailbox of their own, which the API creates:
+            # mail to any other address is refused, not kept for nobody.
+            "catchAllAddress": None,
         }
         if domain != zone:
             value["dnsManagement"]["origin"] = zone
@@ -86,13 +104,11 @@ def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
     entries.append(upsert("Domain", ["name"], domain_values))
 
     entries += [
-        upsert("NetworkListener", ["name"], {"submission": {
-            # Not among Stalwart's default listeners: the API sends here with
-            # STARTTLS. Authentication is only offered over TLS (default).
-            "name": "submission",
-            "protocol": "smtp",
-            "bind": {"[::]:587": True},
-        }}),
+        # Every listener the server needs, declared here: Stalwart only adds
+        # its default ones when it starts normally with none, and the first
+        # start applies this plan in recovery mode, so a plan with only 587
+        # would leave the server with nothing else (checked with 1.3.1).
+        upsert("NetworkListener", ["name"], listeners()),
         upsert("MtaRoute", ["name"], {"relay": {
             "@type": "Relay",
             "name": "relay",
@@ -128,6 +144,13 @@ def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
             # DMARC and TLS reports stay in this mailbox, readable over IMAP.
             "aliases": {"0": {"name": "postmaster", "domainId": f"#dom-{env}", "enable": True}},
             "roles": {"@type": "User"},
+            # The API creates each employee's mailbox with this account. It can
+            # create, find and read accounts and nothing more: the server
+            # refuses to let it grant roles or permissions (Stalwart 1.3.1).
+            "permissions": {"@type": "Merge", "enabledPermissions": {
+                "sysAccountCreate": True, "sysAccountQuery": True, "sysAccountGet": True,
+                "sysDomainQuery": True, "sysDomainGet": True,
+            }},
         }
     entries.append(upsert("Account", ["name"], accounts))
     return entries

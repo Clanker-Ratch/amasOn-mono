@@ -69,6 +69,21 @@ resource "google_compute_firewall" "mail" {
   }
 }
 
+# The mail server's HTTPS API, only for the VMs of the project (ADR 0011): the
+# API of the environment that does not host the server creates the employees'
+# mailboxes there.
+resource "google_compute_firewall" "mail_api" {
+  name          = "amason-mail-api"
+  network       = google_compute_network.main.name
+  source_ranges = [google_compute_subnetwork.main.ip_cidr_range]
+  target_tags   = ["amason-mail"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["8443"]
+  }
+}
+
 # SSH only through Identity-Aware Proxy ("gcloud compute ssh --tunnel-through-iap"
 # from Cloud Shell): port 22 is closed to the internet.
 resource "google_compute_firewall" "iap_ssh" {
