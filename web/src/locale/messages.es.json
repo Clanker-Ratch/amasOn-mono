@@ -174,7 +174,6 @@
     "6311898926054727436": "Los paquetes aparecen aquí cuando un conductor los deja en el punto.",
     "2759333049951563700": "Cargando los paquetes…",
     "771127911209700086": "¿Entregar este paquete?",
-    "7596266112669881387": "Confirmar entrega",
     "4700538904068046984": "desde el {$day} a las {$time}",
     "4209519435004844205": "{$code} no está esperando en este punto.",
     "186661055209400175": "{$code} entregado.",
@@ -381,6 +380,12 @@
     "6458832056493217073": "Cada archivo puede tener como máximo 10 MB.",
     "2105504051634032579": "Puedes adjuntar como máximo 5 archivos.",
     "2769564686003881020": "Escribe qué ha pasado.",
-    "6172940594600438579": "No se pudo enviar el ticket. Inténtalo de nuevo."
+    "6172940594600438579": "No se pudo enviar el ticket. Inténtalo de nuevo.",
+    "3960244710735146787": " Confirmar entrega ",
+    "2086739238848125686": "DNI o NIE de quien recibe",
+    "6724330375603507199": "Revisa el DNI o NIE: la letra no coincide.",
+    "8369661536122966049": "Firma de quien recibe",
+    "1481656967827214315": "Recuadro de firma",
+    "104655041061376308": " Borrar firma "
   }
 }

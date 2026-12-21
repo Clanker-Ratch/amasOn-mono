@@ -28,6 +28,7 @@ mod pickup_point;
 mod pickup_reception;
 pub(crate) mod prepaid;
 mod public_tracking;
+mod receipt;
 mod returns;
 mod status;
 pub(crate) mod store_order;

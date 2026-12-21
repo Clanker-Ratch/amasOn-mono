@@ -18,6 +18,7 @@ use sqlx::MySqlExecutor;
 
 use super::{
     ShipmentStatus, current_user, database_error,
+    receipt::{self, HandedBy, Receipt},
     status::{StatusUpdate, move_to},
     wire_time,
 };
@@ -124,6 +125,8 @@ async fn parcels(
 struct Handover {
     /// Code the point scanned on the parcel.
     qr_code: String,
+    /// The receiver's ID and signature (APP-03).
+    receipt: Receipt,
 }
 
 #[derive(Serialize)]
@@ -133,10 +136,10 @@ struct HandedOver {
     status: &'static str,
 }
 
-/// Hands a parcel over to its recipient: scanning the QR code is the proof
-/// (spec, December 17), so the shipment moves to `delivered`. The change goes
-/// to the status history and the audit log under the caller. No `delivery`
-/// row is written: that table still asks for a signature and an ID.
+/// Hands a parcel over to its recipient, who shows a DNI or NIE and signs
+/// (PO, December 21): the shipment moves to `delivered`, its `delivery` row
+/// and signed delivery note are written, and the change goes to the status
+/// history and the audit log under the caller.
 async fn handover(
     State(state): State<AppState>,
     employee: Result<EmployeeAccess, AppError>,
@@ -150,6 +153,7 @@ async fn handover(
     if code.is_empty() || code.chars().count() > 64 {
         return Err(AppError::InvalidRequest("Invalid QR code".into()));
     }
+    let checked = request.receipt.check()?;
 
     let mut tx = state.database.begin().await.map_err(database_error)?;
     check_point(&mut *tx, user_id).await?;
@@ -175,7 +179,8 @@ async fn handover(
         &StatusUpdate::to(delivered),
     )
     .await?;
-    tx.commit().await.map_err(database_error)?;
+    let note = receipt::record(&mut tx, user_id, id, HandedBy::PickupPoint, checked).await?;
+    receipt::store(&state, tx, note).await?;
 
     for event in events {
         state.events.dispatch(event);

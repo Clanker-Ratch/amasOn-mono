@@ -113,10 +113,13 @@
       </p>
       <p>{{ stop.address }}, {{ stop.postal_code }} {{ stop.city }}</p>
       <p class="hint">{{ stop.qr_code }}</p>
+      @if (needsReceipt(stop)) {
+        <app-receipt-form (changed)="receipt.set($event)" />
+      }
       <button
         type="button"
-        [disabled]="busy()"
-        (click)="close({ result: 'done', qr_code: stop.qr_code })"
+        [disabled]="busy() || (needsReceipt(stop) && !receipt())"
+        (click)="confirm(stop)"
       >
         {{ closingText[stop.type].confirm }}
       </button>
