@@ -22,6 +22,8 @@ import { DriverAlerts } from './driver-alerts.service';
 import { clearScans, saveScans, savedScans } from './load-check-storage';
 import { PositionSender, SenderStatus } from './position-sender.service';
 import { QrScanner } from './qr-scanner/qr-scanner';
+import { Receipt } from '../receipt/receipt';
+import { ReceiptForm } from '../receipt/receipt-form';
 
 const STOP_TYPES: Readonly<Record<RouteStop['type'], string>> = {
   delivery: $localize`Delivery`,
@@ -77,7 +79,7 @@ interface ScanResult {
  */
 @Component({
   selector: 'app-driver-home',
-  imports: [QrScanner],
+  imports: [QrScanner, ReceiptForm],
   providers: [PositionSender, DriverAlerts],
   templateUrl: './driver-home.html',
   styleUrl: './driver-home.css',
@@ -106,6 +108,8 @@ export class DriverHome {
   protected readonly closeCamera = $localize`Close camera`;
   protected readonly scanParcel = $localize`Scan parcel`;
   protected readonly closing = signal<'confirm' | 'reason' | null>(null);
+  /** The receiver's ID and signature, while a delivery is being confirmed. */
+  protected readonly receipt = signal<Receipt | null>(null);
   /** The oldest cancellation the driver has not acknowledged (APP-04). */
   protected readonly cancellation = computed(() => {
     const alert = this.alerts.cancelled()[0];
@@ -174,7 +178,20 @@ export class DriverHome {
   protected ask(closing: 'confirm' | 'reason'): void {
     // The camera must not read another parcel behind the notice.
     this.scanning.set(false);
+    this.receipt.set(null);
     this.closing.set(closing);
+  }
+
+  /** Only a parcel handed to its customer is signed for. */
+  protected needsReceipt(stop: RouteStop): boolean {
+    return stop.type === 'delivery' && stop.qr_code !== null;
+  }
+
+  protected confirm(stop: RouteStop): Promise<void> {
+    const receipt = this.receipt();
+    if (!this.needsReceipt(stop)) return this.close({ result: 'done', qr_code: stop.qr_code });
+    if (!receipt) return Promise.resolve();
+    return this.close({ result: 'done', qr_code: stop.qr_code, receipt });
   }
 
   protected async close(closing: StopClosing): Promise<void> {

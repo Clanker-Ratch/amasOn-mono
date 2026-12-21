@@ -15,6 +15,13 @@ use crate::{error::AppError, tables::sql};
 /// Days an item stays in the trash before it is gone for good.
 pub(super) const TRASH_DAYS: i64 = 7;
 
+/// Levels of `Access::level`: 0 none, then view, edit and owner. The owner of
+/// a private drive, and the administrator in a shared drive, are owners of
+/// everything in it: they may rename and delete anything (#548, #550).
+pub(super) const VIEW: i32 = 1;
+pub(super) const EDIT: i32 = 2;
+pub(super) const OWNER: i32 = 3;
+
 pub(super) struct FolderInfo {
     pub(super) parent: Option<i32>,
     pub(super) name: String,
@@ -27,7 +34,7 @@ pub(super) struct FolderInfo {
 pub(super) struct Access {
     pub(super) user: i32,
     pub(super) folders: HashMap<i32, FolderInfo>,
-    /// 0 none, 1 view, 2 edit, for every folder not in the trash.
+    /// `VIEW`, `EDIT` or `OWNER` (0 for none), for every folder not in the trash.
     levels: HashMap<i32, i32>,
 }
 
@@ -182,9 +189,9 @@ pub(super) async fn load(tx: &mut Tx<'_>, user: i32) -> Result<Access, AppError>
             continue;
         }
         level = match drive_owner {
-            Some(owner) if owner == user => 2,
+            Some(owner) if owner == user => OWNER,
             Some(_) => level,
-            None if admin => 2,
+            None if admin => OWNER,
             None => level,
         };
         levels.insert(id, level);

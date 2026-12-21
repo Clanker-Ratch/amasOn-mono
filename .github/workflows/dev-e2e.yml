@@ -1,0 +1,68 @@
+name: Dev E2E
+
+# Runs the three main flows (marketplace purchase, prepaid shipment and
+# logistics, #265) against the deployed dev environment: the real API, the
+# shared database with the dev_ prefix, the mail and the Redsys test terminal.
+# It also follows the demo script of the presentation (demo.spec.ts) and tries
+# what must be refused (refusals.spec.ts): the audit log and
+# another person's files and mailbox, through the API, the FTPS server and
+# IMAP, and checks the refusals are in the audit log.
+# The PR checks cannot see a missing setting or a broken deploy; this can.
+# It writes a new test customer and a few cancelled parcels on every run, and
+# a few employees, a role, a base and shared drives that it deactivates or
+# deletes at the end.
+on:
+  workflow_run:
+    workflows: [Deploy]
+    branches: [dev]
+    types: [completed]
+  schedule:
+    # Every morning, Madrid time, so a day that starts broken is noticed.
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-e2e
+  cancel-in-progress: false
+
+jobs:
+  flows:
+    name: Flows, demo script and refusals on dev
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Wait for the VM to start the release
+        if: ${{ github.event_name == 'workflow_run' }}
+        # The VM checks its tag every 2 minutes and then restarts what changed.
+        run: sleep 240
+
+      - name: Run the flows
+        env:
+          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+        run: npx playwright test -c playwright.dev.config.ts

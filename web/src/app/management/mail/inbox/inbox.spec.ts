@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { MailService, MessageSummary } from '../mail.service';
 import { LiveNotifications, NotificationType } from '../../notifications/live-notifications';
-import { Inbox } from './inbox';
+import { INBOX_REFRESH_MS, Inbox } from './inbox';
 
 function summary(id: number, subject: string): MessageSummary {
   return {
@@ -118,5 +118,43 @@ describe('Inbox live refresh', () => {
     live.push('mail.received');
     expect(live.watchers.size).toBe(0);
     expect(calls).toBe(1);
+  });
+
+  describe('periodic reload, for mail that does not go through the API', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+
+    async function tick(ms: number) {
+      await vi.advanceTimersByTimeAsync(ms);
+    }
+
+    it('shows new messages after each interval', async () => {
+      const fixture = TestBed.createComponent(Inbox);
+      await tick(0);
+      next = async () => [summary(2, 'From a mail client'), summary(1, 'First')];
+      await tick(INBOX_REFRESH_MS);
+      fixture.detectChanges();
+      expect(calls).toBe(2);
+      expect(fixture.nativeElement.textContent).toContain('From a mail client');
+    });
+
+    it('skips reloads while the tab is hidden', async () => {
+      TestBed.createComponent(Inbox);
+      await tick(0);
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      await tick(INBOX_REFRESH_MS);
+      expect(calls).toBe(1);
+    });
+
+    it('stops once the inbox is left', async () => {
+      const fixture = TestBed.createComponent(Inbox);
+      await tick(0);
+      fixture.destroy();
+      await tick(INBOX_REFRESH_MS * 3);
+      expect(calls).toBe(1);
+    });
   });
 });

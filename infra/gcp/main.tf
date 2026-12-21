@@ -3,7 +3,7 @@
 locals {
   # Secrets each VM reads. setup.sh creates them and asks for the values in
   # Cloud Shell, so they never pass through Terraform or GitHub.
-  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password", "cloudflare-token", "resend-api-key"]
+  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password", "cloudflare-token", "resend-api-key", "redsys-signing-key"]
 
   # One entry per (environment, secret), the shape for_each needs.
   vm_secrets = {
@@ -41,8 +41,9 @@ resource "google_compute_firewall" "web" {
   }
 }
 
-# Document FTP server (#143, #144): control port and the passive range of
-# infra/deploy/ftp/vsftpd.conf. Logins are forced onto explicit TLS.
+# Documents' FTPS server (#548, #549): control port and the passive range of
+# the "ftp" service in infra/deploy/docker-compose.prod.yml. Logins are forced
+# onto explicit TLS.
 resource "google_compute_firewall" "ftp" {
   name          = "amason-ftp"
   network       = google_compute_network.main.name
@@ -66,6 +67,21 @@ resource "google_compute_firewall" "mail" {
   allow {
     protocol = "tcp"
     ports    = ["25", "465", "587", "993"]
+  }
+}
+
+# The mail server's HTTPS API, only for the VMs of the project (ADR 0011): the
+# API of the environment that does not host the server creates the employees'
+# mailboxes there.
+resource "google_compute_firewall" "mail_api" {
+  name          = "amason-mail-api"
+  network       = google_compute_network.main.name
+  source_ranges = [google_compute_subnetwork.main.ip_cidr_range]
+  target_tags   = ["amason-mail"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["8443"]
   }
 }
 
@@ -161,6 +177,8 @@ resource "google_compute_instance" "vm" {
     amason-mail-domains         = join(" ", [for env, domain in var.mail_domains : "${env}=${domain}" if domain != ""])
     amason-mail-hostname        = var.mail_hostname
     amason-mail-internal-domain = var.mail_internal_domain
+    # Redsys test terminal: "<merchant code> <terminal>". Its key is a secret.
+    amason-redsys-terminal = lookup(var.redsys_terminals, each.key, "")
     user-data = templatefile("${path.module}/cloud-init.yaml", {
       environment       = each.key
       image_prefix      = var.image_prefix

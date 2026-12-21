@@ -59,6 +59,7 @@ struct DayQuery {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RouteEdit {
+    code: Option<String>,
     /// Every stop of the route, in the new order.
     stops: Option<Vec<i32>>,
     /// The only value is `confirmed`.
@@ -68,6 +69,7 @@ struct RouteEdit {
 #[derive(Serialize)]
 struct RouteView {
     id: i32,
+    code: Option<String>,
     status: String,
     date: String,
     vehicle: VehicleView,
@@ -104,7 +106,17 @@ struct StopView {
     estimated_time: Option<String>,
 }
 
-type RouteRow = (i32, String, String, i32, String, i32, String, String);
+type RouteRow = (
+    i32,
+    Option<String>,
+    String,
+    String,
+    i32,
+    String,
+    i32,
+    String,
+    String,
+);
 type StopRow = (
     i32,
     i32,
@@ -119,6 +131,19 @@ type StopRow = (
     Option<String>,
 );
 type ParcelRow = (i32, Option<i32>, Option<f64>, Option<f64>);
+
+fn route_code_error(error: sqlx::Error) -> AppError {
+    if error
+        .as_database_error()
+        .is_some_and(|e| e.is_unique_violation() && e.message().contains("uq_route_code"))
+    {
+        return AppError::Conflict {
+            code: "DUPLICATE_ROUTE_CODE",
+            message: "A route with that code already exists",
+        };
+    }
+    database_error(error)
+}
 
 fn database_error(_: sqlx::Error) -> AppError {
     AppError::Internal("Route database operation failed".into())
@@ -210,13 +235,15 @@ async fn propose(
         let route_id = match route_id {
             Some(id) => id,
             None => {
+                let code = crate::master_data::generate_code("R");
                 let id = sqlx::query(&sql(
-                    "INSERT INTO {prefix}route (assignment_id,status) VALUES (?,'proposed')",
+                    "INSERT INTO {prefix}route (assignment_id,status,code) VALUES (?,'proposed',?)",
                 ))
                 .bind(assignment_id)
+                .bind(&code)
                 .execute(&mut *tx)
                 .await
-                .map_err(database_error)?
+                .map_err(route_code_error)?
                 .last_insert_id() as i32;
                 audit::record(
                     &mut tx,
@@ -225,7 +252,7 @@ async fn propose(
                     "route",
                     id,
                     None,
-                    Some(json!({"status": PROPOSED, "stops": parcels.len()})),
+                    Some(json!({"status": PROPOSED, "stops": parcels.len(), "code": code})),
                 )
                 .await?;
                 id
@@ -283,16 +310,21 @@ async fn edit(
             ));
         }
     };
-    if edit.stops.is_none() && !confirm {
+    let code = edit
+        .code
+        .as_deref()
+        .map(crate::master_data::validate_code)
+        .transpose()?;
+    if edit.stops.is_none() && !confirm && code.is_none() {
         return Err(AppError::InvalidRequest(
-            "Send the new order of the stops or the status".into(),
+            "Send the route code, new order of the stops or the status".into(),
         ));
     }
 
     let actor = access.employee.user_id;
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    let status: String = sqlx::query_scalar(&sql(
-        "SELECT CAST(status AS CHAR) FROM {prefix}route WHERE id=? FOR UPDATE",
+    let (status, previous_code): (String, Option<String>) = sqlx::query_as(&sql(
+        "SELECT CAST(status AS CHAR),code FROM {prefix}route WHERE id=? FOR UPDATE",
     ))
     .bind(id)
     .fetch_optional(&mut *tx)
@@ -304,6 +336,27 @@ async fn edit(
             code: "ROUTE_NOT_PROPOSED",
             message: "Only a proposed route can be changed",
         });
+    }
+
+    if let Some(code) = code
+        && previous_code.as_deref() != Some(&code)
+    {
+        sqlx::query(&sql("UPDATE {prefix}route SET code=? WHERE id=?"))
+            .bind(&code)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(route_code_error)?;
+        audit::record(
+            &mut tx,
+            actor,
+            "update",
+            "route",
+            id,
+            Some(json!({"code": previous_code})),
+            Some(json!({"code": code})),
+        )
+        .await?;
     }
 
     if let Some(order) = &edit.stops {
@@ -356,10 +409,12 @@ async fn edit(
     }
 
     // The order or the moment changed, so the times do too.
-    let date = route_date(&mut tx, id).await?;
-    let depot = depot(&mut tx).await?;
-    let plan = Plan::read(&mut tx).await?;
-    estimate(&mut tx, id, date, depot, &plan).await?;
+    if edit.stops.is_some() || confirm {
+        let date = route_date(&mut tx, id).await?;
+        let depot = depot(&mut tx).await?;
+        let plan = Plan::read(&mut tx).await?;
+        estimate(&mut tx, id, date, depot, &plan).await?;
+    }
     let view = load_one(&mut tx, id).await?;
     let actor_email: String =
         sqlx::query_scalar(&sql("SELECT email FROM {prefix}app_user WHERE id=?"))
@@ -496,7 +551,8 @@ async fn who_drives(
     .map_err(database_error)
 }
 
-const ROUTE_SELECT: &str = "SELECT r.id,CAST(r.status AS CHAR),CAST(a.assignment_date AS CHAR),
+const ROUTE_SELECT: &str =
+    "SELECT r.id,r.code,CAST(r.status AS CHAR),CAST(a.assignment_date AS CHAR),
       v.id,v.plate_number,d.id,TRIM(CONCAT_WS(' ',u.name,u.last_name)),u.email
     FROM {prefix}route r
     JOIN {prefix}vehicle_assignment a ON a.id=r.assignment_id
@@ -591,20 +647,23 @@ async fn assemble(
     Ok(rows
         .into_iter()
         .map(
-            |(id, status, date, vehicle_id, plate_number, driver_id, name, email)| RouteView {
-                id,
-                status,
-                date,
-                vehicle: VehicleView {
-                    id: vehicle_id,
-                    plate_number,
-                },
-                driver: DriverView {
-                    id: driver_id,
-                    name,
-                    email,
-                },
-                stops: stops.remove(&id).unwrap_or_default(),
+            |(id, code, status, date, vehicle_id, plate_number, driver_id, name, email)| {
+                RouteView {
+                    id,
+                    code,
+                    status,
+                    date,
+                    vehicle: VehicleView {
+                        id: vehicle_id,
+                        plate_number,
+                    },
+                    driver: DriverView {
+                        id: driver_id,
+                        name,
+                        email,
+                    },
+                    stops: stops.remove(&id).unwrap_or_default(),
+                }
             },
         )
         .collect())

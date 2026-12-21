@@ -12,7 +12,7 @@ your computer is in [development.md](development.md).
 
 The `infra/` folder holds:
 
-- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh` for Oracle and `update-gcp.sh` for Google Cloud, the FTP server in `ftp/`), shipped as the `deploy` image. The same image runs the FTP server. `dev.env` and `prod.env` hold the settings of each environment that are not secret, such as `DB_TABLE_PREFIX`.
+- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh` for Oracle and `update-gcp.sh` for Google Cloud), shipped as the `deploy` image. `dev.env` and `prod.env` hold the settings of each environment that are not secret, such as `DB_TABLE_PREFIX`.
 - `gcp/`: the `dev` and `prod` VMs on Google Cloud.
 - `terraform/`: network, VMs, buckets and vault on Oracle Cloud. Oracle has had no free capacity, so no environment runs there for now.
 
@@ -41,9 +41,10 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 | `duckdns-token` | DuckDNS account token. Without it, the VM serves `<ip-with-dashes>.sslip.io` |
 | `cloudflare-token` | Cloudflare API token with Zone:Read and DNS:Edit on the `amas0n.me` zone only. Optional: with it the VM creates its own DNS records |
 | `simulator-token` | Optional: the fleet simulator only runs when it has a value |
-| `ftp-password` | Optional: password of the FTP account `amason`. With a value, the FTP server runs and the API stores documents on it; without one, they stay on the local volume |
-| `mail-address` | Optional: the project's Gmail address. Together with `mail-password`, the API sends external mail through `smtp.gmail.com` (SMTP, port 587, explicit TLS) and reads the account over IMAP (`imap.gmail.com`, port 993, TLS) every minute, delivering each message to the internal mailbox named after the `+` in the address. Without both, external mail is off and sending to a collaborator answers 503. Only `update-gcp.sh` reads it for now |
+| `ftp-password` | Not used any more: the old shared FTP account (vsftpd). Employees log in to FTPS with their own user and password (#549) |
+| `mail-address` | Optional: the project's Gmail address. Together with `mail-password`, and only where the environment has no own mail server, the API sends the mail the system writes (the invoice of a manual order) through `smtp.gmail.com` (SMTP, port 587, explicit TLS). Employees' mail needs the own mail server (below). Without both, those notices are off. Only `update-gcp.sh` reads it for now |
 | `mail-password` | Optional: a Gmail app password (Google account > Security > 2-step verification > App passwords), never the account password. IMAP must be enabled in the Gmail settings |
+| `redsys-signing-key` | Optional: the Base64 key of the Redsys terminal in `redsys_terminals` (`infra/gcp/variables.tf`). With both, card payments of the store and of *Send a parcel* work ([Card payments](#card-payments-redsys-sandbox)); without them they answer 503 |
 
 A simulator token is issued on the VM with
 `sudo docker compose -f docker-compose.prod.yml run --rm api --issue-simulator-token <USER_ID>`
@@ -150,18 +151,21 @@ environment has its own mail domain (`mail_domains`): `amas0n.me` for prod and
 `dev.amas0n.me` for dev, because both share the database and so the names. Only
 the host VM opens the mail ports; the other one reaches the server over the VPC.
 
-- **Addresses come from the database.** An employee or administrator whose
-  address in `app_user` is `<name>@amason.com` (`mail_internal_domain`) receives
-  mail at `<name>@amas0n.me` in prod and `<name>@dev.amas0n.me` in dev, and sends
-  from that address. A department receives at the address of its account in the
-  database (for example `logistica@`). Nothing is created per user: every address
-  of the domain lands in the environment's mailbox (catch-all, `amason@amas0n.me`
-  or `amason-dev@dev.amas0n.me`), and the API delivers each message to the active
-  employee with that name, or drops it. New and removed employees work at once.
-  The database is not changed.
-- **Reading is instant.** The API waits on the mailbox with IMAP IDLE and reads a
-  message within seconds; it also checks every minute in case a notification is
-  lost.
+- **One mailbox per employee** (PO, December 21, 2026). An employee or
+  administrator whose address in `app_user` is `<name>@amason.com`
+  (`mail_internal_domain`) has the mailbox `<name>@amas0n.me` in prod and
+  `<name>@dev.amas0n.me` in dev, and sends from it. A department has the mailbox
+  of its account in the database (for example `logistica@`). The API creates the
+  mailbox the first time it is used, through the server's HTTPS API, with the
+  environment's own account (`amason@amas0n.me`, `amason-dev@dev.amas0n.me`),
+  which may create, find, read and update accounts. The mailbox's password is
+  the employee's login password: the API copies its Argon2id hash every 30
+  seconds, and opens the mailbox with an app password of its own that it keeps
+  in memory (#551). Employees use any mail client with IMAP 993 and SMTP 465. Mail to an address without a
+  mailbox is refused (no catch-all). No message is kept in the database: the
+  inbox, Sent, the read state (`\Seen`) and the files are on the server.
+- **Reading is immediate.** The API reads the mailbox over IMAP on every request,
+  so a message is there as soon as the server delivers it.
 - **By hand, once per mail domain:**
   1. In [Resend](https://resend.com), add the domain (`amas0n.me`, `dev.amas0n.me`)
      and add the DNS records it shows (DKIM and return path) in Cloudflare: the
@@ -192,17 +196,21 @@ the host VM opens the mail ports; the other one reaches the server over the VPC.
   offered over TLS (465 and 993 implicit, 587 STARTTLS); a session is cut after 3
   failed logins and an IP is banned for a day after 10 in an hour. The account
   sends with its own address as envelope sender and the employee's address in
-  `From`. The management API (8080) and the web panel (443) of the container are
-  never published, and the running server has no administrator (below). The
-  firewall opens 80/443 and FTP on every VM, the mail ports only on the host VM,
-  and SSH only from IAP with OS Login (`enable-oslogin`).
+  `From` (only for system notices such as invoices); each employee sends from
+  their own mailbox. The container's HTTPS (443) is published as 8443 for the API of the
+  other environment, and the firewall opens it only to the project's subnet
+  (`amason-mail-api`); the management API on 8080 is never published, and the
+  running server has no administrator (below). The firewall opens 80/443 and FTP
+  on every VM, the mail ports only on the host VM, and SSH only from IAP with OS
+  Login (`enable-oslogin`).
 - **Reverse DNS (optional).** Mail leaves through Resend, so the IP's PTR does
   not affect delivery, but MXToolbox warns about it. To set it to
   `mail.amas0n.me`: verify `amas0n.me` in Google Search Console, add the Terraform
   service account as an owner of that property, set `mail_reverse_dns = true`,
   merge and apply.
 - **What the server does by itself.** It gets its certificate for
-  `mail.amas0n.me` with DNS-01 and creates the mailbox of every environment.
+  `mail.amas0n.me` with DNS-01 and creates the account of every environment; the
+  API creates the employees' mailboxes.
   Until the first plan has been applied (`/opt/amason/mail-bootstrapped`), the
   API keeps the Gmail secrets.
 - **Limits.** Google blocks outgoing ports 25, 465 and 587, so mail to other
@@ -223,9 +231,23 @@ the host VM opens the mail ports; the other one reaches the server over the VPC.
   `/opt/amason/mail-plan-retry` and start `amason-update`. List and set fields in
   the plan are JSON objects (keyed by position, `"0"`, or by value, `true`), not
   arrays.
-- **Listeners.** A fresh Stalwart listens on 25 (SMTP), 465 (submission over
-  TLS) and 993 (IMAP over TLS), among others, but not on 587. The plan adds
-  `submission` on 587 with STARTTLS, the port the API sends through.
+- **Listeners.** The plan declares every listener: 25 (SMTP), 465 (submission
+  over TLS), 587 (submission with STARTTLS, where the API sends), 993 (IMAP over
+  TLS), 443 (HTTPS, where the API creates mailboxes) and 8080 (plain HTTP inside
+  the container). Stalwart only creates its defaults when it starts normally
+  with no listener, and the first start applies the plan in recovery mode, so a
+  plan with only 587 would leave the server listening on nothing else.
+- **Allowlist (#552).** The plan gives the server one hook per environment
+  (`MtaHook`): before accepting each recipient whose domain, or whose sender's
+  domain, is that environment's, it asks the environment's API at
+  `/api/v1/internal/mail-hook` (`http://api:3000` on the VM that hosts the
+  server, `https://<mail domain>` for the other one). Each hook signs with
+  HTTP Basic `stalwart:<secret>`, where the secret is an HMAC of the
+  environment's name keyed with the Resend key, like the mailbox passwords:
+  `update-gcp.sh` writes it to the API as `MAIL_HOOK_SECRET`. If the API does
+  not answer, senders get a temporary error and retry, so an environment whose
+  API is down (or not deployed yet) holds its incoming mail instead of letting
+  it through unchecked; `postmaster` is never checked.
 - **Versions.** The server (`stalwartlabs/stalwart:v1.3.1`) and the CLI
   (`stalwartlabs/cli:2.0.2`) are pinned and change together: a CLI that does not
   match the server cannot read its schema and the plan is not applied.
@@ -234,9 +256,11 @@ the host VM opens the mail ports; the other one reaches the server over the VPC.
   `apply` for `gcp`. The prod VM opens the ports, starts a new server from scratch
   (first plan, new DKIM keys, a new certificate) and points `mail.amas0n.me` at
   itself; the dev VM stops its server and connects to prod's. Mail stored on the
-  old server is not moved. Check the logs and send a test mail before and after.
+  old server, which is every employee's mail, is not moved. Check the logs and send a test mail before and after.
 - **Without it.** Remove the environment from `mail_domains`: its API goes back
-  to the Gmail secrets. The API also keeps Gmail until the server answers.
+  to the Gmail secrets, which then only send system notices (invoices). Internal
+  mail needs the server and answers 503 `MAIL_UNAVAILABLE` without it. The API
+  also keeps Gmail until the server answers.
 
 ## Reaching dev without the DuckDNS domain
 
@@ -270,6 +294,10 @@ names hang from the base host of the environment (`SITE_ADDRESS`, which the
 deploy script sets to the DuckDNS name, or to the sslip.io name when DuckDNS is
 not available). Nothing is hardcoded: dev and prod use the same Caddyfile and
 Compose file.
+The update script recreates the `caddy` container when the Caddyfile of a new
+bundle differs from the one it started with (`caddyfile-hash` in
+`/opt/amason`): Caddy reads it only at start, so a new header or host would
+otherwise never reach the server.
 
 | Hostname | Area |
 |---|---|
@@ -331,6 +359,28 @@ connected they only wait: the API links both crates and keeps sending mail and s
 documents in process. Start them with `docker compose --profile services up -d`
 once the packages `mail-service` and `files-service` are public in GHCR.
 
+## Card payments (Redsys sandbox)
+
+The API takes payments only when it has the four Redsys variables, so
+`update-gcp.sh` writes them to `api.env` together or not at all:
+
+- `REDSYS_MERCHANT_CODE` and `REDSYS_TERMINAL` come from `redsys_terminals` in
+  `infra/gcp/variables.tf`, through the `amason-redsys-terminal` instance
+  metadata. dev uses the public Redsys test terminal; prod has none, so it
+  takes no payments.
+- `REDSYS_SIGNING_KEY` comes from the `amason-<env>-redsys-signing-key` secret.
+- `REDSYS_PUBLIC_ORIGIN` is `https://` and the name the site is served on, where
+  Redsys sends the customer back and posts its notification.
+
+To turn it on in an environment: give it a terminal in `redsys_terminals`, run
+`setup.sh` and paste the key of that terminal for its `redsys-signing-key`
+(the key of the public test terminal is on the
+[Redsys test page](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/tarjetas-y-entornos-de-prueba/)),
+then *Infrastructure* `plan` and `apply` for `gcp`. Within 2 minutes the API
+restarts with payments on. Pay with the test cards of that page: nothing is
+charged. Anyone who knows the public key can sign a notification, so the public
+terminal is only for dev, never for an environment with real orders.
+
 ## Monitoring
 
 `monitoring` is step 5 of [ADR 0009](adr/0009-event-driven-service-split.md)
@@ -354,29 +404,36 @@ and runs in every environment. It has no published port and no Caddy route.
 The API serves `/ws/notifications` (Caddy already sends `/ws/*` to it). The
 management web opens one socket per tab, authenticated as the other sockets
 (ADR 0003), and the API pushes `{"type": "alert.created" | "mail.received",
-"id": N}` to the user the record belongs to, after it is committed. The bell
-and the inbox reload over REST when one arrives and whenever the socket
-reconnects, so the inbox no longer polls the API.
+"id": N}` to the user the record belongs to. An alert is pushed after it is
+committed; a message sent from the web, once the mail server has put it in the
+colleague's inbox. The bell and the inbox reload over REST when one arrives and
+whenever the socket reconnects. Mail from mail clients and the Internet reaches
+Stalwart without the API, so the open inbox also reloads every 45 seconds.
 
 ## Document FTP server
 
-When the environment has the `ftp-password` secret, `update.sh` starts the
-`ftp` service (vsftpd) and points the API at it (`DOCUMENT_STORAGE_BACKEND=ftp`).
-It serves the `documents` volume, so the files the API kept on local disk stay
-available.
+Every environment runs the `ftp` service: the API image started with
+`--ftp-service` ([ADR 0012](adr/0012-per-user-ftps-server.md)). Each employee
+logs in with their own user name (or email) and password and sees the folders
+of Documents with the same permissions as in the web. It shares the
+`documents` volume with the API, which keeps the files on local disk.
 
-- **Explicit FTPS only.** It reuses the Let's Encrypt certificate that Caddy
-  keeps for the environment's hostname and restarts by itself when Caddy
-  renews it. The API connects to the container `ftp` and checks the
-  certificate against that hostname (`DOCUMENT_FTP_TLS_NAME`), so no private
-  CA is needed. Plain FTP needs `FTP_TLS=false` in the VM's `.env` and
-  `DOCUMENT_FTP_TLS=false` in `api.env`, and is not used in any environment.
+- **Explicit FTPS only.** It uses the Let's Encrypt certificate that Caddy
+  keeps for `SITE_ADDRESS`. Caddy's files are readable only by root, so
+  `update-gcp.sh` copies the key and the certificate to `ftp-tls/` on the VM
+  for the image's user (65532) on every run. On a new VM the server waits
+  until the copy is there. When Caddy renews the certificate the server
+  restarts by itself within 5 minutes.
+- **Files.** The volume belongs to user 65532. The first run after vsftpd
+  hands back the files that vsftpd had taken over, so nothing is lost.
 - **Ports.** 21 for control and 30000-30009 for passive data, published by
-  Compose and opened by Terraform. Outside clients are sent to the VM's public IP.
-- **Connect with FileZilla.** Host `amason-dev.duckdns.org`, port 21, protocol
-  *FTP*, encryption *Require explicit FTP over TLS*, user `amason`, the password
-  of the secret. Files have UUID names: download them through the API, which
-  checks permissions.
+  Compose and opened by Terraform. Outside clients are sent to the VM's public
+  IP (`FTP_PUBLIC_IP`).
+- **Connect with FileZilla.** Host `dev.amas0n.me` (or the environment's name),
+  port 21, protocol *FTP*, encryption *Require explicit FTP over TLS*, logon
+  type *Normal*, the employee's user name and the password of the web.
+- **Logs.** `docker compose logs ftp`. Logins, refusals and every file
+  operation are also in the audit log with `"channel": "ftp"`.
 
 ## prod on Google Cloud
 

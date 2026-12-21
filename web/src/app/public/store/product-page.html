@@ -1,6 +1,6 @@
 <main class="page">
   <app-store-header />
-  <p><a routerLink="/store/catalogue" i18n>← Catalogue</a></p>
+  <p><a class="button secondary back" routerLink="/store/catalogue" i18n>← Catalogue</a></p>
 
   @if (error(); as error) {
     <p class="error" role="alert">{{ error }}</p>
@@ -9,9 +9,12 @@
       <span class="initial" aria-hidden="true">{{ product.name.charAt(0) }}</span>
       <div>
         @if (product.category; as category) {
-          <a routerLink="/store/catalogue" [queryParams]="{ category: category.id }">{{
-            category.name
-          }}</a>
+          <a
+            class="category"
+            routerLink="/store/catalogue"
+            [queryParams]="{ category: category.id }"
+            >{{ category.name }}</a
+          >
         }
         <h1>{{ product.name }}</h1>
         <p class="hint" i18n>Sold by {{ product.seller }} · Ref. {{ product.reference }}</p>
@@ -22,7 +25,10 @@
           <button type="button" (click)="addToCart(product)" i18n>Add to cart</button>
           @if (added()) {
             <p role="status" i18n>
-              Added. <a routerLink="/store/cart">See the cart ({{ cart.count() }})</a>
+              Added.
+              <a class="button secondary" routerLink="/store/cart"
+                >See the cart ({{ cart.count() }})</a
+              >
             </p>
           }
         } @else {
@@ -36,7 +42,7 @@
   } @else if (product() === null) {
     <h1 i18n>Product not found</h1>
     <p class="hint" i18n>This product does not exist or is no longer for sale.</p>
-    <p><a routerLink="/store/catalogue" i18n>See the catalogue</a></p>
+    <p><a class="button" routerLink="/store/catalogue" i18n>See the catalogue</a></p>
   } @else {
     <p class="hint" i18n>Loading the product…</p>
   }

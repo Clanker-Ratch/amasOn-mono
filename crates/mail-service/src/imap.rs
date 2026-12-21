@@ -46,28 +46,46 @@ impl ImapInbox {
     /// One connection per pass and one per wait: a session left open between
     /// them would have to survive the server's idle timeouts.
     async fn open(&self) -> Result<Session<TlsStream<TcpStream>>, InboxError> {
-        let fail =
-            |what: &str, error: &dyn std::fmt::Display| InboxError(format!("{what}: {error}"));
-        let mut roots = RootCertStore::empty();
-        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-        let tls = ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        let name = ServerName::try_from(self.config.host.clone())
-            .map_err(|error| fail("invalid IMAP host", &error))?;
-        let tcp = TcpStream::connect((self.config.host.as_str(), self.config.port))
-            .await
-            .map_err(|error| fail("IMAP connection", &error))?;
-        let stream = TlsConnector::from(std::sync::Arc::new(tls))
-            .connect(name, tcp)
-            .await
-            .map_err(|error| fail("IMAP TLS", &error))?;
-        let client = async_imap::Client::new(stream);
-        client
-            .login(&self.config.username, &self.config.password)
-            .await
-            .map_err(|(error, _)| fail("IMAP login", &error))
+        connect(
+            &self.config.host,
+            self.config.port,
+            &self.config.username,
+            &self.config.password,
+        )
+        .await
     }
+}
+
+/// An IMAP session over TLS, logged in as `username`.
+pub(crate) async fn connect(
+    host: &str,
+    port: u16,
+    username: &str,
+    password: &str,
+) -> Result<Session<TlsStream<TcpStream>>, InboxError> {
+    let fail = |what: &str, error: &dyn std::fmt::Display| InboxError(format!("{what}: {error}"));
+    let mut roots = RootCertStore::empty();
+    roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+    // rustls 0.23.49 (needed by the FTP server's libunftp, #548) deprecates
+    // the ring provider the whole workspace uses.
+    #[allow(deprecated)]
+    let tls = ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let name =
+        ServerName::try_from(host.to_owned()).map_err(|error| fail("invalid IMAP host", &error))?;
+    let tcp = TcpStream::connect((host, port))
+        .await
+        .map_err(|error| fail("IMAP connection", &error))?;
+    let stream = TlsConnector::from(std::sync::Arc::new(tls))
+        .connect(name, tcp)
+        .await
+        .map_err(|error| fail("IMAP TLS", &error))?;
+    let client = async_imap::Client::new(stream);
+    client
+        .login(username, password)
+        .await
+        .map_err(|(error, _)| fail("IMAP login", &error))
 }
 
 impl Inbox for ImapInbox {
@@ -267,7 +285,7 @@ fn vouches_for(verdict: &str, from: &str) -> bool {
 /// Whether an `Authentication-Results` header written by `verifier` (RFC 8601)
 /// proves that `from` really sent the message: DMARC passed for its domain,
 /// or DKIM or SPF passed for that same domain.
-fn vouches_for_with(verdict: &str, from: &str, verifier_name: &str) -> bool {
+pub(crate) fn vouches_for_with(verdict: &str, from: &str, verifier_name: &str) -> bool {
     let Some((_, domain)) = from.rsplit_once('@') else {
         return false;
     };
@@ -354,7 +372,7 @@ fn checks_of(verdict: &str) -> String {
     summary.chars().take(MAX_CHECKS_CHARS).collect()
 }
 
-fn addresses(address: Option<&Address<'_>>) -> Vec<String> {
+pub(crate) fn addresses(address: Option<&Address<'_>>) -> Vec<String> {
     address
         .map(|address| {
             address

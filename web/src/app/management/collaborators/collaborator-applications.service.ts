@@ -8,6 +8,8 @@ export abstract class CollaboratorApplicationsService {
   /** Every application, pending ones first and oldest first. */
   abstract list(): Promise<CollaboratorApplication[]>;
 
+  abstract idImage(id: number): Promise<Blob>;
+
   abstract approve(id: number): Promise<CollaboratorApplication>;
 
   /** `reason` is required by the API. */

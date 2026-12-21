@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
 import { ApiError } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
@@ -53,6 +54,7 @@ describe('BecomeCollaborator', () => {
     };
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
         { provide: AuthService, useValue: { user: signal(user) } },
         { provide: MyApplicationsService, useValue: applications },
       ],
@@ -95,7 +97,16 @@ describe('BecomeCollaborator', () => {
       }
       await fixture.whenStable();
     };
-    return { fixture, page, applications, type, button, press, confirm, locate };
+    const attachImage = async (
+      file = new File(['synthetic'], 'test.png', { type: 'image/png' }),
+    ) => {
+      const input = page.querySelector<HTMLInputElement>('input[type="file"]')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      input.dispatchEvent(new Event('change'));
+      await fixture.whenStable();
+      return file;
+    };
+    return { fixture, page, applications, type, button, press, confirm, locate, attachImage };
   }
 
   it('asks for a customer account to anyone else', async () => {
@@ -115,28 +126,37 @@ describe('BecomeCollaborator', () => {
   });
 
   it('sends the details with the first application', async () => {
-    const { page, applications, type, press } = await setUp([]);
+    const { page, applications, type, press, attachImage } = await setUp([]);
 
     await press('Driver');
     await type('tax_id', '12345678Z');
     await type('legal_name', ' Ana López ');
     await type('city', 'Málaga');
     await press('Apply to be a driver');
+    expect(applications.apply).not.toHaveBeenCalled();
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('Attach an image');
+    await attachImage(new File(['text'], 'test.txt', { type: 'text/plain' }));
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('JPEG, PNG or WebP');
+    const image = await attachImage();
+    await press('Apply to be a driver');
 
-    expect(applications.apply).toHaveBeenCalledWith({
-      service: 'driver',
-      collaborator: {
-        type: 'individual',
-        tax_id: '12345678Z',
-        legal_name: 'Ana López',
-        trade_name: null,
-        email: null,
-        phone: null,
-        address: null,
-        postal_code: null,
-        city: 'Málaga',
+    expect(applications.apply).toHaveBeenCalledWith(
+      {
+        service: 'driver',
+        collaborator: {
+          type: 'individual',
+          tax_id: '12345678Z',
+          legal_name: 'Ana López',
+          trade_name: null,
+          email: null,
+          phone: null,
+          address: null,
+          postal_code: null,
+          city: 'Málaga',
+        },
       },
-    });
+      image,
+    );
     expect(page.textContent).toContain('Logistics will review it');
     expect(applications.mine).toHaveBeenCalledTimes(2);
   });
@@ -201,7 +221,7 @@ describe('BecomeCollaborator', () => {
   });
 
   it('explains when seller applications are unavailable', async () => {
-    const { page, applications, type, press } = await setUp([]);
+    const { page, applications, type, press, attachImage } = await setUp([]);
     applications.apply.mockRejectedValue(
       new ApiError(503, 'SELLER_APPLICATIONS_UNAVAILABLE', 'raw'),
     );
@@ -209,6 +229,7 @@ describe('BecomeCollaborator', () => {
     await press('Seller');
     await type('tax_id', '12345678Z');
     await type('legal_name', 'Ana López');
+    await attachImage();
     await press('Apply to be a seller');
 
     expect(page.querySelector('[role="alert"]')!.textContent).toContain('temporarily unavailable');
@@ -222,7 +243,7 @@ describe('BecomeCollaborator', () => {
   });
 
   it('sends a seller application and identifies who reviews it', async () => {
-    const { page, applications, type, press } = await setUp([]);
+    const { page, applications, type, press, attachImage } = await setUp([]);
     applications.mine.mockResolvedValueOnce({
       applications: [{ ...DRIVER, service: 'seller', status: 'pending', reason: null }],
       hasCollaborator: true,
@@ -231,6 +252,7 @@ describe('BecomeCollaborator', () => {
     await press('Seller');
     await type('tax_id', '12345678Z');
     await type('legal_name', 'Ana López');
+    const image = await attachImage();
     await press('Apply to be a seller');
 
     expect(applications.apply).toHaveBeenCalledWith(
@@ -238,6 +260,7 @@ describe('BecomeCollaborator', () => {
         service: 'seller',
         collaborator: expect.objectContaining({ legal_name: 'Ana López' }),
       }),
+      image,
     );
     expect(page.textContent).toContain('Administration will review it');
     expect(page.querySelector('tbody tr')?.textContent).toContain('Pending review');
@@ -265,12 +288,13 @@ describe('BecomeCollaborator', () => {
   });
 
   it('explains a taken tax ID in our words', async () => {
-    const { page, applications, type, press } = await setUp([]);
+    const { page, applications, type, press, attachImage } = await setUp([]);
     applications.apply.mockRejectedValue(new ApiError(409, 'TAX_ID_TAKEN', 'raw'));
 
     await press('Driver');
     await type('tax_id', '12345678Z');
     await type('legal_name', 'Ana López');
+    await attachImage();
     await press('Apply to be a driver');
 
     expect(page.querySelector('[role="alert"]')!.textContent).toContain(

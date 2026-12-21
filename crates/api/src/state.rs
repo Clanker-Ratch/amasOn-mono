@@ -10,7 +10,7 @@ use tokio::sync::broadcast;
 
 use crate::events::EventBus;
 use crate::jwt::Jwt;
-use crate::mail::{MailService, MailTransport, MariaDbMessages};
+use crate::mail::{Addresses, MailService, MailTransport, Mailboxes};
 use crate::monitoring::MonitoringClient;
 use crate::payments::RedsysConfig;
 use crate::tracking::DeviationWatch;
@@ -28,8 +28,8 @@ pub struct AppState {
     /// Route deviation alarm of every vehicle (TRK-02).
     pub deviations: DeviationWatch,
     pub jwt: Jwt,
-    /// Messages are stored in MariaDB; those to collaborators also go by SMTP.
-    pub mail: Arc<MailService<MariaDbMessages>>,
+    /// Each employee's mailbox on the mail server, and the SMTP of system notices.
+    pub mail: Arc<MailService>,
     /// Domain events between modules (ADR 0005).
     pub events: EventBus,
     /// Private storage for uploaded documents.
@@ -46,7 +46,7 @@ impl AppState {
         let events = EventBus::new();
         Self {
             mail: Arc::new(
-                MailService::new(MariaDbMessages::new(database.clone()), database.clone())
+                MailService::new(database.clone())
                     .with_notifications(events.notifications().clone()),
             ),
             database,
@@ -61,15 +61,25 @@ impl AppState {
         }
     }
 
-    /// Turns external mail on with the given transport (SMTP or a fake).
+    /// Turns system notices on with the given transport (SMTP or a fake).
     pub fn with_mail_transport(mut self, transport: Arc<dyn MailTransport>) -> Self {
+        self.mail = Arc::new(self.mail.as_ref().clone().with_transport(transport));
+        self
+    }
+
+    /// Opens the mail server's allowlist check (#552) to whoever knows `secret`.
+    pub fn with_mail_hook_secret(mut self, secret: String) -> Self {
+        self.mail = Arc::new(self.mail.as_ref().clone().with_hook_secret(secret));
+        self
+    }
+
+    /// Turns the employees' mailboxes on, on the mail server or a fake.
+    pub fn with_mailboxes(mut self, mailboxes: Arc<dyn Mailboxes>, addresses: Addresses) -> Self {
         self.mail = Arc::new(
-            MailService::new(
-                MariaDbMessages::new(self.database.clone()),
-                self.database.clone(),
-            )
-            .with_transport(transport)
-            .with_notifications(self.events.notifications().clone()),
+            self.mail
+                .as_ref()
+                .clone()
+                .with_mailboxes(mailboxes, addresses),
         );
         self
     }

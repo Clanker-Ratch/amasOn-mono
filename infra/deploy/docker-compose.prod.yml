@@ -84,37 +84,43 @@ services:
       - nats-data:/data
     logging: *logging
 
-  # Document FTP server (#143), on the "deploy" image (see its Dockerfile).
-  # Only started when the environment has an FTP password; update.sh then
-  # points the API at it (DOCUMENT_STORAGE_BACKEND=ftp in api.env).
+  # Documents over FTPS (#548, #549, ADR 0012): the API binary in FTP mode.
+  # Every employee logs in with their own user and password and sees only
+  # what the API would show them. It shares the documents volume with the API,
+  # which keeps the files on local disk.
   ftp:
-    image: ${IMAGE_PREFIX:?}/deploy:${IMAGE_TAG:?}
-    profiles: [ftp]
+    image: ${IMAGE_PREFIX:?}/api:${IMAGE_TAG:?}
     restart: unless-stopped
-    entrypoint: ["/deploy/ftp/entrypoint.sh"]
+    entrypoint: ["/app", "--ftp-service"]
+    env_file:
+      - api.env
+      - ${IMAGE_TAG:?}.env
     ports:
       - "21:21"
-      # Passive data ports: the same range as vsftpd.conf and the firewall.
+      # Passive data ports: the same range as the firewall (Terraform).
       - "30000-30009:30000-30009"
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:?}
-      FTP_PUBLIC_IP: ${FTP_PUBLIC_IP:-}
-      FTP_USERNAME: ${FTP_USERNAME:-amason}
-      FTP_PASSWORD: ${FTP_PASSWORD:-}
-      FTP_TLS: ${FTP_TLS:-true}
+      FTP_BIND_ADDR: 0.0.0.0:21
+      FTP_PASSIVE_PORTS: 30000-30009
+      # Outside clients are told to open data connections to the public IP.
+      FTP_PASSIVE_HOST: ${FTP_PUBLIC_IP:?set by update-gcp.sh}
+      # Caddy's certificate for SITE_ADDRESS, copied by update-gcp.sh into
+      # ftp-tls/ with the owner of this container (Caddy's own files are
+      # readable only by root).
+      FTP_TLS_CERT: /tls/cert.pem
+      FTP_TLS_KEY: /tls/key.pem
+      DOCUMENT_STORAGE_DIR: /var/lib/amason/documents
     volumes:
-      # The volume the API used for local storage, so existing files remain.
-      - documents:/srv/ftp
-      # Caddy's certificate for SITE_ADDRESS, reused for explicit FTPS.
-      - caddy-data:/caddy:ro
-    depends_on: [caddy]
+      - documents:/var/lib/amason/documents
+      - ./ftp-tls:/tls:ro
     logging: *logging
 
   # Own mail server (ADR 0011), on the environments that have a mail domain.
   # update-gcp.sh writes mail.env, renders mail/plan.ndjson and applies it.
   # The image is pinned: the plan format and the CLI follow the server version.
-  # Only the mail ports are published. The management API (8080) and the
-  # administrator exist only in recovery mode (mail-recovery), never published.
+  # Only the mail ports and HTTPS (for the other environment's API, inside the
+  # VPC) are published. The administrator exists only in recovery mode
+  # (mail-recovery), never published.
   mail:
     image: stalwartlabs/stalwart:v1.3.1
     profiles: [mail]
@@ -128,6 +134,9 @@ services:
       - "465:465"
       - "587:587"
       - "993:993"
+      # Its HTTPS API, where the API of the other environment creates the
+      # employees' mailboxes. The firewall opens it only inside the VPC.
+      - "8443:443"
     volumes:
       # Only the data store is a file; the rest of the settings live in it and
       # come from the plan.

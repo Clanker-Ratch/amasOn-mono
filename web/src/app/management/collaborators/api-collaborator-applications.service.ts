@@ -17,6 +17,10 @@ export class ApiCollaboratorApplicationsService extends CollaboratorApplications
     return apiCall(this.http.get<CollaboratorApplication[]>(BASE));
   }
 
+  idImage(id: number): Promise<Blob> {
+    return apiCall(this.http.get(`${BASE}/${id}/id-image`, { responseType: 'blob' }));
+  }
+
   approve(id: number): Promise<CollaboratorApplication> {
     return apiCall(this.http.post<CollaboratorApplication>(`${BASE}/${id}/approve`, null));
   }

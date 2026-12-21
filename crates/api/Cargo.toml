@@ -15,6 +15,9 @@ dotenvy = "0.15"
 files-service = { path = "../files-service" }
 futures-util = { version = "0.3", default-features = false }
 hmac = "0.12"
+libunftp = { version = "0.27", default-features = false, features = ["ring"] }
+unftp-core = "0.1"
+async-trait = "0.1"
 mail-service = { path = "../mail-service" }
 pdf-writer = "0.16"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
@@ -30,6 +33,7 @@ url = "2"
 
 [dev-dependencies]
 argon2 = "0.5"
+suppaftp = { version = "13", default-features = false, features = ["tokio"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 http-body-util = "0.1"
 tokio-tungstenite = "0.30"

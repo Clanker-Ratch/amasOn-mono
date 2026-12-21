@@ -59,8 +59,9 @@ resource "oci_core_security_list" "public" {
     }
   }
 
-  # Document FTP server (#143, #144): control port and the passive range of
-  # infra/deploy/ftp/vsftpd.conf. Logins are forced onto explicit TLS.
+  # Documents' FTPS server (#548, #549): control port and the passive range of
+  # the "ftp" service in infra/deploy/docker-compose.prod.yml. Logins are
+  # forced onto explicit TLS.
   dynamic "ingress_security_rules" {
     for_each = { control = [21, 21], passive = [30000, 30009] }
     content {

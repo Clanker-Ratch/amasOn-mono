@@ -1,0 +1,1000 @@
+// Physical table and key metadata from the local MariaDB schema through migration 0025 (#547).
+digraph schema {
+  graph [rankdir=LR, bgcolor="#ffffff", pad="0.25", nodesep="0.42", ranksep="1.1", splines=polyline, fontname="DejaVu Sans", fontsize=22, label="amaSón physical database schema (70 tables)", labelloc=t, outputorder=edgesfirst];
+  node [shape=plain, fontname="DejaVu Sans", fontsize=10];
+  edge [arrowsize=0.70, color="#87979c", penwidth=0.85, dir=both, fontname="DejaVu Sans", fontsize=9];
+  legend [shape=note, style=filled, fillcolor="#f1f5f5", color="#70878a", fontsize=10, label="PK = primary key\nFK = foreign key\nUQ = unique key\nUQ* = part of a composite unique key\nNULL = optional\nCrow foot = many; bar = one; circle = optional\nEdge labels: child count : parent count\nAmber rows and green connectors = evaluation relationships"];
+  subgraph cluster_0 { label="Identity and audit"; color="#b7c8c8"; style=rounded; fontsize=14;
+    app_user [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>app_user</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="email_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">email</TD><TD PORT="email_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="password_hash_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">password_hash</TD><TD PORT="password_hash_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+<TR><TD PORT="last_name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">last_name</TD><TD PORT="last_name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(120) NULL</FONT></TD></TR>
+<TR><TD PORT="phone_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">phone</TD><TD PORT="phone_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20) NULL</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="department_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">department_id</TD><TD PORT="department_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="is_department_head_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">is_department_head</TD><TD PORT="is_department_head_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="failed_attempts_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">failed_attempts</TD><TD PORT="failed_attempts_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4)</FONT></TD></TR>
+<TR><TD PORT="locked_until_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">locked_until</TD><TD PORT="locked_until_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+</TABLE>>];
+    department [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>department</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(50)</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+</TABLE>>];
+    role [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>role</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(60)</FONT></TD></TR>
+<TR><TD PORT="department_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">department_id</TD><TD PORT="department_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="created_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_by</TD><TD PORT="created_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="department_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">department_key</TD><TD PORT="department_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (department_id, name)</B></FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (department_key, name)</B></FONT></TD></TR>
+</TABLE>>];
+    permission [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>permission</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">code</TD><TD PORT="code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="department_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">department_id</TD><TD PORT="department_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+</TABLE>>];
+    role_permission [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>role_permission</B></FONT></TD></TR>
+<TR><TD PORT="role_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">role_id</TD><TD PORT="role_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="permission_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">permission_id</TD><TD PORT="permission_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (role_id, permission_id)</B></FONT></TD></TR>
+</TABLE>>];
+    user_role [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>user_role</B></FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="role_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">role_id</TD><TD PORT="role_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="assigned_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">assigned_by</TD><TD PORT="assigned_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="assigned_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">assigned_at</TD><TD PORT="assigned_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (user_id, role_id)</B></FONT></TD></TR>
+</TABLE>>];
+    auth_registration [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>auth_registration</B></FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="request_digest_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">request_digest</TD><TD PORT="request_digest_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BINARY(32)</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="customer_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">customer_id</TD><TD PORT="customer_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME(3)</FONT></TD></TR>
+</TABLE>>];
+    auth_customer_access [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>auth_customer_access</B></FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="customer_active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">customer_active</TD><TD PORT="customer_active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="driver_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">driver</TD><TD PORT="driver_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="pickup_point_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">pickup_point</TD><TD PORT="pickup_point_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="seller_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">seller</TD><TD PORT="seller_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="event_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">event_id</TD><TD PORT="event_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20) UNSIGNED</FONT></TD></TR>
+</TABLE>>];
+    audit_log [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>audit_log</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="action_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">action</TD><TD PORT="action_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="entity_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">entity</TD><TD PORT="entity_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(50)</FONT></TD></TR>
+<TR><TD PORT="entity_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">entity_id</TD><TD PORT="entity_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20) NULL</FONT></TD></TR>
+<TR><TD PORT="ip_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">ip</TD><TD PORT="ip_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(45) NULL</FONT></TD></TR>
+<TR><TD PORT="data_before_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">data_before</TD><TD PORT="data_before_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">LONGTEXT NULL</FONT></TD></TR>
+<TR><TD PORT="data_after_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">data_after</TD><TD PORT="data_after_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">LONGTEXT NULL</FONT></TD></TR>
+<TR><TD PORT="occurred_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">occurred_at</TD><TD PORT="occurred_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME(3)</FONT></TD></TR>
+</TABLE>>];
+    event [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>event</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(64)</FONT></TD></TR>
+<TR><TD PORT="data_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">data</TD><TD PORT="data_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">LONGTEXT</FONT></TD></TR>
+<TR><TD PORT="actor_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">actor</TD><TD PORT="actor_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150) NULL</FONT></TD></TR>
+<TR><TD PORT="occurred_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">occurred_at</TD><TD PORT="occurred_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME(3)</FONT></TD></TR>
+<TR><TD PORT="source_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">source</TD><TD PORT="source_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(40)</FONT></TD></TR>
+<TR><TD PORT="published_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">published_at</TD><TD PORT="published_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME(3) NULL</FONT></TD></TR>
+</TABLE>>];
+    event_receipt [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>event_receipt</B></FONT></TD></TR>
+<TR><TD PORT="consumer_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">consumer</TD><TD PORT="consumer_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+<TR><TD PORT="event_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">event_id</TD><TD PORT="event_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20) UNSIGNED</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (consumer, event_id)</B></FONT></TD></TR>
+</TABLE>>];
+    setting [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>setting</B></FONT></TD></TR>
+<TR><TD PORT="setting_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">setting_key</TD><TD PORT="setting_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+<TR><TD PORT="setting_value_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">setting_value</TD><TD PORT="setting_value_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(500)</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="updated_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_by</TD><TD PORT="updated_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+</TABLE>>];
+  }
+  subgraph cluster_1 { label="Orders and marketplace"; color="#b7c8c8"; style=rounded; fontsize=14;
+    customer [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>customer</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="tax_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">tax_id</TD><TD PORT="tax_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(15)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="email_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">email</TD><TD PORT="email_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150) NULL</FONT></TD></TR>
+<TR><TD PORT="phone_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">phone</TD><TD PORT="phone_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20) NULL</FONT></TD></TR>
+<TR><TD PORT="address_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">address</TD><TD PORT="address_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(200) NULL</FONT></TD></TR>
+<TR><TD PORT="postal_code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">postal_code</TD><TD PORT="postal_code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">CHAR(5) NULL</FONT></TD></TR>
+<TR><TD PORT="city_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">city</TD><TD PORT="city_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80) NULL</FONT></TD></TR>
+<TR><TD PORT="latitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">latitude</TD><TD PORT="latitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6) NULL</FONT></TD></TR>
+<TR><TD PORT="longitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">longitude</TD><TD PORT="longitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6) NULL</FONT></TD></TR>
+<TR><TD PORT="billing_mode_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">billing_mode</TD><TD PORT="billing_mode_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="billing_day_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">billing_day</TD><TD PORT="billing_day_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4) NULL</FONT></TD></TR>
+<TR><TD PORT="max_installments_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">max_installments</TD><TD PORT="max_installments_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4)</FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+</TABLE>>];
+    customer_order [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#0c6b70" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#0c6b70"><FONT COLOR="white"><B>customer_order</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="number_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">number</TD><TD PORT="number_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20)</FONT></TD></TR>
+<TR><TD PORT="customer_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">customer_id</TD><TD PORT="customer_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="order_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">order_date</TD><TD PORT="order_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE</FONT></TD></TR>
+<TR><TD PORT="channel_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">channel</TD><TD PORT="channel_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="handled_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">handled_by</TD><TD PORT="handled_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="notes_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">notes</TD><TD PORT="notes_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(500) NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="origin_pickup_point_id_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">origin_pickup_point_id</TD><TD PORT="origin_pickup_point_id_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="destination_pickup_point_id_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">destination_pickup_point_id</TD><TD PORT="destination_pickup_point_id_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (id, customer_id)</B></FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>CHECK: origin differs from destination</B></FONT></TD></TR>
+</TABLE>>];
+    order_line [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>order_line</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="order_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">order_id</TD><TD PORT="order_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="product_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">product_id</TD><TD PORT="product_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="quantity_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">quantity</TD><TD PORT="quantity_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="unit_price_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">unit_price_cents</TD><TD PORT="unit_price_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="vat_rate_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">vat_rate</TD><TD PORT="vat_rate_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(5,2)</FONT></TD></TR>
+<TR><TD PORT="agreement_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">agreement_id</TD><TD PORT="agreement_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="payout_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">payout_id</TD><TD PORT="payout_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+</TABLE>>];
+    product [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>product</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="supplier_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">supplier_id</TD><TD PORT="supplier_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="collaborator_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">collaborator_id</TD><TD PORT="collaborator_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="reference_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">reference</TD><TD PORT="reference_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(40)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TEXT NULL</FONT></TD></TR>
+<TR><TD PORT="is_own_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">is_own</TD><TD PORT="is_own_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="price_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">price_cents</TD><TD PORT="price_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="vat_rate_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">vat_rate</TD><TD PORT="vat_rate_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(5,2)</FONT></TD></TR>
+<TR><TD PORT="weight_g_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">weight_g</TD><TD PORT="weight_g_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="stock_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">stock</TD><TD PORT="stock_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="min_stock_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">min_stock</TD><TD PORT="min_stock_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+</TABLE>>];
+    product_translation [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>product_translation</B></FONT></TD></TR>
+<TR><TD PORT="product_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">product_id</TD><TD PORT="product_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="language_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">language</TD><TD PORT="language_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TEXT NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (product_id, language)</B></FONT></TD></TR>
+</TABLE>>];
+    supplier [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>supplier</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="tax_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">tax_id</TD><TD PORT="tax_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(15)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="email_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">email</TD><TD PORT="email_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150) NULL</FONT></TD></TR>
+<TR><TD PORT="phone_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">phone</TD><TD PORT="phone_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20) NULL</FONT></TD></TR>
+<TR><TD PORT="address_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">address</TD><TD PORT="address_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(200) NULL</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+</TABLE>>];
+    sales_agreement [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>sales_agreement</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="collaborator_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">collaborator_id</TD><TD PORT="collaborator_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="accepted_sequence_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">accepted_sequence</TD><TD PORT="accepted_sequence_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="end_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">end_date</TD><TD PORT="end_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE NULL</FONT></TD></TR>
+<TR><TD PORT="contract_document_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">contract_document_id</TD><TD PORT="contract_document_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="negotiated_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">negotiated_by</TD><TD PORT="negotiated_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="status_reason_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status_reason</TD><TD PORT="status_reason_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="current_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">current_key</TD><TD PORT="current_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4) NULL</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (collaborator_id, current_key)</B></FONT></TD></TR>
+</TABLE>>];
+    sales_negotiation_step [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>sales_negotiation_step</B></FONT></TD></TR>
+<TR><TD PORT="agreement_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">agreement_id</TD><TD PORT="agreement_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="sequence_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">sequence</TD><TD PORT="sequence_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="proposed_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">proposed_by</TD><TD PORT="proposed_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="commission_pct_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">commission_pct</TD><TD PORT="commission_pct_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(5,2)</FONT></TD></TR>
+<TR><TD PORT="payout_day_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">payout_day</TD><TD PORT="payout_day_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4)</FONT></TD></TR>
+<TR><TD PORT="start_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">start_date</TD><TD PORT="start_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE</FONT></TD></TR>
+<TR><TD PORT="comment_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">comment</TD><TD PORT="comment_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(500) NULL</FONT></TD></TR>
+<TR><TD PORT="recorded_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recorded_by</TD><TD PORT="recorded_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (agreement_id, sequence)</B></FONT></TD></TR>
+</TABLE>>];
+    seller_application [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>seller_application</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="collaborator_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">collaborator_id</TD><TD PORT="collaborator_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="requested_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">requested_at</TD><TD PORT="requested_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="reviewed_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">reviewed_by</TD><TD PORT="reviewed_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="reviewed_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">reviewed_at</TD><TD PORT="reviewed_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="reason_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">reason</TD><TD PORT="reason_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="open_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">open_key</TD><TD PORT="open_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4) NULL</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (collaborator_id, open_key)</B></FONT></TD></TR>
+</TABLE>>];
+    seller_payout [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>seller_payout</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="collaborator_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">collaborator_id</TD><TD PORT="collaborator_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="paid_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">paid_at</TD><TD PORT="paid_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="transfer_reference_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">transfer_reference</TD><TD PORT="transfer_reference_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(40) NULL</FONT></TD></TR>
+<TR><TD PORT="recorded_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recorded_by</TD><TD PORT="recorded_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+</TABLE>>];
+    collaborator [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>collaborator</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="tax_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">tax_id</TD><TD PORT="tax_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(15)</FONT></TD></TR>
+<TR><TD PORT="legal_name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">legal_name</TD><TD PORT="legal_name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="trade_name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">trade_name</TD><TD PORT="trade_name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150) NULL</FONT></TD></TR>
+<TR><TD PORT="email_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">email</TD><TD PORT="email_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150) NULL</FONT></TD></TR>
+<TR><TD PORT="phone_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">phone</TD><TD PORT="phone_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20) NULL</FONT></TD></TR>
+<TR><TD PORT="address_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">address</TD><TD PORT="address_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(200) NULL</FONT></TD></TR>
+<TR><TD PORT="postal_code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">postal_code</TD><TD PORT="postal_code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">CHAR(5) NULL</FONT></TD></TR>
+<TR><TD PORT="city_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">city</TD><TD PORT="city_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80) NULL</FONT></TD></TR>
+<TR><TD PORT="iban_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">iban</TD><TD PORT="iban_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(34) NULL</FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+</TABLE>>];
+    logistics_application [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>logistics_application</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="collaborator_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">collaborator_id</TD><TD PORT="collaborator_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="service_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">service</TD><TD PORT="service_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="requested_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">requested_at</TD><TD PORT="requested_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="reviewed_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">reviewed_by</TD><TD PORT="reviewed_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="reviewed_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">reviewed_at</TD><TD PORT="reviewed_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="reason_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">reason</TD><TD PORT="reason_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="capacity_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">capacity</TD><TD PORT="capacity_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="open_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">open_key</TD><TD PORT="open_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4) NULL</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (collaborator_id, service, open_key)</B></FONT></TD></TR>
+</TABLE>>];
+    logistics_application_hours [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>logistics_application_hours</B></FONT></TD></TR>
+<TR><TD PORT="application_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">application_id</TD><TD PORT="application_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="weekday_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">weekday</TD><TD PORT="weekday_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4)</FONT></TD></TR>
+<TR><TD PORT="opens_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">opens_at</TD><TD PORT="opens_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TIME</FONT></TD></TR>
+<TR><TD PORT="closes_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">closes_at</TD><TD PORT="closes_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TIME</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (application_id, weekday, opens_at)</B></FONT></TD></TR>
+</TABLE>>];
+    invoice [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>invoice</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="number_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">number</TD><TD PORT="number_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20)</FONT></TD></TR>
+<TR><TD PORT="customer_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">customer_id</TD><TD PORT="customer_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="issue_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">issue_date</TD><TD PORT="issue_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE</FONT></TD></TR>
+<TR><TD PORT="due_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">due_date</TD><TD PORT="due_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE</FONT></TD></TR>
+<TR><TD PORT="base_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">base_cents</TD><TD PORT="base_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="tax_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">tax_cents</TD><TD PORT="tax_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="total_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">total_cents</TD><TD PORT="total_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="installments_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">installments</TD><TD PORT="installments_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4)</FONT></TD></TR>
+<TR><TD PORT="voided_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">voided</TD><TD PORT="voided_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="issued_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">issued_by</TD><TD PORT="issued_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+</TABLE>>];
+    delivery_note [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>delivery_note</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="number_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">number</TD><TD PORT="number_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20)</FONT></TD></TR>
+<TR><TD PORT="order_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">order_id</TD><TD PORT="order_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="invoice_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">invoice_id</TD><TD PORT="invoice_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="delivery_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">delivery_date</TD><TD PORT="delivery_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+</TABLE>>];
+    payment [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>payment</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="invoice_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">invoice_id</TD><TD PORT="invoice_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="shipment_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">shipment_id</TD><TD PORT="shipment_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="amount_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">amount_cents</TD><TD PORT="amount_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="method_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">method</TD><TD PORT="method_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="installment_number_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">installment_number</TD><TD PORT="installment_number_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4)</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="redsys_reference_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">redsys_reference</TD><TD PORT="redsys_reference_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(40) NULL</FONT></TD></TR>
+<TR><TD PORT="scheduled_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">scheduled_date</TD><TD PORT="scheduled_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE NULL</FONT></TD></TR>
+<TR><TD PORT="paid_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">paid_at</TD><TD PORT="paid_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="recorded_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recorded_by</TD><TD PORT="recorded_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="active_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active_key</TD><TD PORT="active_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4) NULL</FONT></TD></TR>
+<TR><TD PORT="order_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">order_id</TD><TD PORT="order_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (invoice_id, installment_number, active_key)</B></FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (order_id, active_key)</B></FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (shipment_id, installment_number, active_key)</B></FONT></TD></TR>
+</TABLE>>];
+    commission [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>commission</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="pickup_point_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">pickup_point_id</TD><TD PORT="pickup_point_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="shipment_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">shipment_id</TD><TD PORT="shipment_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="amount_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">amount_cents</TD><TD PORT="amount_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="settled_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">settled</TD><TD PORT="settled_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="commission_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">commission_date</TD><TD PORT="commission_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (shipment_id, pickup_point_id)</B></FONT></TD></TR>
+</TABLE>>];
+  }
+  subgraph cluster_2 { label="Logistics and fleet"; color="#b7c8c8"; style=rounded; fontsize=14;
+    pickup_point [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#0c6b70" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#0c6b70"><FONT COLOR="white"><B>pickup_point</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="tax_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">tax_id</TD><TD PORT="tax_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(15) NULL</FONT></TD></TR>
+<TR><TD PORT="phone_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">phone</TD><TD PORT="phone_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20) NULL</FONT></TD></TR>
+<TR><TD PORT="email_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">email</TD><TD PORT="email_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150) NULL</FONT></TD></TR>
+<TR><TD PORT="address_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">address</TD><TD PORT="address_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(200)</FONT></TD></TR>
+<TR><TD PORT="postal_code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">postal_code</TD><TD PORT="postal_code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">CHAR(5)</FONT></TD></TR>
+<TR><TD PORT="city_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">city</TD><TD PORT="city_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+<TR><TD PORT="latitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">latitude</TD><TD PORT="latitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6)</FONT></TD></TR>
+<TR><TD PORT="longitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">longitude</TD><TD PORT="longitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6)</FONT></TD></TR>
+<TR><TD PORT="capacity_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">capacity</TD><TD PORT="capacity_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="commission_pct_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">commission_pct</TD><TD PORT="commission_pct_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(5,2)</FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="collaborator_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">collaborator_id</TD><TD PORT="collaborator_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="created_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_by</TD><TD PORT="created_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="last_shipment_number_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">last_shipment_number</TD><TD PORT="last_shipment_number_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="code_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">code</TD><TD PORT="code_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(32) NULL</FONT></TD></TR>
+</TABLE>>];
+    pickup_point_hours [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>pickup_point_hours</B></FONT></TD></TR>
+<TR><TD PORT="pickup_point_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">pickup_point_id</TD><TD PORT="pickup_point_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="weekday_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">weekday</TD><TD PORT="weekday_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4)</FONT></TD></TR>
+<TR><TD PORT="opens_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">opens_at</TD><TD PORT="opens_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TIME</FONT></TD></TR>
+<TR><TD PORT="closes_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">closes_at</TD><TD PORT="closes_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TIME</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (pickup_point_id, weekday, opens_at)</B></FONT></TD></TR>
+</TABLE>>];
+    warehouse [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>warehouse</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="address_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">address</TD><TD PORT="address_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(200)</FONT></TD></TR>
+<TR><TD PORT="postal_code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">postal_code</TD><TD PORT="postal_code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">CHAR(5)</FONT></TD></TR>
+<TR><TD PORT="city_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">city</TD><TD PORT="city_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+<TR><TD PORT="latitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">latitude</TD><TD PORT="latitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6) NULL</FONT></TD></TR>
+<TR><TD PORT="longitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">longitude</TD><TD PORT="longitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6) NULL</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+</TABLE>>];
+    warehouse_sector [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>warehouse_sector</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="warehouse_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">warehouse_id</TD><TD PORT="warehouse_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">code</TD><TD PORT="code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20)</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="capacity_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">capacity</TD><TD PORT="capacity_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (warehouse_id, code)</B></FONT></TD></TR>
+</TABLE>>];
+    shipment [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#0c6b70" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#0c6b70"><FONT COLOR="white"><B>shipment</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="tracking_code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">tracking_code</TD><TD PORT="tracking_code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20)</FONT></TD></TR>
+<TR><TD PORT="qr_code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">qr_code</TD><TD PORT="qr_code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(64)</FONT></TD></TR>
+<TR><TD PORT="customer_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">customer_id</TD><TD PORT="customer_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="order_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">order_id</TD><TD PORT="order_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="original_shipment_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">original_shipment_id</TD><TD PORT="original_shipment_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="is_return_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">is_return</TD><TD PORT="is_return_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1) NULL</FONT></TD></TR>
+<TR><TD PORT="rate_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">rate_id</TD><TD PORT="rate_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="sender_name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">sender_name</TD><TD PORT="sender_name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="sender_address_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">sender_address</TD><TD PORT="sender_address_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(200)</FONT></TD></TR>
+<TR><TD PORT="recipient_name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recipient_name</TD><TD PORT="recipient_name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="recipient_email_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recipient_email</TD><TD PORT="recipient_email_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150) NULL</FONT></TD></TR>
+<TR><TD PORT="recipient_phone_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recipient_phone</TD><TD PORT="recipient_phone_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(20) NULL</FONT></TD></TR>
+<TR><TD PORT="recipient_address_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recipient_address</TD><TD PORT="recipient_address_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(200)</FONT></TD></TR>
+<TR><TD PORT="recipient_postal_code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recipient_postal_code</TD><TD PORT="recipient_postal_code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">CHAR(5)</FONT></TD></TR>
+<TR><TD PORT="recipient_city_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recipient_city</TD><TD PORT="recipient_city_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+<TR><TD PORT="destination_latitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">destination_latitude</TD><TD PORT="destination_latitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6) NULL</FONT></TD></TR>
+<TR><TD PORT="destination_longitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">destination_longitude</TD><TD PORT="destination_longitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6) NULL</FONT></TD></TR>
+<TR><TD PORT="pickup_point_id_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">pickup_point_id</TD><TD PORT="pickup_point_id_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="sector_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">sector_id</TD><TD PORT="sector_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="suggested_vehicle_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">suggested_vehicle_id</TD><TD PORT="suggested_vehicle_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="weight_g_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">weight_g</TD><TD PORT="weight_g_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="length_cm_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">length_cm</TD><TD PORT="length_cm_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6) NULL</FONT></TD></TR>
+<TR><TD PORT="width_cm_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">width_cm</TD><TD PORT="width_cm_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6) NULL</FONT></TD></TR>
+<TR><TD PORT="height_cm_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">height_cm</TD><TD PORT="height_cm_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6) NULL</FONT></TD></TR>
+<TR><TD PORT="amount_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">amount_cents</TD><TD PORT="amount_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="declared_value_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">declared_value_cents</TD><TD PORT="declared_value_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="pin_hash_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">pin_hash</TD><TD PORT="pin_hash_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="created_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_by</TD><TD PORT="created_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="point_number_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">point_number</TD><TD PORT="point_number_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (id, customer_id)</B></FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (pickup_point_id, point_number)</B></FONT></TD></TR>
+</TABLE>>];
+    shipment_reception [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>shipment_reception</B></FONT></TD></TR>
+<TR><TD PORT="shipment_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">shipment_id</TD><TD PORT="shipment_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="pickup_point_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">pickup_point_id</TD><TD PORT="pickup_point_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="received_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">received_by</TD><TD PORT="received_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="received_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">received_at</TD><TD PORT="received_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="measured_weight_g_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">measured_weight_g</TD><TD PORT="measured_weight_g_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="measured_length_cm_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">measured_length_cm</TD><TD PORT="measured_length_cm_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6) NULL</FONT></TD></TR>
+<TR><TD PORT="measured_width_cm_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">measured_width_cm</TD><TD PORT="measured_width_cm_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6) NULL</FONT></TD></TR>
+<TR><TD PORT="measured_height_cm_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">measured_height_cm</TD><TD PORT="measured_height_cm_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6) NULL</FONT></TD></TR>
+<TR><TD PORT="recalculated_amount_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recalculated_amount_cents</TD><TD PORT="recalculated_amount_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="customer_decision_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">customer_decision</TD><TD PORT="customer_decision_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM NULL</FONT></TD></TR>
+<TR><TD PORT="decided_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">decided_at</TD><TD PORT="decided_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+</TABLE>>];
+    shipment_status_history [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>shipment_status_history</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="shipment_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">shipment_id</TD><TD PORT="shipment_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="sequence_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">sequence</TD><TD PORT="sequence_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="latitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">latitude</TD><TD PORT="latitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6) NULL</FONT></TD></TR>
+<TR><TD PORT="longitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">longitude</TD><TD PORT="longitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6) NULL</FONT></TD></TR>
+<TR><TD PORT="comment_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">comment</TD><TD PORT="comment_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="changed_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">changed_at</TD><TD PORT="changed_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (shipment_id, sequence)</B></FONT></TD></TR>
+</TABLE>>];
+    route [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#0c6b70" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#0c6b70"><FONT COLOR="white"><B>route</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="assignment_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">assignment_id</TD><TD PORT="assignment_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="deviation_threshold_m_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">deviation_threshold_m</TD><TD PORT="deviation_threshold_m_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="route_geometry_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">route_geometry</TD><TD PORT="route_geometry_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">LONGTEXT NULL</FONT></TD></TR>
+<TR><TD PORT="confirmed_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">confirmed_by</TD><TD PORT="confirmed_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="confirmed_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">confirmed_at</TD><TD PORT="confirmed_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="started_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">started_at</TD><TD PORT="started_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="finished_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">finished_at</TD><TD PORT="finished_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="open_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">open_key</TD><TD PORT="open_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4) NULL</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="code_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">code</TD><TD PORT="code_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(32) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (assignment_id, open_key)</B></FONT></TD></TR>
+</TABLE>>];
+    route_stop [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#0c6b70" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#0c6b70"><FONT COLOR="white"><B>route_stop</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="route_id_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">route_id</TD><TD PORT="route_id_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="stop_order_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">stop_order</TD><TD PORT="stop_order_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6)</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="shipment_id_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">shipment_id</TD><TD PORT="shipment_id_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="pickup_point_id_in" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#fff0bd" ALIGN="LEFT">pickup_point_id</TD><TD PORT="pickup_point_id_out" BGCOLOR="#fff0bd" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="estimated_time_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">estimated_time</TD><TD PORT="estimated_time_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="actual_time_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">actual_time</TD><TD PORT="actual_time_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="failure_reason_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">failure_reason</TD><TD PORT="failure_reason_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="reassigned_from_route_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">reassigned_from_route_id</TD><TD PORT="reassigned_from_route_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="pending_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">pending_key</TD><TD PORT="pending_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (route_id, stop_order)</B></FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (shipment_id, pending_key)</B></FONT></TD></TR>
+</TABLE>>];
+    delivery [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>delivery</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="shipment_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">shipment_id</TD><TD PORT="shipment_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="driver_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">driver_id</TD><TD PORT="driver_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="pickup_point_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">pickup_point_id</TD><TD PORT="pickup_point_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="receiver_name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">receiver_name</TD><TD PORT="receiver_name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="receiver_id_number_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">receiver_id_number</TD><TD PORT="receiver_id_number_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(9)</FONT></TD></TR>
+<TR><TD PORT="id_number_valid_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id_number_valid</TD><TD PORT="id_number_valid_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1) NULL</FONT></TD></TR>
+<TR><TD PORT="signature_path_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">signature_path</TD><TD PORT="signature_path_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255)</FONT></TD></TR>
+<TR><TD PORT="pin_verified_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">pin_verified</TD><TD PORT="pin_verified_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1) NULL</FONT></TD></TR>
+</TABLE>>];
+    driver [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>driver</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="available_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">available</TD><TD PORT="available_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="unavailable_reason_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">unavailable_reason</TD><TD PORT="unavailable_reason_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(100) NULL</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+</TABLE>>];
+    driver_license [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>driver_license</B></FONT></TD></TR>
+<TR><TD PORT="driver_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">driver_id</TD><TD PORT="driver_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="license_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">license</TD><TD PORT="license_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (driver_id, license)</B></FONT></TD></TR>
+</TABLE>>];
+    vehicle [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>vehicle</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="plate_number_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">plate_number</TD><TD PORT="plate_number_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(10)</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="model_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">model_id</TD><TD PORT="model_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="max_load_kg_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">max_load_kg</TD><TD PORT="max_load_kg_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(7,2)</FONT></TD></TR>
+<TR><TD PORT="max_volume_m3_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">max_volume_m3</TD><TD PORT="max_volume_m3_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(6,2) NULL</FONT></TD></TR>
+<TR><TD PORT="mileage_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">mileage</TD><TD PORT="mileage_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="inspection_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">inspection_date</TD><TD PORT="inspection_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE NULL</FONT></TD></TR>
+<TR><TD PORT="next_service_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">next_service_date</TD><TD PORT="next_service_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE NULL</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="notes_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">notes</TD><TD PORT="notes_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="warehouse_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">warehouse_id</TD><TD PORT="warehouse_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+</TABLE>>];
+    vehicle_assignment [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>vehicle_assignment</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="vehicle_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">vehicle_id</TD><TD PORT="vehicle_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="driver_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">driver_id</TD><TD PORT="driver_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="assignment_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">assignment_date</TD><TD PORT="assignment_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE</FONT></TD></TR>
+<TR><TD PORT="source_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">source</TD><TD PORT="source_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="confirmed_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">confirmed_by</TD><TD PORT="confirmed_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="active_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active_key</TD><TD PORT="active_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4) NULL</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (driver_id, assignment_date, active_key)</B></FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (vehicle_id, assignment_date, active_key)</B></FONT></TD></TR>
+</TABLE>>];
+    vehicle_incident [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>vehicle_incident</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="vehicle_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">vehicle_id</TD><TD PORT="vehicle_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="driver_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">driver_id</TD><TD PORT="driver_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="route_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">route_id</TD><TD PORT="route_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="source_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">source</TD><TD PORT="source_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(500) NULL</FONT></TD></TR>
+<TR><TD PORT="latitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">latitude</TD><TD PORT="latitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6) NULL</FONT></TD></TR>
+<TR><TD PORT="longitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">longitude</TD><TD PORT="longitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6) NULL</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="rescue_route_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">rescue_route_id</TD><TD PORT="rescue_route_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="reported_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">reported_at</TD><TD PORT="reported_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="resolved_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">resolved_at</TD><TD PORT="resolved_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+</TABLE>>];
+    vehicle_maintenance [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>vehicle_maintenance</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="vehicle_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">vehicle_id</TD><TD PORT="vehicle_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="incident_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">incident_id</TD><TD PORT="incident_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(500) NULL</FONT></TD></TR>
+<TR><TD PORT="workshop_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">workshop</TD><TD PORT="workshop_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150) NULL</FONT></TD></TR>
+<TR><TD PORT="start_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">start_date</TD><TD PORT="start_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE</FONT></TD></TR>
+<TR><TD PORT="expected_end_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">expected_end_date</TD><TD PORT="expected_end_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE NULL</FONT></TD></TR>
+<TR><TD PORT="end_date_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">end_date</TD><TD PORT="end_date_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATE NULL</FONT></TD></TR>
+<TR><TD PORT="mileage_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">mileage</TD><TD PORT="mileage_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="cost_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">cost_cents</TD><TD PORT="cost_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="document_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">document_id</TD><TD PORT="document_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="recorded_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recorded_by</TD><TD PORT="recorded_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+</TABLE>>];
+    vehicle_model [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>vehicle_model</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="make_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">make</TD><TD PORT="make_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+<TR><TD PORT="model_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">model</TD><TD PORT="model_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (make, model)</B></FONT></TD></TR>
+</TABLE>>];
+    vehicle_position [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>vehicle_position</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="vehicle_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">vehicle_id</TD><TD PORT="vehicle_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="route_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">route_id</TD><TD PORT="route_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="latitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">latitude</TD><TD PORT="latitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6)</FONT></TD></TR>
+<TR><TD PORT="longitude_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">longitude</TD><TD PORT="longitude_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(9,6)</FONT></TD></TR>
+<TR><TD PORT="speed_kmh_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">speed_kmh</TD><TD PORT="speed_kmh_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DECIMAL(5,1) NULL</FONT></TD></TR>
+<TR><TD PORT="simulated_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">simulated</TD><TD PORT="simulated_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="recorded_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">recorded_at</TD><TD PORT="recorded_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME(3)</FONT></TD></TR>
+</TABLE>>];
+    vehicle_type [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>vehicle_type</B></FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="required_license_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">required_license</TD><TD PORT="required_license_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+</TABLE>>];
+    rate [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>rate</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+<TR><TD PORT="max_weight_g_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">max_weight_g</TD><TD PORT="max_weight_g_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="max_length_cm_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">max_length_cm</TD><TD PORT="max_length_cm_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6) NULL</FONT></TD></TR>
+<TR><TD PORT="max_width_cm_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">max_width_cm</TD><TD PORT="max_width_cm_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6) NULL</FONT></TD></TR>
+<TR><TD PORT="max_height_cm_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">max_height_cm</TD><TD PORT="max_height_cm_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6) NULL</FONT></TD></TR>
+<TR><TD PORT="price_cents_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">price_cents</TD><TD PORT="price_cents_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+</TABLE>>];
+    province [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>province</B></FONT></TD></TR>
+<TR><TD PORT="code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">code</TD><TD PORT="code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">CHAR(2)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(80)</FONT></TD></TR>
+</TABLE>>];
+  }
+  subgraph cluster_3 { label="Documents and communications"; color="#b7c8c8"; style=rounded; fontsize=14;
+    folder [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>folder</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(150)</FONT></TD></TR>
+<TR><TD PORT="parent_folder_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">parent_folder_id</TD><TD PORT="parent_folder_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="department_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">department_id</TD><TD PORT="department_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="customer_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">customer_id</TD><TD PORT="customer_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="owner_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">owner_id</TD><TD PORT="owner_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="drive_owner_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">drive_owner_id</TD><TD PORT="drive_owner_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="parent_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">parent_key</TD><TD PORT="parent_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="trashed_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">trashed_at</TD><TD PORT="trashed_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="trashed_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">trashed_by</TD><TD PORT="trashed_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (parent_key, name)</B></FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (parent_folder_id, name)</B></FONT></TD></TR>
+</TABLE>>];
+    folder_grant [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>folder_grant</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="folder_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">folder_id</TD><TD PORT="folder_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="scope_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">scope</TD><TD PORT="scope_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="department_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">department_id</TD><TD PORT="department_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="access_level_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">access_level</TD><TD PORT="access_level_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+</TABLE>>];
+    folder_permission [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>folder_permission</B></FONT></TD></TR>
+<TR><TD PORT="folder_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">folder_id</TD><TD PORT="folder_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="role_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">role_id</TD><TD PORT="role_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="access_level_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">access_level</TD><TD PORT="access_level_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (folder_id, role_id)</B></FONT></TD></TR>
+</TABLE>>];
+    document [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>document</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="folder_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">folder_id</TD><TD PORT="folder_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255)</FONT></TD></TR>
+<TR><TD PORT="file_path_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">file_path</TD><TD PORT="file_path_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255)</FONT></TD></TR>
+<TR><TD PORT="mime_type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">mime_type</TD><TD PORT="mime_type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(100)</FONT></TD></TR>
+<TR><TD PORT="size_bytes_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">size_bytes</TD><TD PORT="size_bytes_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="owner_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">owner_id</TD><TD PORT="owner_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="order_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">order_id</TD><TD PORT="order_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="shipment_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">shipment_id</TD><TD PORT="shipment_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="trashed_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">trashed_at</TD><TD PORT="trashed_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="trashed_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">trashed_by</TD><TD PORT="trashed_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+</TABLE>>];
+    document_grant [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>document_grant</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="document_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">document_id</TD><TD PORT="document_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="scope_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">scope</TD><TD PORT="scope_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="department_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">department_id</TD><TD PORT="department_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="access_level_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">access_level</TD><TD PORT="access_level_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+</TABLE>>];
+    document_permission [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>document_permission</B></FONT></TD></TR>
+<TR><TD PORT="document_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">document_id</TD><TD PORT="document_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="role_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">role_id</TD><TD PORT="role_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="access_level_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">access_level</TD><TD PORT="access_level_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (document_id, role_id)</B></FONT></TD></TR>
+</TABLE>>];
+    message [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>message</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="sender_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">sender_id</TD><TD PORT="sender_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="sender_email_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">sender_email</TD><TD PORT="sender_email_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(254) NULL</FONT></TD></TR>
+<TR><TD PORT="reply_to_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">reply_to_id</TD><TD PORT="reply_to_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20) NULL</FONT></TD></TR>
+<TR><TD PORT="subject_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">subject</TD><TD PORT="subject_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(200)</FONT></TD></TR>
+<TR><TD PORT="body_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">body</TD><TD PORT="body_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">MEDIUMTEXT</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="sent_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">sent_at</TD><TD PORT="sent_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="inbound_origin_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">inbound_origin</TD><TD PORT="inbound_origin_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM NULL</FONT></TD></TR>
+</TABLE>>];
+    message_attachment [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>message_attachment</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="message_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">message_id</TD><TD PORT="message_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255)</FONT></TD></TR>
+<TR><TD PORT="file_path_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">file_path</TD><TD PORT="file_path_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255)</FONT></TD></TR>
+<TR><TD PORT="mime_type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">mime_type</TD><TD PORT="mime_type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(100)</FONT></TD></TR>
+<TR><TD PORT="size_bytes_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">size_bytes</TD><TD PORT="size_bytes_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+</TABLE>>];
+    message_recipient [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>message_recipient</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="message_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">message_id</TD><TD PORT="message_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="read_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">read_at</TD><TD PORT="read_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="archived_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">archived</TD><TD PORT="archived_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (message_id, user_id)</B></FONT></TD></TR>
+</TABLE>>];
+    complaint [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>complaint</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="customer_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">customer_id</TD><TD PORT="customer_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="shipment_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">shipment_id</TD><TD PORT="shipment_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="order_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">order_id</TD><TD PORT="order_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="channel_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">channel</TD><TD PORT="channel_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TEXT</FONT></TD></TR>
+<TR><TD PORT="status_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">status</TD><TD PORT="status_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="document_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">document_id</TD><TD PORT="document_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="handled_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">handled_by</TD><TD PORT="handled_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="closed_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">closed_at</TD><TD PORT="closed_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME NULL</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+</TABLE>>];
+    alert [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>alert</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">type</TD><TD PORT="type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="entity_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">entity</TD><TD PORT="entity_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(50)</FONT></TD></TR>
+<TR><TD PORT="entity_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">entity_id</TD><TD PORT="entity_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">BIGINT(20)</FONT></TD></TR>
+<TR><TD PORT="message_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">message</TD><TD PORT="message_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255)</FONT></TD></TR>
+<TR><TD PORT="department_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">department_id</TD><TD PORT="department_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="user_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">user_id</TD><TD PORT="user_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="is_read_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">is_read</TD><TD PORT="is_read_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+</TABLE>>];
+  }
+  subgraph cluster_4 { label="Android reference tables"; color="#b7c8c8"; style=rounded; fontsize=14;
+    image [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>image</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="screen_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">screen_id</TD><TD PORT="screen_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="image_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">image_key</TD><TD PORT="image_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(100)</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (screen_id, image_key)</B></FONT></TD></TR>
+</TABLE>>];
+    image_file [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>image_file</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255)</FONT></TD></TR>
+<TR><TD PORT="mime_type_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">mime_type</TD><TD PORT="mime_type_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="content_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">content</TD><TD PORT="content_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">MEDIUMBLOB</FONT></TD></TR>
+<TR><TD PORT="size_bytes_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">size_bytes</TD><TD PORT="size_bytes_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="uploaded_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">uploaded_by</TD><TD PORT="uploaded_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="created_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">created_at</TD><TD PORT="created_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+</TABLE>>];
+    image_translation [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>image_translation</B></FONT></TD></TR>
+<TR><TD PORT="image_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">image_id</TD><TD PORT="image_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="language_code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">language_code</TD><TD PORT="language_code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">CHAR(2)</FONT></TD></TR>
+<TR><TD PORT="file_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">file_id</TD><TD PORT="file_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="alt_text_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">alt_text</TD><TD PORT="alt_text_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255)</FONT></TD></TR>
+<TR><TD PORT="updated_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_by</TD><TD PORT="updated_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (image_id, language_code)</B></FONT></TD></TR>
+</TABLE>>];
+    language [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>language</B></FONT></TD></TR>
+<TR><TD PORT="code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">code</TD><TD PORT="code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">CHAR(2)</FONT></TD></TR>
+<TR><TD PORT="name_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">name</TD><TD PORT="name_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(40)</FONT></TD></TR>
+<TR><TD PORT="is_default_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">is_default</TD><TD PORT="is_default_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="default_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">default_key</TD><TD PORT="default_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(4) NULL</FONT></TD></TR>
+</TABLE>>];
+    manual_block [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>manual_block</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="section_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">section_id</TD><TD PORT="section_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="position_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">position</TD><TD PORT="position_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6)</FONT></TD></TR>
+<TR><TD PORT="text_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">text_id</TD><TD PORT="text_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="image_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">image_id</TD><TD PORT="image_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (section_id, position)</B></FONT></TD></TR>
+</TABLE>>];
+    manual_section [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>manual_section</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="parent_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">parent_id</TD><TD PORT="parent_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="position_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">position</TD><TD PORT="position_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">SMALLINT(6)</FONT></TD></TR>
+<TR><TD PORT="title_text_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">title_text_id</TD><TD PORT="title_text_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="screen_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">screen_id</TD><TD PORT="screen_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="department_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">department_id</TD><TD PORT="department_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="active_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">active</TD><TD PORT="active_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TINYINT(1)</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="root_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">root_key</TD><TD PORT="root_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (root_key, position)</B></FONT></TD></TR>
+</TABLE>>];
+    screen [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>screen</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="app_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">app</TD><TD PORT="app_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">ENUM</FONT></TD></TR>
+<TR><TD PORT="code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">code</TD><TD PORT="code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(60)</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (app, code)</B></FONT></TD></TR>
+</TABLE>>];
+    text [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>text</B></FONT></TD></TR>
+<TR><TD PORT="id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">id</TD><TD PORT="id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="screen_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK / UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">screen_id</TD><TD PORT="screen_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="text_key_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">UQ*</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">text_key</TD><TD PORT="text_key_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(100)</FONT></TD></TR>
+<TR><TD PORT="description_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">description</TD><TD PORT="description_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">VARCHAR(255) NULL</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>UNIQUE (screen_id, text_key)</B></FONT></TD></TR>
+</TABLE>>];
+    text_translation [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#354b59" BGCOLOR="#ffffff">
+<TR><TD COLSPAN="3" BGCOLOR="#354b59"><FONT COLOR="white"><B>text_translation</B></FONT></TD></TR>
+<TR><TD PORT="text_id_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">text_id</TD><TD PORT="text_id_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD PORT="language_code_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">PK / FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">language_code</TD><TD PORT="language_code_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">CHAR(2)</FONT></TD></TR>
+<TR><TD PORT="content_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">content</TD><TD PORT="content_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">TEXT</FONT></TD></TR>
+<TR><TD PORT="updated_by_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">FK</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_by</TD><TD PORT="updated_by_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11) NULL</FONT></TD></TR>
+<TR><TD PORT="updated_at_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">updated_at</TD><TD PORT="updated_at_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">DATETIME</FONT></TD></TR>
+<TR><TD PORT="row_version_in" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT POINT-SIZE="8">&#160;</FONT></TD><TD BGCOLOR="#ffffff" ALIGN="LEFT">row_version</TD><TD PORT="row_version_out" BGCOLOR="#ffffff" ALIGN="LEFT"><FONT COLOR="#44545a" POINT-SIZE="9">INT(11)</FONT></TD></TR>
+<TR><TD COLSPAN="3" BGCOLOR="#edf2f2" ALIGN="LEFT"><FONT POINT-SIZE="9"><B>PK (text_id, language_code)</B></FONT></TD></TR>
+</TABLE>>];
+  }
+  alert:department_id_out:e -> department:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  alert:user_id_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  app_user:department_id_out:e -> department:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  audit_log:user_id_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  collaborator:user_id_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="teeodot"];
+  commission:pickup_point_id_out:e -> pickup_point:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  commission:shipment_id_out:e -> shipment:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  complaint:customer_id_out:e -> customer:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  complaint:document_id_out:e -> document:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  complaint:handled_by_out:e -> app_user:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  complaint:order_id_out:e -> customer_order:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  complaint:shipment_id_out:e -> shipment:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  customer:user_id_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="teeodot"];
+  customer_order:customer_id_out:e -> customer:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  customer_order:handled_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  customer_order:destination_pickup_point_id_out:e -> pickup_point:id_in:w [arrowhead="teeodot", arrowtail="crowodot", color="#0c6b70", penwidth=2];
+  customer_order:origin_pickup_point_id_out:e -> pickup_point:id_in:w [arrowhead="teeodot", arrowtail="crowodot", color="#0c6b70", penwidth=2];
+  delivery:driver_id_out:e -> driver:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  delivery:pickup_point_id_out:e -> pickup_point:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  delivery:shipment_id_out:e -> shipment:id_in:w [arrowhead="teetee", arrowtail="teeodot"];
+  delivery_note:invoice_id_out:e -> invoice:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  delivery_note:order_id_out:e -> customer_order:id_in:w [arrowhead="teetee", arrowtail="teeodot"];
+  document:folder_id_out:e -> folder:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  document:order_id_out:e -> customer_order:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  document:owner_id_out:e -> app_user:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  document:shipment_id_out:e -> shipment:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  document:trashed_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  document_grant:department_id_out:e -> department:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  document_grant:document_id_out:e -> document:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  document_grant:user_id_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  document_permission:document_id_out:e -> document:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  document_permission:role_id_out:e -> role:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  driver:user_id_out:e -> app_user:id_in:w [arrowhead="teetee", arrowtail="teeodot"];
+  driver_license:driver_id_out:e -> driver:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  folder:customer_id_out:e -> customer:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  folder:department_id_out:e -> department:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  folder:drive_owner_id_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  folder:owner_id_out:e -> app_user:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  folder:parent_folder_id_out:e -> folder:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  folder:trashed_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  folder_grant:department_id_out:e -> department:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  folder_grant:folder_id_out:e -> folder:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  folder_grant:user_id_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  folder_permission:folder_id_out:e -> folder:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  folder_permission:role_id_out:e -> role:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  image:screen_id_out:e -> screen:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  image_file:uploaded_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  image_translation:file_id_out:e -> image_file:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  image_translation:image_id_out:e -> image:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  image_translation:language_code_out:e -> language:code_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  image_translation:updated_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  invoice:customer_id_out:e -> customer:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  invoice:issued_by_out:e -> app_user:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  logistics_application:collaborator_id_out:e -> collaborator:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  logistics_application:reviewed_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  logistics_application_hours:application_id_out:e -> logistics_application:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  manual_block:image_id_out:e -> image:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  manual_block:section_id_out:e -> manual_section:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  manual_block:text_id_out:e -> text:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  manual_section:department_id_out:e -> department:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  manual_section:parent_id_out:e -> manual_section:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  manual_section:screen_id_out:e -> screen:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  manual_section:title_text_id_out:e -> text:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  message:reply_to_id_out:e -> message:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  message:sender_id_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  message_attachment:message_id_out:e -> message:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  message_recipient:message_id_out:e -> message:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  message_recipient:user_id_out:e -> app_user:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  order_line:agreement_id_out:e -> sales_agreement:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  order_line:order_id_out:e -> customer_order:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  order_line:payout_id_out:e -> seller_payout:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  order_line:product_id_out:e -> product:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  payment:invoice_id_out:e -> invoice:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  payment:order_id_out:e -> customer_order:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  payment:recorded_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  payment:shipment_id_out:e -> shipment:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  permission:department_id_out:e -> department:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  pickup_point:collaborator_id_out:e -> collaborator:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  pickup_point:created_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  pickup_point:user_id_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="teeodot"];
+  pickup_point_hours:pickup_point_id_out:e -> pickup_point:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  product:collaborator_id_out:e -> collaborator:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  product:supplier_id_out:e -> supplier:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  product_translation:product_id_out:e -> product:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  role:created_by_out:e -> app_user:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  role:department_id_out:e -> department:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  role_permission:permission_id_out:e -> permission:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  role_permission:role_id_out:e -> role:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  route:assignment_id_out:e -> vehicle_assignment:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  route:confirmed_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  route_stop:pickup_point_id_out:e -> pickup_point:id_in:w [arrowhead="teeodot", arrowtail="crowodot", color="#0c6b70", penwidth=2];
+  route_stop:reassigned_from_route_id_out:e -> route:id_in:w [arrowhead="teeodot", arrowtail="crowodot", color="#0c6b70", penwidth=2];
+  route_stop:route_id_out:e -> route:id_in:w [arrowhead="teetee", arrowtail="crowodot", color="#0c6b70", penwidth=2];
+  route_stop:shipment_id_out:e -> shipment:id_in:w [arrowhead="teeodot", arrowtail="crowodot", color="#0c6b70", penwidth=2];
+  sales_agreement:id_out:e -> sales_negotiation_step:agreement_id_in:w [arrowhead="teeodot", arrowtail="teeodot"];
+  sales_agreement:collaborator_id_out:e -> collaborator:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  sales_agreement:contract_document_id_out:e -> document:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  sales_agreement:negotiated_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  sales_negotiation_step:agreement_id_out:e -> sales_agreement:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  sales_negotiation_step:recorded_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  seller_application:collaborator_id_out:e -> collaborator:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  seller_application:reviewed_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  seller_payout:collaborator_id_out:e -> collaborator:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  seller_payout:recorded_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  setting:updated_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  shipment:created_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  shipment:customer_id_out:e -> customer:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  shipment:order_id_out:e -> customer_order:id_in:w [arrowhead="teeodot", arrowtail="crowodot", color="#0c6b70", penwidth=2];
+  shipment:original_shipment_id_out:e -> shipment:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  shipment:pickup_point_id_out:e -> pickup_point:id_in:w [arrowhead="teeodot", arrowtail="crowodot", color="#0c6b70", penwidth=2];
+  shipment:rate_id_out:e -> rate:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  shipment:sector_id_out:e -> warehouse_sector:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  shipment:suggested_vehicle_id_out:e -> vehicle:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  shipment_reception:pickup_point_id_out:e -> pickup_point:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  shipment_reception:received_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  shipment_reception:shipment_id_out:e -> shipment:id_in:w [arrowhead="teetee", arrowtail="teeodot"];
+  shipment_status_history:shipment_id_out:e -> shipment:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  shipment_status_history:user_id_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  text:screen_id_out:e -> screen:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  text_translation:language_code_out:e -> language:code_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  text_translation:text_id_out:e -> text:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  text_translation:updated_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  user_role:assigned_by_out:e -> app_user:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  user_role:role_id_out:e -> role:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  user_role:user_id_out:e -> app_user:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  vehicle:model_id_out:e -> vehicle_model:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle:type_out:e -> vehicle_type:type_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  vehicle:warehouse_id_out:e -> warehouse:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle_assignment:confirmed_by_out:e -> app_user:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle_assignment:driver_id_out:e -> driver:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  vehicle_assignment:vehicle_id_out:e -> vehicle:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  vehicle_incident:driver_id_out:e -> driver:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle_incident:rescue_route_id_out:e -> route:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle_incident:route_id_out:e -> route:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle_incident:vehicle_id_out:e -> vehicle:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle_maintenance:document_id_out:e -> document:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle_maintenance:incident_id_out:e -> vehicle_incident:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle_maintenance:recorded_by_out:e -> app_user:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+  vehicle_maintenance:vehicle_id_out:e -> vehicle:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle_position:route_id_out:e -> route:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  vehicle_position:vehicle_id_out:e -> vehicle:id_in:w [arrowhead="teeodot", arrowtail="crowodot"];
+  warehouse_sector:warehouse_id_out:e -> warehouse:id_in:w [arrowhead="teetee", arrowtail="crowodot"];
+}

@@ -25,7 +25,7 @@ amaSón is a single web application. It works in any modern browser on a compute
 ### Log in
 
 1. Open the address of the environment.
-2. Type your corporate email and your password, and press **Log in**.
+2. Type your user name (the part of your address before the `@`, for example `ana`) and your password, and press **Log in**. Customers type their email instead.
 3. You land on the **Home** page. The menu on the left lists the sections you can open. If one part of Home cannot be loaded (for example the invoices), the page still shows the rest and names the part that failed above the summaries.
 
 If the email or the password is wrong, the page says so. After several failed attempts the account is locked for a while: wait and try again, or ask the administrator.
@@ -72,14 +72,21 @@ Internal mail never leaves amaSón and has no limit on recipients.
 **Write to someone outside (external mail)**
 
 1. Press **New external email**.
-2. Type the email of the collaborator and press **Add**.
+2. Type the email and press **Add**.
 3. Write the subject and the message, and press **Send**.
 
-External mail goes out from your own company address: the name of your amaSón account at `amas0n.me` (for example `logistica@amas0n.me`), and replies come back to your inbox. You can only write to accounts registered as collaborators (outside drivers, pickup points and sellers). If an address is not a collaborator, nothing is sent and the page lists the addresses to check.
+External mail goes out from your own company address: the name of your amaSón account at `amas0n.me` (for example `logistica@amas0n.me`), and replies come back to your inbox. You can write to collaborators (outside drivers, pickup points and sellers), to customers and to the domains and addresses the administrator allowed. If an address is none of those, nothing is sent, the page lists the addresses to check, and the attempt is written to the log. The same rule applies when you write from a mail program: the server refuses the address.
 
-**Mail from outside.** Anyone can write to any employee at `<name>@amas0n.me`, using the name of their amaSón account. The message appears in that person's inbox within seconds. Mail to an address that does not belong to an active employee is not delivered. A message that the mail server could not verify still arrives, so be careful with messages that ask for money or passwords, even if they seem to come from a colleague.
+**Mail from outside.** Collaborators, customers and the allowed domains and addresses can write to any employee at `<name>@amas0n.me`, using the name of their amaSón account. The message appears in that person's inbox within seconds. Mail from anyone else is refused by the server, the sender gets an error back, and the refusal is written to the log. Mail to an address that does not belong to an active employee is not delivered. A message that the mail server could not verify still arrives, so be careful with messages that ask for money or passwords, even if they seem to come from a colleague.
 
-> Messages are kept in memory for now: they are lost when the server restarts.
+**Use a mail program (Thunderbird, Outlook, a phone).** Your mailbox is on the company mail server, so any standard mail program can read it over IMAP and send over SMTP. Use your address on the mail server and the same password as in amaSón; when you change it here, the mail program needs the new one within a minute. In Thunderbird, choose **Account settings > Add mail account**, type your name, the address and the password, press **Configure manually** and enter:
+
+| | Server | Port | Security | Authentication |
+| --- | --- | --- | --- | --- |
+| Incoming (IMAP) | `mail.amas0n.me` | 993 | SSL/TLS | Normal password |
+| Outgoing (SMTP) | `mail.amas0n.me` | 465 | SSL/TLS | Normal password |
+
+The user name is your full address on the mail server: `<name>@amas0n.me`, or `<name>@dev.amas0n.me` in the test environment. A deactivated account can no longer open its mail from a program.
 
 ### Documents
 
@@ -90,6 +97,16 @@ Open **Documents** in the menu. The left column shows the folders you are allowe
 - **Delete** a file with the button on its row, and confirm.
 
 A folder marked **View only** lets you read and download, but not upload or delete. Ask the head of your department if you need to edit a folder.
+
+#### From an FTP client (FileZilla)
+
+The same folders are on the FTP server, with the same permissions as in the web:
+
+1. In FileZilla open **File > Site Manager > New site**.
+2. Protocol **FTP**, host `dev.amas0n.me` (`amas0n.me` in production), port `21`, encryption **Require explicit FTP over TLS**.
+3. Logon type **Normal**, your user name (the part of your email before the `@`) and your password of the web.
+
+You see your private drive, the shared drives and a **Shared with me** folder. You can download from any of them, and upload, create folders, rename and delete where you can edit. Deleted files go to the trash. Files over 10 MiB are refused, and every action is recorded in the audit log.
 
 ## 3. Logistics: shipments and the live map
 
@@ -161,6 +178,10 @@ Open **Audit log**. It lists, newest first, the completed actions (create, updat
 - Press a user's email to see only that person's activity, and **Show everyone** to go back.
 - **Load more** shows older entries.
 - **Export PDF** downloads the entries that match the filters (up to 5,000; narrow the filters if there are more).
+
+### Mail allowlist
+
+Open **Administration > Mail allowlist** to decide which outside domains and addresses the company may exchange mail with. Type a whole domain (`partner.com`) or one address (`ana@partner.com`) and press **Add**: from then on employees can write to it, and its mail reaches their inbox. Press **Remove** to close it again. Collaborators and customers need no entry, and mail inside the company is always allowed. Every change, and every message refused because of the list, is in the audit log.
 
 ## 6. Drivers: today's route
 

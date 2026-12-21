@@ -199,10 +199,25 @@ async fn prepay(
     let owner = current_user(&mut tx, customer.user_id).await?;
 
     let (id, tracking_code) = insert(&mut tx, owner.id, &input, &rate, None).await?;
+    // The counter of the point is incremented with LAST_INSERT_ID(expr): the
+    // row lock makes concurrent prepayments at one point wait for each other,
+    // so each one reads its own number and none repeats (#534).
     sqlx::query(&sql(
-        "UPDATE {prefix}shipment SET pickup_point_id=? WHERE id=?",
+        "UPDATE {prefix}pickup_point SET last_shipment_number=LAST_INSERT_ID(last_shipment_number+1) WHERE id=?",
     ))
     .bind(request.pickup_point_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    let point_number: i64 = sqlx::query_scalar("SELECT CAST(LAST_INSERT_ID() AS SIGNED)")
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+    sqlx::query(&sql(
+        "UPDATE {prefix}shipment SET pickup_point_id=?, point_number=? WHERE id=?",
+    ))
+    .bind(request.pickup_point_id)
+    .bind(point_number)
     .bind(id)
     .execute(&mut *tx)
     .await
@@ -250,6 +265,7 @@ async fn prepay(
             "tracking_code": tracking_code,
             "amount_cents": rate.price_cents,
             "pickup_point_id": request.pickup_point_id,
+            "point_number": point_number,
             "payment_url": checkout_url,
         })),
     ))

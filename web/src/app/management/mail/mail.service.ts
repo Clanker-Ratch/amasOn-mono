@@ -14,13 +14,20 @@ export abstract class MailService {
 
   abstract markAsRead(id: number): Promise<void>;
 
+  /**
+   * Deletes the message from the user's own mailbox for good; the other
+   * people keep their copies. Rejects with `MessageNotFoundError` as `message`.
+   */
+  abstract delete(id: number): Promise<void>;
+
   /** Sends the message with its `attachments`, if any (COM-09). */
   abstract send(message: NewMessage): Promise<void>;
 
   /**
-   * Sends an email outside the company (COM-03), only to registered
-   * collaborators (COM-02). Rejects with `RecipientNotCollaboratorError` when
-   * one is not, as the API answers 409. The message stays in the sent folder.
+   * Sends an email outside the company (COM-03), only to allowed addresses:
+   * collaborators, customers and the administrator's allowlist (#552).
+   * Rejects with `RecipientNotAllowedError` when one is not, as the API
+   * answers 422 `RECIPIENT_NOT_ALLOWED`. Nothing is sent then.
    */
   abstract sendExternal(message: NewMessage): Promise<void>;
 
@@ -147,11 +154,11 @@ export class MessageNotFoundError extends Error {
   }
 }
 
-/** The API answered 409: some recipients are not registered collaborators. */
-export class RecipientNotCollaboratorError extends Error {
+/** The API answered 422 `RECIPIENT_NOT_ALLOWED`: some recipient is off the allowlist. */
+export class RecipientNotAllowedError extends Error {
   constructor(readonly recipients: readonly string[]) {
-    super(`Not registered collaborators: ${recipients.join(', ')}.`);
-    this.name = 'RecipientNotCollaboratorError';
+    super(`Not allowed outside addresses: ${recipients.join(', ')}.`);
+    this.name = 'RecipientNotAllowedError';
   }
 }
 

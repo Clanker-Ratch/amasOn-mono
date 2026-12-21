@@ -42,9 +42,6 @@ database_url=$(required_secret database-url)
 jwt_secret=$(required_secret jwt-secret)
 # Optional: the simulator only runs when this secret exists.
 simulator_token=$(secret simulator-token 2> /dev/null || true)
-# Optional: the document FTP server only runs when this secret exists. Without
-# it the API keeps documents on the local volume.
-ftp_password=$(secret ftp-password 2> /dev/null || true)
 
 # The public IP (reserved, so it does not change) is not in the instance
 # metadata, so it is asked once and kept.
@@ -79,28 +76,48 @@ fi
 		profiles=simulator
 		echo "SIMULATOR_TOKEN=$(esc "$simulator_token")"
 	fi
-	if [ -n "$ftp_password" ]; then
-		profiles=${profiles:+$profiles,}ftp
-		echo "FTP_PASSWORD=$(esc "$ftp_password")"
-		echo "FTP_PUBLIC_IP=$public_ip"
-	fi
+	# The documents' FTPS server tells outside clients to connect here.
+	echo "FTP_PUBLIC_IP=$public_ip"
 	[ -z "$profiles" ] || echo "COMPOSE_PROFILES=$profiles"
 } | write_if_changed .env
 
 {
 	echo "DATABASE_URL=$(esc "$database_url")"
 	echo "JWT_SECRET=$(esc "$jwt_secret")"
-	if [ -n "$ftp_password" ]; then
-		# The API reaches the FTP container by its service name and checks the
-		# certificate against the public hostname it was issued for.
-		echo "DOCUMENT_STORAGE_BACKEND=ftp"
-		echo "DOCUMENT_FTP_HOST=ftp"
-		echo "DOCUMENT_FTP_USERNAME=amason"
-		echo "DOCUMENT_FTP_PASSWORD=$(esc "$ftp_password")"
-		echo "DOCUMENT_FTP_TLS_NAME=$site_address"
-	fi
 } | write_if_changed api.env
 
-docker compose -f docker-compose.prod.yml pull --quiet
-docker compose -f docker-compose.prod.yml up -d --remove-orphans
+compose() { docker compose -f docker-compose.prod.yml "$@"; }
+# The API, the files service and the FTPS server run as the image's nonroot
+# user (65532) and share the documents volume. The old vsftpd server (#143)
+# gave every file to its own account: hand them back once.
+documents_dir=$(docker volume inspect -f '{{.Mountpoint}}' amason_documents 2> /dev/null || true)
+if [ -n "$documents_dir" ] && [ -n "$(find "$documents_dir" ! -uid 65532 -print -quit)" ]; then
+	chown -R 65532:65532 "$documents_dir"
+fi
+# Mounted by the FTPS server before Caddy has a certificate: it waits for it.
+mkdir -p ftp-tls
+chown 65532:65532 ftp-tls
+
+compose pull --quiet
+compose up -d --remove-orphans
+# Same as update-gcp.sh: a changed Caddyfile only reaches a new container.
+caddyfile_hash=$(sha256sum < Caddyfile | cut -d' ' -f1)
+if [ "$(cat caddyfile-hash 2> /dev/null)" != "$caddyfile_hash" ]; then
+	compose up -d --force-recreate caddy
+	printf '%s\n' "$caddyfile_hash" > caddyfile-hash
+fi
+# The FTPS server uses Caddy's Let's Encrypt certificate for SITE_ADDRESS, so
+# FileZilla trusts it. Caddy keeps it readable only by root: copy it for the
+# server's user. The key goes first, because the server restarts itself as
+# soon as the certificate changes (renewals) and must find the matching key.
+certificate=$(compose exec -T caddy find /data/caddy/certificates -type f -name "$site_address.crt" 2> /dev/null | head -n 1 || true)
+# Read both before writing, so a failed read never leaves an empty file.
+if [ -n "$certificate" ] &&
+	tls_key=$(compose exec -T caddy cat "${certificate%.crt}.key") &&
+	tls_cert=$(compose exec -T caddy cat "$certificate") &&
+	[ -n "$tls_key" ] && [ -n "$tls_cert" ]; then
+	printf '%s\n' "$tls_key" | write_if_changed ftp-tls/key.pem
+	printf '%s\n' "$tls_cert" | write_if_changed ftp-tls/cert.pem
+	chown 65532:65532 ftp-tls/key.pem ftp-tls/cert.pem
+fi
 docker image prune -f > /dev/null

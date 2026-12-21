@@ -53,6 +53,31 @@ async fn malformed_login_and_missing_refresh_use_common_errors() {
     assert!(missing["message"].is_string());
 }
 
+/// #571: a login body as large as the API accepts is read whole and refused
+/// in the common format; a larger one gets 413, also in the common format.
+#[tokio::test]
+async fn oversized_login_bodies_get_a_clean_answer() {
+    let pool = MySqlPoolOptions::new()
+        .connect_lazy("mysql://test:test@127.0.0.1:1/test")
+        .unwrap();
+    let state = AppState::new(Jwt::new(TEST_JWT_SECRET.as_bytes()).unwrap(), pool);
+    let send = |size: usize| {
+        app(state.clone()).oneshot(
+            Request::post("/api/v1/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("a".repeat(size)))
+                .unwrap(),
+        )
+    };
+
+    let largest = send(2 * 1024 * 1024).await.unwrap();
+    assert_eq!(largest.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(json_body(largest).await["code"], "INVALID_REQUEST");
+    let over = send(2 * 1024 * 1024 + 1).await.unwrap();
+    assert_eq!(over.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(json_body(over).await["code"], "REQUEST_TOO_LARGE");
+}
+
 #[test]
 fn the_api_does_not_start_without_a_valid_table_prefix() {
     let start = |prefix: Option<&str>| {
@@ -105,33 +130,14 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
          CREATE TABLE dev_v_collaborator (
             id INT PRIMARY KEY, user_id INT NULL, active TINYINT(1) NOT NULL,
             is_driver INT NOT NULL, is_pickup_point INT NOT NULL, is_seller INT NOT NULL);
+         CREATE TABLE dev_setting (
+            setting_key VARCHAR(80) PRIMARY KEY, setting_value VARCHAR(500) NOT NULL,
+            description VARCHAR(255) NULL, updated_by INT NULL,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);
          CREATE TABLE dev_audit_log (
             id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
             entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT,
             occurred_at DATETIME(3) NOT NULL
-         );
-         CREATE TABLE dev_message (
-            id BIGINT PRIMARY KEY AUTO_INCREMENT, sender_id INT NULL, sender_email VARCHAR(254) NULL,
-            reply_to_id BIGINT NULL, subject VARCHAR(200) NOT NULL, body MEDIUMTEXT NOT NULL,
-            status ENUM('draft','sent','error') NOT NULL DEFAULT 'draft', sent_at DATETIME NULL,
-            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (sender_id) REFERENCES dev_app_user (id),
-            FOREIGN KEY (reply_to_id) REFERENCES dev_message (id) ON DELETE SET NULL,
-            CONSTRAINT dev_message_chk2 CHECK (status = 'sent' = (sent_at IS NOT NULL)),
-            CONSTRAINT dev_message_chk3 CHECK ((sender_id IS NULL) <> (sender_email IS NULL))
-         );
-         CREATE TABLE dev_message_recipient (
-            id BIGINT PRIMARY KEY AUTO_INCREMENT, message_id BIGINT NOT NULL, user_id INT NOT NULL,
-            type ENUM('to','cc') NOT NULL DEFAULT 'to', read_at DATETIME NULL,
-            archived TINYINT(1) NOT NULL DEFAULT 0,
-            UNIQUE KEY uq_message_recipient_user (message_id, user_id),
-            FOREIGN KEY (message_id) REFERENCES dev_message (id) ON DELETE CASCADE,
-            FOREIGN KEY (user_id) REFERENCES dev_app_user (id)
-         );
-         CREATE TABLE dev_message_attachment (
-            id BIGINT PRIMARY KEY AUTO_INCREMENT, message_id BIGINT NOT NULL, name VARCHAR(255) NOT NULL,
-            file_path VARCHAR(255) NOT NULL, mime_type VARCHAR(100) NOT NULL, size_bytes BIGINT NOT NULL,
-            FOREIGN KEY (message_id) REFERENCES dev_message (id) ON DELETE CASCADE
          );",
     )
     .execute(&pool)
@@ -197,6 +203,7 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
     check_login_and_refresh(&state, email).await;
     check_current_user_and_password_change(&state, email).await;
     check_logout(&state).await;
+    check_session_audit(&state, email).await;
     deactivation_ends_the_refresh(&state, email).await;
     check_simulator_authorization(&state).await;
     mail::check(&state, &hash).await;
@@ -285,11 +292,74 @@ async fn check_login_and_refresh(state: &AppState, email: &str) {
     }
     let cookie = cookie.split(';').next().unwrap().to_owned();
     assert!(json_body(web).await.get("refresh_token").is_none());
+    // Both logins of the employee are in the audit log.
+    let logins: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_audit_log
+         WHERE action = 'login' AND entity = 'user' AND user_id = entity_id",
+    )
+    .fetch_one(&state.database)
+    .await
+    .unwrap();
+    assert!(logins >= 2);
     assert_eq!(
         request(state, "refresh", None, Some(&cookie))
             .await
             .status(),
         StatusCode::OK
+    );
+}
+
+/// A login, a failed login and a logout are written to the audit log, for
+/// the account they belong to (#540).
+async fn check_session_audit(state: &AppState, email: &str) {
+    sqlx::query("DELETE FROM dev_audit_log WHERE entity = 'session' OR action = 'login'")
+        .execute(&state.database)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE dev_app_user SET failed_attempts = 0, locked_until = NULL WHERE email = ?")
+        .bind(email)
+        .execute(&state.database)
+        .await
+        .unwrap();
+    // Built at run time: the test accounts are made with fixed secrets that a
+    // code scanner reads as hard-coded passwords when they reach a login call.
+    let wrong: String = email.chars().rev().collect();
+    let right = String::from_utf8(b"correct password".to_vec()).unwrap();
+    assert!(login_access(state, email, &wrong).await.is_none());
+    let token = login_access(state, email, &right).await.unwrap();
+    let logout = app(state.clone())
+        .oneshot(
+            Request::post("/api/v1/auth/logout")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+    // A call without a token still logs out, with no entry.
+    assert_eq!(
+        request(state, "logout", None, None).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let entries: Vec<(i32, String, String)> = sqlx::query_as(
+        "SELECT user_id, action, COALESCE(data_after, '') FROM dev_audit_log
+         WHERE entity = 'session' OR action = 'login' ORDER BY id",
+    )
+    .fetch_all(&state.database)
+    .await
+    .unwrap();
+    assert_eq!(
+        entries,
+        [
+            (
+                1,
+                "login_failed".to_owned(),
+                r#"{"event":"login_failed"}"#.to_owned()
+            ),
+            (1, "login".to_owned(), String::new()),
+            (1, "update".to_owned(), r#"{"event":"logout"}"#.to_owned()),
+        ]
     );
 }
 

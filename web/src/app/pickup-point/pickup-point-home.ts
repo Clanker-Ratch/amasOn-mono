@@ -3,6 +3,8 @@ import { Router } from '@angular/router';
 import { errorMessage, hasStatus } from '../api/api-error';
 import { AuthService } from '../auth/auth.service';
 import { QrScanner } from '../driver/qr-scanner/qr-scanner';
+import { Receipt } from '../receipt/receipt';
+import { ReceiptForm } from '../receipt/receipt-form';
 import { PickupPointReception } from './pickup-point-reception';
 import { PickupPointService, PointParcel } from './pickup-point.service';
 
@@ -19,7 +21,7 @@ interface Result {
  */
 @Component({
   selector: 'app-pickup-point-home',
-  imports: [QrScanner, PickupPointReception],
+  imports: [QrScanner, PickupPointReception, ReceiptForm],
   templateUrl: './pickup-point-home.html',
   styleUrl: './pickup-point-home.css',
 })
@@ -46,6 +48,8 @@ export class PickupPointHome {
   protected readonly result = signal<Result | null>(null);
   /** The scanned parcel, waiting for the point to confirm the handover. */
   protected readonly handing = signal<PointParcel | null>(null);
+  /** The receiver's ID and signature for that parcel. */
+  protected readonly receipt = signal<Receipt | null>(null);
 
   constructor() {
     afterRenderEffect(() => {
@@ -86,15 +90,17 @@ export class PickupPointHome {
     // The camera must not read another parcel behind the notice.
     this.scanning.set(false);
     this.result.set(null);
+    this.receipt.set(null);
     this.handing.set(parcel);
   }
 
   protected async handover(): Promise<void> {
     const parcel = this.handing();
-    if (!parcel) return;
+    const receipt = this.receipt();
+    if (!parcel || !receipt) return;
     this.busy.set(true);
     try {
-      await this.point.handover(parcel.qr_code);
+      await this.point.handover(parcel.qr_code, receipt);
       this.result.set({ right: true, text: $localize`${parcel.tracking_code}:code: handed over.` });
       this.parcels.update((list) => list?.filter(({ id }) => id !== parcel.id) ?? null);
     } catch (error) {

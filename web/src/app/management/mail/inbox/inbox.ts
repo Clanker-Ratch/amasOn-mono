@@ -4,6 +4,13 @@ import { errorMessage } from '../../../api/api-error';
 import { LiveNotifications } from '../../notifications/live-notifications';
 import { formatSentAt, MailService, MessageSummary } from '../mail.service';
 
+/**
+ * How often the open inbox reloads on its own. Mail sent from the web is
+ * pushed, but mail from mail clients and the Internet reaches the mail
+ * server without the API, so only a reload shows it.
+ */
+export const INBOX_REFRESH_MS = 45_000;
+
 @Component({
   selector: 'app-inbox',
   imports: [RouterLink],
@@ -26,12 +33,18 @@ export class Inbox {
       (error) => this.error.set(errorMessage(error, 'Could not load your messages. Try again.')),
     );
 
-    // The API says when a message reaches this user (ADR 0009), so the list
-    // is reloaded then instead of every few seconds. Outside the management
-    // layout there is no socket and the list loads once.
+    // The API says when a message from the web reaches this user (ADR 0009),
+    // so the list reloads at once. Outside the management layout there is no
+    // socket and only the periodic reload runs.
     const live = inject(LiveNotifications, { optional: true });
     const stop = live?.watch(['mail.received'], () => void this.refresh());
-    inject(DestroyRef).onDestroy(() => stop?.());
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void this.refresh();
+    }, INBOX_REFRESH_MS);
+    inject(DestroyRef).onDestroy(() => {
+      stop?.();
+      clearInterval(timer);
+    });
   }
 
   /**

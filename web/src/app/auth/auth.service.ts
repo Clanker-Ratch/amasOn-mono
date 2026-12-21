@@ -74,7 +74,7 @@ export interface CustomerRegistration {
 
 export class InvalidCredentialsError extends Error {
   constructor() {
-    super($localize`Wrong email or password.`);
+    super($localize`Wrong user name, email or password.`);
     this.name = 'InvalidCredentialsError';
   }
 }
