@@ -1,6 +1,6 @@
 <main class="page">
   <app-store-header />
-  <p><a routerLink="/store" i18n>← Store home</a></p>
+  <p><a class="button secondary back" routerLink="/store" i18n>← Store home</a></p>
   <h1>
     @if (category(); as id) {
       {{ categoryName(id) ?? catalogueTitle }}

@@ -44,6 +44,7 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 | `ftp-password` | Optional: password of the FTP account `amason`. With a value, the FTP server runs and the API stores documents on it; without one, they stay on the local volume |
 | `mail-address` | Optional: the project's Gmail address. Together with `mail-password`, the API sends external mail through `smtp.gmail.com` (SMTP, port 587, explicit TLS) and reads the account over IMAP (`imap.gmail.com`, port 993, TLS) every minute, delivering each message to the internal mailbox named after the `+` in the address. Without both, external mail is off and sending to a collaborator answers 503. Only `update-gcp.sh` reads it for now |
 | `mail-password` | Optional: a Gmail app password (Google account > Security > 2-step verification > App passwords), never the account password. IMAP must be enabled in the Gmail settings |
+| `redsys-signing-key` | Optional: the Base64 key of the Redsys terminal in `redsys_terminals` (`infra/gcp/variables.tf`). With both, card payments of the store and of *Send a parcel* work ([Card payments](#card-payments-redsys-sandbox)); without them they answer 503 |
 
 A simulator token is issued on the VM with
 `sudo docker compose -f docker-compose.prod.yml run --rm api --issue-simulator-token <USER_ID>`
@@ -343,6 +344,28 @@ refuse to start on a wrong value. Until their service-specific consumers are
 connected they only wait: the API links both crates and keeps sending mail and storing
 documents in process. Start them with `docker compose --profile services up -d`
 once the packages `mail-service` and `files-service` are public in GHCR.
+
+## Card payments (Redsys sandbox)
+
+The API takes payments only when it has the four Redsys variables, so
+`update-gcp.sh` writes them to `api.env` together or not at all:
+
+- `REDSYS_MERCHANT_CODE` and `REDSYS_TERMINAL` come from `redsys_terminals` in
+  `infra/gcp/variables.tf`, through the `amason-redsys-terminal` instance
+  metadata. dev uses the public Redsys test terminal; prod has none, so it
+  takes no payments.
+- `REDSYS_SIGNING_KEY` comes from the `amason-<env>-redsys-signing-key` secret.
+- `REDSYS_PUBLIC_ORIGIN` is `https://` and the name the site is served on, where
+  Redsys sends the customer back and posts its notification.
+
+To turn it on in an environment: give it a terminal in `redsys_terminals`, run
+`setup.sh` and paste the key of that terminal for its `redsys-signing-key`
+(the key of the public test terminal is on the
+[Redsys test page](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/tarjetas-y-entornos-de-prueba/)),
+then *Infrastructure* `plan` and `apply` for `gcp`. Within 2 minutes the API
+restarts with payments on. Pay with the test cards of that page: nothing is
+charged. Anyone who knows the public key can sign a notification, so the public
+terminal is only for dev, never for an environment with real orders.
 
 ## Document FTP server
 

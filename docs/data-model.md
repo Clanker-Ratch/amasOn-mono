@@ -1078,7 +1078,7 @@ The time, the place and who recorded it are not stored here: they are in the `de
 - Index `fk_delivery_driver_id` (`driver_id`).
 - Index `fk_delivery_pickup_point_id` (`pickup_point_id`).
 - Check `delivery_chk1`: `driver_id is null <> (pickup_point_id is null)`.
-- **Differs from the specification:** since December 17, scanning the QR code is the whole proof of delivery, without signature, ID or PIN. This table still requires `receiver_name`, `receiver_id_number` and `signature_path`, and a trigger still asks for the PIN of the shipments that have one.
+- Written when the receiver of a parcel shows a DNI or NIE and signs (APP-03, PO, December 21, 2026). The receiver is not asked for a name, so `receiver_name` keeps the shipment's `recipient_name`. `signature_path` holds the storage key of the signature's JPEG, kept with the documents. The PIN is out of scope: `pin_verified` stays empty, and the trigger that asks for the PIN only stops shipments with a `pin_hash`, which the API never sets.
 
 ### `v_delivery`
 

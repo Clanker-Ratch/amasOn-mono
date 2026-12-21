@@ -22,6 +22,7 @@ use sqlx::{MySql, QueryBuilder};
 
 use crate::{AppState, error::AppError, tables::sql};
 
+mod address;
 mod checkout;
 pub(crate) mod reservations;
 
@@ -62,6 +63,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/store/products/{id}", get(product))
         .route("/api/v1/store/featured", get(featured))
         .route("/api/v1/store/categories", get(categories))
+        .merge(address::routes())
         .merge(checkout::routes())
 }
 

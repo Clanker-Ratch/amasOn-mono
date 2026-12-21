@@ -6,13 +6,14 @@
 use axum::{
     Json, Router,
     extract::{
-        Path, Query, State,
+        DefaultBodyLimit, Path, Query, Request, State,
         rejection::{JsonRejection, PathRejection, QueryRejection},
     },
     http::{HeaderMap, HeaderValue, StatusCode},
     routing::{get, post},
 };
 use domain::events::DomainEvent;
+use files_service::DocumentStorage;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{MySql, Row, Transaction, mysql::MySqlRow};
@@ -25,6 +26,8 @@ use crate::{
     tables::sql,
 };
 
+mod id_image;
+
 struct ApproveCollaborators;
 
 impl RoutePermission for ApproveCollaborators {
@@ -35,7 +38,16 @@ type Tx<'a> = Transaction<'a, MySql>;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/collaborator-applications", get(list).post(apply))
+        .route(
+            "/api/v1/collaborator-applications",
+            get(list).post(apply).layer(DefaultBodyLimit::max(
+                files_service::MAX_FILE_BYTES + 1024 * 1024,
+            )),
+        )
+        .route(
+            "/api/v1/collaborator-applications/{id}/id-image",
+            get(id_image::view),
+        )
         .route("/api/v1/collaborator-applications/mine", get(mine))
         .route("/api/v1/collaborator-applications/details", get(details))
         .route(
@@ -352,9 +364,9 @@ async fn fetch_application(
 async fn apply(
     State(state): State<AppState>,
     customer: CustomerAccess,
-    body: Result<Json<Application>, JsonRejection>,
+    request: Request,
 ) -> Result<(StatusCode, Json<ApplicationRow>), AppError> {
-    let Json(input) = body?;
+    let (input, image) = id_image::read_request(request, &state).await?;
     let service = if input.service == "seller" {
         if !seller_applications_available(&state.database).await? {
             return Err(AppError::Unavailable {
@@ -406,13 +418,27 @@ async fn apply(
                 "You are already a collaborator: send only the service",
             ));
         }
-        (Some((id, true)), None) => id,
+        (Some((id, true)), None) => {
+            if image.is_some() {
+                return Err(invalid(
+                    "The ID image is only required on the first application",
+                ));
+            }
+            id
+        }
         (None, None) => {
             return Err(invalid(
                 "The first application needs the collaborator's details",
             ));
         }
-        (None, Some(data)) => insert_collaborator(&mut tx, customer.user_id, &data).await?,
+        (None, Some(data)) => {
+            if image.is_none() {
+                return Err(invalid(
+                    "The first application needs an image of the tax ID",
+                ));
+            }
+            insert_collaborator(&mut tx, customer.user_id, &data).await?
+        }
     };
     let (result, select) = if service == "seller" {
         let result = sqlx::query(&sql(
@@ -448,25 +474,43 @@ async fn apply(
         insert_pickup_point(&mut tx, collaborator_id, customer.user_id, point).await?;
     }
     let row = fetch_application(&mut tx, id, select).await?;
-    if service == "seller" {
-        tx.commit().await.map_err(database_error)?;
-        return Ok((StatusCode::CREATED, Json(row)));
-    }
-
-    let event = state
-        .events
-        .stage(
-            &mut *tx,
-            Some(&email),
-            DomainEvent::LogisticsApplicationSubmitted {
-                application_id: id as u64,
-                collaborator_id: collaborator_id as u64,
-                service: service.to_owned(),
-            },
+    let event = if service == "seller" {
+        None
+    } else {
+        Some(
+            state
+                .events
+                .stage(
+                    &mut *tx,
+                    Some(&email),
+                    DomainEvent::LogisticsApplicationSubmitted {
+                        application_id: id as u64,
+                        collaborator_id: collaborator_id as u64,
+                        service: service.to_owned(),
+                    },
+                )
+                .await?,
         )
-        .await?;
+    };
+    // Store after all fallible database work; a failed write rolls back the application.
+    // Keep the object if COMMIT is ambiguous, as the database may have committed it.
+    if let Some(image) = image {
+        let created_at: String = sqlx::query_scalar(&sql(
+            "SELECT CAST(created_at AS CHAR) FROM {prefix}collaborator WHERE id = ?",
+        ))
+        .bind(collaborator_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        state
+            .document_storage
+            .store(id_image::storage_key(collaborator_id, &created_at), &image)
+            .await?;
+    }
     tx.commit().await.map_err(database_error)?;
-    state.events.dispatch(event);
+    if let Some(event) = event {
+        state.events.dispatch(event);
+    }
     Ok((StatusCode::CREATED, Json(row)))
 }
 

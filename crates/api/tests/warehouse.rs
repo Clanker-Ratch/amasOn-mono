@@ -50,15 +50,23 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
          CREATE TABLE dev_vehicle (id INT PRIMARY KEY,plate_number VARCHAR(10),type VARCHAR(20),max_load_kg DECIMAL(7,2),
            max_volume_m3 DECIMAL(6,2),status ENUM('active','broken_down','in_workshop','decommissioned'));
-         CREATE TABLE dev_driver (id INT PRIMARY KEY,available TINYINT(1));
-         CREATE TABLE dev_vehicle_assignment (id INT PRIMARY KEY,vehicle_id INT,driver_id INT,assignment_date DATE,
-           status ENUM('proposed','confirmed','cancelled'));
-         -- 1 van near Malaga, 2 van near Seville, 3 motorbike (20 kg), 4 broken down, 5 unavailable driver, 6 no assignment today
+         CREATE TABLE dev_vehicle_type (type VARCHAR(20) PRIMARY KEY,required_license ENUM('A','B','C') NOT NULL);
+         INSERT INTO dev_vehicle_type VALUES ('motorbike','A'),('van','B'),('truck','C');
+         CREATE TABLE dev_driver (id INT PRIMARY KEY,user_id INT,available TINYINT(1));
+         CREATE TABLE dev_driver_license (driver_id INT,license ENUM('A','B','C'),PRIMARY KEY (driver_id,license));
+         CREATE TABLE dev_vehicle_assignment (id INT PRIMARY KEY AUTO_INCREMENT,vehicle_id INT,driver_id INT,assignment_date DATE,
+           source ENUM('automatic','manual','rescue') NOT NULL DEFAULT 'manual',status ENUM('proposed','confirmed','cancelled'),
+           active_key TINYINT AS (IF(status<>'cancelled' AND source<>'rescue',1,NULL)) VIRTUAL,
+           UNIQUE KEY (vehicle_id,assignment_date,active_key),UNIQUE KEY (driver_id,assignment_date,active_key));
+         -- 1 van near Malaga, 2 van near Seville, 3 motorbike (20 kg), 4 broken down, 5 unavailable driver,
+         -- 6 no assignment today: its only free driver (6) holds an A licence, not the B a van needs
          INSERT INTO dev_vehicle VALUES (1,'1111AAA','van',500,NULL,'active'),(2,'2222BBB','van',500,NULL,'active'),
            (3,'3333CCC','motorbike',20,NULL,'active'),(4,'4444DDD','van',500,NULL,'broken_down'),
            (5,'5555EEE','van',500,NULL,'active'),(6,'6666FFF','van',500,NULL,'active');
-         INSERT INTO dev_driver VALUES (1,1),(2,1),(3,1),(4,1),(5,0),(6,1);
-         INSERT INTO dev_vehicle_assignment SELECT id,id,id,UTC_DATE(),'confirmed' FROM dev_vehicle WHERE id<=5;
+         INSERT INTO dev_driver VALUES (1,1,1),(2,1,1),(3,1,1),(4,1,1),(5,1,0),(6,1,1);
+         INSERT INTO dev_driver_license VALUES (1,'B'),(2,'B'),(3,'A'),(4,'B'),(5,'B'),(6,'A');
+         INSERT INTO dev_vehicle_assignment (vehicle_id,driver_id,assignment_date,status)
+           SELECT id,id,UTC_DATE(),'confirmed' FROM dev_vehicle WHERE id<=5;
          INSERT INTO dev_shipment VALUES
            (101,'AMS-101','AMS-101','Málaga',1000,10,10,10,36.73,-4.43,1,NOW()),
            (102,'AMS-102','AMS-102','Sevilla',1000,10,10,10,37.39,-5.99,2,NOW()),
@@ -281,6 +289,53 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     .await
     .unwrap();
     assert_eq!(audited, 1);
+
+    // Nobody assigns drivers by hand (#526): a driver who joins with a B
+    // licence gets the free van 6 on the next scan, and van 6 is offered.
+    sqlx::raw_sql(
+        "INSERT INTO dev_driver VALUES (7,1,1);
+         INSERT INTO dev_driver_license VALUES (7,'B');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, found) = call(
+        &api,
+        &state,
+        Some(1),
+        "POST",
+        scan,
+        Some(json!({"qr_code":"AMS-5"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    let offered: Vec<i64> = std::iter::once(&found["suggested_vehicle"])
+        .chain(found["alternatives"].as_array().unwrap())
+        .map(|v| v["id"].as_i64().unwrap())
+        .collect();
+    assert!(offered.contains(&6), "{found}");
+    let automatic: Vec<(i32, i32, String)> = sqlx::query_as(
+        "SELECT vehicle_id,driver_id,CAST(status AS CHAR) FROM dev_vehicle_assignment WHERE source='automatic'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(automatic, vec![(6, 7, "confirmed".into())]);
+    // The next scan finds them paired and adds nothing.
+    call(
+        &api,
+        &state,
+        Some(1),
+        "POST",
+        scan,
+        Some(json!({"qr_code":"AMS-5"})),
+    )
+    .await;
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_vehicle_assignment")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 6);
 }
 
 async fn call(

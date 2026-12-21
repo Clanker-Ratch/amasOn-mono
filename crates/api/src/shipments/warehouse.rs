@@ -23,7 +23,9 @@ use serde_json::json;
 use sqlx::MySqlConnection;
 
 use super::{
-    ManageShipments, ShipmentStatus, current_user, database_error,
+    ManageShipments, ShipmentStatus, current_user,
+    daily_assignment::assign_free_drivers,
+    database_error,
     status::{StatusUpdate, move_to},
 };
 use crate::{AppState, audit, auth::RequirePermission, error::AppError, tables::sql};
@@ -309,6 +311,9 @@ async fn eligible_vehicles(
     except: i32,
 ) -> Result<Vec<Eligible>, AppError> {
     let today = domain::time::madrid_date(&Utc::now());
+    // Nobody sets who drives what by hand: the day's pairs are made here,
+    // the first time they are needed (#526).
+    assign_free_drivers(connection, today).await?;
     let vehicles: Vec<VehicleRow> = sqlx::query_as(&sql(
         "SELECT v.id,v.plate_number,CAST(v.type AS CHAR),CAST(v.max_load_kg AS DOUBLE),CAST(v.max_volume_m3 AS DOUBLE)
          FROM {prefix}vehicle v

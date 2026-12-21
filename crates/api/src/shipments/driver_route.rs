@@ -18,6 +18,7 @@ use sqlx::{Executor, MySql};
 
 use super::{
     ShipmentStatus, Tx, current_user, database_error,
+    receipt::{self, HandedBy, Receipt},
     status::{StatusUpdate, move_to},
     wire_time,
 };
@@ -175,15 +176,17 @@ async fn start(
     reload(&state, user_id).await
 }
 
-/// How a stop ends. Temporary: APP-03 closes a delivery with the customer's
-/// signature and ID, which the `delivery` table requires. Until then the stop
-/// and the shipment change, but no delivery is recorded.
+/// How a stop ends. A parcel handed to its customer also needs the
+/// receiver's DNI or NIE and signature (APP-03), which become its `delivery`
+/// row and a signed delivery note.
 #[derive(Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case", deny_unknown_fields)]
 enum StopClosing {
     Done {
         /// Code the driver scanned at the stop; null if the stop has no parcel.
         qr_code: Option<String>,
+        /// Delivery stops only: the receiver's ID and signature.
+        receipt: Option<Receipt>,
     },
     Failed {
         reason: FailureReason,
@@ -251,7 +254,7 @@ async fn close_stop(
             message: "This is not the current stop of a started route",
         });
     }
-    if let StopClosing::Done { qr_code } = &closing
+    if let StopClosing::Done { qr_code, .. } = &closing
         && *qr_code != stop.qr_code
     {
         return Err(AppError::Conflict {
@@ -259,6 +262,30 @@ async fn close_stop(
             message: "The scanned parcel is not the one for this stop",
         });
     }
+    // Only a parcel handed to its customer is signed for: a return is
+    // collected and a pickup point receives the parcel for the customer.
+    let signed = match (&closing, stop.kind.as_str(), stop.shipment_id) {
+        (StopClosing::Done { receipt, .. }, kind, Some(shipment_id))
+            if kind != PICKUP && kind != PICKUP_POINT =>
+        {
+            let receipt = receipt.as_ref().ok_or_else(|| {
+                AppError::InvalidRequest("A delivery needs the receiver's ID and signature".into())
+            })?;
+            Some((shipment_id, receipt.check()?))
+        }
+        (
+            StopClosing::Done {
+                receipt: Some(_), ..
+            },
+            _,
+            _,
+        ) => {
+            return Err(AppError::InvalidRequest(
+                "Only a delivery to the customer is signed".into(),
+            ));
+        }
+        _ => None,
+    };
 
     sqlx::query(&sql(
         "UPDATE {prefix}route_stop SET status=?,failure_reason=?,actual_time=UTC_TIMESTAMP() WHERE id=?",
@@ -297,7 +324,14 @@ async fn close_stop(
         )
         .await?;
     }
-    tx.commit().await.map_err(database_error)?;
+    let note = match signed {
+        Some((shipment_id, checked)) => {
+            let by = HandedBy::Driver { route_id: route.id };
+            receipt::record(&mut tx, user_id, shipment_id, by, checked).await?
+        }
+        None => None,
+    };
+    receipt::store(&state, tx, note).await?;
 
     for event in change {
         state.events.dispatch(event);

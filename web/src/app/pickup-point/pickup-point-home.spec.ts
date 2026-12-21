@@ -30,6 +30,17 @@ describe('PickupPointHome', () => {
   let http: HttpTestingController;
 
   beforeEach(async () => {
+    // jsdom draws nothing on a canvas.
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/jpeg;base64,AAAA',
+    );
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
     };
@@ -72,6 +83,21 @@ describe('PickupPointHome', () => {
     return found;
   }
 
+  /** The receiver types the ID and signs with one stroke. */
+  async function sign(idNumber: string): Promise<void> {
+    const dialog = element.querySelector('dialog')!;
+    const input = dialog.querySelector('input')!;
+    input.value = idNumber;
+    input.dispatchEvent(new Event('input'));
+    const canvas = dialog.querySelector('canvas')!;
+    for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+      canvas.dispatchEvent(
+        Object.assign(new MouseEvent(type, { clientX: 5, clientY: 5 }), { pointerId: 1 }),
+      );
+    }
+    await fixture.whenStable();
+  }
+
   async function scan(code: string): Promise<void> {
     button('Scan parcel').click();
     await fixture.whenStable();
@@ -99,11 +125,20 @@ describe('PickupPointHome', () => {
     const dialog = element.querySelector('dialog')!;
     expect(dialog.open).toBe(true);
     expect(dialog.textContent).toContain('Customer 2');
+    expect(button('Confirm handover').disabled).toBe(true);
+    await sign('12345678A');
+    expect(dialog.textContent).toContain('the letter does not match');
+    expect(button('Confirm handover').disabled).toBe(true);
+    await sign('x1234567l');
+    expect(button('Confirm handover').disabled).toBe(false);
 
     button('Confirm handover').click();
     const request = http.expectOne(HANDOVER_URL);
     expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ qr_code: 'AMS-2' });
+    expect(request.request.body).toEqual({
+      qr_code: 'AMS-2',
+      receipt: { id_number: 'X1234567L', signature: 'data:image/jpeg;base64,AAAA' },
+    });
     request.flush({ id: 2, tracking_code: 'AMS-T2', status: 'delivered' });
     await fixture.whenStable();
 
@@ -123,6 +158,7 @@ describe('PickupPointHome', () => {
   it('reads the list again when the handover fails', async () => {
     await load([parcel(1)]);
     await scan('AMS-1');
+    await sign('12345678Z');
     button('Confirm handover').click();
     http
       .expectOne(HANDOVER_URL)

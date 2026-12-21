@@ -33,3 +33,10 @@ td {
   gap: 0.25rem;
   flex: 1;
 }
+.id-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 65vh;
+  margin: 0.75rem auto 0;
+  object-fit: contain;
+}

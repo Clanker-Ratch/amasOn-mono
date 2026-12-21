@@ -65,6 +65,11 @@ class StubApplications extends CollaboratorApplicationsService {
     return this.rows;
   }
 
+  async idImage(id: number): Promise<Blob> {
+    this.calls.push(`image ${id}`);
+    return new Blob(['fixture'], { type: 'image/png' });
+  }
+
   approve(id: number): Promise<CollaboratorApplication> {
     return this.decide(`approve ${id}`, id, 'approved');
   }
@@ -156,6 +161,21 @@ describe('Collaborators page', () => {
     expect(stub.calls).toEqual(['approve 1']);
     expect(rows(page, 'pending')).toHaveLength(1);
     expect(rows(page, 'drivers')).toHaveLength(2);
+  });
+
+  it('opens the private image for a reviewer and releases it on close', async () => {
+    const create = vi.fn(() => 'blob:fixture');
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }));
+    const page = await openAs('logistics@amason.com');
+    button(page.querySelector('section.pending tbody tr')!, 'View tax ID image').click();
+    await settle();
+    expect(stub.calls).toEqual(['image 1']);
+    expect(page.querySelector('.id-image img')?.getAttribute('src')).toContain('blob:fixture');
+    button(page.querySelector('.id-image')!, 'Close image').click();
+    await settle();
+    expect(page.querySelector('.id-image')).toBeNull();
+    expect(revoke).toHaveBeenCalledWith('blob:fixture');
   });
 
   it('asks for a reason before rejecting', async () => {

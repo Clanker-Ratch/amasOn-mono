@@ -16,6 +16,14 @@ const CUSTOMER: SessionUser = {
   permissions: [],
 };
 
+const COMPLETE = {
+  address: 'Calle Mayor 1',
+  postal_code: '29001',
+  city: 'Málaga',
+  complete: true,
+};
+const MISSING = { address: 'Calle Mayor 1', postal_code: null, city: null, complete: false };
+
 const PLACED = {
   order: { id: 5, number: 'W-ABC123', status: 'registered', total_cents: 2420 },
   shipment: { tracking_code: 'AMS-000123', amount_cents: 290 },
@@ -27,12 +35,18 @@ describe('CartPage', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => localStorage.clear());
 
-  async function setUp(user: SessionUser | null, place = vi.fn().mockResolvedValue(PLACED)) {
+  async function setUp(
+    user: SessionUser | null,
+    place = vi.fn().mockResolvedValue(PLACED),
+    stored: object = COMPLETE,
+  ) {
+    const address = vi.fn().mockResolvedValue(stored);
+    const saveAddress = vi.fn().mockResolvedValue(COMPLETE);
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         { provide: AuthService, useValue: { user: signal(user) } },
-        { provide: StoreOrdersService, useValue: { place } },
+        { provide: StoreOrdersService, useValue: { place, address, saveAddress } },
       ],
     });
     const cart = TestBed.inject(CartService);
@@ -46,7 +60,15 @@ describe('CartPage', () => {
       await fixture.whenStable();
       fixture.detectChanges();
     };
-    return { cart, fixture, page, place, press };
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const type = async (name: string, value: string) => {
+      const input = page.querySelector<HTMLInputElement>(`input[formControlName="${name}"]`)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await fixture.whenStable();
+    };
+    return { cart, fixture, page, place, press, saveAddress, type };
   }
 
   it('shows the lines and the total with VAT', async () => {
@@ -70,9 +92,11 @@ describe('CartPage', () => {
   });
 
   it('places the order of a customer and empties the cart', async () => {
-    const { page, press, place, cart } = await setUp(CUSTOMER);
+    const { page, press, place, cart, saveAddress } = await setUp(CUSTOMER);
+    expect(page.querySelector('fieldset.address')).toBeNull();
     await press();
 
+    expect(saveAddress).not.toHaveBeenCalled();
     expect(place).toHaveBeenCalledWith([{ product_id: 1, quantity: 2 }]);
     expect(cart.lines()).toEqual([]);
     expect(page.querySelector('h1')!.textContent).toBe('Order placed');
@@ -82,13 +106,47 @@ describe('CartPage', () => {
     expect(page.textContent).toContain('€27.71');
   });
 
-  it('explains a refusal and keeps the cart', async () => {
+  it('asks for a missing address on pressing the button, saves it and then places the order', async () => {
+    const { page, press, place, saveAddress, type } = await setUp(CUSTOMER, undefined, MISSING);
+    const field = (name: string) =>
+      page.querySelector<HTMLInputElement>(`input[formControlName="${name}"]`)!;
+
+    expect(page.querySelector('fieldset.address')).toBeNull();
+    await press();
+    expect(place).not.toHaveBeenCalled();
+    expect(page.querySelector('fieldset.address')).not.toBeNull();
+    expect(field('address').value).toBe('Calle Mayor 1');
+    await press();
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('postal code');
+    expect(saveAddress).not.toHaveBeenCalled();
+
+    await type('postal_code', ' 29001 ');
+    await type('city', 'Málaga');
+    await press();
+
+    expect(saveAddress).toHaveBeenCalledWith({
+      address: 'Calle Mayor 1',
+      postal_code: '29001',
+      city: 'Málaga',
+    });
+    expect(place).toHaveBeenCalledOnce();
+    expect(page.querySelector('h1')!.textContent).toBe('Order placed');
+  });
+
+  it('opens the address form when the order is refused for it, and keeps the cart', async () => {
     const refusal = new ApiError(422, 'ADDRESS_REQUIRED', 'Complete your address');
     const { page, press, cart } = await setUp(CUSTOMER, vi.fn().mockRejectedValue(refusal));
     await press();
 
-    expect(page.querySelector('[role="alert"]')!.textContent).toContain('My account');
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('address');
+    expect(page.querySelector('fieldset.address')).not.toBeNull();
     expect(cart.count()).toBe(2);
+  });
+
+  it('does not ask a visitor for an address', async () => {
+    const { page } = await setUp(null, undefined, MISSING);
+
+    expect(page.querySelector('fieldset.address')).toBeNull();
   });
 
   it('does not let another kind of account buy', async () => {

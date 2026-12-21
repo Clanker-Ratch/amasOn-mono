@@ -55,7 +55,7 @@ gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.worklo
 # values can be added before the first apply. Terraform only lets the VM
 # read them.
 for env in $ENVIRONMENTS; do
-	for name in database-url jwt-secret duckdns-token simulator-token ftp-password mail-address mail-password cloudflare-token resend-api-key; do
+	for name in database-url jwt-secret duckdns-token simulator-token ftp-password mail-address mail-password cloudflare-token resend-api-key redsys-signing-key; do
 		secret="amason-$env-$name"
 		if ! gcloud secrets describe "$secret" > /dev/null 2>&1; then
 			gcloud secrets create "$secret" --replication-policy=user-managed --locations="$REGION"

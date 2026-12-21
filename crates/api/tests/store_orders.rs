@@ -20,6 +20,7 @@ use url::Url;
 mod redsys_fixture;
 
 const ORDERS: &str = "/api/v1/store/orders";
+const ADDRESS: &str = "/api/v1/account/address";
 
 async fn setup() -> MySqlPool {
     let url = std::env::var("STORE_ORDERS_TEST_DATABASE_URL").unwrap();
@@ -34,9 +35,10 @@ async fn setup() -> MySqlPool {
          INSERT INTO dev_app_user VALUES (1,'ana@customer.test',1,'customer'),(2,'bea@customer.test',1,'customer'),
            (3,'staff@amason.test',1,'employee');
          CREATE TABLE dev_customer (id INT PRIMARY KEY,user_id INT NULL,name VARCHAR(150) NOT NULL,email VARCHAR(150),
-           phone VARCHAR(20),address VARCHAR(200),postal_code CHAR(5),city VARCHAR(80),active TINYINT(1));
-         INSERT INTO dev_customer VALUES (10,1,'Ana','ana@customer.test','600000000','Calle Mayor 1','29001','Málaga',1),
-           (20,2,'Bea',NULL,NULL,NULL,NULL,NULL,1);
+           phone VARCHAR(20),address VARCHAR(200),postal_code CHAR(5),city VARCHAR(80),active TINYINT(1),
+           latitude DECIMAL(9,6),longitude DECIMAL(9,6),row_version INT NOT NULL DEFAULT 0);
+         INSERT INTO dev_customer VALUES (10,1,'Ana','ana@customer.test','600000000','Calle Mayor 1','29001','Málaga',1,36.72,-4.42,0),
+           (20,2,'Bea',NULL,NULL,'Calle Sin Número',NULL,NULL,1,36.7,-4.4,0);
          CREATE TABLE dev_collaborator (id INT PRIMARY KEY,legal_name VARCHAR(150) NOT NULL,trade_name VARCHAR(150),
            active TINYINT(1) NOT NULL DEFAULT 1);
          INSERT INTO dev_collaborator VALUES (1,'Cerámicas del Sur SL','Barro Fino',1),(2,'Negotiating SL',NULL,1);
@@ -93,9 +95,19 @@ async fn setup() -> MySqlPool {
 }
 
 async fn call(api: &Router, token: Option<&str>, payload: Value) -> (StatusCode, Value) {
+    send(api, "POST", ORDERS, token, payload).await
+}
+
+async fn send(
+    api: &Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    payload: Value,
+) -> (StatusCode, Value) {
     let mut request = Request::builder()
-        .method("POST")
-        .uri(ORDERS)
+        .method(method)
+        .uri(uri)
         .header("content-type", "application/json");
     if let Some(token) = token {
         request = request.header("authorization", format!("Bearer {token}"));
@@ -222,6 +234,66 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
         [(1, "shipment".into()), (1, "customer_order".into())]
     );
 
+    // The cart asks Bea for her address and then she can buy (issue 516).
+    let (status, address) = send(&api, "GET", ADDRESS, Some(&bea), Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        address,
+        json!({"address": "Calle Sin Número", "postal_code": null, "city": null, "complete": false})
+    );
+    assert_eq!(
+        send(&api, "GET", ADDRESS, Some(&staff), Value::Null)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(&api, "GET", ADDRESS, None, Value::Null).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    for invalid in [
+        json!({"address": "Calle Luna 3", "postal_code": "290", "city": "Málaga"}),
+        json!({"address": " ", "postal_code": "29002", "city": "Málaga"}),
+        json!({"address": "Calle Luna 3", "postal_code": "29002"}),
+        json!({"address": "Calle Luna 3", "postal_code": "29002", "city": "Málaga", "customer_id": 10}),
+    ] {
+        let (status, _) = send(&api, "PUT", ADDRESS, Some(&bea), invalid).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let (status, saved) = send(
+        &api,
+        "PUT",
+        ADDRESS,
+        Some(&bea),
+        json!({"address": " Calle Luna 3 ", "postal_code": "29002", "city": "Málaga"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        saved,
+        json!({"address": "Calle Luna 3", "postal_code": "29002", "city": "Málaga", "complete": true})
+    );
+    let stored: (Option<String>, Option<f64>, i32) = sqlx::query_as(
+        "SELECT postal_code,CAST(latitude AS DOUBLE),row_version FROM dev_customer WHERE id=20",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, (Some("29002".into()), None, 1));
+    let ana_after: (String, i32) =
+        sqlx::query_as("SELECT address,row_version FROM dev_customer WHERE id=10")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(ana_after, ("Calle Mayor 1".into(), 0));
+    let audited: (i32, String, String) =
+        sqlx::query_as("SELECT user_id,action,entity FROM dev_audit_log ORDER BY id DESC LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(audited, (2, "update".into(), "customer".into()));
+    let (status, placed) = call(&api, Some(&bea), cart(&[(1, 1)])).await;
+    assert_eq!(status, StatusCode::CREATED, "{placed}");
     sqlx::raw_sql(
         "CREATE TABLE dev_event (id BIGINT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(64), data JSON,
              actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3));

@@ -48,7 +48,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
            customer_id INT,rate_id INT,sender_name VARCHAR(150),sender_address VARCHAR(200),recipient_name VARCHAR(150),recipient_phone VARCHAR(20),
            recipient_email VARCHAR(150),recipient_address VARCHAR(200),recipient_postal_code CHAR(5),recipient_city VARCHAR(80),
            weight_g INT,length_cm SMALLINT,width_cm SMALLINT,height_cm SMALLINT,amount_cents INT,
-           original_shipment_id INT NULL,is_return TINYINT(1) AS (original_shipment_id IS NOT NULL) VIRTUAL,pickup_point_id INT NULL,
+           order_id INT NULL,original_shipment_id INT NULL,is_return TINYINT(1) AS (original_shipment_id IS NOT NULL) VIRTUAL,pickup_point_id INT NULL,
            created_by INT,created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0);
          CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
            status ENUM('registered','paid','in_warehouse','assigned','out_for_delivery','at_pickup_point','delivered','cancelled','incident') NOT NULL,
@@ -70,6 +70,14 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
            active_key TINYINT AS (IF(status IN ('pending','collected'),1,NULL)) VIRTUAL);
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,number VARCHAR(20));
+         CREATE TABLE dev_delivery (id INT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL UNIQUE,driver_id INT,pickup_point_id INT,
+           receiver_name VARCHAR(150) NOT NULL,receiver_id_number VARCHAR(9) NOT NULL,signature_path VARCHAR(255) NOT NULL,pin_verified TINYINT(1),
+           CHECK (driver_id IS NULL <> (pickup_point_id IS NULL)));
+         CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,
+           created_at DATETIME,drive_owner_id INT,trashed_at DATETIME,trashed_by INT,UNIQUE(parent_folder_id,name));
+         CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,
+           owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,trashed_at DATETIME,trashed_by INT);
          CREATE TABLE dev_driver (id INT PRIMARY KEY,user_id INT);
          INSERT INTO dev_driver VALUES (10,4),(20,5);
          CREATE TABLE dev_vehicle (id INT PRIMARY KEY,plate_number VARCHAR(10));
@@ -80,7 +88,8 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
          CREATE TABLE dev_route (id INT PRIMARY KEY,assignment_id INT,status ENUM('proposed','confirmed','in_progress','closed'),started_at DATETIME);
          INSERT INTO dev_route (id,assignment_id,status) VALUES (60,50,'confirmed');",
     ).execute(&pool).await.unwrap();
-    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone())
+        .with_document_root(documents_dir());
     let revocations = Revocations::default();
     let standalone =
         shipments_api::access::routes(pool.clone(), state.jwt.clone(), revocations.clone());
@@ -173,7 +182,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(created["recipient_phone"], "5551234");
     // The separated service waits for its own directory projection instead of
     // querying the customer table or silently hiding existing parcels.
-    sqlx::query("CREATE TABLE dev_customer_order (id INT PRIMARY KEY)")
+    sqlx::query("CREATE TABLE IF NOT EXISTS dev_customer_order (id INT PRIMARY KEY)")
         .execute(&pool)
         .await
         .unwrap();
@@ -684,6 +693,8 @@ async fn driver_closes_the_stops_in_order(api: &Router, state: &AppState) {
     let pool = &state.database;
     let close = |stop: i32| format!("/api/v1/driver/todays-route/stops/{stop}/close");
     let done = |code: &str| Some(json!({"result":"done","qr_code":code}));
+    let signed =
+        |code: &str| Some(json!({"result":"done","qr_code":code,"receipt":receipt("12345678Z")}));
     let failed = |reason: &str| Some(json!({"result":"failed","reason":reason}));
 
     for body in [
@@ -732,6 +743,10 @@ async fn driver_closes_the_stops_in_order(api: &Router, state: &AppState) {
         .await
         .unwrap();
 
+    // A pickup point receives the parcel for the customer: nobody signs.
+    let (status, error) = call(api, state, Some(5), "POST", &close(802), signed("QR-702")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+
     let mut events = state.events.subscribe();
     let (status, route) = call(api, state, Some(5), "POST", &close(802), done("QR-702")).await;
     assert_eq!(status, StatusCode::OK, "{route}");
@@ -754,9 +769,24 @@ async fn driver_closes_the_stops_in_order(api: &Router, state: &AppState) {
         .execute(pool)
         .await
         .unwrap();
-    let (status, route) = call(api, state, Some(5), "POST", &close(801), done("QR-701")).await;
+    // The customer must show a valid DNI or NIE and sign (APP-03).
+    let (status, error) = call(api, state, Some(5), "POST", &close(801), done("QR-701")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    let wrong_id = json!({"result":"done","qr_code":"QR-701","receipt":receipt("12345678A")});
+    let (status, error) = call(api, state, Some(5), "POST", &close(801), Some(wrong_id)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+    assert_eq!(error["code"], "INVALID_ID_NUMBER");
+    let mut unsigned = receipt("12345678Z");
+    unsigned["signature"] = json!("data:image/png;base64,AAAA");
+    let unsigned = json!({"result":"done","qr_code":"QR-701","receipt":unsigned});
+    let (status, error) = call(api, state, Some(5), "POST", &close(801), Some(unsigned)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(status_of(state, 701).await, "out_for_delivery");
+
+    let (status, route) = call(api, state, Some(5), "POST", &close(801), signed("QR-701")).await;
     assert_eq!(status, StatusCode::OK, "{route}");
     assert_eq!(status_of(state, 701).await, "delivered");
+    assert_signed_delivery(state, 701, "R-701", "driver_id=20").await;
 
     // A collected return changes when the warehouse receives it, not before.
     let (status, route) = call(api, state, Some(5), "POST", &close(804), done("QR-705")).await;
@@ -824,7 +854,7 @@ async fn pickup_point_hands_over_its_parcels(api: &Router, state: &AppState) {
     .unwrap();
     let parcels = "/api/v1/pickup-point/parcels";
     let handover = "/api/v1/pickup-point/handover";
-    let scan = |code: &str| Some(json!({ "qr_code": code }));
+    let scan = |code: &str| Some(json!({ "qr_code": code, "receipt": receipt("X1234567L") }));
 
     // Only the user of an active point, and no customer.
     for user in [1, 7] {
@@ -850,6 +880,9 @@ async fn pickup_point_hands_over_its_parcels(api: &Router, state: &AppState) {
         json!({}),
         json!({"qr_code":"  "}),
         json!({"qr_code":"QR-702","x":1}),
+        // Handing a parcel over needs the receiver's ID and signature.
+        json!({"qr_code":"QR-702"}),
+        json!({"qr_code":"QR-702","receipt":{"id_number":"X1234567L"}}),
     ] {
         let (status, error) = call(api, state, Some(6), "POST", handover, Some(body)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
@@ -864,6 +897,11 @@ async fn pickup_point_hands_over_its_parcels(api: &Router, state: &AppState) {
     let (status, error) = call(api, state, Some(6), "POST", handover, scan("QR-721")).await;
     assert_eq!(status, StatusCode::CONFLICT, "{error}");
     assert_eq!(error["code"], "INVALID_SHIPMENT_TRANSITION");
+
+    let wrong_id = json!({"qr_code":"QR-702","receipt":receipt("X1234567A")});
+    let (status, error) = call(api, state, Some(6), "POST", handover, Some(wrong_id)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+    assert_eq!(status_of(state, 702).await, "at_pickup_point");
 
     let mut events = state.events.subscribe();
     let (status, done) = call(api, state, Some(6), "POST", handover, scan(" QR-702 ")).await;
@@ -881,6 +919,7 @@ async fn pickup_point_hands_over_its_parcels(api: &Router, state: &AppState) {
     // A retry after a lost answer changes nothing.
     let (status, again) = call(api, state, Some(6), "POST", handover, scan("QR-702")).await;
     assert_eq!((status, again), (StatusCode::OK, done));
+    assert_signed_delivery(state, 702, "R-702", "pickup_point_id=900").await;
     let (status, listed) = call(api, state, Some(6), "GET", parcels, None).await;
     assert_eq!((status, listed), (StatusCode::OK, json!([])));
 
@@ -917,8 +956,10 @@ async fn pickup_point_collaborator_hands_over(api: &Router, state: &AppState) {
          INSERT INTO dev_pickup_point (id,city,name,address,postal_code,phone,collaborator_id,active) VALUES
            (902,'Málaga','Partner shop','Shop Street 3','29004',NULL,30,1),
            (903,'Málaga','Pending shop','Shop Street 4','29005',NULL,31,1);
-         INSERT INTO dev_shipment (id,tracking_code,qr_code,recipient_name,pickup_point_id) VALUES
-           (722,'R-722','QR-722','Ana',902),(723,'R-723','QR-723','Eva',903);
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,recipient_name,recipient_address,recipient_postal_code,
+             recipient_city,pickup_point_id) VALUES
+           (722,'R-722','QR-722','Ana','Fifth Street','29001','Málaga',902),
+           (723,'R-723','QR-723','Eva','Sixth Street','29001','Málaga',903);
          INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
            (722,1,'at_pickup_point',UTC_TIMESTAMP()),(723,1,'at_pickup_point',UTC_TIMESTAMP());",
     )
@@ -934,7 +975,7 @@ async fn pickup_point_collaborator_hands_over(api: &Router, state: &AppState) {
             .unwrap()
     };
 
-    let scan = |code: &str| Some(json!({ "qr_code": code }));
+    let scan = |code: &str| Some(json!({ "qr_code": code, "receipt": receipt("12345678Z") }));
     let (status, _) = call_with(api, Some(token(9)), "GET", parcels, None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = call_with(api, Some(token(9)), "POST", handover, scan("QR-723")).await;
@@ -951,6 +992,7 @@ async fn pickup_point_collaborator_hands_over(api: &Router, state: &AppState) {
     let (status, done) = call_with(api, Some(token(8)), "POST", handover, scan("QR-722")).await;
     assert_eq!(status, StatusCode::OK, "{done}");
     assert_eq!(status_of(state, 722).await, "delivered");
+    assert_signed_delivery(state, 722, "R-722", "pickup_point_id=902").await;
 }
 
 /// A collaborator approved as a driver (user 10) works its own route like an
@@ -1027,10 +1069,75 @@ async fn driver_collaborator_runs_its_route(api: &Router, state: &AppState) {
     .await;
     assert_eq!(status, StatusCode::OK, "{started}");
     assert_eq!(status_of(state, 730).await, "out_for_delivery");
-    let done = Some(json!({"result":"done","qr_code":"QR-730"}));
+    let done = Some(json!({"result":"done","qr_code":"QR-730","receipt":receipt("12345678Z")}));
     let (status, closed) = call_with(api, Some(token(10)), "POST", &close, done).await;
     assert_eq!(status, StatusCode::OK, "{closed}");
     assert_eq!(status_of(state, 730).await, "delivered");
+    assert_signed_delivery(state, 730, "R-730", "driver_id=30").await;
+}
+
+/// Where this run keeps the documents it writes.
+fn documents_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("amason-shipments-{}", std::process::id()))
+}
+
+/// What the signature box of the driver app sends: a JPEG frame header of
+/// 600 x 240 pixels is enough for the API.
+fn receipt(id_number: &str) -> Value {
+    use base64::Engine;
+    let mut jpeg = vec![
+        0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0xF0, 0x02, 0x58,
+    ];
+    jpeg.extend([0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9]);
+    let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
+    json!({"id_number": id_number, "signature": format!("data:image/jpeg;base64,{data}")})
+}
+
+/// The shipment has one `delivery` row, handed over by `by` (a driver or a
+/// pickup point), and a delivery note with the signature in Documents.
+async fn assert_signed_delivery(state: &AppState, shipment_id: i32, tracking: &str, by: &str) {
+    let pool = &state.database;
+    let (count, matches, path): (i64, i64, String) = sqlx::query_as(&format!(
+        "SELECT COUNT(*),CAST(SUM({by}) AS SIGNED),MAX(signature_path) FROM dev_delivery WHERE shipment_id=?"
+    ))
+    .bind(shipment_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!((count, matches), (1, 1), "delivery of {shipment_id}");
+    let name: String =
+        sqlx::query_scalar("SELECT receiver_name FROM dev_delivery WHERE shipment_id=?")
+            .bind(shipment_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let recipient: String =
+        sqlx::query_scalar("SELECT recipient_name FROM dev_shipment WHERE id=?")
+            .bind(shipment_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(name, recipient);
+    let key: String = sqlx::query_scalar(
+        "SELECT d.file_path FROM dev_document d JOIN dev_folder f ON f.id=d.folder_id
+         WHERE f.name='Delivery notes' AND f.parent_folder_id IS NULL AND d.name=? AND d.active=1",
+    )
+    .bind(format!("Delivery note {tracking}.pdf"))
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let pdf = std::fs::read(documents_dir().join(key)).unwrap();
+    assert!(pdf.windows(10).any(|w| w == b"/DCTDecode"));
+    let signature = std::fs::read(documents_dir().join(path)).unwrap();
+    assert!(signature.starts_with(&[0xFF, 0xD8]));
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_audit_log WHERE entity='delivery' AND data_after LIKE ?",
+    )
+    .bind(format!("%\"shipment_id\":{shipment_id}%"))
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
 }
 
 async fn status_of(state: &AppState, shipment_id: i32) -> String {
