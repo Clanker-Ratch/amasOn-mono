@@ -20,17 +20,18 @@
   <form class="card editor" (submit)="$event.preventDefault(); saveRole()">
     <h2>{{ creating() ? 'New role' : 'Edit role' }}</h2>
     <div class="fields">
-      <label
-        >Name
+      <label>
+        Name
         <input
           name="name"
           [value]="name()"
           maxlength="60"
           required
           (input)="name.set($any($event.target).value)"
-      /></label>
-      <label
-        >Department
+        />
+      </label>
+      <label>
+        Department
         <select name="department" (change)="department.set($any($event.target).value)">
           <option value="" [selected]="department() === ''">All departments</option>
           @for (item of departments(); track item.id) {
@@ -40,8 +41,8 @@
           }
         </select>
       </label>
-      <label class="description"
-        >Description
+      <label class="description">
+        Description
         <textarea
           name="description"
           maxlength="255"
@@ -72,11 +73,11 @@
                 [disabled]="busy()"
                 (change)="setPermission(permission.id, $any($event.target).checked)"
               />
-              <span
-                ><strong>{{ permission.code }}</strong
-                ><small>{{ permission.description }}</small
-                ><small>{{ departmentName(permission.department_id) }}</small></span
-              >
+              <span>
+                <strong>{{ permission.code }}</strong>
+                <small>{{ permission.description }}</small>
+                <small>{{ departmentName(permission.department_id) }}</small>
+              </span>
             </label>
           }
         </div>
@@ -107,8 +108,7 @@
     @for (role of items; track role.id) {
       <article class="role-row">
         <div>
-          <strong>{{ role.name }}</strong
-          ><small>{{ departmentName(role.department_id) }}</small>
+          <strong>{{ role.name }}</strong><small>{{ departmentName(role.department_id) }}</small>
         </div>
         <div class="actions">
           <button
