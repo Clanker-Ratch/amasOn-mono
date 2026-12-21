@@ -45,13 +45,11 @@
       </dd>
       <dt>Incoming (IMAP)</dt>
       <dd>
-        <code>{{ access.host }}</code
-        >, port {{ access.imap_port }}, SSL/TLS
+        <code>{{ access.host }}</code>, port {{ access.imap_port }}, SSL/TLS
       </dd>
       <dt>Outgoing (SMTP)</dt>
       <dd>
-        <code>{{ access.host }}</code
-        >, port {{ access.smtp_port }}, SSL/TLS
+        <code>{{ access.host }}</code>, port {{ access.smtp_port }}, SSL/TLS
       </dd>
     </dl>
     <button type="button" class="secondary" (click)="mailAccess.set(null)">Close</button>
