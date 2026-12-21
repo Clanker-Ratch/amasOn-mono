@@ -61,8 +61,7 @@ async fn setup() -> MySqlPool {
          CREATE TABLE dev_pickup_point (id INT PRIMARY KEY,name VARCHAR(150),address VARCHAR(200),postal_code CHAR(5),
            city VARCHAR(80),active TINYINT(1),last_shipment_number INT NOT NULL DEFAULT 0);
          INSERT INTO dev_pickup_point VALUES (1,'Kiosk Centro','Calle Larios 1','29001','Málaga',1,0),
-           (2,'Closed point','Calle Cerrada 2','29002','Málaga',0,0),
-           (3,'Kiosk Puerto','Calle Puerto 3','29003','Málaga',1,0);
+           (2,'Closed point','Calle Cerrada 2','29002','Málaga',0,0);
          CREATE TABLE dev_payment (id INT PRIMARY KEY AUTO_INCREMENT,invoice_id INT NULL,shipment_id INT NULL,amount_cents INT NOT NULL,
            method ENUM('cash','card','redsys','bank_transfer') NOT NULL,installment_number TINYINT NOT NULL DEFAULT 1,
            status ENUM('pending','collected','failed','refunded') NOT NULL DEFAULT 'pending',redsys_reference VARCHAR(40) UNIQUE,
@@ -390,56 +389,51 @@ async fn a_customer_quotes_prepays_and_gets_a_receipt() {
     assert_eq!(audited, 2);
 
     pickup_point_receives_prepaid_parcels(&api, &pool, &jwt, &ana).await;
+    shipments_are_numbered_per_pickup_point(&api, &pool, &ana).await;
 }
 
 /// Creates a prepaid shipment of the given declared weight at point 1 and
 /// pays it, as the customer does before going to the point.
-#[tokio::test]
-#[ignore = "requires an empty disposable MariaDB database named amason_prepaid_test"]
-async fn shipments_are_numbered_per_pickup_point() {
-    let pool = setup().await;
-    let jwt = Jwt::new(&[1; 32]).unwrap();
-    let ana = jwt
-        .issue_for(1, Purpose::Access, AccountKind::Customer)
-        .unwrap();
-    let config = RedsysConfig::new(
-        "999123456",
-        "1",
-        &STANDARD.encode(KEY),
-        "https://example.test",
-    )
-    .unwrap();
-    let api = app(AppState::new(jwt.clone(), pool.clone()).with_redsys(Some(config)));
-
-    // Each point counts on its own: 1, 2 at the first, 1 at the second, then 3.
-    let mut numbers = Vec::new();
-    for point in [1, 1, 3, 1] {
-        let (status, body) = call(&api, Some(&ana), "POST", PREPAID, Some(request(point))).await;
+/// Each pickup point counts its shipments on its own (#534). It runs at the
+/// end of the main test because every test of this file rebuilds the same
+/// database, so two of them cannot run in parallel.
+async fn shipments_are_numbered_per_pickup_point(api: &Router, pool: &MySqlPool, ana: &str) {
+    let prepay = |point: i32| async move {
+        let (status, body) = call(api, Some(ana), "POST", PREPAID, Some(request(point))).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         assert_eq!(body["pickup_point_id"], point);
-        numbers.push(body["point_number"].as_i64().unwrap());
-    }
-    assert_eq!(numbers, [1, 2, 1, 3]);
+        body["point_number"].as_i64().unwrap()
+    };
+    // Point 3 (added by the reception test) has no numbered shipment: it starts
+    // at 1 whatever point 1 already holds.
+    let first_at_one = prepay(1).await;
+    assert_eq!(prepay(3).await, 1);
+    assert_eq!(prepay(1).await, first_at_one + 1);
+    assert_eq!(prepay(3).await, 2);
 
     // The pair is unique in the database and the counters follow the numbers.
-    let stored: Vec<(i32, i32)> = sqlx::query_as(
-        "SELECT pickup_point_id,point_number FROM dev_shipment ORDER BY pickup_point_id,point_number",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert_eq!(stored, [(1, 1), (1, 2), (1, 3), (3, 1)]);
     let counters: Vec<(i32, i32)> =
         sqlx::query_as("SELECT id,last_shipment_number FROM dev_pickup_point ORDER BY id")
-            .fetch_all(&pool)
+            .fetch_all(pool)
             .await
             .unwrap();
-    assert_eq!(counters, [(1, 3), (2, 0), (3, 1)]);
+    assert_eq!(counters[0], (1, first_at_one as i32 + 1));
+    assert_eq!(counters[1], (2, 0));
+    assert_eq!(counters[2], (3, 2));
+    let duplicates: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM dev_shipment WHERE pickup_point_id IS NOT NULL
+         GROUP BY pickup_point_id,point_number HAVING COUNT(*)>1) d",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(duplicates, 0);
 
     // A refused prepayment (closed point) does not use a number.
-    let (status, _) = call(&api, Some(&ana), "POST", PREPAID, Some(request(2))).await;
+    let before = count(pool, "dev_shipment").await;
+    let (status, _) = call(api, Some(ana), "POST", PREPAID, Some(request(2))).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(count(&pool, "dev_shipment").await, 4);
+    assert_eq!(count(pool, "dev_shipment").await, before);
 }
 
 async fn paid_parcel(
