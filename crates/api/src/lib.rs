@@ -37,13 +37,13 @@ pub use state::AppState;
 /// its routes here, so it can be added or removed on its own.
 fn auth_routes(state: &AppState) -> Router<AppState> {
     login::routes()
-        .merge(
-            auth_service::sessions::routes(state.database.clone(), state.jwt.clone()).layer(
-                axum::middleware::from_fn_with_state(state.clone(), audit::session::audit_sessions),
-            ),
-        )
+        .merge(auth_service::sessions::routes())
         .merge(registration::routes())
         .merge(users::routes())
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            audit::session::audit_sessions,
+        ))
 }
 
 pub async fn await_auth_projection(database: &sqlx::MySqlPool) -> Result<(), &'static str> {

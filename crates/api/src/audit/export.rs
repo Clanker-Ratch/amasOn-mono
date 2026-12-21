@@ -1,5 +1,5 @@
 //! `GET /api/v1/audit-log/export`: every entry that matches the filters, as a
-//! CSV or a PDF file, so a head of department can keep or hand over the log.
+//! CSV or a PDF file, so the administrator can keep or hand over the log.
 
 use axum::{
     body::Body,
@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{Criteria, Entry, Reader, db_error, reader, search};
+use crate::documents::csv_text;
 use crate::pdf::{A4, BOLD, Page, REGULAR, document, fit};
 use crate::{AppState, auth::EmployeeAccess, error::AppError, tables::sql};
 
@@ -23,8 +24,8 @@ const MAX_ENTRIES: u32 = 5_000;
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 enum Format {
-    Pdf,
     Csv,
+    Pdf,
 }
 
 #[derive(Deserialize)]
@@ -65,12 +66,12 @@ pub(super) async fn export(
 
     let now = Utc::now();
     let (file, mime, extension) = match filters.format {
+        Format::Csv => (csv(&entries), "text/csv; charset=utf-8", "csv"),
         Format::Pdf => (
             pdf(&entries, &criteria, &reader, now),
             "application/pdf",
             "pdf",
         ),
-        Format::Csv => (csv(&entries).into_bytes(), "text/csv; charset=utf-8", "csv"),
     };
 
     // Taking the log out of the app is itself recorded.
@@ -113,34 +114,27 @@ pub(super) async fn export(
         .map_err(|_| AppError::Internal("Audit export response could not be built".into()))
 }
 
-/// One header line and one line per entry, with the same filters as the PDF.
-/// It starts with a byte order mark so a spreadsheet reads the accents.
-fn csv(entries: &[Entry]) -> String {
-    let mut text = String::from("\u{feff}date_madrid,user,action,entity,record,process\r\n");
+/// The columns of the page, for Spanish-locale spreadsheets (`;` separator,
+/// with a BOM so they read it as UTF-8), like the billing CSV.
+const CSV_HEADER: &str = "id;date;user_id;user_email;action;entity;record_id;process";
+
+fn csv(entries: &[Entry]) -> Vec<u8> {
+    let mut file = format!("\u{feff}{CSV_HEADER}\r\n");
     for entry in entries {
         let cells = [
-            local(&entry.occurred_at),
-            entry.user_email.clone(),
-            entry.action.clone(),
-            entry.entity.clone(),
+            entry.id.to_string(),
+            to_madrid_string(&entry.occurred_at),
+            entry.user_id.to_string(),
+            csv_text(&entry.user_email),
+            csv_text(&entry.action),
+            csv_text(&entry.entity),
             entry.entity_id.map(|id| id.to_string()).unwrap_or_default(),
-            entry.process.clone().unwrap_or_default(),
+            entry.process.as_deref().map(csv_text).unwrap_or_default(),
         ];
-        let line: Vec<String> = cells.iter().map(|cell| csv_cell(cell)).collect();
-        text.push_str(&line.join(","));
-        text.push_str("\r\n");
+        file.push_str(&cells.join(";"));
+        file.push_str("\r\n");
     }
-    text
-}
-
-/// Quotes a value, and keeps a spreadsheet from running it as a formula.
-fn csv_cell(value: &str) -> String {
-    let guarded = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
-        format!("'{value}")
-    } else {
-        value.to_owned()
-    };
-    format!("\"{}\"", guarded.replace('"', "\"\""))
+    file.into_bytes()
 }
 
 const LEFT: f32 = 40.0;
@@ -329,17 +323,27 @@ mod tests {
     }
 
     #[test]
-    fn the_csv_has_a_header_and_guards_formulas() {
-        let mut formula = entry(2, "=cmd@amason.com");
-        formula.entity_id = None;
-        let text = csv(&[entry(1, "ana@amason.com"), formula]);
-        let lines: Vec<&str> = text.trim_start_matches('\u{feff}').lines().collect();
-        assert_eq!(lines[0], "date_madrid,user,action,entity,record,process");
+    fn the_csv_has_one_row_per_entry_and_no_formulas() {
+        let mut process = entry(7, "=cmd@amason.com");
+        process.entity_id = None;
+        process.process = Some("Send; parcel".into());
+        let file = String::from_utf8(csv(&[entry(8, "ana@amason.com"), process])).unwrap();
+        let lines: Vec<&str> = file.split("\r\n").collect();
+        assert_eq!(lines[0], format!("\u{feff}{CSV_HEADER}"));
         assert_eq!(
             lines[1],
-            r#""2026-12-16 12:25:03","ana@amason.com","download","document","41","""#
+            "8;2026-12-16T12:25:03+01:00;3;ana@amason.com;download;document;41;"
         );
-        assert!(lines[2].contains(r#""'=cmd@amason.com""#));
+        assert_eq!(
+            lines[2],
+            "7;2026-12-16T12:25:03+01:00;3;'=cmd@amason.com;download;document;;\"Send; parcel\""
+        );
+        assert_eq!(lines[3], "");
+    }
+
+    #[test]
+    fn an_empty_csv_is_only_the_header() {
+        assert_eq!(csv(&[]), format!("\u{feff}{CSV_HEADER}\r\n").into_bytes());
     }
 
     #[test]

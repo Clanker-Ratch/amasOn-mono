@@ -263,6 +263,15 @@ async fn check_login_and_refresh(state: &AppState, email: &str) {
     }
     let cookie = cookie.split(';').next().unwrap().to_owned();
     assert!(json_body(web).await.get("refresh_token").is_none());
+    // Both logins of the employee are in the audit log.
+    let logins: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_audit_log
+         WHERE action = 'login' AND entity = 'user' AND user_id = entity_id",
+    )
+    .fetch_one(&state.database)
+    .await
+    .unwrap();
+    assert!(logins >= 2);
     assert_eq!(
         request(state, "refresh", None, Some(&cookie))
             .await
@@ -274,7 +283,7 @@ async fn check_login_and_refresh(state: &AppState, email: &str) {
 /// A login, a failed login and a logout are written to the audit log, for
 /// the account they belong to (#540).
 async fn check_session_audit(state: &AppState, email: &str) {
-    sqlx::query("DELETE FROM dev_audit_log WHERE entity = 'session'")
+    sqlx::query("DELETE FROM dev_audit_log WHERE entity = 'session' OR action = 'login'")
         .execute(&state.database)
         .await
         .unwrap();
@@ -305,7 +314,8 @@ async fn check_session_audit(state: &AppState, email: &str) {
         StatusCode::NO_CONTENT
     );
     let entries: Vec<(i32, String, String)> = sqlx::query_as(
-        "SELECT user_id, action, data_after FROM dev_audit_log WHERE entity = 'session' ORDER BY id",
+        "SELECT user_id, action, COALESCE(data_after, '') FROM dev_audit_log
+         WHERE entity = 'session' OR action = 'login' ORDER BY id",
     )
     .fetch_all(&state.database)
     .await
@@ -318,7 +328,7 @@ async fn check_session_audit(state: &AppState, email: &str) {
                 "login_failed".to_owned(),
                 r#"{"event":"login_failed"}"#.to_owned()
             ),
-            (1, "login".to_owned(), r#"{"event":"login"}"#.to_owned()),
+            (1, "login".to_owned(), String::new()),
             (1, "update".to_owned(), r#"{"event":"logout"}"#.to_owned()),
         ]
     );

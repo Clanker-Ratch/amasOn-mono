@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    extract::{State, rejection::JsonRejection},
+    extract::rejection::JsonRejection,
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
     routing::post,
@@ -18,18 +18,10 @@ pub const LOCK_MINUTES: u16 = 15;
 const REFRESH_COOKIE: &str = "amason_refresh";
 pub const REFRESH_PATH: &str = "/api/v1/auth/refresh";
 
-#[derive(Clone)]
-struct SessionState {
-    database: MySqlPool,
-    jwt: Jwt,
-}
-
-/// The routes that only require the authentication database.
-pub fn routes<S: Clone + Send + Sync + 'static>(database: MySqlPool, jwt: Jwt) -> Router<S> {
-    Router::new()
-        .route("/api/v1/auth/login", post(login))
-        .route("/api/v1/auth/logout", post(logout))
-        .with_state(SessionState { database, jwt })
+/// The routes that only require the authentication database. The login
+/// route lives in the API, which writes it to the audit log (see [`log_in`]).
+pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    Router::new().route("/api/v1/auth/logout", post(logout))
 }
 
 #[derive(Debug)]
@@ -83,7 +75,7 @@ enum Client {
 }
 
 #[derive(Deserialize)]
-struct LoginRequest {
+pub struct LoginRequest {
     email: String,
     password: String,
     #[serde(default)]
@@ -98,10 +90,13 @@ pub struct Tokens {
     pub refresh_token: Option<String>,
 }
 
-async fn login(
-    State(state): State<SessionState>,
+/// Checks the credentials and builds the answer of `POST /auth/login`. It
+/// also returns who logged in, so the caller can record it.
+pub async fn log_in(
+    database: &MySqlPool,
+    jwt: &Jwt,
     request: Result<Json<LoginRequest>, JsonRejection>,
-) -> Result<Response, SessionError> {
+) -> Result<(i32, AccountKind, Response), SessionError> {
     let Json(request) = request.map_err(|_| SessionError::InvalidRequest)?;
     let email = request.email.trim();
     let valid_email = email.split_once('@').is_some_and(|(local, domain)| {
@@ -116,15 +111,13 @@ async fn login(
         return Err(SessionError::InvalidRequest);
     }
 
-    let (user_id, account) =
-        authenticate_account(&state.database, email, request.password, LOCK_MINUTES)
-            .await
-            .map_err(|_| SessionError::Internal("Account authentication failed"))?
-            .ok_or(SessionError::Unauthenticated)?;
+    let (user_id, account) = authenticate_account(database, email, request.password, LOCK_MINUTES)
+        .await
+        .map_err(|_| SessionError::Internal("Account authentication failed"))?
+        .ok_or(SessionError::Unauthenticated)?;
 
-    let access_token = issue_access(&state.database, &state.jwt, user_id, account).await?;
-    let refresh_token = state
-        .jwt
+    let access_token = issue_access(database, jwt, user_id, account).await?;
+    let refresh_token = jwt
         .issue_for(user_id, Purpose::Refresh, account)
         .map_err(|_| SessionError::Internal("Refresh token issuance failed"))?;
     let mut headers = no_store();
@@ -143,7 +136,7 @@ async fn login(
         }
     };
 
-    Ok((
+    let response = (
         headers,
         Json(Tokens {
             access_token,
@@ -151,7 +144,8 @@ async fn login(
             refresh_token,
         }),
     )
-        .into_response())
+        .into_response();
+    Ok((user_id, account, response))
 }
 
 pub async fn issue_access(

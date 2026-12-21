@@ -10,7 +10,7 @@ import { CartService } from './cart.service';
   imports: [RouterLink, BrandLogo, LanguageSelector],
   template: `
     <header class="store-header">
-      <a routerLink="/store" class="logo"><app-brand-logo brand="store" [showLabel]="false" /></a>
+      <a routerLink="/store" class="logo"><app-brand-logo /></a>
       <div class="actions">
         <app-language-selector />
         <a routerLink="/store/cart" class="button cart" i18n>Cart ({{ cart.count() }})</a>

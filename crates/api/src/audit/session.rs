@@ -1,7 +1,8 @@
-//! A login, a failed login and a logout go to the audit log (#540). The
-//! routes belong to the authentication service, which does not touch the
-//! audit table (ADR 0009), so this layer wraps them in the API and writes the
-//! entry from what the request and the response say.
+//! A failed login and a logout go to the audit log (#540); the successful
+//! login is written by the login route. The logout belongs to the
+//! authentication service, which does not touch the audit table (ADR 0009),
+//! so this layer wraps the routes in the API and writes the entry from what
+//! the request and the response say.
 //!
 //! The `action` enum has no logout value, and a script to add one would have
 //! to run before this code: a logout is an `update` on the entity `session`
@@ -29,11 +30,6 @@ struct Credentials {
     email: String,
 }
 
-#[derive(Deserialize)]
-struct Tokens {
-    access_token: String,
-}
-
 pub(crate) async fn audit_sessions(
     State(state): State<AppState>,
     request: Request,
@@ -59,6 +55,9 @@ pub(crate) async fn audit_sessions(
         return next.run(request).await;
     }
 
+    // The successful login is written by the login route itself. A wrong
+    // password needs the email of the request, so the body is read here and
+    // handed on again.
     let (parts, body) = request.into_parts();
     let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
         return Response::builder()
@@ -73,37 +72,20 @@ pub(crate) async fn audit_sessions(
         .run(Request::from_parts(parts, Body::from(bytes)))
         .await;
 
-    match response.status() {
-        StatusCode::OK => {
-            let (parts, body) = response.into_parts();
-            let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
-                return Response::from_parts(parts, Body::empty());
-            };
-            let user = serde_json::from_slice::<Tokens>(&bytes)
-                .ok()
-                .and_then(|tokens| state.jwt.verify(&tokens.access_token))
-                .map(|session| session.user_id);
-            if let Some(user_id) = user {
-                write(&state, user_id, "login", "login").await;
-            }
-            Response::from_parts(parts, Body::from(bytes))
+    if response.status() == StatusCode::UNAUTHORIZED
+        && let Some(email) = email
+    {
+        let known = sqlx::query_scalar::<_, i32>(&sql(
+            "SELECT id FROM {prefix}app_user WHERE email = ? AND active = 1",
+        ))
+        .bind(email)
+        .fetch_optional(&state.database)
+        .await;
+        if let Ok(Some(user_id)) = known {
+            write(&state, user_id, "login_failed", "login_failed").await;
         }
-        StatusCode::UNAUTHORIZED => {
-            if let Some(email) = email {
-                let known = sqlx::query_scalar::<_, i32>(&sql(
-                    "SELECT id FROM {prefix}app_user WHERE email = ? AND active = 1",
-                ))
-                .bind(email)
-                .fetch_optional(&state.database)
-                .await;
-                if let Ok(Some(user_id)) = known {
-                    write(&state, user_id, "login_failed", "login_failed").await;
-                }
-            }
-            response
-        }
-        _ => response,
     }
+    response
 }
 
 async fn write(state: &AppState, user_id: i32, action: &str, event: &str) {
