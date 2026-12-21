@@ -8,10 +8,12 @@ use axum::{
     response::Html,
     routing::get,
 };
-use chrono::{DateTime, NaiveDateTime, Utc};
-use domain::events::DomainEvent;
-use qrcode::{QrCode, render::svg};
-use serde::{Deserialize, Serialize};
+
+use domain::{
+    events::DomainEvent,
+    shipment::{InvalidShipment, NewShipment, Rate, ShipmentStatus, ShipmentType, known_size},
+};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{MySql, Transaction};
 use uuid::Uuid;
@@ -28,8 +30,7 @@ mod driver_route;
 mod pickup_point;
 mod pickup_reception;
 pub(crate) mod prepaid;
-mod public_tracking;
-mod receipt;
+pub(crate) mod receipt;
 mod returns;
 mod status;
 pub(crate) mod store_order;
@@ -42,8 +43,6 @@ struct ManageShipments;
 impl RoutePermission for ManageShipments {
     const CODE: &'static str = MANAGE;
 }
-const RATE_COLUMNS: &str = "id, CAST(type AS CHAR), name, max_weight_g,
-    COALESCE(max_length_cm,32767), COALESCE(max_width_cm,32767), COALESCE(max_height_cm,32767), price_cents";
 const SUMMARY_FIELDS: &str = "'id',s.id,'tracking_code',s.tracking_code,
     'customer',JSON_OBJECT('id',c.id,'name',c.name),'recipient_name',s.recipient_name,
     'recipient_city',s.recipient_city,'status',s.status,'created_at',s.created_at";
@@ -58,7 +57,6 @@ const DETAIL_FIELDS: &str = "'qr_code',s.qr_code,'type',r.type,'amount_cents',s.
     'price_cents',r.price_cents)";
 
 type Tx<'a> = Transaction<'a, MySql>;
-type RateRow = (i32, String, String, i32, i16, i16, i16, i32);
 type HistoryRow = (
     String,
     String,
@@ -67,7 +65,6 @@ type HistoryRow = (
     Option<f64>,
     Option<f64>,
 );
-type LabelRow = (String, String, String, String, String, String);
 type PickupPointRow = (i32, String, String, String, String);
 type PaymentRow = (String, String, Option<String>);
 
@@ -77,7 +74,6 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/shipments", get(list).post(create))
         .route("/api/v1/shipments/{id}", get(get_one))
         .merge(status::routes())
-        .merge(public_tracking::routes())
         .merge(returns::routes())
         .merge(prepaid::routes())
         .merge(driver_route::routes())
@@ -87,182 +83,21 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/shipments/{id}/label", get(label))
 }
 
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum ShipmentType {
-    Letter,
-    Parcel,
+fn stored_status(value: &str) -> Result<ShipmentStatus, AppError> {
+    value
+        .parse()
+        .map_err(|_| AppError::Internal("Invalid stored shipment status".into()))
 }
 
-impl ShipmentType {
-    fn value(self) -> &'static str {
-        match self {
-            Self::Letter => "letter",
-            Self::Parcel => "parcel",
-        }
-    }
+fn query_status(value: &str) -> Result<ShipmentStatus, AppError> {
+    value
+        .parse()
+        .map_err(|_| AppError::InvalidRequest("Invalid shipment status".into()))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum ShipmentStatus {
-    Registered,
-    Paid,
-    InWarehouse,
-    Assigned,
-    OutForDelivery,
-    Delivered,
-    AtPickupPoint,
-    Cancelled,
-    Incident,
-}
-
-impl ShipmentStatus {
-    fn from_database(status: String) -> Result<Self, AppError> {
-        serde_json::from_value(Value::String(status))
-            .map_err(|_| AppError::Internal("Invalid stored shipment status".into()))
-    }
-
-    fn from_query(status: &str) -> Result<Self, AppError> {
-        serde_json::from_value(Value::String(status.to_owned()))
-            .map_err(|_| AppError::InvalidRequest("Invalid shipment status".into()))
-    }
-
-    fn value(self) -> &'static str {
-        match self {
-            Self::Registered => "registered",
-            Self::Paid => "paid",
-            Self::InWarehouse => "in_warehouse",
-            Self::Assigned => "assigned",
-            Self::OutForDelivery => "out_for_delivery",
-            Self::Delivered => "delivered",
-            Self::AtPickupPoint => "at_pickup_point",
-            Self::Cancelled => "cancelled",
-            Self::Incident => "incident",
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NewShipment {
-    #[serde(rename = "type")]
-    kind: ShipmentType,
-    weight_grams: i32,
-    length_cm: i16,
-    width_cm: i16,
-    height_cm: i16,
-    customer_id: i32,
-    sender_name: String,
-    sender_address: String,
-    recipient_name: String,
-    recipient_phone: Option<String>,
-    recipient_email: Option<String>,
-    recipient_address: String,
-    recipient_postal_code: String,
-    recipient_city: String,
-}
-
-impl NewShipment {
-    fn validate(&self) -> Result<(), AppError> {
-        if self.weight_grams <= 0
-            || self.length_cm <= 0
-            || self.width_cm <= 0
-            || self.height_cm <= 0
-        {
-            return Err(AppError::InvalidRequest("Invalid shipment details".into()));
-        }
-        self.validate_addresses()
-    }
-
-    /// The customer, the sender and the recipient, without the parcel's
-    /// size: a store order's shipment has no size (see `store_order`).
-    fn validate_addresses(&self) -> Result<(), AppError> {
-        let valid_text = |value: &str, max| {
-            !value.trim().is_empty()
-                && value.chars().count() <= max
-                && !value.chars().any(char::is_control)
-        };
-        let email = |address: &str| {
-            valid_text(address, 150)
-                && !address.chars().any(char::is_whitespace)
-                && address.split_once('@').is_some_and(|(local, host)| {
-                    !local.is_empty() && !host.is_empty() && !host.contains('@')
-                })
-        };
-        if self.customer_id <= 0
-            || !valid_text(&self.sender_name, 150)
-            || !valid_text(&self.sender_address, 200)
-            || !valid_text(&self.recipient_name, 150)
-            || !valid_text(&self.recipient_address, 200)
-            || !valid_text(&self.recipient_city, 80)
-            || self.recipient_postal_code.len() != 5
-            || !self
-                .recipient_postal_code
-                .bytes()
-                .all(|byte| byte.is_ascii_digit())
-            || self
-                .recipient_email
-                .as_deref()
-                .is_some_and(|value| !email(value))
-            || self
-                .recipient_phone
-                .as_deref()
-                .is_some_and(|value| !valid_text(value, 20))
-        {
-            return Err(AppError::InvalidRequest("Invalid shipment details".into()));
-        }
-        Ok(())
-    }
-}
-
-#[derive(Serialize)]
-struct Rate {
-    id: i32,
-    #[serde(rename = "type")]
-    kind: String,
-    name: String,
-    max_weight_grams: i32,
-    max_length_cm: i16,
-    max_width_cm: i16,
-    max_height_cm: i16,
-    price_cents: i32,
-}
-
-impl From<RateRow> for Rate {
-    fn from((id, kind, name, weight, length, width, height, price): RateRow) -> Self {
-        Self {
-            id,
-            kind,
-            name,
-            max_weight_grams: weight,
-            max_length_cm: length,
-            max_width_cm: width,
-            max_height_cm: height,
-            price_cents: price,
-        }
-    }
-}
-
-impl Rate {
-    fn accepts(&self, input: &NewShipment) -> bool {
-        self.fits(
-            input.weight_grams,
-            [input.length_cm, input.width_cm, input.height_cm],
-        )
-    }
-
-    /// The parcel fits when it weighs no more than the limit and each of its
-    /// sorted sides fits the matching sorted limit, so it can be turned.
-    fn fits(&self, weight_grams: i32, mut sides: [i16; 3]) -> bool {
-        let mut limits = [self.max_length_cm, self.max_width_cm, self.max_height_cm];
-        sides.sort_unstable();
-        limits.sort_unstable();
-        weight_grams <= self.max_weight_grams
-            && sides
-                .into_iter()
-                .zip(limits)
-                .all(|(side, limit)| side <= limit)
+impl From<InvalidShipment> for AppError {
+    fn from(_: InvalidShipment) -> Self {
+        AppError::InvalidRequest("Invalid shipment details".into())
     }
 }
 
@@ -279,13 +114,10 @@ async fn rates(
     State(state): State<AppState>,
     _: RequirePermission<ManageShipments>,
 ) -> Result<Json<Vec<Rate>>, AppError> {
-    let rows = sqlx::query_as::<_, RateRow>(&sql(&format!(
-        "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 ORDER BY price_cents,id"
-    )))
-    .fetch_all(&state.database)
-    .await
-    .map_err(database_error)?;
-    Ok(Json(rows.into_iter().map(Rate::from).collect()))
+    shipments_api::rates::available(&state.database, None)
+        .await
+        .map(Json)
+        .map_err(database_error)
 }
 
 async fn list(
@@ -304,7 +136,7 @@ async fn list(
     let (status, awaiting_drop_off) = match query.status.as_deref() {
         None => (None, false),
         Some(prepaid::AWAITING_DROP_OFF) => (Some(ShipmentStatus::Paid), true),
-        Some(value) => (Some(ShipmentStatus::from_query(value)?), false),
+        Some(value) => (Some(query_status(value)?), false),
     };
     let status = status.map(ShipmentStatus::value);
     let rows: Vec<String> = sqlx::query_scalar(&sql(&format!(
@@ -352,12 +184,7 @@ async fn create(
 ) -> Result<(StatusCode, Json<Value>), AppError> {
     let Json(mut input) =
         body.map_err(|_| AppError::InvalidRequest("Invalid shipment request".into()))?;
-    for contact in [&mut input.recipient_email, &mut input.recipient_phone] {
-        *contact = contact
-            .take()
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty());
-    }
+    input.normalize_contacts();
     input.validate()?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, access.employee.user_id).await?;
@@ -381,17 +208,17 @@ async fn register(
     input: &NewShipment,
     original_id: Option<i32>,
 ) -> Result<(StatusCode, Json<Value>), AppError> {
-    let rows = sqlx::query_as::<_, RateRow>(&sql(&format!(
-        "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 AND type=? ORDER BY price_cents,id"
-    )))
-    .bind(input.kind.value())
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(database_error)?;
+    let rows = shipments_api::rates::available(&mut *tx, Some(input.kind.value()))
+        .await
+        .map_err(database_error)?;
     let rate = rows
         .into_iter()
-        .map(Rate::from)
-        .find(|rate| rate.accepts(input))
+        .find(|rate| {
+            rate.fits(
+                input.weight_grams,
+                [input.length_cm, input.width_cm, input.height_cm],
+            )
+        })
         .ok_or(AppError::Unprocessable {
             code: "NO_APPLICABLE_RATE",
             message: "No active rate fits this shipment".into(),
@@ -416,6 +243,7 @@ async fn register(
             &mut *tx,
             Some(&caller.email),
             DomainEvent::ShipmentRegistered {
+                order_id: None,
                 shipment_id: id as u64,
                 tracking_code,
             },
@@ -445,7 +273,6 @@ async fn insert(
             .bind(input.sender_name.trim()).bind(input.sender_address.trim()).bind(input.recipient_name.trim())
             .bind(&input.recipient_phone).bind(&input.recipient_email).bind(input.recipient_address.trim())
             .bind(&input.recipient_postal_code).bind(input.recipient_city.trim()).bind(input.weight_grams)
-            // A size of 0 is unknown, as in a store order: stored as NULL.
             .bind(known_size(input.length_cm)).bind(known_size(input.width_cm)).bind(known_size(input.height_cm))
             .bind(rate.price_cents)
             .bind(original_id).bind(actor)
@@ -469,10 +296,6 @@ async fn insert(
     Err(AppError::Internal(
         "Could not assign a unique shipment code".into(),
     ))
-}
-
-fn known_size(side: i16) -> Option<i16> {
-    (side > 0).then_some(side)
 }
 
 /// Audit entry of an action with no logged-in user, such as a payment
@@ -552,37 +375,18 @@ async fn label(
     path: Result<Path<i32>, PathRejection>,
 ) -> Result<([(header::HeaderName, &'static str); 1], Html<String>), AppError> {
     let Path(id) = path?;
-    let (code, payload, recipient, address, postal, city): LabelRow = sqlx::query_as(
-        &sql("SELECT tracking_code,qr_code,recipient_name,recipient_address,recipient_postal_code,recipient_city FROM {prefix}shipment WHERE id=?"),
-    ).bind(id).fetch_optional(&state.database).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment"))?;
-    let graphic = QrCode::new(payload.as_bytes())
-        .map_err(|_| AppError::Internal("Shipment QR could not be generated".into()))?
-        .render::<svg::Color>()
-        .min_dimensions(180, 180)
-        .build();
-    // Drop the XML declaration before embedding the generated SVG in HTML.
-    let svg = graphic
-        .find("<svg")
-        .map_or(graphic.as_str(), |index| &graphic[index..]);
-    Ok((
-        [(header::CACHE_CONTROL, "private, no-store")],
-        Html(format!(
-            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Shipment label</title>\
-        <main><h1>{}</h1>{svg}<p>{}<br>{}<br>{} {}</p></main></html>",
-            escape(&code),
-            escape(&recipient),
-            escape(&address),
-            escape(&postal),
-            escape(&city)
-        )),
-    ))
-}
-
-fn escape(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    let body = shipments_api::label::render(&state.database, id)
+        .await
+        .map_err(|error| match error {
+            shipments_api::label::LabelError::Database => {
+                AppError::Internal("Shipment database operation failed".into())
+            }
+            shipments_api::label::LabelError::QrCode => {
+                AppError::Internal("Shipment QR could not be generated".into())
+            }
+        })?
+        .ok_or(AppError::NotFound("Shipment"))?;
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], Html(body)))
 }
 
 fn decode(row: &str) -> Result<Value, AppError> {
@@ -596,10 +400,8 @@ fn decode(row: &str) -> Result<Value, AppError> {
 }
 
 pub(crate) fn wire_time(value: &str) -> Result<String, AppError> {
-    let instant: DateTime<Utc> = NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f")
-        .map_err(|_| AppError::Internal("Invalid shipment timestamp".into()))?
-        .and_utc();
-    Ok(domain::time::to_madrid_string(&instant))
+    domain::time::database_to_madrid(value)
+        .map_err(|_| AppError::Internal("Invalid shipment timestamp".into()))
 }
 
 pub(super) async fn current_user(tx: &mut Tx<'_>, id: i32) -> Result<CurrentUser, AppError> {

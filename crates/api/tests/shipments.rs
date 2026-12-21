@@ -7,7 +7,11 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use domain::events::DomainEvent;
+use domain::{
+    events::{DomainEvent, EventEnvelope, StoredEvent},
+    jwt::{AccessGrant, now},
+    revocations::Revocations,
+};
 use serde_json::{Value, json};
 use sqlx::mysql::MySqlPoolOptions;
 use tower::ServiceExt;
@@ -86,6 +90,58 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     ).execute(&pool).await.unwrap();
     let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone())
         .with_document_root(documents_dir());
+    let revocations = Revocations::default();
+    let standalone =
+        shipments_api::access::routes(pool.clone(), state.jwt.clone(), revocations.clone());
+    let issue = |id, permissions: Vec<String>| {
+        state
+            .jwt
+            .issue_access(
+                id,
+                AccountKind::Employee,
+                AccessGrant {
+                    department_id: Some(10),
+                    permissions,
+                },
+                now(),
+            )
+            .unwrap()
+    };
+    let permission = issue(1, vec!["shipments.manage".into()]);
+    let refused = issue(2, vec!["shipments.view_delivery".into()]);
+    let path = "/api/v1/rates";
+    assert_eq!(
+        call_with(&standalone, None, "GET", path, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call_with(&standalone, Some(refused), "GET", path, None)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, rates) = call_with(&standalone, Some(permission.clone()), "GET", path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        rates
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|rate| rate["id"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [4, 1, 2]
+    );
+    revocations.apply(&EventEnvelope::new(
+        DomainEvent::PermissionsChanged { user_id: 1 },
+        None,
+        chrono::Utc::now(),
+    ));
+    assert_eq!(
+        call_with(&standalone, Some(permission), "GET", path, None)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
     let mut events = state.events.subscribe();
     let api = app(state.clone());
     let shipments = "/api/v1/shipments";
@@ -124,6 +180,53 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(created["history"][0]["status"], "registered");
     assert_eq!(created["recipient_email"], "fixture@amason.test");
     assert_eq!(created["recipient_phone"], "5551234");
+    // The separated service waits for its own directory projection instead of
+    // querying the customer table or silently hiding existing parcels.
+    sqlx::query("CREATE TABLE IF NOT EXISTS dev_customer_order (id INT PRIMARY KEY)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0025_add_store_fulfilment.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let standalone =
+        shipments_api::access::routes(pool.clone(), state.jwt.clone(), Revocations::default());
+    let token = issue(1, vec!["shipments.manage".into()]);
+    assert_eq!(
+        call_with(&standalone, Some(token.clone()), "GET", shipments, None)
+            .await
+            .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    for (event_id, name) in [(2, "Amasón Test"), (1, "Stale name")] {
+        shipments_api::directory::apply(
+            &pool,
+            StoredEvent {
+                id: event_id,
+                envelope: EventEnvelope::new(
+                    DomainEvent::CustomerChanged {
+                        customer_id: 7,
+                        user_id: None,
+                        name: name.into(),
+                        active: true,
+                    },
+                    None,
+                    chrono::Utc::now(),
+                ),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let (status, list) = call_with(&standalone, Some(token), "GET", shipments, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list[0]["id"], id);
+    assert_eq!(list[0]["customer"]["name"], "Amasón Test");
+    assert_eq!(list[0]["tracking_code"], code);
+    check_standalone_detail_and_create(&pool, &state, &standalone, id, &input).await;
     let version: (i32, i32) =
         sqlx::query_as("SELECT row_version,status_sequence FROM dev_v_shipment WHERE id=?")
             .bind(id)
@@ -169,6 +272,21 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(status, StatusCode::OK, "{label}");
     let label = label.as_str().unwrap();
     assert!(label.contains("<svg") && label.contains(code) && label.contains("&lt;Test&gt;"));
+    let path = format!("{shipments}/{id}/label");
+    let (status, extracted_label) = call_with(
+        &standalone,
+        Some(issue(1, vec!["shipments.manage".into()])),
+        "GET",
+        &path,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(extracted_label.as_str(), Some(label));
+    assert_eq!(
+        call_with(&standalone, None, "GET", &path, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 
     let mut oversized = input.clone();
     oversized["weight_grams"] = json!(3200);
@@ -371,6 +489,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(pickups[0]["pickup_address"], "Test Street");
     let (_, pickups) = call(&api, &state, Some(5), "GET", driver_route, None).await;
     assert_eq!(pickups, json!([]));
+    check_standalone_status_and_returns(&pool, &state, &standalone, second_id, return_id).await;
 
     driver_checks_the_load_and_starts_the_route(&api, &state).await;
     driver_closes_the_stops_in_order(&api, &state).await;
@@ -826,6 +945,272 @@ async fn pickup_point_hands_over_its_parcels(api: &Router, state: &AppState) {
 
     pickup_point_collaborator_hands_over(api, state).await;
     driver_collaborator_runs_its_route(api, state).await;
+    standalone_driver_and_pickup_point(state).await;
+}
+
+/// The driver app and the pickup point view served by shipments-api: the
+/// handover is recorded there and management writes the signed delivery
+/// note from `delivery.signed`. Uses its own ids, after everything above.
+async fn standalone_driver_and_pickup_point(state: &AppState) {
+    let pool = &state.database;
+    let standalone =
+        shipments_api::access::routes(pool.clone(), state.jwt.clone(), Revocations::default());
+    let today = domain::time::madrid_date(&chrono::Utc::now()).to_string();
+    sqlx::raw_sql(&format!(
+        "DELETE FROM dev_event;
+         INSERT INTO dev_shipment_user (user_id,name,email,active,event_id) VALUES
+           (4,'Driver','driver@amason.test',1,1),(6,'Point','point@amason.test',1,1),
+           (8,'Shop','shop@amason.test',1,1),(10,'Outside','outside-driver@amason.test',1,1),
+           (11,'No driver','no-driver@amason.test',1,1);
+         INSERT INTO dev_shipment_collaborator (collaborator_id,user_id,active,driver,pickup_point,event_id) VALUES
+           (30,8,1,0,1,1),(40,10,1,1,0,1),(41,11,1,0,0,1);
+         INSERT INTO dev_vehicle_assignment (id,driver_id,vehicle_id,assignment_date) VALUES (1500,10,30,'{today}');
+         INSERT INTO dev_route (id,assignment_id,status) VALUES (1600,1500,'confirmed');
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,sender_name,sender_address,recipient_name,
+             recipient_address,recipient_postal_code,recipient_city,pickup_point_id) VALUES
+           (1701,'R-1701','QR-1701','Sender','Warehouse','Marta','Seventh Street','29001','Málaga',NULL),
+           (1702,'R-1702','QR-1702','Sender','Warehouse','Pablo','Eighth Street','29002','Málaga',900),
+           (1703,'R-1703','QR-1703','Sender','Warehouse','Inés','Ninth Street','29004','Málaga',902);
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
+           (1701,1,'assigned',UTC_TIMESTAMP()),(1702,1,'assigned',UTC_TIMESTAMP()),
+           (1703,1,'at_pickup_point',UTC_TIMESTAMP());
+         INSERT INTO dev_route_stop (id,route_id,stop_order,type,shipment_id,status,estimated_time,pickup_point_id) VALUES
+           (1801,1600,1,'pickup_point',1702,'pending',NULL,900),
+           (1802,1600,2,'delivery',1701,'pending',NULL,NULL);"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    let driver = Some(employee_token(pool, state, 4).await);
+    let collaborator = |user| {
+        Some(
+            state
+                .jwt
+                .issue_for(user, Purpose::Access, AccountKind::Collaborator)
+                .unwrap(),
+        )
+    };
+    let route = "/api/v1/driver/todays-route";
+    let start = format!("{route}/start");
+    let close = |stop: i32| format!("{route}/stops/{stop}/close");
+
+    // Only drivers: an employee without routes.drive and collaborators that
+    // are not drivers get 403.
+    for token in [
+        Some(employee_token(pool, state, 1).await),
+        collaborator(8),
+        collaborator(11),
+    ] {
+        assert_eq!(
+            call_with(&standalone, token, "GET", route, None).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let (status, mine) = call_with(&standalone, driver.clone(), "GET", route, None).await;
+    assert_eq!(status, StatusCode::OK, "{mine}");
+    assert_eq!(mine["id"], 1600);
+    assert_eq!(mine["vehicle"], "1234LMN");
+    assert_eq!(mine["stops"][0]["name"], "Corner shop");
+    assert_eq!(mine["stops"][1]["qr_code"], "QR-1701");
+    let (status, other) = call_with(&standalone, collaborator(10), "GET", route, None).await;
+    assert_eq!(status, StatusCode::OK, "{other}");
+    assert_eq!(other["id"], 620);
+
+    let (status, error) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &start,
+        Some(json!({"scanned":["QR-1701"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["code"], "LOAD_MISMATCH");
+    let (status, started) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &start,
+        Some(json!({"scanned":["QR-1701","QR-1702"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert_eq!(started["status"], "in_progress");
+    assert_eq!(status_of(state, 1701).await, "out_for_delivery");
+
+    let done = |code: &str| Some(json!({"result":"done","qr_code":code}));
+    let (status, error) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &close(1802),
+        done("QR-1701"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["code"], "STOP_NOT_CURRENT");
+    let (status, _) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &close(1801),
+        done("QR-1702"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status_of(state, 1702).await, "at_pickup_point");
+    // A delivery needs a valid DNI or NIE and a signature.
+    let (status, _) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &close(1802),
+        done("QR-1701"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let wrong = json!({"result":"done","qr_code":"QR-1701","receipt":receipt("12345678A")});
+    let (status, error) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &close(1802),
+        Some(wrong),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "INVALID_ID_NUMBER");
+    let signed = json!({"result":"done","qr_code":"QR-1701","receipt":receipt("12345678Z")});
+    let (status, closed) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &close(1802),
+        Some(signed.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{closed}");
+    assert_eq!(status_of(state, 1701).await, "delivered");
+    // A retry after a lost answer changes nothing.
+    let (_, again) = call_with(&standalone, driver, "POST", &close(1802), Some(signed)).await;
+    assert_eq!(again, closed);
+
+    // The pickup point hands 1702 over; the collaborator shop hands 1703 over.
+    let handover = "/api/v1/pickup-point/handover";
+    let scan = |code: &str| Some(json!({ "qr_code": code, "receipt": receipt("X1234567L") }));
+    let point = Some(employee_token(pool, state, 6).await);
+    let (status, listed) = call_with(
+        &standalone,
+        point.clone(),
+        "GET",
+        "/api/v1/pickup-point/parcels",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed[0]["id"], 1702);
+    assert_eq!(
+        call_with(
+            &standalone,
+            collaborator(11),
+            "POST",
+            handover,
+            scan("QR-1702")
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, done) = call_with(&standalone, point, "POST", handover, scan("QR-1702")).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(
+        done,
+        json!({"id":1702,"tracking_code":"R-1702","status":"delivered"})
+    );
+    let (status, _) = call_with(
+        &standalone,
+        collaborator(8),
+        "POST",
+        handover,
+        scan("QR-1702"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call_with(
+        &standalone,
+        collaborator(8),
+        "POST",
+        handover,
+        scan("QR-1703"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Each handover staged its audit entry and one delivery.signed event,
+    // which management turns into the signed delivery note, once.
+    let staged: Vec<(String, String)> = sqlx::query_as(
+        "SELECT type,CAST(data AS CHAR) FROM dev_event WHERE source='shipments-api'
+         AND type='delivery.signed' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(staged.len(), 3);
+    for (index, (kind, data)) in staged.iter().enumerate() {
+        let event: DomainEvent = serde_json::from_value(
+            json!({"type":kind,"data":serde_json::from_str::<Value>(data).unwrap()}),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let stored = StoredEvent {
+                id: index as u64 + 1,
+                envelope: EventEnvelope::new(event.clone(), None, chrono::Utc::now()),
+            };
+            api::write_signed_delivery_note(state, stored)
+                .await
+                .unwrap();
+        }
+    }
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_event WHERE type='user.audit_recorded' AND JSON_VALUE(data,'$.entity')='delivery'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(audits, 3);
+    for (shipment, tracking, by) in [
+        (1701, "R-1701", "driver_id=10"),
+        (1702, "R-1702", "pickup_point_id=900"),
+        (1703, "R-1703", "pickup_point_id=902"),
+    ] {
+        assert_signed_note(state, shipment, tracking, by).await;
+    }
+}
+
+/// The `delivery` row and the delivery note written from `delivery.signed`.
+async fn assert_signed_note(state: &AppState, shipment_id: i32, tracking: &str, by: &str) {
+    let pool = &state.database;
+    let (count, matches, path): (i64, i64, String) = sqlx::query_as(&format!(
+        "SELECT COUNT(*),CAST(SUM({by}) AS SIGNED),MAX(signature_path) FROM dev_delivery WHERE shipment_id=?"
+    ))
+    .bind(shipment_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!((count, matches), (1, 1), "delivery of {shipment_id}");
+    let keys: Vec<String> = sqlx::query_scalar(
+        "SELECT d.file_path FROM dev_document d JOIN dev_folder f ON f.id=d.folder_id
+         WHERE f.name='Delivery notes' AND f.parent_folder_id IS NULL AND d.name=? AND d.active=1",
+    )
+    .bind(format!("Delivery note {tracking}.pdf"))
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(keys.len(), 1, "note of {tracking}");
+    let pdf = std::fs::read(documents_dir().join(&keys[0])).unwrap();
+    assert!(pdf.windows(10).any(|w| w == b"/DCTDecode"));
+    let signature = std::fs::read(documents_dir().join(path)).unwrap();
+    assert!(signature.starts_with(&[0xFF, 0xD8]));
 }
 
 /// A collaborator approved as a pickup point (user 8) works at its own points;
@@ -1041,6 +1426,450 @@ async fn call(
 ) -> (StatusCode, Value) {
     let token = user.map(|id| state.jwt.issue(id, Purpose::Access).unwrap());
     call_with(api, token, method, path, payload).await
+}
+
+/// The extracted detail and registration answer as the monolith does, from
+/// the service's own read models.
+async fn check_standalone_detail_and_create(
+    pool: &sqlx::MySqlPool,
+    state: &AppState,
+    standalone: &Router,
+    id: i64,
+    input: &Value,
+) {
+    let token = |id, permission: &str| {
+        state
+            .jwt
+            .issue_access(
+                id,
+                AccountKind::Employee,
+                AccessGrant {
+                    department_id: Some(10),
+                    permissions: vec![permission.into()],
+                },
+                now(),
+            )
+            .unwrap()
+    };
+    let manage = token(1, "shipments.manage");
+    let accounting = token(2, "shipments.view_delivery");
+    let path = format!("/api/v1/shipments/{id}");
+    let (_, monolith) = call(&app(state.clone()), state, Some(1), "GET", &path, None).await;
+    // The history names user 1, whose snapshot has not arrived yet.
+    assert_eq!(
+        call_with(standalone, Some(manage.clone()), "GET", &path, None)
+            .await
+            .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let directory = |event_id, event| {
+        shipments_api::directory::apply(
+            pool,
+            StoredEvent {
+                id: event_id,
+                envelope: EventEnvelope::new(event, None, chrono::Utc::now()),
+            },
+        )
+    };
+    directory(
+        10,
+        DomainEvent::UserProfileChanged {
+            user_id: 1,
+            name: "Logistics".into(),
+            email: "logistics@amason.test".into(),
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    let (status, detail) = call_with(standalone, Some(manage.clone()), "GET", &path, None).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail, monolith);
+    let (status, summary) =
+        call_with(standalone, Some(accounting.clone()), "GET", &path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(summary, json!({"id":id,"delivered":false}));
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(token(3, "orders.manage")),
+            "GET",
+            &path,
+            None
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(manage.clone()),
+            "GET",
+            "/api/v1/shipments/999999",
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    // A newer payment snapshot wins over a replayed older one.
+    for (event_id, status) in [(12, "collected"), (11, "pending")] {
+        directory(
+            event_id,
+            DomainEvent::ShipmentPaymentChanged {
+                shipment_id: id as i32,
+                status: status.into(),
+                method: "card".into(),
+                paid_at: Some("2026-12-21 09:30:00".into()),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let (_, detail) = call_with(standalone, Some(manage.clone()), "GET", &path, None).await;
+    assert_eq!(
+        detail["payment"],
+        json!({"status":"collected","method":"card","paid_at":"2026-12-21T10:30:00+01:00"})
+    );
+
+    sqlx::raw_sql(
+        "CREATE TABLE IF NOT EXISTS dev_event (id BIGINT PRIMARY KEY AUTO_INCREMENT, type VARCHAR(64), data JSON,
+           actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3))",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let shipments = "/api/v1/shipments";
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(accounting),
+            "POST",
+            shipments,
+            Some(input.clone())
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let mut invalid = input.clone();
+    invalid["recipient_postal_code"] = json!("2900");
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(manage.clone()),
+            "POST",
+            shipments,
+            Some(invalid)
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    // Customer 8 has no snapshot in the directory.
+    let mut unknown = input.clone();
+    unknown["customer_id"] = json!(8);
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(manage.clone()),
+            "POST",
+            shipments,
+            Some(unknown)
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    let mut heavy = input.clone();
+    heavy["weight_grams"] = json!(9000);
+    let (status, error) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "POST",
+        shipments,
+        Some(heavy),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "NO_APPLICABLE_RATE");
+    let (status, created) = call_with(
+        standalone,
+        Some(manage),
+        "POST",
+        shipments,
+        Some(input.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["customer"]["name"], "Amasón Test");
+    assert_eq!(created["amount_cents"], 290);
+    assert_eq!(created["recipient_email"], "fixture@amason.test");
+    assert_eq!(created["history"][0]["changed_by"], "logistics@amason.test");
+    assert!(created["payment"].is_null());
+    let new_id = created["id"].as_i64().unwrap();
+    let events: Vec<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT type,actor,CAST(data AS CHAR) FROM dev_event WHERE source='shipments-api' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].0, "user.audit_recorded");
+    let audit: Value = serde_json::from_str(&events[0].2).unwrap();
+    assert_eq!(
+        (audit["user_id"].as_i64(), audit["entity_id"].as_i64()),
+        (Some(1), Some(new_id))
+    );
+    assert_eq!(
+        (events[1].0.as_str(), events[1].1.as_deref()),
+        ("shipment.registered", Some("logistics@amason.test"))
+    );
+    let registered: Value = serde_json::from_str(&events[1].2).unwrap();
+    assert_eq!(registered["tracking_code"], created["tracking_code"]);
+    // Leave the rest of the test with the shipments it expects.
+    sqlx::raw_sql(&format!(
+        "DELETE FROM dev_shipment_status_history WHERE shipment_id={new_id};
+         DELETE FROM dev_shipment WHERE id={new_id}; DELETE FROM dev_event;
+         DELETE FROM dev_shipment_payment"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// An employee access token with the permissions the test database grants.
+async fn employee_token(pool: &sqlx::MySqlPool, state: &AppState, user: i32) -> String {
+    let permissions: Vec<String> = sqlx::query_scalar(
+        "SELECT p.code FROM dev_user_role ur JOIN dev_role_permission rp ON rp.role_id=ur.role_id
+         JOIN dev_permission p ON p.id=rp.permission_id WHERE ur.user_id=?",
+    )
+    .bind(user)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    state
+        .jwt
+        .issue_access(
+            user,
+            AccountKind::Employee,
+            AccessGrant {
+                department_id: Some(10),
+                permissions,
+            },
+            now(),
+        )
+        .unwrap()
+}
+
+/// Status changes, cancellations and returns answer from shipments-api as
+/// the monolith does, and stage their events and audit for the outbox.
+async fn check_standalone_status_and_returns(
+    pool: &sqlx::MySqlPool,
+    state: &AppState,
+    standalone: &Router,
+    delivered_id: i64,
+    return_id: i64,
+) {
+    let manage = employee_token(pool, state, 1).await;
+    let accounting = employee_token(pool, state, 2).await;
+    let input = json!({"type":"parcel","weight_grams":500,"length_cm":10,"width_cm":20,"height_cm":14,
+        "customer_id":7,"sender_name":"Sender","sender_address":"Warehouse street","recipient_name":"Standalone",
+        "recipient_address":"Other Street","recipient_postal_code":"29001","recipient_city":"Málaga"});
+    let (status, created) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "POST",
+        "/api/v1/shipments",
+        Some(input),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_i64().unwrap();
+    let item = format!("/api/v1/shipments/{id}");
+    let status_path = format!("{item}/status");
+    let (status, error) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"delivered"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "INVALID_SHIPMENT_TRANSITION");
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(accounting),
+            "PATCH",
+            &status_path,
+            Some(json!({"status":"paid"}))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(manage.clone()),
+            "PATCH",
+            &status_path,
+            Some(json!({"status":"paid","latitude":91.0,"longitude":0.0}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let (status, changed) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"paid","latitude":36.72,"longitude":-4.42,"comment":"  Paid  "})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["history"][1]["location"], "36.720000, -4.420000");
+    assert_eq!(changed["history"][1]["changed_by"], "logistics@amason.test");
+    assert_eq!(changed["history"][1]["comment"], "Paid");
+    let (_, same) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"paid"})),
+    )
+    .await;
+    assert_eq!(same["history"].as_array().unwrap().len(), 2);
+    let (status, cancelled) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "POST",
+        &format!("{item}/cancel"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["status"], "cancelled");
+    let events: Vec<(String, String)> = sqlx::query_as(
+        "SELECT type,CAST(data AS CHAR) FROM dev_event WHERE source='shipments-api' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let kinds: Vec<&str> = events.iter().map(|(kind, _)| kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "user.audit_recorded",
+            "shipment.registered",
+            "user.audit_recorded",
+            "shipment.status_changed",
+            "user.audit_recorded",
+            "shipment.status_changed",
+            "shipment.cancelled"
+        ]
+    );
+    let cancelled: Value = serde_json::from_str(&events[6].1).unwrap();
+    assert_eq!(cancelled, json!({"shipment_id":id,"during_delivery":false}));
+
+    let returns = json!({"recipient_postal_code":"28001","recipient_city":"Madrid"});
+    let (status, error) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "POST",
+        &format!("{item}/return"),
+        Some(returns.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "SHIPMENT_NOT_RETURNABLE");
+    let delivered_return = format!("/api/v1/shipments/{delivered_id}/return");
+    let (status, error) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "POST",
+        &delivered_return,
+        Some(returns.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "RETURN_ALREADY_EXISTS");
+    // The driver app's pickups: an employee with routes.drive and one without.
+    let driver = employee_token(pool, state, 4).await;
+    let (status, pickups) = call_with(
+        standalone,
+        Some(driver),
+        "GET",
+        "/api/v1/driver/returns",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{pickups}");
+    assert_eq!(pickups[0]["id"], return_id);
+    assert_eq!(pickups[0]["pickup_address"], "Test Street");
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(employee_token(pool, state, 1).await),
+            "GET",
+            "/api/v1/driver/returns",
+            None
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    // Once the first return is cancelled, another one can be registered.
+    sqlx::query(
+        "INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
+         VALUES (?,2,'cancelled',1,UTC_TIMESTAMP())",
+    )
+    .bind(return_id)
+    .execute(pool)
+    .await
+    .unwrap();
+    let (status, returned) = call_with(
+        standalone,
+        Some(manage),
+        "POST",
+        &delivered_return,
+        Some(returns),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{returned}");
+    assert_eq!(returned["original_shipment_id"], delivered_id);
+    assert_eq!(returned["recipient_name"], "Sender");
+    assert_eq!(returned["sender_address"], "Test Street");
+    assert_eq!(returned["recipient_city"], "Madrid");
+    let audit: String = sqlx::query_scalar(
+        "SELECT CAST(data AS CHAR) FROM dev_event WHERE source='shipments-api' AND type='user.audit_recorded'
+         ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let after: Value = serde_json::from_str(
+        serde_json::from_str::<Value>(&audit).unwrap()["after"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(after["original_shipment_id"], delivered_id);
+
+    // Restore what the rest of the test expects.
+    let new_return = returned["id"].as_i64().unwrap();
+    sqlx::raw_sql(&format!(
+        "DELETE FROM dev_shipment_status_history WHERE shipment_id IN ({id},{new_return})
+           OR (shipment_id={return_id} AND sequence=2);
+         DELETE FROM dev_shipment WHERE id IN ({id},{new_return}); DELETE FROM dev_event;"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 async fn call_with(

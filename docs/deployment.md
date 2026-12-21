@@ -317,6 +317,19 @@ itself.
 
 ## JetStream event transport
 
+The public shipment service can be started on GCP after migration 0025 has
+been applied. The `amason-shipments-public-split` instance setting defaults
+to `off`. With `warmup`, the generated `shipments.env` contains the database
+URL and JWT secret from Secret Manager and the internal NATS connection, and the service
+starts without receiving public traffic. With `on`, Caddy routes public
+tracking and pickup-point reads to that service. Start and verify the service
+in warmup before switching traffic. Keep deferred store checkout disabled
+until the store owner has deployed the compatible checkout client and order
+workflow. The `amason-store-deferred-checkout` instance setting defaults to
+`off`. When enabled, the deploy script writes `STORE_DEFERRED_CHECKOUT=true`
+to the VM-generated API environment. It requires the public shipment service
+to be started. The remaining authenticated shipment routes still need extraction.
+
 The internal `nats` container has JetStream enabled and keeps its store in
 the `nats-data` volume. The API can opt in after the database team applies
 scripts 0004 and 0010 and refreshes the account's grants. Set

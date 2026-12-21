@@ -25,6 +25,7 @@ use crate::{AppState, error::AppError, tables::sql};
 mod address;
 mod checkout;
 mod receipt;
+pub(crate) mod reservations;
 
 /// A search answers with one page: the public web has no pagination yet.
 const SEARCH_LIMIT: i64 = 100;

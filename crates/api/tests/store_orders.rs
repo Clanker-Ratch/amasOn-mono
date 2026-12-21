@@ -7,9 +7,17 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use domain::{
+    events::{DomainEvent, EventEnvelope, StoredEvent},
+    jetstream::{Broker, Environment},
+};
 use serde_json::{Value, json};
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tower::ServiceExt;
+use url::Url;
+
+#[path = "fixtures/redsys.rs"]
+mod redsys_fixture;
 
 const ORDERS: &str = "/api/v1/store/orders";
 const ADDRESS: &str = "/api/v1/account/address";
@@ -286,4 +294,346 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
     assert_eq!(audited, (2, "update".into(), "customer".into()));
     let (status, placed) = call(&api, Some(&bea), cart(&[(1, 1)])).await;
     assert_eq!(status, StatusCode::CREATED, "{placed}");
+    sqlx::raw_sql(
+        "CREATE TABLE dev_event (id BIGINT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(64), data JSON,
+             actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3));
+         CREATE TABLE dev_payment (id INT PRIMARY KEY AUTO_INCREMENT, invoice_id INT NULL,
+             shipment_id INT NULL, order_id INT NULL, amount_cents INT, method VARCHAR(14),
+             installment_number TINYINT, status VARCHAR(10) DEFAULT 'pending', redsys_reference VARCHAR(40) UNIQUE,
+             paid_at DATETIME, recorded_by INT,
+             active_key TINYINT GENERATED ALWAYS AS (if(status in ('pending','collected'),1,NULL)),
+             UNIQUE (order_id,active_key));",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0025_add_store_fulfilment.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut state =
+        AppState::new(jwt.clone(), pool.clone()).with_redsys(Some(redsys_fixture::config()));
+    state.events = state.events.with_outbox().with_deferred_checkout();
+    let deferred = app(state);
+    let (a, b) = tokio::join!(
+        call(&deferred, Some(&ana), cart(&[(1, 3)])),
+        call(&deferred, Some(&ana), cart(&[(1, 3)])),
+    );
+    let (placed, rejected) = if a.0 == StatusCode::CREATED {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    assert_eq!(placed.0, StatusCode::CREATED);
+    assert_eq!(rejected.1["code"], "OUT_OF_STOCK");
+    let order_id = placed.1["order"]["id"].as_i64().unwrap() as i32;
+    // Three mugs weigh 1.2 kg and require the large rate.
+    let total = 3630 + 714;
+    assert_eq!(placed.1["total_cents"], total);
+    assert_eq!(placed.1["shipping_cents"], 714);
+    assert!(placed.1["shipment"].is_null());
+    let stock: i32 = sqlx::query_scalar("SELECT stock FROM dev_product WHERE id=1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stock, 1);
+    let (event_id, raw): (i64, String) =
+        sqlx::query_as("SELECT id, CAST(data AS CHAR) FROM dev_event WHERE type='order.placed'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let order = serde_json::from_value::<DomainEvent>(json!({
+        "type":"order.placed", "data":serde_json::from_str::<Value>(&raw).unwrap()
+    }))
+    .unwrap();
+    let link = deferred
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/store/orders/{order_id}/payment-link"))
+                .header("authorization", format!("Bearer {ana}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(link.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(link.into_body(), 4096).await.unwrap()).unwrap();
+    let url = Url::parse(body["url"].as_str().unwrap()).unwrap();
+    let path = format!("{}?{}", url.path(), url.query().unwrap());
+    let reference = url.path().rsplit('/').next().unwrap();
+    assert_eq!(
+        deferred
+            .clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let notification = redsys_fixture::signed_response(reference, total, "0000", false);
+    for _ in 0..2 {
+        let response = deferred
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/payments/redsys/notification")
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(notification.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let status: String = sqlx::query_scalar("SELECT status FROM dev_customer_order WHERE id=?")
+        .bind(order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "in_logistics");
+    let (payment_event_id, payment_json): (i64, String) = sqlx::query_as(
+        "SELECT id, CAST(data AS CHAR) FROM dev_event WHERE type='payment.confirmed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let payment_event = serde_json::from_value::<DomainEvent>(json!({
+        "type":"payment.confirmed", "data":serde_json::from_str::<Value>(&payment_json).unwrap()
+    }))
+    .unwrap();
+    let at = chrono::Utc::now();
+    let order_event = StoredEvent {
+        id: event_id as u64,
+        envelope: EventEnvelope::new(order, None, at),
+    };
+    // Deliver the actual signed-payment outcome before the order event, then replay.
+    let payment = StoredEvent {
+        id: payment_event_id as u64,
+        envelope: EventEnvelope::new(payment_event, None, at),
+    };
+    let broker = if let Ok(url) = std::env::var("STORE_ORDERS_TEST_NATS_URL") {
+        let broker = Broker::connect(&url, Environment::Dev).await.unwrap();
+        shipments_api::fulfilment::start(pool.clone(), broker.clone())
+            .await
+            .unwrap();
+        broker
+            .publish(
+                payment.id,
+                "payment.confirmed",
+                serde_json::to_vec(&payment).unwrap(),
+            )
+            .await
+            .unwrap();
+        await_fulfilment(&pool, order_id, false).await;
+        Some(broker)
+    } else {
+        shipments_api::fulfilment::apply(&pool, payment.clone())
+            .await
+            .unwrap();
+        None
+    };
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_shipment WHERE order_id=?")
+        .bind(order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    if let Some(broker) = broker {
+        broker
+            .publish(
+                order_event.id,
+                "order.placed",
+                serde_json::to_vec(&order_event).unwrap(),
+            )
+            .await
+            .unwrap();
+        await_fulfilment(&pool, order_id, true).await;
+    } else {
+        shipments_api::fulfilment::apply(&pool, order_event.clone())
+            .await
+            .unwrap();
+    }
+    shipments_api::fulfilment::apply(&pool, payment)
+        .await
+        .unwrap();
+    shipments_api::fulfilment::apply(&pool, order_event)
+        .await
+        .unwrap();
+    let shipments: Vec<(i32, i32)> =
+        sqlx::query_as("SELECT id,amount_cents FROM dev_shipment WHERE order_id=?")
+            .bind(order_id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(shipments.len(), 1);
+    assert_eq!(shipments[0].1, 590);
+    let history: Vec<String> = sqlx::query_scalar(
+        "SELECT status FROM dev_shipment_status_history WHERE shipment_id=? ORDER BY sequence",
+    )
+    .bind(shipments[0].0)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(history, ["registered", "paid"]);
+    let registrations: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM dev_event WHERE type='shipment.registered'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(registrations, 1);
+
+    // An abandoned checkout releases finite stock even without a payment.
+    let (status, abandoned) = call(&deferred, Some(&ana), cart(&[(1, 1)])).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let abandoned_id = abandoned["order"]["id"].as_i64().unwrap() as i32;
+    sqlx::query("UPDATE dev_store_order_checkout SET expires_at=TIMESTAMPADD(SECOND,-1,UTC_TIMESTAMP()) WHERE order_id=?")
+        .bind(abandoned_id).execute(&pool).await.unwrap();
+
+    // Redsys does not notify a payment page the customer closes, so a
+    // presented payment without an answer is released after the hold.
+    sqlx::query("UPDATE dev_product SET stock=stock+1 WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, unpaid) = call(&deferred, Some(&ana), cart(&[(1, 1)])).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let unpaid_id = unpaid["order"]["id"].as_i64().unwrap() as i32;
+    let link = deferred
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/store/orders/{unpaid_id}/payment-link"))
+                .header("authorization", format!("Bearer {ana}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(link.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(link.into_body(), 4096).await.unwrap()).unwrap();
+    let url = Url::parse(body["url"].as_str().unwrap()).unwrap();
+    let checkout = format!("{}?{}", url.path(), url.query().unwrap());
+    let open_checkout = || {
+        deferred.clone().oneshot(
+            Request::builder()
+                .uri(&checkout)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    assert_eq!(open_checkout().await.unwrap().status(), StatusCode::OK);
+    sqlx::query(
+        "UPDATE dev_store_order_checkout
+         SET submitted_at=TIMESTAMPADD(MINUTE,-61,UTC_TIMESTAMP()),
+             expires_at=TIMESTAMPADD(MINUTE,-31,UTC_TIMESTAMP()) WHERE order_id=?",
+    )
+    .bind(unpaid_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Past the hold, the customer cannot be sent to Redsys again.
+    assert_eq!(
+        open_checkout().await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+
+    api::start_stock_reservations(pool.clone(), true)
+        .await
+        .unwrap();
+    let released = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let cancelled: bool = sqlx::query_scalar(
+                "SELECT COUNT(*)=2 FROM dev_customer_order WHERE id IN (?,?) AND status='cancelled'",
+            )
+            .bind(abandoned_id)
+            .bind(unpaid_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if cancelled {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await;
+    assert!(released.is_ok());
+    let stock: i32 = sqlx::query_scalar("SELECT stock FROM dev_product WHERE id=1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stock, 2);
+    // The unanswered payment stays pending: a late collected notification is
+    // still recorded instead of being lost.
+    let pending: String = sqlx::query_scalar("SELECT status FROM dev_payment WHERE order_id=?")
+        .bind(unpaid_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(pending, "pending");
+    // A release may arrive before the corresponding order snapshot.
+    let events: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT id,type,CAST(data AS CHAR) FROM dev_event
+         WHERE JSON_VALUE(data,'$.order_id')=? ORDER BY id DESC",
+    )
+    .bind(abandoned_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].1, "order.reservation_released");
+    for (id, kind, data) in events {
+        let event = serde_json::from_value::<DomainEvent>(json!({
+            "type":kind, "data":serde_json::from_str::<Value>(&data).unwrap()
+        }))
+        .unwrap();
+        shipments_api::fulfilment::apply(
+            &pool,
+            StoredEvent {
+                id: id as u64,
+                envelope: EventEnvelope::new(event, None, chrono::Utc::now()),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT cancelled=1 AND order_snapshot IS NULL AND shipment_id IS NULL
+         FROM dev_shipment_fulfilment WHERE order_id=?",
+    )
+    .bind(abandoned_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(released);
+}
+
+async fn await_fulfilment(pool: &MySqlPool, order_id: i32, completed: bool) {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            let ready: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM dev_shipment_fulfilment
+                 WHERE order_id=? AND paid_cents IS NOT NULL AND (shipment_id IS NOT NULL)=?)",
+            )
+            .bind(order_id)
+            .bind(completed)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if ready {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("JetStream fulfilment did not reach the expected stage");
 }

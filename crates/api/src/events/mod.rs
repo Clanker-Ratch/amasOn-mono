@@ -31,6 +31,7 @@ pub struct EventBus {
     source: &'static str,
     split: bool,
     durable_registration: bool,
+    deferred_checkout: bool,
     revocations: Revocations,
 }
 
@@ -43,6 +44,7 @@ impl EventBus {
             source: "api",
             split: false,
             durable_registration: false,
+            deferred_checkout: false,
             revocations: Revocations::default(),
         }
     }
@@ -50,6 +52,15 @@ impl EventBus {
     pub fn with_outbox(mut self) -> Self {
         self.outbox = true;
         self
+    }
+
+    pub fn with_deferred_checkout(mut self) -> Self {
+        self.deferred_checkout = true;
+        self
+    }
+
+    pub(crate) fn deferred_checkout(&self) -> bool {
+        self.deferred_checkout
     }
 
     /// Gets the event ready to publish after the caller commits.

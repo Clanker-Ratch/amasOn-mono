@@ -1,7 +1,6 @@
 use api::{
     AppState, app,
     jwt::{AccountKind, Jwt, Purpose},
-    payments::RedsysConfig,
 };
 use axum::{
     Router,
@@ -9,20 +8,14 @@ use axum::{
     http::{Request, StatusCode},
     response::Response,
 };
-use base64::{
-    Engine,
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
-};
-use cbc::cipher::{BlockEncryptMut, KeyIvInit, block_padding::ZeroPadding};
-use des::TdesEde3;
-use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
-use sha2::Sha256;
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tower::ServiceExt;
 use url::Url;
 
-const KEY: [u8; 24] = [7; 24];
+#[path = "fixtures/redsys.rs"]
+mod redsys_fixture;
+use redsys_fixture::signed_response;
 const INVOICE: &str = "/api/v1/invoices/1/payment-link";
 const CALLBACK: &str = "/api/v1/payments/redsys/notification";
 
@@ -70,13 +63,7 @@ async fn invoice_payment_is_collected_only_after_a_matching_signed_notification(
     let other = jwt
         .issue_for(5, Purpose::Access, AccountKind::Customer)
         .unwrap();
-    let config = RedsysConfig::new(
-        "999123456",
-        "1",
-        &STANDARD.encode(KEY),
-        "https://example.test",
-    )
-    .unwrap();
+    let config = redsys_fixture::config();
     let router = app(AppState::new(jwt, pool.clone()).with_redsys(Some(config)));
     assert_eq!(
         call(&router, "POST", INVOICE, None, "").await.status(),
@@ -475,8 +462,89 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
 
     // A future deferred checkout can be read before there is a shipment; the
     // already registered legacy orders still use the shipment when no snapshot exists.
-    sqlx::raw_sql("CREATE TABLE dev_store_order_checkout (order_id INT PRIMARY KEY, shipping_cents INT NOT NULL, total_cents INT NOT NULL);
-        INSERT INTO dev_store_order_checkout VALUES (5,351,471);").execute(pool).await.unwrap();
+    sqlx::raw_sql(
+        "CREATE TABLE dev_product (id INT PRIMARY KEY, stock INT);
+         INSERT INTO dev_product VALUES (1,1);
+         INSERT INTO dev_customer_order (id,customer_id,channel,status,total_cents)
+            VALUES (6,10,'web','registered',120),(7,10,'web','registered',120);",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0025_add_store_fulfilment.sql"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO dev_store_order_checkout (order_id,total_cents,shipping_cents,reserved_stock,expires_at)
+         VALUES (6,471,351,'[[1,2]]',TIMESTAMPADD(MINUTE,30,UTC_TIMESTAMP())),
+                (7,471,351,'[[1,1]]',TIMESTAMPADD(MINUTE,30,UTC_TIMESTAMP()));",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    for (id, result) in [(6, "0000"), (7, "0190")] {
+        let link = payment_link(
+            call(
+                router,
+                "POST",
+                &format!("/api/v1/store/orders/{id}/payment-link"),
+                Some(customer),
+                "",
+            )
+            .await,
+        )
+        .await;
+        let url = Url::parse(&link).unwrap();
+        let reference = url.path().rsplit('/').next().unwrap();
+        let checkout = format!("{}?{}", url.path(), url.query().unwrap());
+        assert_eq!(
+            call(router, "GET", &checkout, None, "").await.status(),
+            StatusCode::OK
+        );
+        let wrong = signed_response(reference, 120, result, false);
+        assert_eq!(
+            call(router, "POST", CALLBACK, None, &wrong).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        let notification = signed_response(reference, 471, result, false);
+        for _ in 0..2 {
+            assert_eq!(
+                call(router, "POST", CALLBACK, None, &notification)
+                    .await
+                    .status(),
+                StatusCode::OK
+            );
+        }
+    }
+    let rows: Vec<(i32, String)> =
+        sqlx::query_as("SELECT id,status FROM dev_customer_order WHERE id IN (6,7) ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(rows, [(6, "in_logistics".into()), (7, "cancelled".into())]);
+    let stock: i32 = sqlx::query_scalar("SELECT stock FROM dev_product WHERE id=1")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(stock, 2);
+    let deferred: String = sqlx::query_scalar(
+        "SELECT CAST(data AS CHAR) FROM dev_event WHERE type='payment.confirmed' AND JSON_VALUE(data,'$.order_id')=6",
+    ).fetch_one(pool).await.unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&deferred).unwrap()["shipment_pending"],
+        true
+    );
+
+    sqlx::raw_sql(
+        "INSERT INTO dev_store_order_checkout (order_id,total_cents,shipping_cents,reserved_stock,expires_at)
+         VALUES (5,471,351,'[]',TIMESTAMPADD(MINUTE,30,UTC_TIMESTAMP()));",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     let deferred = order_receipt(router, "/api/v1/store/orders/5", customer).await;
     assert!(deferred["shipment"].is_null());
     assert_eq!(deferred["shipping_cents"], 351);
@@ -494,32 +562,6 @@ async fn order_receipt(router: &Router, path: &str, customer: &str) -> Value {
     assert_eq!(response.headers()["cache-control"], "private, no-store");
     let data = to_bytes(response.into_body(), 4096).await.unwrap();
     serde_json::from_slice(&data).unwrap()
-}
-
-fn signed_response(reference: &str, amount: i32, response: &str, tampered: bool) -> String {
-    let params = URL_SAFE_NO_PAD.encode(
-        json!({
-            "Ds_Order": reference, "Ds_Amount": amount.to_string(), "Ds_Response": response,
-            "Ds_MerchantCode": "999123456", "Ds_Terminal": "001", "Ds_Currency": "978",
-            "Ds_TransactionType": "0"
-        })
-        .to_string(),
-    );
-    let mut buffer = [0; 16];
-    buffer[..reference.len()].copy_from_slice(reference.as_bytes());
-    let derived_key = cbc::Encryptor::<TdesEde3>::new(&KEY.into(), &[0; 8].into())
-        .encrypt_padded_mut::<ZeroPadding>(&mut buffer, reference.len())
-        .unwrap();
-    let mut hmac = Hmac::<Sha256>::new_from_slice(derived_key).unwrap();
-    hmac.update(params.as_bytes());
-    let mut signature = hmac.finalize().into_bytes();
-    if tampered {
-        signature[0] ^= 1;
-    }
-    format!(
-        "Ds_SignatureVersion=HMAC_SHA256_V1&Ds_MerchantParameters={params}&Ds_Signature={}",
-        URL_SAFE_NO_PAD.encode(signature)
-    )
 }
 
 async fn call(

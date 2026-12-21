@@ -127,7 +127,7 @@ async fn receive(
     .fetch_one(&mut *tx)
     .await
     .map_err(database_error)?;
-    match ShipmentStatus::from_database(status)? {
+    match super::stored_status(&status)? {
         ShipmentStatus::Paid => {}
         ShipmentStatus::Registered => {
             return Err(AppError::Conflict {

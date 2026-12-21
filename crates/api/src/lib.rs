@@ -21,6 +21,7 @@ pub mod payments;
 mod pdf;
 mod registration;
 mod routing;
+mod shipment_directory;
 mod shipments;
 mod simulator_routes;
 pub mod state;
@@ -77,6 +78,7 @@ pub fn app(state: AppState) -> Router {
         .merge(master_data::routes())
         .merge(orders::routes())
         .merge(shipments::routes())
+        .merge(shipments_api::public_routes(state.database.clone()))
         .merge(routing::routes())
         .merge(simulator_routes::routes())
         .merge(audit::routes())
@@ -92,4 +94,25 @@ pub fn app(state: AppState) -> Router {
             state,
             audit::process::capture_failures,
         ))
+}
+pub use shipments::receipt::handle_signed as write_signed_delivery_note;
+pub use store::reservations::start as start_stock_reservations;
+
+/// Writes the signed delivery notes of the parcels that shipments-api hands
+/// over (`delivery.signed`) while management lives in the monolith.
+pub fn start_signed_delivery_notes(
+    state: AppState,
+    url: String,
+    environment: domain::jetstream::Environment,
+) {
+    tokio::spawn(async move {
+        let broker = loop {
+            match domain::jetstream::Broker::connect(&url, environment).await {
+                Ok(broker) => break broker,
+                Err(_) => eprintln!("JetStream is unavailable for signed delivery notes"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        };
+        shipments::receipt::consume_signed(state, broker).await;
+    });
 }

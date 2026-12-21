@@ -14,10 +14,7 @@ use axum::{
     routing::post,
 };
 use chrono::Utc;
-use domain::{
-    assignment::{Candidate, Parcel, rank},
-    geo::Point,
-};
+use domain::assignment::{Candidate, Parcel, rank};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::MySqlConnection;
@@ -29,6 +26,7 @@ use super::{
     status::{StatusUpdate, move_to},
 };
 use crate::{AppState, audit, auth::RequirePermission, error::AppError, tables::sql};
+use shipments_api::warehouse::{kg_to_g, point, volume_cm3};
 
 /// Length of the `shipment.qr_code` column.
 const MAX_QR_LEN: usize = 64;
@@ -283,23 +281,11 @@ fn scanned(row: ShipmentRow) -> Result<Scanned, AppError> {
         shipment: ScannedShipment {
             id,
             tracking_code,
-            status: ShipmentStatus::from_database(status)?,
+            status: super::stored_status(&status)?,
             weight_grams: weight,
             recipient_city: city,
             assigned_vehicle_id: vehicle,
         },
-    })
-}
-
-fn volume_cm3(length: Option<i16>, width: Option<i16>, height: Option<i16>) -> Option<u64> {
-    let side = |value: i16| u64::try_from(value).ok();
-    Some(side(length?)? * side(width?)? * side(height?)?)
-}
-
-fn point(lat: Option<f64>, lon: Option<f64>) -> Option<Point> {
-    Some(Point {
-        lat: lat?,
-        lon: lon?,
     })
 }
 
@@ -363,8 +349,4 @@ async fn eligible_vehicles(
             }
         })
         .collect())
-}
-
-fn kg_to_g(kg: f64) -> u64 {
-    (kg * 1000.0).round().max(0.0) as u64
 }

@@ -38,62 +38,6 @@ pub(crate) fn routes() -> Router<AppState> {
             "/api/v1/pickup-points",
             "/api/v1/pickup-points/{id}",
         ))
-        .route("/api/v1/public/pickup-points", get(public_pickup_points))
-}
-
-#[derive(Serialize)]
-struct PublicPickupPoint {
-    id: i32,
-    name: String,
-    address: String,
-    postal_code: String,
-    city: String,
-    latitude: f64,
-    longitude: f64,
-    opening_hours: Option<String>,
-}
-
-async fn public_pickup_points(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<PublicPickupPoint>>, AppError> {
-    let rows = sqlx::query_as::<
-        _,
-        (
-            i32,
-            String,
-            String,
-            String,
-            String,
-            f64,
-            f64,
-            Option<String>,
-        ),
-    >(&sql(&format!(
-        "SELECT id, name, address, postal_code, city, CAST(latitude AS DOUBLE),
-                CAST(longitude AS DOUBLE), ({OPENING_HOURS})
-         FROM {{prefix}}pickup_point WHERE active = 1 ORDER BY name, id"
-    )))
-    .fetch_all(&state.database)
-    .await
-    .map_err(database_error)?;
-    let points = rows
-        .into_iter()
-        .map(
-            |(id, name, address, postal_code, city, latitude, longitude, hours)| {
-                Ok(PublicPickupPoint {
-                    id,
-                    name,
-                    address,
-                    postal_code,
-                    city,
-                    latitude,
-                    longitude,
-                    opening_hours: hours.as_deref().map(display_opening_hours).transpose()?,
-                })
-            },
-        )
-        .collect::<Result<Vec<_>, AppError>>()?;
-    Ok(Json(points))
 }
 
 fn routes_for<M: MasterData>(collection: &str, item: &str) -> Router<AppState> {

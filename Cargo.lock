@@ -105,6 +105,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "shipments-api",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -821,6 +822,7 @@ name = "domain"
 version = "0.1.0"
 dependencies = [
  "async-nats",
+ "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "futures-util",
@@ -2843,6 +2845,22 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "digest 0.10.7",
+]
+
+[[package]]
+name = "shipments-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "domain",
+ "dotenvy",
+ "qrcode",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -80,6 +80,16 @@ Bash (Git Bash on Windows):
 If a service needs a table it does not own, get the data from an event. If the
 table really moves, change its row in a new numbered script and point the job to it.
 
+## Independent public shipment endpoints
+
+From the repository root, set `DB_TABLE_PREFIX` and `DATABASE_URL` to an isolated shipment database. `SHIPMENTS_DATABASE_URL` optionally selects a different account. Run `cargo run -p shipments-api` to serve `GET /api/v1/public/tracking/{code}` and `GET /api/v1/public/pickup-points` on `127.0.0.1:3001`. Set `SHIPMENTS_BIND_ADDR` to use another address. The monolith uses the same public routers.
+
+With the same JetStream environment and a configured JWT secret, the standalone service also serves the authenticated `GET /api/v1/rates`, `GET` and `POST /api/v1/shipments`, `GET /api/v1/shipments/{id}`, `GET /api/v1/shipments/{id}/label` and `GET /api/v1/routes` using the employee's token permissions and a revocation cache. Apply migration 0025 and set `SHIPMENTS_DIRECTORY_BRIDGE=true` on the monolith for the initial and updated business data snapshots. The standalone service refuses a request (503) if a displayed shipment has no customer snapshot, a status change has no user snapshot or a route has no driver snapshot. The shipment detail shows the payment from the `shipment.payment_changed` snapshots. The fallback routes keep their existing behavior until the authenticated paths are switched over.
+
+For deferred store fulfilment, apply migration 0025 to the disposable database and start the shipment process with `NATS_URL` and `NATS_ENV` matching the API. Enable `STORE_DEFERRED_CHECKOUT=true` in the API only when the checkout client supports a nullable shipment in the response. A stock reservation expires after thirty minutes before presentation to Redsys. Once presented, it is retained until a definitive payment result; a signed decline releases it. Purchase confirmation and shipment registration are independent events.
+
+The store orders integration test can also use a separate disposable NATS instance by setting `STORE_ORDERS_TEST_NATS_URL`. It exercises payment-before-order delivery through the broker and replay after successful registration.
+
 ## JetStream outbox
 
 For durable customer registration, apply `0016_create_auth_registration.sql` to the disposable database and set `AUTH_JETSTREAM_REGISTRATION=true` along with the JetStream settings below. Without the flag, registration keeps the single-transaction path. When the broker is enabled, changes to access are read from the outbox at startup and applied to access JWTs through JetStream.

@@ -1,4 +1,4 @@
-//! Every route the API serves, found in the sources of the API and the auth service, must ask for a session
+//! Every route the API serves, found in the sources of the API and extracted HTTP services, must ask for a session
 //! unless it is on the public list below. The tests need no database: a
 //! request that is refused for its token never reaches it, so the pool points
 //! at a closed port and any query would show up as a server error.
@@ -73,7 +73,7 @@ fn routes() -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     // Login, logout and the other session routes live in the auth service.
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for krate in ["api", "auth-service"] {
+    for krate in ["api", "auth-service", "shipments-api"] {
         walk(&crates.join(krate).join("src"), &mut found);
     }
     found

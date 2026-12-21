@@ -29,6 +29,7 @@ services:
       # environment does not use it: Caddy then only answers on localhost.
       IP_ADDRESS: ${IP_ADDRESS:-localhost}
       AUTH_UPSTREAM: ${AUTH_UPSTREAM:-api:3000}
+      SHIPMENTS_PUBLIC_UPSTREAM: ${SHIPMENTS_PUBLIC_UPSTREAM:-api:3000}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -64,6 +65,19 @@ services:
       API_BIND_ADDR: 0.0.0.0:3000
       AUTH_SERVICE_MODE: auth
       AUTH_JETSTREAM_REGISTRATION: "true"
+    depends_on: [nats]
+    logging: *logging
+
+  shipments-api:
+    image: ${IMAGE_PREFIX:?}/shipments-api:${IMAGE_TAG:?}
+    profiles: [shipments]
+    restart: unless-stopped
+    env_file:
+      - path: shipments.env
+        required: false
+      - ${IMAGE_TAG:?}.env
+    environment:
+      SHIPMENTS_BIND_ADDR: 0.0.0.0:3001
     depends_on: [nats]
     logging: *logging
 

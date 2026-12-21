@@ -48,6 +48,24 @@ pub struct CustomerProvision {
     pub phone: Option<String>,
 }
 
+/// Order details frozen by checkout before the customer pays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrderFulfilment {
+    pub customer_id: i32,
+    pub sender_name: String,
+    pub sender_address: String,
+    pub recipient_name: String,
+    pub recipient_email: Option<String>,
+    pub recipient_phone: Option<String>,
+    pub recipient_address: String,
+    pub recipient_postal_code: String,
+    pub recipient_city: String,
+    pub weight_grams: i32,
+    pub rate_id: i32,
+    pub shipping_cents: i32,
+    pub total_cents: i32,
+}
+
 /// The event catalog. Ids are the database ids of the records involved.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
@@ -80,6 +98,28 @@ pub enum DomainEvent {
         user_id: i32,
         customer_id: Option<i32>,
     },
+    #[serde(rename = "customer.changed")]
+    CustomerChanged {
+        customer_id: i32,
+        user_id: Option<i32>,
+        name: String,
+        active: bool,
+    },
+    #[serde(rename = "user.profile_changed")]
+    UserProfileChanged {
+        user_id: i32,
+        name: String,
+        email: String,
+        active: bool,
+    },
+    #[serde(rename = "collaborator.logistics_changed")]
+    CollaboratorLogisticsChanged {
+        collaborator_id: i32,
+        user_id: Option<i32>,
+        active: bool,
+        driver: bool,
+        pickup_point: bool,
+    },
 
     /// An account was deactivated and its issued access tokens must be rejected.
     #[serde(rename = "user.disabled")]
@@ -104,17 +144,38 @@ pub enum DomainEvent {
     /// The actor downloaded a document.
     #[serde(rename = "document.downloaded")]
     DocumentDownloaded { document_id: u64 },
+    #[serde(rename = "order.placed")]
+    OrderPlaced {
+        order_id: i32,
+        fulfilment: Box<OrderFulfilment>,
+    },
+    #[serde(rename = "order.reservation_released")]
+    OrderReservationReleased { order_id: i32 },
     /// An authorised store order is ready to be passed to logistics.
     #[serde(rename = "payment.confirmed")]
     PaymentConfirmed {
         order_id: i32,
         payment_id: i32,
         amount_cents: i32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shipment_pending: bool,
+    },
+    /// The payment shown with a shipment changed: the active one (pending
+    /// or collected) or, without one, the latest. `paid_at` is UTC, as the
+    /// database stores it (`YYYY-MM-DD HH:MM:SS`).
+    #[serde(rename = "shipment.payment_changed")]
+    ShipmentPaymentChanged {
+        shipment_id: i32,
+        status: String,
+        method: String,
+        paid_at: Option<String>,
     },
     #[serde(rename = "shipment.registered")]
     ShipmentRegistered {
         shipment_id: u64,
         tracking_code: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        order_id: Option<i32>,
     },
     /// `from` and `to` are values of the shipment `status` column in
     /// `docs/data-model.md`, such as `in_warehouse` or `out_for_delivery`.
@@ -159,6 +220,25 @@ pub enum DomainEvent {
         rescue_route_id: u64,
         rescue_vehicle: String,
         stops_moved: u32,
+    },
+    /// A receiver signed for a parcel in shipments-api. Management writes
+    /// the signed delivery note into Documents. `signature` is the JPEG as
+    /// the app sends it (`data:image/jpeg;base64,...`), `signed_at` is Madrid
+    /// time and `signature_key` names the stored picture (`delivery.signature_path`).
+    #[serde(rename = "delivery.signed")]
+    DeliverySigned {
+        delivery_id: i32,
+        shipment_id: i32,
+        user_id: i32,
+        tracking_code: String,
+        recipient_name: String,
+        address: String,
+        order_id: Option<i32>,
+        pickup_point: Option<String>,
+        id_number: String,
+        signature: String,
+        signed_at: String,
+        signature_key: String,
     },
     /// The actor, a driver or a pickup point, handed the shipment over.
     #[serde(rename = "delivery.completed")]

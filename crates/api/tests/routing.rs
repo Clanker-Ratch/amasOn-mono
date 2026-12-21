@@ -7,7 +7,11 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use domain::events::DomainEvent;
+use domain::{
+    events::{DomainEvent, EventEnvelope, StoredEvent},
+    jwt::{AccessGrant, AccountKind, now},
+    revocations::Revocations,
+};
 use serde_json::{Value, json};
 use sqlx::mysql::MySqlPoolOptions;
 use tower::ServiceExt;
@@ -165,6 +169,70 @@ async fn proposes_reorders_and_confirms_routes() {
     assert_eq!(stop_ids(&again[1]), vec![104, 105]);
     let (_, listed) = call(&api, &state, Some(1), "GET", "/api/v1/routes", None).await;
     assert_eq!(listed, again);
+    sqlx::query("CREATE TABLE dev_customer_order (id INT PRIMARY KEY)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0025_add_store_fulfilment.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let standalone =
+        shipments_api::access::routes(pool.clone(), state.jwt.clone(), Revocations::default());
+    let grant = AccessGrant {
+        department_id: Some(10),
+        permissions: vec!["shipments.manage".into()],
+    };
+    let access = state
+        .jwt
+        .issue_access(1, AccountKind::Employee, grant, now())
+        .unwrap();
+    let request = || {
+        Request::builder()
+            .uri("/api/v1/routes")
+            .header("authorization", format!("Bearer {access}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    assert_eq!(
+        standalone
+            .clone()
+            .oneshot(request())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    for (user_id, name, email) in [
+        (11, "Ana Driver", "driver1@amason.test"),
+        (12, "Ben", "driver2@amason.test"),
+    ] {
+        shipments_api::directory::apply(
+            &pool,
+            StoredEvent {
+                id: user_id as u64,
+                envelope: EventEnvelope::new(
+                    DomainEvent::UserProfileChanged {
+                        user_id,
+                        name: name.into(),
+                        email: email.into(),
+                        active: true,
+                    },
+                    None,
+                    chrono::Utc::now(),
+                ),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let reply = standalone.oneshot(request()).await.unwrap();
+    assert_eq!(reply.status(), StatusCode::OK);
+    let actual: Value =
+        serde_json::from_slice(&to_bytes(reply.into_body(), 262144).await.unwrap()).unwrap();
+    assert_eq!(actual, listed);
 
     // A departure that has already passed today means "now": the vehicle
     // cannot leave in the past, so no stop is expected before this moment.
@@ -321,6 +389,77 @@ async fn proposes_reorders_and_confirms_routes() {
     .await
     .unwrap();
     assert!(audited >= 4);
+
+    // The independent service performs the same mutation while staging the
+    // management audit and confirmation in its own outbox.
+    sqlx::raw_sql("CREATE TABLE dev_event (id BIGINT PRIMARY KEY AUTO_INCREMENT,type VARCHAR(64),data JSON,
+        actor VARCHAR(150),source VARCHAR(40),occurred_at DATETIME(3),published_at DATETIME(3));
+        INSERT INTO dev_shipment VALUES (107,'AMS-107','Test','Test street','Sevilla',NULL,0,0.12,2);
+        INSERT INTO dev_shipment_status_history (shipment_id,sequence,status) VALUES (107,1,'assigned');")
+        .execute(&pool).await.unwrap();
+    shipments_api::directory::apply(
+        &pool,
+        StoredEvent {
+            id: 99,
+            envelope: EventEnvelope::new(
+                DomainEvent::UserProfileChanged {
+                    user_id: 1,
+                    name: "Manager".into(),
+                    email: "manager@amason.test".into(),
+                    active: true,
+                },
+                None,
+                chrono::Utc::now(),
+            ),
+        },
+    )
+    .await
+    .unwrap();
+    let standalone =
+        shipments_api::access::routes(pool.clone(), state.jwt.clone(), Revocations::default());
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/v1/routes/propose")
+        .header("authorization", format!("Bearer {access}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = standalone.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let routes: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 262144).await.unwrap()).unwrap();
+    assert_eq!(routes[0]["status"], "confirmed");
+    assert_eq!(stop_ids(&routes[0]), vec![101, 103, 102]);
+    assert_eq!(stop_ids(&routes[1]), vec![107]);
+    let second = routes[1]["id"].as_i64().unwrap();
+    let request = Request::builder()
+        .method("PATCH")
+        .uri(format!("/api/v1/routes/{second}"))
+        .header("authorization", format!("Bearer {access}"))
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"status":"confirmed"}"#))
+        .unwrap();
+    let response = standalone.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let events: Vec<String> =
+        sqlx::query_scalar("SELECT type FROM dev_event WHERE source='shipments-api' ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        events,
+        [
+            "user.audit_recorded",
+            "user.audit_recorded",
+            "route.confirmed"
+        ]
+    );
+    let audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_audit_log WHERE entity IN ('route','route_stops')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit_count, audited);
 }
 
 async fn call(

@@ -12,10 +12,11 @@ use axum::{
     http::StatusCode,
     routing::post,
 };
+use domain::events::DomainEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::seller_in_force;
+use super::{reservations, seller_in_force};
 use crate::{
     AppState, audit,
     auth::CustomerAccess,
@@ -28,11 +29,10 @@ use crate::{
 /// Whether a product is for sale in the store, the condition of the
 /// catalogue, with enough stock for the quantity.
 const FOR_SALE: &str = concat!(
-    "SELECT p.stock IS NULL OR p.stock>=? FROM {prefix}product p
+    "SELECT p.stock FROM {prefix}product p
     JOIN {prefix}collaborator c ON c.id=p.collaborator_id AND c.active=1
     WHERE p.id=? AND p.active=1 AND p.price_cents IS NOT NULL AND ",
-    seller_in_force!(),
-    " LOCK IN SHARE MODE"
+    seller_in_force!()
 );
 
 pub(super) fn routes() -> Router<AppState> {
@@ -48,7 +48,7 @@ struct Cart {
 #[derive(Serialize)]
 struct Placed {
     order: Order,
-    shipment: OrderShipment,
+    shipment: Option<OrderShipment>,
     /// The shipping price with its VAT.
     shipping_cents: i64,
     /// The order's total with VAT plus the shipping with VAT: what the customer pays.
@@ -65,27 +65,47 @@ async fn checkout(
     check_unique(&cart.lines)?;
 
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    for line in &cart.lines {
-        let enough: Option<bool> = sqlx::query_scalar(&sql(FOR_SALE))
-            .bind(line.quantity)
+    let deferred = state.events.deferred_checkout();
+    let lock = if deferred {
+        " FOR UPDATE"
+    } else {
+        " LOCK IN SHARE MODE"
+    };
+    let for_sale = sql(&format!("{FOR_SALE}{lock}"));
+    let mut lines: Vec<_> = cart.lines.iter().collect();
+    lines.sort_unstable_by_key(|line| line.product_id);
+    let mut reserved = Vec::new();
+    for line in lines {
+        let stock: Option<Option<i32>> = sqlx::query_scalar(&for_sale)
             .bind(line.product_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(database_error)?;
-        match enough {
+        match stock {
             None => {
                 return Err(AppError::Unprocessable {
                     code: "PRODUCT_UNAVAILABLE",
                     message: format!("Product {} is no longer for sale", line.product_id),
                 });
             }
-            Some(false) => {
+            Some(Some(stock)) if stock < line.quantity => {
                 return Err(AppError::Unprocessable {
                     code: "OUT_OF_STOCK",
                     message: format!("Not enough stock of product {}", line.product_id),
                 });
             }
-            Some(true) => {}
+            Some(Some(_)) if deferred => {
+                sqlx::query(&sql(
+                    "UPDATE {prefix}product SET stock = stock - ? WHERE id = ?",
+                ))
+                .bind(line.quantity)
+                .bind(line.product_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(database_error)?;
+                reserved.push((line.product_id, line.quantity));
+            }
+            Some(_) => {}
         }
     }
     let (id, _) = orders::insert_numbered(
@@ -100,8 +120,11 @@ async fn checkout(
     )
     .await?;
     orders::insert_lines(&mut tx, id, &cart.lines).await?;
-    let shipment =
-        store_order::register(&mut tx, customer.user_id, customer.customer_id, id).await?;
+    let shipment = if deferred {
+        None
+    } else {
+        Some(store_order::register(&mut tx, customer.user_id, customer.customer_id, id).await?)
+    };
     let order = orders::read(&mut tx, id).await?;
     audit::record(
         &mut tx,
@@ -113,6 +136,33 @@ async fn checkout(
         Some(json!(order)),
     )
     .await?;
+    let Some(shipment) = shipment else {
+        let fulfilment =
+            store_order::fulfilment_quote(&mut tx, customer.customer_id, id, order.total_cents())
+                .await?;
+        let total_cents = fulfilment.total_cents;
+        let shipping_cents = store_order::with_vat(fulfilment.shipping_cents);
+        reservations::create(&mut tx, id, total_cents, shipping_cents, &reserved).await?;
+        let event = crate::events::EventBus::stage_store(
+            &mut *tx,
+            DomainEvent::OrderPlaced {
+                order_id: id,
+                fulfilment: Box::new(fulfilment),
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(database_error)?;
+        state.events.dispatch(event);
+        return Ok((
+            StatusCode::CREATED,
+            Json(Placed {
+                order,
+                shipment: None,
+                shipping_cents,
+                total_cents: i64::from(total_cents),
+            }),
+        ));
+    };
     let email: Option<String> =
         sqlx::query_scalar(&sql("SELECT email FROM {prefix}app_user WHERE id=?"))
             .bind(customer.user_id)
@@ -135,7 +185,7 @@ async fn checkout(
         StatusCode::CREATED,
         Json(Placed {
             order,
-            shipment,
+            shipment: Some(shipment),
             shipping_cents,
             total_cents,
         }),

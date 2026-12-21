@@ -30,6 +30,7 @@ pub struct JetStreamConfig {
     url: String,
     environment: Environment,
     registration: bool,
+    shipment_directory: bool,
 }
 
 impl JetStreamConfig {
@@ -52,11 +53,24 @@ impl JetStreamConfig {
             Ok("false" | "") | Err(env::VarError::NotPresent) => false,
             _ => return Err("AUTH_JETSTREAM_REGISTRATION must be true or false"),
         };
+        let shipment_directory = match env::var("SHIPMENTS_DIRECTORY_BRIDGE").as_deref() {
+            Ok("true") => true,
+            Ok("false" | "") | Err(env::VarError::NotPresent) => false,
+            _ => return Err("SHIPMENTS_DIRECTORY_BRIDGE must be true or false"),
+        };
         Ok(Some(Self {
             url,
             environment,
             registration,
+            shipment_directory,
         }))
+    }
+
+    /// Where management listens for shipments-api events, when the
+    /// shipments directory bridge is on.
+    pub fn shipments_bridge(&self) -> Option<(String, Environment)> {
+        self.shipment_directory
+            .then(|| (self.url.clone(), self.environment))
     }
 
     pub fn registration_enabled(&self) -> bool {
@@ -147,6 +161,13 @@ impl JetStreamConfig {
                 }
                 tokio::time::sleep(POLL).await;
             };
+
+            if self.shipment_directory && mode != ServiceMode::Authentication {
+                tokio::spawn(crate::shipment_directory::publish_changes(
+                    database.clone(),
+                    events.clone(),
+                ));
+            }
 
             for kind in [
                 "shipment.cancelled",
@@ -250,6 +271,10 @@ impl JetStreamConfig {
                     database.clone(),
                     events.clone(),
                 ));
+            }
+            if mode == ServiceMode::ManagementBridge
+                || (self.shipment_directory && mode != ServiceMode::Authentication)
+            {
                 let broker = broker.clone();
                 let database = database.clone();
                 tokio::spawn(async move {
@@ -265,7 +290,7 @@ impl JetStreamConfig {
                             })
                             .await;
                         if outcome.is_err() {
-                            eprintln!("The JetStream authentication audit worker will reconnect");
+                            eprintln!("The JetStream audit worker will reconnect");
                         }
                         tokio::time::sleep(POLL).await;
                     }
@@ -348,11 +373,11 @@ async fn relay_for(
     auth_only: bool,
 ) -> Result<(), BrokerError> {
     type Row = (i64, String, String, Option<String>, String);
-    // The monolith owns both sources until public-api is extracted.
+    // The monolith relays public checkout and fulfilment during the service rollout.
     let rows: Vec<Row> = sqlx::query_as(&sql(
         "SELECT id, type, CAST(data AS CHAR), actor, CAST(occurred_at AS CHAR)
          FROM {prefix}event
-         WHERE IF(?, source='auth-service', source IN ('api', 'public-api')) AND published_at IS NULL
+         WHERE IF(?, source='auth-service', source IN ('api', 'public-api', 'shipments-api')) AND published_at IS NULL
          ORDER BY id LIMIT 100",
     ))
     .bind(auth_only)
@@ -375,7 +400,7 @@ async fn relay_for(
         // A crash between these two operations may redeliver the same id.
         sqlx::query(&sql(
             "UPDATE {prefix}event SET published_at = UTC_TIMESTAMP(3)
-             WHERE id = ? AND published_at IS NULL AND IF(?, source='auth-service', source IN ('api', 'public-api'))",
+             WHERE id = ? AND published_at IS NULL AND IF(?, source='auth-service', source IN ('api', 'public-api', 'shipments-api'))",
         ))
         .bind(id)
         .bind(auth_only)

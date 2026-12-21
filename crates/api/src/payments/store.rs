@@ -9,7 +9,10 @@ use domain::events::{DomainEvent, EventEnvelope};
 use sqlx::MySqlConnection;
 
 use super::{PaymentLink, PaymentTarget, configured, create_payment, database_error, redsys};
-use crate::{AppState, auth::CustomerAccess, error::AppError, shipments::store_order, tables::sql};
+use crate::{
+    AppState, auth::CustomerAccess, error::AppError, shipments::store_order, store::reservations,
+    tables::sql,
+};
 
 pub(super) async fn payment_link(
     State(state): State<AppState>,
@@ -26,7 +29,7 @@ pub(super) async fn payment_link(
     if !order.registered {
         return Err(not_payable("Only registered orders can be paid"));
     }
-    let amount = i32::try_from(order_total(&mut transaction, id).await?)
+    let amount = i32::try_from(order_total(&mut transaction, &order).await?)
         .ok()
         .filter(|amount| *amount > 0)
         .ok_or_else(|| not_payable("The order has no payable total"))?;
@@ -59,6 +62,7 @@ pub(super) struct Order {
     customer_id: i32,
     registered: bool,
     web: bool,
+    reservation: Option<reservations::Reservation>,
 }
 
 pub(super) async fn order_id(state: &AppState, payment_id: i32) -> Result<i32, AppError> {
@@ -80,7 +84,7 @@ pub(super) async fn lock_order(
          WHERE id = ? FOR UPDATE",
     ))
     .bind(id)
-    .fetch_optional(transaction)
+    .fetch_optional(&mut *transaction)
     .await
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Store order"))?;
@@ -89,18 +93,30 @@ pub(super) async fn lock_order(
         customer_id,
         registered,
         web,
+        reservation: if web {
+            reservations::read(transaction, id).await?
+        } else {
+            None
+        },
     })
 }
 
 /// What the customer pays: the products with VAT plus the shipping of the
 /// order's shipment with its VAT, because a store order always ships with
 /// amaSón (PO, December 18, 2026).
-async fn order_total(transaction: &mut MySqlConnection, id: i32) -> Result<i64, AppError> {
+async fn order_total(transaction: &mut MySqlConnection, order: &Order) -> Result<i64, AppError> {
+    if let Some(reservation) = &order.reservation {
+        return Ok(if reservation.payable {
+            i64::from(reservation.total_cents)
+        } else {
+            0
+        });
+    }
     let (products, shipping): (i64, Option<i32>) = sqlx::query_as(&sql("SELECT o.total_cents,
            (SELECT s.amount_cents FROM {prefix}shipment s
             WHERE s.order_id = o.id AND s.original_shipment_id IS NULL ORDER BY s.id LIMIT 1)
          FROM {prefix}v_customer_order o WHERE o.id = ?"))
-    .bind(id)
+    .bind(order.id)
     .fetch_one(transaction)
     .await
     .map_err(database_error)?;
@@ -117,7 +133,7 @@ pub(super) async fn confirm_order(
     // or changed while the customer was at the POS. It must not be fulfilled.
     if !order.web
         || !order.registered
-        || order_total(transaction, order.id).await? != i64::from(amount_cents)
+        || order_total(transaction, &order).await? != i64::from(amount_cents)
     {
         return Ok(None);
     }
@@ -134,6 +150,7 @@ pub(super) async fn confirm_order(
         order_id: order.id,
         payment_id,
         amount_cents,
+        shipment_pending: order.reservation.is_some(),
     };
     crate::events::EventBus::stage_store(transaction, event)
         .await
@@ -141,23 +158,43 @@ pub(super) async fn confirm_order(
 }
 
 pub(super) async fn check_checkout(state: &AppState, payment_id: i32) -> Result<(), AppError> {
-    let mut connection = state.database.acquire().await.map_err(database_error)?;
-    let order: Option<(i32, i32)> =
-        sqlx::query_as(&sql("SELECT o.id, p.amount_cents FROM {prefix}payment AS p
-         JOIN {prefix}customer_order AS o ON o.id = p.order_id
-         WHERE p.id = ? AND o.channel = 'web' AND o.status = 'registered'"))
-        .bind(payment_id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(database_error)?;
-    let payable = match order {
-        Some((id, amount)) => order_total(&mut connection, id).await? == i64::from(amount),
-        None => false,
-    };
-    if !payable {
+    let id = order_id(state, payment_id).await?;
+    let mut tx = state.database.begin().await.map_err(database_error)?;
+    let order = lock_order(&mut tx, id).await?;
+    let amount: Option<i32> = sqlx::query_scalar(&sql(
+        "SELECT amount_cents FROM {prefix}payment WHERE id = ? AND status = 'pending' FOR UPDATE",
+    ))
+    .bind(payment_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    let total = order_total(&mut tx, &order).await?;
+    // A reservation past its deadline can still be settled by a notification,
+    // but the customer must not be sent to Redsys again.
+    let expired = order.reservation.as_ref().is_some_and(|r| !r.open);
+    if !order.web
+        || !order.registered
+        || expired
+        || total <= 0
+        || amount.map(i64::from) != Some(total)
+    {
         return Err(not_payable(
             "The order changed after the payment link was created",
         ));
+    }
+    if order.reservation.is_some() {
+        reservations::mark_submitted(&mut tx, id).await?;
+    }
+    tx.commit().await.map_err(database_error)?;
+    Ok(())
+}
+
+pub(super) async fn decline_order(
+    transaction: &mut MySqlConnection,
+    order: Order,
+) -> Result<(), AppError> {
+    if order.reservation.is_some() {
+        reservations::release(transaction, order.id, false).await?;
     }
     Ok(())
 }
