@@ -103,4 +103,10 @@ fi
 
 docker compose -f docker-compose.prod.yml pull --quiet
 docker compose -f docker-compose.prod.yml up -d --remove-orphans
+# Same as update-gcp.sh: a changed Caddyfile only reaches a new container.
+caddyfile_hash=$(sha256sum < Caddyfile | cut -d' ' -f1)
+if [ "$(cat caddyfile-hash 2> /dev/null)" != "$caddyfile_hash" ]; then
+	docker compose -f docker-compose.prod.yml up -d --force-recreate caddy
+	printf '%s\n' "$caddyfile_hash" > caddyfile-hash
+fi
 docker image prune -f > /dev/null

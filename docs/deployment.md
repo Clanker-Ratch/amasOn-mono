@@ -283,6 +283,10 @@ names hang from the base host of the environment (`SITE_ADDRESS`, which the
 deploy script sets to the DuckDNS name, or to the sslip.io name when DuckDNS is
 not available). Nothing is hardcoded: dev and prod use the same Caddyfile and
 Compose file.
+The update script recreates the `caddy` container when the Caddyfile of a new
+bundle differs from the one it started with (`caddyfile-hash` in
+`/opt/amason`): Caddy reads it only at start, so a new header or host would
+otherwise never reach the server.
 
 | Hostname | Area |
 |---|---|
