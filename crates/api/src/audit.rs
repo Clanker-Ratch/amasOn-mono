@@ -36,6 +36,19 @@ pub(crate) async fn record(
     insert(tx, actor, action, entity, Some(id.into()), before, after).await
 }
 
+/// Like [`record_unnumbered`], inside the caller's transaction. Needed when
+/// that transaction locks the actor's `app_user` row: an insert on another
+/// connection would wait for it through the log's foreign key.
+pub(crate) async fn record_unnumbered_in(
+    tx: &mut Transaction<'_, MySql>,
+    actor: i32,
+    action: &str,
+    entity: &str,
+    after: Value,
+) -> Result<(), AppError> {
+    insert(tx, actor, action, entity, None, None, Some(after)).await
+}
+
 /// Like [`record`], for entries that may have no record id.
 async fn insert(
     tx: &mut Transaction<'_, MySql>,

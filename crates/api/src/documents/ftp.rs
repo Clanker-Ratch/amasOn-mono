@@ -30,14 +30,22 @@ use crate::{audit, error::AppError, tables::sql};
 pub const SHARED_WITH_ME: &str = "Shared with me";
 
 /// What the client is told when an operation fails.
+/// What a refused operation tried, for the audit log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub operation: String,
+    pub path: String,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum TreeError {
     /// The path does not exist for this user: they see no difference between
     /// a missing file and one they may not see, as in the web (404).
     NotFound,
-    /// The path exists but the user's level does not allow the operation. It
-    /// is already in the audit log as `denied`.
-    Denied,
+    /// The path exists but the user's level does not allow the operation.
+    /// With what was tried, the caller writes it to the audit log as `denied`
+    /// once the transaction is closed.
+    Denied(Option<Refusal>),
     /// A name that cannot be stored, a file too large, or a name already taken.
     Invalid(&'static str),
     Internal(String),
@@ -47,7 +55,7 @@ impl From<AppError> for TreeError {
     fn from(error: AppError) -> Self {
         match error {
             AppError::NotFound(_) => Self::NotFound,
-            AppError::Forbidden => Self::Denied,
+            AppError::Forbidden => Self::Denied(None),
             AppError::Conflict { .. } => Self::Invalid("the name is already taken"),
             AppError::InvalidRequest(_) => Self::Invalid("invalid name"),
             other => Self::Internal(format!("{other:?}")),
@@ -205,15 +213,14 @@ impl DocumentTree {
             .map_err(|error| TreeError::Internal(error.to_string()))
     }
 
-    /// A refused operation: in the audit log as `denied`, with what was tried.
-    async fn deny(&self, operation: &str, path: &str) -> TreeError {
-        let detail = json!({"channel": "ftp", "operation": operation, "path": path});
-        if let Err(error) =
-            audit::record_unnumbered(&self.database, self.user, "denied", "document", detail).await
-        {
-            eprintln!("refused FTP operation not audited: {error:?}");
-        }
-        TreeError::Denied
+    /// A refused operation, with what was tried. It is not written here: the
+    /// caller's transaction still locks the user's row, which the audit log's
+    /// foreign key needs (see `ftp::Documents::checked`).
+    fn deny(&self, operation: &str, path: &str) -> TreeError {
+        TreeError::Denied(Some(Refusal {
+            operation: operation.to_owned(),
+            path: path.to_owned(),
+        }))
     }
 
     /// Folders the user can open, and those that only lead to one.
@@ -366,7 +373,7 @@ impl DocumentTree {
         path: &str,
     ) -> Result<()> {
         if access.level(folder).is_none() {
-            return Err(self.deny(operation, path).await);
+            return Err(self.deny(operation, path));
         }
         let (document, _) = load_document(tx, id).await?;
         let result = permissions::require_change(tx, self.user, &document).await;
@@ -380,9 +387,7 @@ impl DocumentTree {
         path: &str,
     ) -> Result<()> {
         match result {
-            Err(AppError::Forbidden | AppError::NotFound(_)) => {
-                Err(self.deny(operation, path).await)
-            }
+            Err(AppError::Forbidden | AppError::NotFound(_)) => Err(self.deny(operation, path)),
             other => other.map_err(Into::into),
         }
     }
@@ -493,8 +498,7 @@ impl DocumentTree {
                 .await?
             }
             None => {
-                audit::record_unnumbered(&self.database, self.user, "read", "folder", detail)
-                    .await?
+                audit::record_unnumbered_in(&mut tx, self.user, "read", "folder", detail).await?
             }
         }
         Self::commit(tx).await?;
@@ -547,14 +551,14 @@ impl DocumentTree {
         let (mut tx, access) = self.load().await?;
         let (parent, name) = self.parent_and_name(&mut tx, &access, path).await?;
         let Node::Folder(folder) = parent else {
-            return Err(self.deny("upload", path).await);
+            return Err(self.deny("upload", path));
         };
         if !valid_name(&name, 255) {
             return Err(TreeError::Invalid("invalid file name"));
         }
         lock_folder(&mut tx, folder).await?;
         if !access.level(folder).is_some_and(Grant::can_write) {
-            return Err(self.deny("upload", path).await);
+            return Err(self.deny("upload", path));
         }
         let existing = match self.resolve(&mut tx, &access, path).await {
             Ok(Node::Document { id, .. }) => Some(id),
@@ -592,14 +596,14 @@ impl DocumentTree {
         let Node::Folder(parent) = parent else {
             // Top-level folders are shared drives, which only the
             // administrator creates, from the web.
-            return Err(self.deny("create folder", path).await);
+            return Err(self.deny("create folder", path));
         };
         if !valid_name(&name, 150) {
             return Err(TreeError::Invalid("invalid folder name"));
         }
         let department = lock_folder(&mut tx, parent).await?;
         if !access.level(parent).is_some_and(Grant::can_write) {
-            return Err(self.deny("create folder", path).await);
+            return Err(self.deny("create folder", path));
         }
         let drive_owner = access
             .folders
@@ -680,7 +684,7 @@ impl DocumentTree {
     pub async fn delete_folder(&self, path: &str) -> Result<()> {
         let (mut tx, access) = self.load().await?;
         let Node::Folder(id) = self.resolve(&mut tx, &access, path).await? else {
-            return Err(self.deny("delete folder", path).await);
+            return Err(self.deny("delete folder", path));
         };
         if access
             .folders
@@ -688,7 +692,7 @@ impl DocumentTree {
             .and_then(|info| info.parent)
             .is_none()
         {
-            return Err(self.deny("delete folder", path).await);
+            return Err(self.deny("delete folder", path));
         }
         let result = organization::require_tree_change(&mut tx, self.user, id).await;
         self.authorize_change(result, "delete folder", path).await?;
@@ -721,7 +725,7 @@ impl DocumentTree {
         let source = self.resolve(&mut tx, &access, from).await?;
         let (target, name) = self.parent_and_name(&mut tx, &access, to).await?;
         let Node::Folder(target) = target else {
-            return Err(self.deny("rename", from).await);
+            return Err(self.deny("rename", from));
         };
         if self.resolve(&mut tx, &access, to).await.is_ok() {
             return Err(TreeError::Invalid("the name is already taken"));
@@ -737,7 +741,7 @@ impl DocumentTree {
                 self.authorize_document_change(&mut tx, &access, id, folder, "rename", from)
                     .await?;
                 if target != folder && !access.level(target).is_some_and(Grant::can_write) {
-                    return Err(self.deny("rename", from).await);
+                    return Err(self.deny("rename", from));
                 }
                 let before: (i32, String) = sqlx::query_as(&sql(
                     "SELECT folder_id, name FROM {prefix}document WHERE id = ?",
@@ -772,7 +776,7 @@ impl DocumentTree {
                 }
                 let info = access.folders.get(&id).ok_or(TreeError::NotFound)?;
                 let Some(parent) = info.parent else {
-                    return Err(self.deny("rename", from).await);
+                    return Err(self.deny("rename", from));
                 };
                 lock_folder(&mut tx, id).await?;
                 let moving = target != parent;
@@ -788,7 +792,7 @@ impl DocumentTree {
                     || access.contains(id, target)
                     || (moving && !access.level(target).is_some_and(Grant::can_write))
                 {
-                    return Err(self.deny("rename", from).await);
+                    return Err(self.deny("rename", from));
                 }
                 sqlx::query(&sql(
                     "UPDATE {prefix}folder SET parent_folder_id = ?, name = ? WHERE id = ?",
@@ -810,7 +814,7 @@ impl DocumentTree {
                 )
                 .await?;
             }
-            Node::Root | Node::SharedWithMe => return Err(self.deny("rename", from).await),
+            Node::Root | Node::SharedWithMe => return Err(self.deny("rename", from)),
         }
         Self::commit(tx).await
     }
