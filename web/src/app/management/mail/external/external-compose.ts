@@ -6,7 +6,7 @@ import {
   MailService,
   MAX_BODY_LENGTH,
   MAX_SUBJECT_LENGTH,
-  RecipientNotCollaboratorError,
+  RecipientNotAllowedError,
 } from '../mail.service';
 import { errorMessage } from '../../../api/api-error';
 import { AttachmentPicker } from '../attachments/attachment-picker';
@@ -17,9 +17,9 @@ const INTERNAL_DOMAIN = '@amason.com';
 
 /**
  * Writes outside the company (WEB-03). External mail only goes to accounts
- * registered as collaborators (COM-02). The API has no directory of them for
- * every employee, so addresses are typed and the API refuses (409) any that
- * is not a collaborator.
+ * registered as collaborators or customers, or on the administrator's
+ * allowlist (#552). Addresses are typed, and the API refuses (422) any that
+ * is not allowed.
  */
 @Component({
   selector: 'app-external-compose',
@@ -69,7 +69,7 @@ export class ExternalCompose {
     const { subject, body } = this.form.getRawValue();
     this.refused.set([]);
     if (this.selected().length === 0) {
-      this.error.set('Add at least one collaborator.');
+      this.error.set('Add at least one address.');
       return;
     }
     if (this.form.invalid || !subject.trim() || !body.trim()) {
@@ -90,7 +90,7 @@ export class ExternalCompose {
       });
       await this.router.navigate(['/app/mail'], { queryParams: { sent: 1 } });
     } catch (error) {
-      if (error instanceof RecipientNotCollaboratorError) {
+      if (error instanceof RecipientNotAllowedError) {
         this.refused.set(error.recipients);
       } else {
         this.error.set(errorMessage(error, 'Could not send the email. Try again.'));

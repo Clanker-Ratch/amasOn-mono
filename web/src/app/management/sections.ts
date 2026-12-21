@@ -148,6 +148,15 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./roles/roles').then((m) => m.Roles),
   },
   {
+    // Outside addresses mail may be exchanged with (#552): the administrator
+    // decides for the whole company.
+    path: 'mail-allowlist',
+    label: 'Mail allowlist',
+    area: 'administration',
+    access: { admin: true },
+    loadComponent: () => import('./mail-allowlist/mail-allowlist').then((m) => m.MailAllowlist),
+  },
+  {
     // Only the administrator reads the log (PO decision, AUD-05).
     path: 'audit-log',
     label: 'Log',

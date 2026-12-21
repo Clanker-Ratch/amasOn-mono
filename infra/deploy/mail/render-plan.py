@@ -12,7 +12,8 @@ Usage: render-plan.py <zone> <hostname> <env>=<domain>... > plan.ndjson
   that environment creates with the environment's own account.
 
 The mailbox passwords come as JSON in MAIL_PASSWORDS ({"prod": "...", ...}),
-never as arguments (those show up in the process list). Other secrets
+and the secrets of each environment's allowlist check (#552) in
+MAIL_HOOK_SECRETS, never as arguments (those show up in the process list). Other secrets
 (Cloudflare token, Resend key) are not in the plan: Stalwart reads them from
 its own environment (EnvironmentVariable values).
 
@@ -56,7 +57,37 @@ def listeners() -> dict:
     }
 
 
-def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
+def hooks(host_env: str, domains: dict, secrets: dict) -> dict:
+    """The allowlist check (#552): before accepting each recipient, the server
+    asks the API of the environment whose domain sends or receives it. The API
+    of the hosting VM is on the same Compose network; any other is reached at
+    its own domain. If the API does not answer, the sender gets a temporary
+    error and retries, so nothing passes unchecked and nothing is lost.
+    postmaster gets DMARC and TLS reports from anyone, so it is not asked."""
+    values = {}
+    for env, domain in sorted(domains.items()):
+        url = "http://api:3000" if env == host_env else f"https://{domain}"
+        values[f"hook-{env}"] = {
+            "url": f"{url}/api/v1/internal/mail-hook",
+            "enable": {"match": {"0": {
+                "if": f"(rcpt_domain == '{domain}' && rcpt != 'postmaster@{domain}') || sender_domain == '{domain}'",
+                "then": "true",
+            }}, "else": "false"},
+            "stages": {"rcpt": True},
+            "timeout": 10_000,
+            "tempFailOnError": True,
+            "maxResponseSize": 10_240,
+            "allowInvalidCerts": False,
+            "httpAuth": {
+                "@type": "Basic",
+                "username": "stalwart",
+                "secret": {"@type": "Value", "secret": secrets[env]},
+            },
+        }
+    return values
+
+
+def plan(zone: str, hostname: str, domains: dict, passwords: dict, hook_secrets: dict) -> list:
     host_domains = [env for env, domain in domains.items() if hostname.endswith("." + domain)]
     if not host_domains:
         raise SystemExit(f"{hostname} is not under any mail domain: {sorted(domains.values())}")
@@ -154,6 +185,7 @@ def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
             }},
         }
     entries.append(upsert("Account", ["name"], accounts))
+    entries.append(upsert("MtaHook", ["url"], hooks(host_env, domains, hook_secrets)))
     return entries
 
 
@@ -163,10 +195,13 @@ def main() -> None:
     if not domains or any(not env or not domain for env, domain in domains.items()):
         raise SystemExit("usage: render-plan.py <zone> <hostname> <env>=<domain>...")
     passwords = json.loads(os.environ["MAIL_PASSWORDS"])
-    missing = sorted(set(domains) - set(passwords))
-    if missing:
-        raise SystemExit(f"no mailbox password for {missing}")
-    for entry in plan(zone.lower(), hostname.lower(), {k: v.lower() for k, v in domains.items()}, passwords):
+    hook_secrets = json.loads(os.environ["MAIL_HOOK_SECRETS"])
+    for name, values in (("mailbox password", passwords), ("hook secret", hook_secrets)):
+        missing = sorted(set(domains) - set(values))
+        if missing:
+            raise SystemExit(f"no {name} for {missing}")
+    domains = {k: v.lower() for k, v in domains.items()}
+    for entry in plan(zone.lower(), hostname.lower(), domains, passwords, hook_secrets):
         sys.stdout.write(json.dumps(entry, separators=(",", ":")) + "\n")
 
 
