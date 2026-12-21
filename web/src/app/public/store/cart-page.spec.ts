@@ -70,16 +70,13 @@ describe('CartPage', () => {
   });
 
   it('places the order of a customer and empties the cart', async () => {
-    const { page, press, place, cart } = await setUp(CUSTOMER);
+    const { press, place, cart } = await setUp(CUSTOMER);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     await press();
 
     expect(place).toHaveBeenCalledWith([{ product_id: 1, quantity: 2 }]);
     expect(cart.lines()).toEqual([]);
-    expect(page.querySelector('h1')!.textContent).toBe('Order placed');
-    expect(page.textContent).toContain('W-ABC123');
-    expect(page.textContent).toContain('AMS-000123');
-    expect(page.textContent).toContain('€3.51');
-    expect(page.textContent).toContain('€27.71');
+    expect(navigate).toHaveBeenCalledWith(['/store/orders', 5], { state: { placed: PLACED } });
   });
 
   it('explains a refusal and keeps the cart', async () => {

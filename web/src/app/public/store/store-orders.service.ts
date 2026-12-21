@@ -9,6 +9,12 @@ export abstract class StoreOrdersService {
    * with the API's code, such as `OUT_OF_STOCK` or `ADDRESS_REQUIRED`.
    */
   abstract place(lines: readonly OrderLineRequest[]): Promise<PlacedOrder>;
+
+  /** Requests the signed Redsys link for the same persisted order. */
+  abstract paymentLink(orderId: number): Promise<string>;
+
+  /** Refreshes the order and its payment status using the customer's session. */
+  abstract receipt(orderId: number): Promise<OrderReceipt>;
 }
 
 export interface OrderLineRequest {
@@ -28,9 +34,14 @@ export interface PlacedOrder {
     readonly tracking_code: string;
     /** The shipping price without VAT. */
     readonly amount_cents: number;
-  };
+  } | null;
   /** The shipping price with its VAT. */
   readonly shipping_cents: number;
   /** Products plus shipping, both with VAT: what the customer pays. */
   readonly total_cents: number;
+}
+
+export interface OrderReceipt extends PlacedOrder {
+  readonly payment_status: 'pending' | 'collected' | 'failed' | 'refunded' | null;
+  readonly payment_matches_total: boolean;
 }

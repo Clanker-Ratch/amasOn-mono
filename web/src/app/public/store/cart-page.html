@@ -2,81 +2,65 @@
   <app-store-header />
   <p><a routerLink="/store/catalogue" i18n>← Keep shopping</a></p>
 
-  @if (placed(); as placed) {
-    <h1 i18n>Order placed</h1>
-    <p i18n>
-      Your order <strong>{{ placed.order.number }}</strong> is registered and waits for the payment.
-    </p>
-    <p i18n>
-      Products {{ formatPrice(placed.order.total_cents) }} · Shipping
-      {{ formatPrice(placed.shipping_cents) }} ·
-      <span class="total">Total {{ formatPrice(placed.total_cents) }}</span>
-    </p>
-    <p i18n>
-      Tracking code of the shipment: <strong>{{ placed.shipment.tracking_code }}</strong>
-    </p>
-    <p class="hint" i18n>
-      Payment with Redsys is coming soon. We will send the order once it is paid.
-    </p>
-    <p><a routerLink="/account" i18n>Go to my account</a></p>
+  <h1 i18n>Cart</h1>
+  @if (cart.lines().length === 0) {
+    <p class="hint" i18n>Your cart is empty.</p>
+    <p><a routerLink="/store/catalogue" i18n>See the catalogue</a></p>
   } @else {
-    <h1 i18n>Cart</h1>
-    @if (cart.lines().length === 0) {
-      <p class="hint" i18n>Your cart is empty.</p>
-      <p><a routerLink="/store/catalogue" i18n>See the catalogue</a></p>
-    } @else {
-      <table class="lines">
-        <thead>
+    <table class="lines">
+      <thead>
+        <tr>
+          <th scope="col" i18n>Product</th>
+          <th scope="col" i18n>Price</th>
+          <th scope="col" i18n>Quantity</th>
+          <th scope="col" i18n>Subtotal</th>
+          <th scope="col"></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (line of cart.lines(); track line.product.id) {
           <tr>
-            <th scope="col" i18n>Product</th>
-            <th scope="col" i18n>Price</th>
-            <th scope="col" i18n>Quantity</th>
-            <th scope="col" i18n>Subtotal</th>
-            <th scope="col"></th>
+            <td>
+              <a [routerLink]="['/store/products', line.product.id]">{{ line.product.name }}</a>
+            </td>
+            <td>{{ formatPrice(priceWithVat(line.product)) }}</td>
+            <td>
+              <input
+                type="number"
+                min="1"
+                [max]="maxQuantity"
+                [value]="line.quantity"
+                [disabled]="busy()"
+                [attr.aria-label]="quantityOf(line.product.name)"
+                (change)="change(line, $any($event.target).value)"
+              />
+            </td>
+            <td>{{ formatPrice(priceWithVat(line.product) * line.quantity) }}</td>
+            <td>
+              <button type="button" [disabled]="busy()" (click)="cart.remove(line.product.id)" i18n>
+                Remove
+              </button>
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          @for (line of cart.lines(); track line.product.id) {
-            <tr>
-              <td>
-                <a [routerLink]="['/store/products', line.product.id]">{{ line.product.name }}</a>
-              </td>
-              <td>{{ formatPrice(priceWithVat(line.product)) }}</td>
-              <td>
-                <input
-                  type="number"
-                  min="1"
-                  [max]="maxQuantity"
-                  [value]="line.quantity"
-                  [attr.aria-label]="quantityOf(line.product.name)"
-                  (change)="change(line, $any($event.target).value)"
-                />
-              </td>
-              <td>{{ formatPrice(priceWithVat(line.product) * line.quantity) }}</td>
-              <td>
-                <button type="button" (click)="cart.remove(line.product.id)" i18n>Remove</button>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
-      <p class="total" i18n>Total {{ formatPrice(cart.total()) }}</p>
-      <p class="hint" i18n>VAT included. Shipping is added when you place the order.</p>
+        }
+      </tbody>
+    </table>
+    <p class="total" i18n>Total {{ formatPrice(cart.total()) }}</p>
+    <p class="hint" i18n>VAT included. Shipping is added when you place the order.</p>
 
-      @if (error(); as error) {
-        <p class="error" role="alert">{{ error }}</p>
-      }
-      @if (loggedIn() && !isCustomer()) {
-        <p class="hint" i18n>Only a customer account can buy in the store.</p>
-      } @else {
-        <button type="button" [disabled]="busy()" (click)="checkout()">
-          @if (loggedIn()) {
-            <ng-container i18n>Place order</ng-container>
-          } @else {
-            <ng-container i18n>Log in to place the order</ng-container>
-          }
-        </button>
-      }
+    @if (error(); as error) {
+      <p class="error" role="alert">{{ error }}</p>
+    }
+    @if (loggedIn() && !isCustomer()) {
+      <p class="hint" i18n>Only a customer account can buy in the store.</p>
+    } @else {
+      <button type="button" [disabled]="busy()" (click)="checkout()">
+        @if (loggedIn()) {
+          <ng-container i18n>Place order</ng-container>
+        } @else {
+          <ng-container i18n>Log in to place the order</ng-container>
+        }
+      </button>
     }
   }
   <app-store-footer />

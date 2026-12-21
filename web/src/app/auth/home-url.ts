@@ -38,5 +38,6 @@ export function canOpen(user: SessionUser, url: string): boolean {
   if (/^\/pickup-point(\/|$|\?)/.test(url)) return services.includes('pickup_point');
   if (/^\/seller(\/|$|\?)/.test(url)) return services.includes('seller');
   if (/^\/app(\/|$|\?)/.test(url)) return user.type === 'admin' || user.type === 'employee';
+  if (/^\/store\/orders(\/|$|\?)/.test(url)) return user.type === 'customer';
   return true;
 }

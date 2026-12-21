@@ -269,19 +269,23 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
         "INSERT INTO dev_app_user VALUES (4,1,'customer',NULL),(5,1,'customer',NULL);
          CREATE TABLE dev_customer (id INT PRIMARY KEY, user_id INT, active TINYINT);
          INSERT INTO dev_customer VALUES (10,4,1),(20,5,1);
-         CREATE TABLE dev_customer_order (id INT PRIMARY KEY, customer_id INT, channel VARCHAR(10),
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY, customer_id INT, number VARCHAR(40), channel VARCHAR(10),
             status VARCHAR(16), total_cents BIGINT, row_version INT DEFAULT 0);
-         INSERT INTO dev_customer_order (id,customer_id,channel,status,total_cents)
-            VALUES (1,10,'web','registered',120),(2,10,'web','registered',120);
-         CREATE VIEW dev_v_customer_order AS SELECT id,total_cents,channel,status FROM dev_customer_order;
-         CREATE TABLE dev_shipment (id INT PRIMARY KEY, order_id INT, original_shipment_id INT, amount_cents INT);
-         INSERT INTO dev_shipment VALUES (1,1,NULL,290),(2,2,NULL,290),(3,1,1,500);
+         INSERT INTO dev_customer_order (id,customer_id,number,channel,status,total_cents)
+            VALUES (1,10,'W-FIRST','web','registered',120),(2,10,'W-CANCEL','web','registered',120),
+                   (3,10,'W-RETRY','web','registered',120),(4,10,'MANUAL','phone','registered',120),
+                   (5,10,'W-DEFERRED','web','registered',900);
+         CREATE VIEW dev_v_customer_order AS SELECT id,customer_id,number,total_cents,channel,status FROM dev_customer_order;
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY, order_id INT, original_shipment_id INT, amount_cents INT, tracking_code VARCHAR(40));
+         INSERT INTO dev_shipment VALUES (1,1,NULL,290,'AMS-FIRST'),(2,2,NULL,290,'AMS-CANCEL'),
+            (3,1,1,500,'AMS-RETURN'),(4,3,NULL,290,'AMS-RETRY');
          CREATE TABLE dev_event (id INT PRIMARY KEY AUTO_INCREMENT, type VARCHAR(64), data JSON,
              actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3));",
     )
     .execute(pool)
     .await
     .unwrap();
+
     sqlx::raw_sql(include_str!(
         "../../../docs/database/0009_link_payments_to_store_orders.sql"
     ))
@@ -289,6 +293,28 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
     .await
     .unwrap();
 
+    let order = "/api/v1/store/orders/1";
+    assert_eq!(
+        call(router, "GET", order, None, "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(router, "GET", order, Some(other), "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(router, "GET", "/api/v1/store/orders/4", Some(customer), "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let receipt = order_receipt(router, order, customer).await;
+    assert_eq!(receipt["order"]["number"], "W-FIRST");
+    assert_eq!(receipt["order"]["status"], "registered");
+    assert_eq!(receipt["shipment"]["tracking_code"], "AMS-FIRST");
+    assert_eq!(receipt["shipping_cents"], 351);
+    assert_eq!(receipt["total_cents"], 471);
+    assert!(receipt["payment_status"].is_null());
     let route = "/api/v1/store/orders/1/payment-link";
     assert_eq!(
         call(router, "POST", route, None, "").await.status(),
@@ -317,6 +343,9 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
         call(router, "POST", CALLBACK, None, &wrong).await.status(),
         StatusCode::BAD_REQUEST
     );
+    let pending = order_receipt(router, order, customer).await;
+    assert_eq!(pending["payment_status"], "pending");
+    assert_eq!(pending["payment_matches_total"], true);
     let approved = signed_response(reference, 471, "0000", false);
     let (a, b) = tokio::join!(
         call(router, "POST", CALLBACK, None, &approved),
@@ -334,6 +363,10 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
         (order_status.as_str(), payment_status.as_str()),
         ("in_logistics", "collected")
     );
+    let paid = order_receipt(router, order, customer).await;
+    assert_eq!(paid["payment_status"], "collected");
+    assert_eq!(paid["payment_matches_total"], true);
+    assert_eq!(paid["order"]["status"], "in_logistics");
     let events: Vec<String> = sqlx::query_scalar(
         "SELECT CAST(data AS CHAR) FROM dev_event
          WHERE type='payment.confirmed' AND source='public-api' AND published_at IS NULL",
@@ -394,6 +427,73 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
         .await
         .unwrap();
     assert_eq!(count, 1);
+
+    // A declined payment can be retried on the same persisted order. The
+    // second payment becomes the active attempt and the signed callback confirms it.
+    let retry = "/api/v1/store/orders/3";
+    let retry_link = format!("{retry}/payment-link");
+    let first = payment_link(call(router, "POST", &retry_link, Some(customer), "").await).await;
+    let url = Url::parse(&first).unwrap();
+    let declined = signed_response(url.path().rsplit('/').next().unwrap(), 471, "0190", false);
+    assert_eq!(
+        call(router, "POST", CALLBACK, None, &declined)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        order_receipt(router, retry, customer).await["payment_status"],
+        "failed"
+    );
+    let second = payment_link(call(router, "POST", &retry_link, Some(customer), "").await).await;
+    assert_ne!(first, second);
+    assert_eq!(
+        order_receipt(router, retry, customer).await["payment_status"],
+        "pending"
+    );
+    let url = Url::parse(&second).unwrap();
+    let approved = signed_response(url.path().rsplit('/').next().unwrap(), 471, "0000", false);
+    assert_eq!(
+        call(router, "POST", CALLBACK, None, &approved)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        order_receipt(router, retry, customer).await["payment_status"],
+        "collected"
+    );
+
+    // A later order change cannot make a collected amount look like payment of the new total.
+    sqlx::query("UPDATE dev_customer_order SET total_cents=121 WHERE id=1")
+        .execute(pool)
+        .await
+        .unwrap();
+    let changed = order_receipt(router, order, customer).await;
+    assert_eq!(changed["payment_status"], "collected");
+    assert_eq!(changed["payment_matches_total"], false);
+
+    // A future deferred checkout can be read before there is a shipment; the
+    // already registered legacy orders still use the shipment when no snapshot exists.
+    sqlx::raw_sql("CREATE TABLE dev_store_order_checkout (order_id INT PRIMARY KEY, shipping_cents INT NOT NULL, total_cents INT NOT NULL);
+        INSERT INTO dev_store_order_checkout VALUES (5,351,471);").execute(pool).await.unwrap();
+    let deferred = order_receipt(router, "/api/v1/store/orders/5", customer).await;
+    assert!(deferred["shipment"].is_null());
+    assert_eq!(deferred["shipping_cents"], 351);
+    assert_eq!(deferred["total_cents"], 471);
+    assert_eq!(deferred["order"]["total_cents"], 120);
+    assert_eq!(
+        order_receipt(router, retry, customer).await["shipping_cents"],
+        351
+    );
+}
+
+async fn order_receipt(router: &Router, path: &str, customer: &str) -> Value {
+    let response = call(router, "GET", path, Some(customer), "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    let data = to_bytes(response.into_body(), 4096).await.unwrap();
+    serde_json::from_slice(&data).unwrap()
 }
 
 fn signed_response(reference: &str, amount: i32, response: &str, tampered: bool) -> String {
