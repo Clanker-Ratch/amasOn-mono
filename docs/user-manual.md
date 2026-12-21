@@ -98,6 +98,16 @@ Open **Documents** in the menu. The left column shows the folders you are allowe
 
 A folder marked **View only** lets you read and download, but not upload or delete. Ask the head of your department if you need to edit a folder.
 
+#### From an FTP client (FileZilla)
+
+The same folders are on the FTP server, with the same permissions as in the web:
+
+1. In FileZilla open **File > Site Manager > New site**.
+2. Protocol **FTP**, host `dev.amas0n.me` (`amas0n.me` in production), port `21`, encryption **Require explicit FTP over TLS**.
+3. Logon type **Normal**, your user name (the part of your email before the `@`) and your password of the web.
+
+You see your private drive, the shared drives and a **Shared with me** folder. You can download from any of them, and upload, create folders, rename and delete where you can edit. Deleted files go to the trash. Files over 10 MiB are refused, and every action is recorded in the audit log.
+
 ## 3. Logistics: shipments and the live map
 
 ### Shipments

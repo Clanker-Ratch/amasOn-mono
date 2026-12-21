@@ -207,6 +207,9 @@ impl FtpStorage {
                 if roots.is_empty() {
                     return Err("No trusted certificates are available for document FTPS");
                 }
+                // rustls 0.23.49 (needed by the FTP server's libunftp, #548)
+                // deprecates the ring provider the whole workspace uses.
+                #[allow(deprecated)]
                 let config = ClientConfig::builder()
                     .with_root_certificates(roots)
                     .with_no_client_auth();

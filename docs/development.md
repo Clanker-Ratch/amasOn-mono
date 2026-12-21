@@ -210,6 +210,26 @@ for a private CA's PEM bundle. See [ADR 0008](adr/0008-document-storage-over-ftp
 Set `DOCUMENTS_TEST_FTP=1` to run the document integration test against a
 dedicated FTPS test server and an empty disposable MariaDB database.
 
+The documents' own FTPS server (#548, [ADR 0012](adr/0012-per-user-ftps-server.md))
+is the API binary started with `--ftp-service`, with the same `.env`. It
+listens on `FTP_BIND_ADDR` (default `0.0.0.0:21`), with passive ports
+`FTP_PASSIVE_PORTS` (default `30000-30009`) announced at `FTP_PASSIVE_HOST`,
+and stores files where the API does (`DOCUMENT_STORAGE_DIR`). With
+`FTP_TLS_CERT` and `FTP_TLS_KEY` (PEM) it requires explicit TLS; without them it
+accepts plain FTP, for local use only:
+
+```text
+FTP_BIND_ADDR=127.0.0.1:2121 cargo run -p api -- --ftp-service
+curl --user "<user name>:<password>" ftp://127.0.0.1:2121/
+```
+
+Its integration test drives it with a real FTP client against an empty
+disposable database:
+
+```text
+FTP_TEST_DATABASE_URL=mysql://user:password@127.0.0.1:3306/amason_ftp_test cargo test -p api --test ftp_documents -- --ignored
+```
+
 ## Local mail
 
 Every employee's mail is in their own mailbox on the mail server (Stalwart,

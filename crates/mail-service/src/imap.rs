@@ -66,6 +66,9 @@ pub(crate) async fn connect(
     let fail = |what: &str, error: &dyn std::fmt::Display| InboxError(format!("{what}: {error}"));
     let mut roots = RootCertStore::empty();
     roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+    // rustls 0.23.49 (needed by the FTP server's libunftp, #548) deprecates
+    // the ring provider the whole workspace uses.
+    #[allow(deprecated)]
     let tls = ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();

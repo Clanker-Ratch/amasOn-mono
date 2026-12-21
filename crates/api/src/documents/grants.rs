@@ -311,7 +311,7 @@ async fn lock_managed(
     };
     let department = lock_folder(tx, folder).await?;
     let access = super::access::load(tx, user).await?;
-    if access.level(folder) == 2 {
+    if access.level(folder) >= super::access::EDIT {
         return Ok(department);
     }
     let private = access

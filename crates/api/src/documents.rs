@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 mod access;
 pub(crate) mod billing;
+pub mod ftp;
 mod grants;
 mod organization;
 mod permissions;
@@ -185,7 +186,7 @@ fn folder_view(
         id,
         parent_id: info.parent,
         name: info.name.clone(),
-        can_edit: access.level(id) == 2,
+        can_edit: access.level(id) >= access::EDIT,
         drive,
         owner,
     }
@@ -507,7 +508,7 @@ async fn folder_level(tx: &mut Tx<'_>, user: i32, id: i32) -> Result<i32, AppErr
 async fn require_folder(tx: &mut Tx<'_>, user: i32, id: i32, edit: bool) -> Result<(), AppError> {
     match folder_level(tx, user, id).await? {
         0 => Err(AppError::NotFound("Folder")),
-        1 if edit => Err(AppError::Forbidden),
+        access::VIEW if edit => Err(AppError::Forbidden),
         _ => Ok(()),
     }
 }

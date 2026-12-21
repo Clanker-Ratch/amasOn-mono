@@ -12,7 +12,7 @@ your computer is in [development.md](development.md).
 
 The `infra/` folder holds:
 
-- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh` for Oracle and `update-gcp.sh` for Google Cloud, the FTP server in `ftp/`), shipped as the `deploy` image. The same image runs the FTP server. `dev.env` and `prod.env` hold the settings of each environment that are not secret, such as `DB_TABLE_PREFIX`.
+- `deploy/`: what each VM runs (Compose file, Caddyfile, `update.sh` for Oracle and `update-gcp.sh` for Google Cloud), shipped as the `deploy` image. `dev.env` and `prod.env` hold the settings of each environment that are not secret, such as `DB_TABLE_PREFIX`.
 - `gcp/`: the `dev` and `prod` VMs on Google Cloud.
 - `terraform/`: network, VMs, buckets and vault on Oracle Cloud. Oracle has had no free capacity, so no environment runs there for now.
 
@@ -41,7 +41,7 @@ Each environment has the same secrets, named `amason-<env>-<name>`:
 | `duckdns-token` | DuckDNS account token. Without it, the VM serves `<ip-with-dashes>.sslip.io` |
 | `cloudflare-token` | Cloudflare API token with Zone:Read and DNS:Edit on the `amas0n.me` zone only. Optional: with it the VM creates its own DNS records |
 | `simulator-token` | Optional: the fleet simulator only runs when it has a value |
-| `ftp-password` | Optional: password of the FTP account `amason`. With a value, the FTP server runs and the API stores documents on it; without one, they stay on the local volume |
+| `ftp-password` | Not used any more: the old shared FTP account (vsftpd). Employees log in to FTPS with their own user and password (#549) |
 | `mail-address` | Optional: the project's Gmail address. Together with `mail-password`, and only where the environment has no own mail server, the API sends the mail the system writes (the invoice of a manual order) through `smtp.gmail.com` (SMTP, port 587, explicit TLS). Employees' mail needs the own mail server (below). Without both, those notices are off. Only `update-gcp.sh` reads it for now |
 | `mail-password` | Optional: a Gmail app password (Google account > Security > 2-step verification > App passwords), never the account password. IMAP must be enabled in the Gmail settings |
 | `redsys-signing-key` | Optional: the Base64 key of the Redsys terminal in `redsys_terminals` (`infra/gcp/variables.tf`). With both, card payments of the store and of *Send a parcel* work ([Card payments](#card-payments-redsys-sandbox)); without them they answer 503 |
@@ -383,23 +383,28 @@ terminal is only for dev, never for an environment with real orders.
 
 ## Document FTP server
 
-When the environment has the `ftp-password` secret, `update.sh` starts the
-`ftp` service (vsftpd) and points the API at it (`DOCUMENT_STORAGE_BACKEND=ftp`).
-It serves the `documents` volume, so the files the API kept on local disk stay
-available.
+Every environment runs the `ftp` service: the API image started with
+`--ftp-service` ([ADR 0012](adr/0012-per-user-ftps-server.md)). Each employee
+logs in with their own user name (or email) and password and sees the folders
+of Documents with the same permissions as in the web. It shares the
+`documents` volume with the API, which keeps the files on local disk.
 
-- **Explicit FTPS only.** It reuses the Let's Encrypt certificate that Caddy
-  keeps for the environment's hostname and restarts by itself when Caddy
-  renews it. The API connects to the container `ftp` and checks the
-  certificate against that hostname (`DOCUMENT_FTP_TLS_NAME`), so no private
-  CA is needed. Plain FTP needs `FTP_TLS=false` in the VM's `.env` and
-  `DOCUMENT_FTP_TLS=false` in `api.env`, and is not used in any environment.
+- **Explicit FTPS only.** It uses the Let's Encrypt certificate that Caddy
+  keeps for `SITE_ADDRESS`. Caddy's files are readable only by root, so
+  `update-gcp.sh` copies the key and the certificate to `ftp-tls/` on the VM
+  for the image's user (65532) on every run. On a new VM the server waits
+  until the copy is there. When Caddy renews the certificate the server
+  restarts by itself within 5 minutes.
+- **Files.** The volume belongs to user 65532. The first run after vsftpd
+  hands back the files that vsftpd had taken over, so nothing is lost.
 - **Ports.** 21 for control and 30000-30009 for passive data, published by
-  Compose and opened by Terraform. Outside clients are sent to the VM's public IP.
-- **Connect with FileZilla.** Host `amason-dev.duckdns.org`, port 21, protocol
-  *FTP*, encryption *Require explicit FTP over TLS*, user `amason`, the password
-  of the secret. Files have UUID names: download them through the API, which
-  checks permissions.
+  Compose and opened by Terraform. Outside clients are sent to the VM's public
+  IP (`FTP_PUBLIC_IP`).
+- **Connect with FileZilla.** Host `dev.amas0n.me` (or the environment's name),
+  port 21, protocol *FTP*, encryption *Require explicit FTP over TLS*, logon
+  type *Normal*, the employee's user name and the password of the web.
+- **Logs.** `docker compose logs ftp`. Logins, refusals and every file
+  operation are also in the audit log with `"channel": "ftp"`.
 
 ## prod on Google Cloud
 
