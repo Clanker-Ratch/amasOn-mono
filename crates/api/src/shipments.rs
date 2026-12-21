@@ -23,6 +23,7 @@ use crate::{
     tables::sql,
 };
 
+mod daily_assignment;
 mod driver_route;
 mod pickup_point;
 mod pickup_reception;

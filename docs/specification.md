@@ -313,7 +313,7 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 | | `complaint` | customer, shipment or order, channel, description, status | customer claims |
 | Fleet | `vehicle` | plate, type (`motorbike`, `van`, `truck`), max. load and volume, mileage, MOT (`inspection_date`) and next service, status (`active`, `broken_down`, `in_workshop`, `decommissioned`) | make and model in `vehicle_model`, required licence in `vehicle_type`; all in `v_vehicle`. The product only uses the plate, the load, the volume and whether it is available |
 | | `driver` | user, available | licences (A, B, C) in `driver_license`; N vehicle assignments |
-| | `vehicle_assignment` | vehicle, driver, date, origin (`automatic`, `manual`, `rescue`), status (`proposed`, `confirmed`, `cancelled`) | history of who drives each vehicle each day. Routes hang from it; automatic assignment by licence and rescue are not used |
+| | `vehicle_assignment` | vehicle, driver, date, origin (`automatic`, `manual`, `rescue`), status (`proposed`, `confirmed`, `cancelled`) | history of who drives each vehicle each day. Routes hang from it; the system fills it every day by licence (#526), rescue is not used |
 | | `vehicle_maintenance` | type (`service`, `inspection` for the MOT, `repair`), workshop, dates, mileage, cost, invoice (document), status | of a vehicle, or of the incident that caused it. Not used by the product |
 | | `vehicle_incident` | type (`breakdown`, `flat_tire`, `accident`, `out_of_fuel`, `other`), origin (`app_button`, `automatic_detection`, `manager`), location, status (`open`, `rescue_in_progress`, `resolved`) | of a route, or of a vehicle without one; rescue route. Vehicle and driver in `v_vehicle_incident`. Not used by the product |
 | Routes and delivery | `route` | status (`proposed`, `confirmed`, `in_progress`, `closed`), deviation threshold in metres, trace | of a vehicle assignment, which gives its date, vehicle and driver (`v_route`); N stops |
@@ -541,7 +541,7 @@ The system proposes and a person confirms. This meets both what logistics asked 
 
 **Assignment in the warehouse.** When a QR code is scanned, the backend picks the proposed vehicle with these rules, in this order:
 
-1.  Discards vehicles marked as not available and unavailable drivers.
+1.  Discards vehicles marked as not available and unavailable drivers. Who drives each vehicle is set by the system, not by hand: the first time a day's vehicles are needed, every available driver without a vehicle that day gets a free vehicle in service that their licences allow, pairing first the vehicles that the fewest free drivers can drive (stored as `automatic` in `vehicle_assignment`; Scrum Master, December 21, 2026, #526). Assignments that already exist for the day are kept.
 2.  Discards vehicles whose remaining load or volume cannot take the parcel (a motorbike cannot carry 50 kg).
 3.  Of the rest, picks the one whose existing stops are closest to the destination (distance calculated in the backend).
 4.  The screen shows the proposed vehicle in large type. The operator accepts it or picks another.
@@ -556,7 +556,7 @@ The system proposes and a person confirms. This meets both what logistics asked 
 
 **Simulator.** The `simulator` binary of the workspace. With `--api-url` (or `SIMULATOR_API_URL`) it reads the day's confirmed routes from `GET /simulator/routes` with `SIMULATOR_TOKEN` and, for each vehicle, moves along the route's path at 30 km/h, sending its position to `/ws/positions` every 5 seconds, just like the real app. The path is the road geometry when the route has one stored and straight lines between the warehouse and the stops otherwise; calculating and storing the OSRM geometry when a route is confirmed is not built yet. The positions carry the plate of the vehicle and are flagged as simulated. Options: `--vehicles 10`, `--speed 10` to speed up time, `--date` and `--deviation <plate>` to force a deviation and show the alarm. Without `--api-url` it drives 10 fixed routes in Málaga (`van-1` to `van-10`), which is how it runs while there are no routes. The "I'm stranded" test of the issue is out of scope (PO, December 16, 2026).
 
-**Vehicles.** A vehicle is a plate with its load and volume, and it is either available or not. Fleet maintenance and MOT, the daily vehicle assignment by driving licence, the "I'm stranded" button and the automatic rescue are out of scope (PO, December 16, 2026). The fleet tables of the database stay as they are, but the product does not use them beyond the vehicle and its status.
+**Vehicles.** A vehicle is a plate with its load and volume, and it is either available or not. Fleet maintenance and MOT, a screen to change who drives each vehicle, the "I'm stranded" button and the automatic rescue are out of scope (PO, December 16, 2026). The daily pairing of drivers and vehicles is automatic (see Assignment in the warehouse, #526). The fleet tables of the database stay as they are, but the product does not use them beyond the vehicle and its status.
 
 ## Marketplace and collaborators
 
