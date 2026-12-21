@@ -402,7 +402,11 @@ impl StalwartMailboxes {
     }
 
     /// Replaces the API's app passwords of the mailbox with a new one.
-    async fn new_api_password(&self, mailbox: &str, password: &str) -> Result<String, MailboxError> {
+    async fn new_api_password(
+        &self,
+        mailbox: &str,
+        password: &str,
+    ) -> Result<String, MailboxError> {
         let found = self
             .jmap_as(
                 mailbox,

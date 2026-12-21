@@ -135,7 +135,10 @@ async fn mailboxes_take_the_login_password(state: &AppState, password_hash: &str
     sync_accounts(&state.database, &boxes, &addresses(), &mut synced)
         .await
         .unwrap();
-    assert_eq!(boxes.password_of(&mailbox(SALES)).as_deref(), Some(password_hash));
+    assert_eq!(
+        boxes.password_of(&mailbox(SALES)).as_deref(),
+        Some(password_hash)
+    );
     assert_eq!(
         boxes.password_of(&mailbox("boss@amason.com")).as_deref(),
         Some("$argon2id$v=19$m=19456,t=2,p=1$Ym9zcw$Ym9zcw"),
@@ -148,7 +151,10 @@ async fn mailboxes_take_the_login_password(state: &AppState, password_hash: &str
         assert!(!boxes.created().contains(&mailbox(who)), "{why}");
     }
     assert!(
-        boxes.created().iter().all(|created| created.ends_with(DOMAIN)),
+        boxes
+            .created()
+            .iter()
+            .all(|created| created.ends_with(DOMAIN)),
         "collaborators get no mailbox"
     );
 
@@ -165,10 +171,15 @@ async fn mailboxes_take_the_login_password(state: &AppState, password_hash: &str
         Some("$argon2id$v=19$m=19456,t=2,p=1$bmV3$bmV3")
     );
     assert_eq!(boxes.password_of(&mailbox(LOGISTICS)), None);
-    assert!(boxes.created().contains(&mailbox(LOGISTICS)), "the mail stays");
+    assert!(
+        boxes.created().contains(&mailbox(LOGISTICS)),
+        "the mail stays"
+    );
     assert_eq!(boxes.password_of(&mailbox(ACCOUNTING)), None);
     assert_eq!(
-        boxes.password_of(&mailbox("accounts@amason.com")).as_deref(),
+        boxes
+            .password_of(&mailbox("accounts@amason.com"))
+            .as_deref(),
         Some(password_hash)
     );
 

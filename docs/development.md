@@ -214,7 +214,7 @@ dedicated FTPS test server and an empty disposable MariaDB database.
 
 Every employee's mail is in their own mailbox on the mail server (Stalwart,
 [ADR 0011](adr/0011-own-mail-server.md)); nothing is stored in the database.
-Without a mail server (`MAIL_ACCOUNT_KEY` unset) the mail routes answer 503
+Without a mail server (`MAIL_ADMIN_URL` unset) the mail routes answer 503
 `MAIL_UNAVAILABLE`. To run one locally, create it with its plan once (the plan
 is only accepted in recovery mode), then start it normally:
 
@@ -233,12 +233,13 @@ the account `amason-local@amas0n.localhost` (password
 `MAIL_*` variables of the own server in `.env` (see `.env.example`):
 `MAIL_IMAP_HOST=localhost`, `MAIL_IMAP_PORT=1993`, `MAIL_SUBMISSION_PORT=1587`,
 `MAIL_ADMIN_URL=https://localhost:18443`, that account as
-`MAIL_IMAP_USERNAME`/`MAIL_IMAP_PASSWORD`, `MAIL_PUBLIC_DOMAIN=amas0n.localhost`
-and any `MAIL_ACCOUNT_KEY`. The server's certificate is self-signed for
+`MAIL_IMAP_USERNAME`/`MAIL_IMAP_PASSWORD` and `MAIL_PUBLIC_DOMAIN=amas0n.localhost`.
+The server's certificate is self-signed for
 `localhost`: save it with
 `openssl s_client -connect 127.0.0.1:1993 < /dev/null | openssl x509 > amason-mail.pem`
-and start the API with `SSL_CERT_FILE` pointing to it. The API creates each
-employee's mailbox the first time they open their mail. The local server does
+and start the API with `SSL_CERT_FILE` pointing to it. Within 30 seconds the API
+creates the mailbox of every active employee with their login password, so a
+mail client on `localhost:1993` opens it with the same address and password. The local server does
 not deliver to other domains: mail to collaborators stays in its queue.
 
 The test of the mailboxes against that server is ignored by default:

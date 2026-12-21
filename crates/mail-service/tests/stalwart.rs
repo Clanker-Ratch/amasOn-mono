@@ -119,8 +119,7 @@ async fn the_login_password_opens_the_mailbox_from_a_client() {
     use mail_service::{ImapConfig, ImapInbox, Inbox};
 
     // Argon2id of "Client-Pass-2026" with the API's parameters.
-    const HASH: &str =
-        "$argon2id$v=19$m=19456,t=2,p=1$3mwOr/ozpH2fNAhrLD5cYw$4U40Xbjqf0C8p8LsWsgZ+awGl/3QUhwXgxinOK18r3E";
+    const HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$3mwOr/ozpH2fNAhrLD5cYw$4U40Xbjqf0C8p8LsWsgZ+awGl/3QUhwXgxinOK18r3E";
     let config = config();
     let host = config.host.clone();
     let port = config.imap_port;
@@ -148,7 +147,10 @@ async fn the_login_password_opens_the_mailbox_from_a_client() {
     boxes.ensure(&eva).await.unwrap();
     assert!(login("").fetch_unread().await.is_err());
 
-    boxes.set_password(&eva, Some(HASH.to_owned())).await.unwrap();
+    boxes
+        .set_password(&eva, Some(HASH.to_owned()))
+        .await
+        .unwrap();
     assert!(login("Client-Pass-2026").fetch_unread().await.is_ok());
     assert!(login("wrong password").fetch_unread().await.is_err());
     // The API gets its own password the first time it opens the mailbox, and
