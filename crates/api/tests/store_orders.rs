@@ -14,6 +14,10 @@ use domain::{
 use serde_json::{Value, json};
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tower::ServiceExt;
+use url::Url;
+
+#[path = "fixtures/redsys.rs"]
+mod redsys_fixture;
 
 const ORDERS: &str = "/api/v1/store/orders";
 
@@ -220,7 +224,13 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
 
     sqlx::raw_sql(
         "CREATE TABLE dev_event (id BIGINT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(64), data JSON,
-             actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3));",
+             actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3));
+         CREATE TABLE dev_payment (id INT PRIMARY KEY AUTO_INCREMENT, invoice_id INT NULL,
+             shipment_id INT NULL, order_id INT NULL, amount_cents INT, method VARCHAR(14),
+             installment_number TINYINT, status VARCHAR(10) DEFAULT 'pending', redsys_reference VARCHAR(40) UNIQUE,
+             paid_at DATETIME, recorded_by INT,
+             active_key TINYINT GENERATED ALWAYS AS (if(status in ('pending','collected'),1,NULL)),
+             UNIQUE (order_id,active_key));",
     )
     .execute(&pool)
     .await
@@ -231,7 +241,8 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
     .execute(&pool)
     .await
     .unwrap();
-    let mut state = AppState::new(jwt.clone(), pool.clone());
+    let mut state =
+        AppState::new(jwt.clone(), pool.clone()).with_redsys(Some(redsys_fixture::config()));
     state.events = state.events.with_outbox().with_deferred_checkout();
     let deferred = app(state);
     let (a, b) = tokio::join!(
@@ -265,24 +276,74 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
         "type":"order.placed", "data":serde_json::from_str::<Value>(&raw).unwrap()
     }))
     .unwrap();
+    let link = deferred
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/store/orders/{order_id}/payment-link"))
+                .header("authorization", format!("Bearer {ana}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(link.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(link.into_body(), 4096).await.unwrap()).unwrap();
+    let url = Url::parse(body["url"].as_str().unwrap()).unwrap();
+    let path = format!("{}?{}", url.path(), url.query().unwrap());
+    let reference = url.path().rsplit('/').next().unwrap();
+    assert_eq!(
+        deferred
+            .clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let notification = redsys_fixture::signed_response(reference, total, "0000", false);
+    for _ in 0..2 {
+        let response = deferred
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/payments/redsys/notification")
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(notification.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let status: String = sqlx::query_scalar("SELECT status FROM dev_customer_order WHERE id=?")
+        .bind(order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "in_logistics");
+    let (payment_event_id, payment_json): (i64, String) = sqlx::query_as(
+        "SELECT id, CAST(data AS CHAR) FROM dev_event WHERE type='payment.confirmed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let payment_event = serde_json::from_value::<DomainEvent>(json!({
+        "type":"payment.confirmed", "data":serde_json::from_str::<Value>(&payment_json).unwrap()
+    }))
+    .unwrap();
     let at = chrono::Utc::now();
     let order_event = StoredEvent {
         id: event_id as u64,
         envelope: EventEnvelope::new(order, None, at),
     };
-    // Deliver the signed-payment outcome before the order event, then replay.
+    // Deliver the actual signed-payment outcome before the order event, then replay.
     let payment = StoredEvent {
-        id: event_id as u64 + 1,
-        envelope: EventEnvelope::new(
-            DomainEvent::PaymentConfirmed {
-                order_id,
-                payment_id: 1,
-                amount_cents: total,
-                shipment_pending: true,
-            },
-            None,
-            at,
-        ),
+        id: payment_event_id as u64,
+        envelope: EventEnvelope::new(payment_event, None, at),
     };
     let broker = if let Ok(url) = std::env::var("STORE_ORDERS_TEST_NATS_URL") {
         let broker = Broker::connect(&url, Environment::Dev).await.unwrap();
