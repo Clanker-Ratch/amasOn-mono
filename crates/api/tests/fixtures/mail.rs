@@ -19,7 +19,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use tower::ServiceExt;
@@ -737,7 +737,7 @@ async fn mail_needs_the_mail_server(state: &AppState, base: &MailFixture) {
 /// are in the inboxes: the first inbox lists come back empty.
 struct SlowDelivery {
     inner: Arc<MemoryMailboxes>,
-    empty_inbox_lists: AtomicU32,
+    empty_inbox_lists: Mutex<u32>,
 }
 
 impl Mailboxes for SlowDelivery {
@@ -751,13 +751,12 @@ impl Mailboxes for SlowDelivery {
         self.inner.send(mailbox, mail)
     }
     fn list(&self, mailbox: &str, folder: Folder) -> MailboxFuture<'_, Vec<StoredMail>> {
-        let pending = folder == Folder::Inbox
-            && self
-                .empty_inbox_lists
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                    left.checked_sub(1)
-                })
-                .is_ok();
+        let pending = folder == Folder::Inbox && {
+            let mut left = self.empty_inbox_lists.lock().unwrap();
+            let pending = *left > 0;
+            *left = left.saturating_sub(1);
+            pending
+        };
         if pending {
             return Box::pin(async { Ok(Vec::new()) });
         }
@@ -781,7 +780,7 @@ async fn colleagues_are_told_once_it_is_in_their_inbox(state: &AppState, base: &
     let boxes = Arc::new(MemoryMailboxes::default());
     let slow = Arc::new(SlowDelivery {
         inner: boxes.clone(),
-        empty_inbox_lists: AtomicU32::new(3),
+        empty_inbox_lists: Mutex::new(3),
     });
     let shared = AppState::new(state.jwt.clone(), state.database.clone())
         .with_mailboxes(slow.clone(), addresses());
@@ -810,7 +809,7 @@ async fn colleagues_are_told_once_it_is_in_their_inbox(state: &AppState, base: &
             newest_in_inbox(&router, recipient).await
         );
     }
-    assert_eq!(slow.empty_inbox_lists.load(Ordering::SeqCst), 0);
+    assert_eq!(*slow.empty_inbox_lists.lock().unwrap(), 0);
     // Once each, although LOGISTICS was named twice, and never the sender.
     for live in [&mut logistics, &mut accounting, &mut sales] {
         assert!(
