@@ -43,24 +43,34 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,row_version INT NOT NULL DEFAULT 0);
          CREATE SQL SECURITY INVOKER VIEW dev_v_customer AS SELECT c.*,p.name AS province
            FROM dev_customer c LEFT JOIN dev_province p ON p.code=LEFT(c.postal_code,2);
-         CREATE TABLE dev_vehicle_type (type ENUM('motorbike','van','truck') PRIMARY KEY,required_license ENUM('A','B','C') NOT NULL);
-         INSERT INTO dev_vehicle_type VALUES ('motorbike','A'),('van','B'),('truck','C');
+         CREATE TABLE dev_vehicle_type (type ENUM('motorbike','van','truck','minivan') PRIMARY KEY,required_license ENUM('A','B','C') NOT NULL);
+         INSERT INTO dev_vehicle_type VALUES ('motorbike','A'),('van','B'),('truck','C'),('minivan','B');
          CREATE TABLE dev_vehicle_model (id INT PRIMARY KEY AUTO_INCREMENT,make VARCHAR(80) NOT NULL,model VARCHAR(80) NOT NULL,
            UNIQUE KEY (make,model));
          INSERT INTO dev_vehicle_model VALUES (7,'Mercedes Benz','Sprinter');
+         CREATE TABLE dev_warehouse (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(150) UNIQUE, address VARCHAR(200),
+           postal_code CHAR(5), city VARCHAR(80), latitude DECIMAL(9,6), longitude DECIMAL(9,6), active TINYINT(1) NOT NULL DEFAULT 1);
+         INSERT INTO dev_warehouse (id,name,address,postal_code,city) VALUES (1,'Base','Street','29001','Málaga');
          CREATE TABLE dev_vehicle (id INT PRIMARY KEY AUTO_INCREMENT,plate_number VARCHAR(10) NOT NULL UNIQUE,
-           type ENUM('motorbike','van','truck') NOT NULL,model_id INT,max_load_kg DECIMAL(7,2) NOT NULL,max_volume_m3 DECIMAL(6,2),
+           type ENUM('motorbike','van','truck','minivan') NOT NULL,warehouse_id INT REFERENCES dev_warehouse(id),model_id INT,max_load_kg DECIMAL(7,2) NOT NULL,max_volume_m3 DECIMAL(6,2),
            mileage INT NOT NULL DEFAULT 0,inspection_date DATE,next_service_date DATE,
            status ENUM('active','broken_down','in_workshop','decommissioned') NOT NULL DEFAULT 'active',notes VARCHAR(255),
            row_version INT NOT NULL DEFAULT 0,FOREIGN KEY (model_id) REFERENCES dev_vehicle_model(id),
            FOREIGN KEY (type) REFERENCES dev_vehicle_type(type));
          CREATE SQL SECURITY INVOKER VIEW dev_v_vehicle AS SELECT v.*,m.make,m.model,t.required_license
            FROM dev_vehicle v JOIN dev_vehicle_type t ON t.type=v.type LEFT JOIN dev_vehicle_model m ON m.id=v.model_id;
-         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150) NOT NULL,type ENUM('own','external') NOT NULL,
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT,code VARCHAR(32),name VARCHAR(150) NOT NULL,type ENUM('own','external') NOT NULL,
            tax_id VARCHAR(15),phone VARCHAR(20),email VARCHAR(150),address VARCHAR(200) NOT NULL,postal_code CHAR(5) NOT NULL,
            city VARCHAR(80) NOT NULL,latitude DECIMAL(9,6) NOT NULL,longitude DECIMAL(9,6) NOT NULL,
            commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0,user_id INT UNIQUE,collaborator_id INT,active TINYINT(1) NOT NULL DEFAULT 1,
-           created_by INT NOT NULL,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,row_version INT NOT NULL DEFAULT 0);
+           created_by INT NOT NULL,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,row_version INT NOT NULL DEFAULT 0,
+           UNIQUE KEY dev_uq_pickup_point_code (code));
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY,pickup_point_id INT,suggested_vehicle_id INT,status VARCHAR(20));
+         CREATE VIEW dev_v_shipment AS SELECT * FROM dev_shipment;
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,origin_pickup_point_id INT,destination_pickup_point_id INT,status VARCHAR(20));
+         CREATE TABLE dev_route_stop (id INT PRIMARY KEY,pickup_point_id INT,status VARCHAR(20));
+         CREATE TABLE dev_vehicle_assignment (id INT PRIMARY KEY,vehicle_id INT);
+         CREATE TABLE dev_route (id INT PRIMARY KEY,assignment_id INT,status VARCHAR(20));
          CREATE TABLE dev_pickup_point_hours (pickup_point_id INT NOT NULL,weekday TINYINT NOT NULL,opens_at TIME NOT NULL,
            closes_at TIME NOT NULL,PRIMARY KEY (pickup_point_id,weekday,opens_at),
            FOREIGN KEY (pickup_point_id) REFERENCES dev_pickup_point(id) ON DELETE CASCADE,
@@ -204,7 +214,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     );
 
     let vehicles = "/api/v1/vehicles";
-    let truck = json!({"type":"truck","plate_number":"1234abc","make_model":"Iveco  Daily 35","max_load_kg":2500.5,
+    let truck = json!({"type":"truck","warehouse_id":1,"plate_number":"1234abc","make_model":"Iveco  Daily 35","max_load_kg":2500.5,
         "mileage":0,"status":"active","inspection_date":"2027-06-01"});
     let (status, created) = call(&api, &state, 3, "POST", vehicles, Some(truck)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -223,7 +233,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
         ("4444ddd", json!("Vespa"), json!("Vespa")),
         ("5555fff", Value::Null, Value::Null),
     ] {
-        let vehicle = json!({"type":"van","plate_number":plate,"make_model":make_model,"max_load_kg":500,
+        let vehicle = json!({"type":"van","warehouse_id":1,"plate_number":plate,"make_model":make_model,"max_load_kg":500,
             "mileage":0,"status":"active"});
         let (status, created) = call(&api, &state, 3, "POST", vehicles, Some(vehicle)).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -285,7 +295,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
 
     let points = "/api/v1/pickup-points";
     assert_eq!(public_points(&api).await, json!([]));
-    let point = json!({"name":"Centro","type":"own","address":"Calle Uno","postal_code":"29001","city":"Málaga",
+    let point = json!({"name":"Centro","type":"own","code":"P-CENTRO","address":"Calle Uno","postal_code":"29001","city":"Málaga",
         "latitude":36.72,"longitude":-4.42,"commission_pct":10,"phone":"123456789",
         "tax_id":"B12345678","email":"private@example.test"});
     assert_eq!(
@@ -297,6 +307,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     let (status, created) = call(&api, &state, 1, "POST", points, Some(point)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     assert!(created["opening_hours"].is_null());
+    assert_eq!(created["code"], "P-CENTRO");
     let path = format!("{points}/{}", created["id"].as_i64().unwrap());
     let hours = "Mon-Fri 9:00-14:00, Mon-Fri 17:00-20:00, Sat 10:00-14:00";
     for (sent, status) in [
@@ -383,6 +394,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     let (status, created) = call(&api, &state, 1, "POST", points, Some(point)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     assert_eq!(created["opening_hours"], "Sun 10:00-24:00");
+    assert!(created["code"].as_str().unwrap().starts_with("P-"));
     let path = format!("{points}/{}", created["id"].as_i64().unwrap());
     let (_, cleared) = call(
         &api,
@@ -430,6 +442,257 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
             ("pickup_point", "update"),
         ]
     );
+
+    // Base lifecycle, type validation and deactivation safeguards (#553).
+    let warehouses = "/api/v1/warehouses";
+    let base = json!({"name":"North base","address":"Street","postal_code":"28001","city":"Madrid","latitude":40.4,"longitude":-3.7});
+    assert_eq!(
+        call(&api, &state, 2, "POST", warehouses, Some(base.clone()))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, created) = call(&api, &state, 3, "POST", warehouses, Some(base.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let base_id = created["id"].as_i64().unwrap();
+    let base_path = format!("{warehouses}/{base_id}");
+    assert_eq!(
+        call(&api, &state, 3, "POST", warehouses, Some(base))
+            .await
+            .1["code"],
+        "DUPLICATE_WAREHOUSE_NAME"
+    );
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            3,
+            "PATCH",
+            &base_path,
+            Some(json!({"postal_code":"wrong"}))
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            3,
+            "PATCH",
+            &base_path,
+            Some(json!({"latitude":null}))
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            3,
+            "PATCH",
+            &base_path,
+            Some(json!({"name":"North changed"}))
+        )
+        .await
+        .1["name"],
+        "North changed"
+    );
+    assert_eq!(
+        call(&api, &state, 3, "GET", &base_path, None).await.1["name"],
+        "North changed"
+    );
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            3,
+            "GET",
+            &format!("{warehouses}?q=North"),
+            None
+        )
+        .await
+        .1[0]["id"],
+        base_id
+    );
+    let mut minivan = json!({"type":"minivan","plate_number":"BASE-1","max_load_kg":500,"mileage":0,"status":"active"});
+    assert_eq!(
+        call(&api, &state, 3, "POST", vehicles, Some(minivan.clone()))
+            .await
+            .1["code"],
+        "VEHICLE_BASE_REQUIRED"
+    );
+    minivan["warehouse_id"] = json!(9999);
+    assert_eq!(
+        call(&api, &state, 3, "POST", vehicles, Some(minivan.clone()))
+            .await
+            .1["code"],
+        "INVALID_VEHICLE_BASE"
+    );
+    minivan["warehouse_id"] = json!(base_id);
+    minivan["type"] = json!("lorry");
+    assert_eq!(
+        call(&api, &state, 3, "POST", vehicles, Some(minivan.clone()))
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    minivan["type"] = json!("minivan");
+    let (status, vehicle) = call(&api, &state, 3, "POST", vehicles, Some(minivan)).await;
+    assert_eq!(status, StatusCode::CREATED, "{vehicle}");
+    assert_eq!(vehicle["required_license"], "B");
+    assert_eq!(vehicle["warehouse_id"], base_id);
+    let vehicle_id = vehicle["id"].as_i64().unwrap();
+    let vehicle_path = format!("{vehicles}/{vehicle_id}");
+    for (method, payload) in [("DELETE", None), ("PATCH", Some(json!({"active":false})))] {
+        let (status, body) = call(&api, &state, 3, method, &base_path, payload).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["code"], "BASE_HAS_VEHICLES");
+    }
+    sqlx::query("INSERT INTO dev_shipment VALUES (1,NULL,?,'assigned')")
+        .bind(vehicle_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&api, &state, 3, "DELETE", &vehicle_path, None).await.1["code"],
+        "VEHICLE_HAS_SHIPMENTS"
+    );
+    sqlx::query("UPDATE dev_shipment SET status='delivered' WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO dev_vehicle_assignment VALUES (1,?)")
+        .bind(vehicle_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO dev_route VALUES (1,1,'confirmed')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            3,
+            "PATCH",
+            &vehicle_path,
+            Some(json!({"status":"decommissioned"}))
+        )
+        .await
+        .1["code"],
+        "VEHICLE_HAS_ROUTES"
+    );
+    sqlx::query("UPDATE dev_route SET status='closed' WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&api, &state, 3, "DELETE", &vehicle_path, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&api, &state, 3, "DELETE", &base_path, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&api, &state, 3, "GET", &base_path, None).await.1["active"],
+        false
+    );
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            3,
+            "PATCH",
+            &vehicle_path,
+            Some(json!({"status":"active"}))
+        )
+        .await
+        .1["code"],
+        "INVALID_VEHICLE_BASE"
+    );
+
+    let point_id = visible[1]["id"].as_i64().unwrap();
+    let point_path = format!("{points}/{point_id}");
+    let (status, body) = call(
+        &api,
+        &state,
+        1,
+        "PATCH",
+        &point_path,
+        Some(json!({"code":"p-centro"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "DUPLICATE_PICKUP_POINT_CODE");
+    sqlx::query("INSERT INTO dev_shipment VALUES (2,?,NULL,'paid')")
+        .bind(point_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&api, &state, 1, "DELETE", &point_path, None).await.1["code"],
+        "POINT_HAS_SHIPMENTS"
+    );
+    sqlx::query("UPDATE dev_shipment SET status='delivered' WHERE id=2")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO dev_customer_order VALUES (1,NULL,?,'registered')")
+        .bind(point_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(
+            &api,
+            &state,
+            1,
+            "PATCH",
+            &point_path,
+            Some(json!({"active":false}))
+        )
+        .await
+        .1["code"],
+        "POINT_HAS_ORDERS"
+    );
+    sqlx::query("UPDATE dev_customer_order SET origin_pickup_point_id=destination_pickup_point_id,destination_pickup_point_id=NULL WHERE id=1").execute(&pool).await.unwrap();
+    assert_eq!(
+        call(&api, &state, 1, "DELETE", &point_path, None).await.1["code"],
+        "POINT_HAS_ORDERS"
+    );
+    sqlx::query("UPDATE dev_customer_order SET status='received' WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO dev_route_stop VALUES (1,?,'pending')")
+        .bind(point_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&api, &state, 1, "DELETE", &point_path, None).await.1["code"],
+        "POINT_HAS_ROUTE_STOPS"
+    );
+    sqlx::query("UPDATE dev_route_stop SET status='done' WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&api, &state, 1, "DELETE", &point_path, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let base_audit: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM dev_audit_log WHERE entity='warehouse' ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(base_audit, ["create", "update", "delete"]);
 
     // Supplier and item management left the scope: amaSón sells nothing of its own.
     for path in ["/api/v1/suppliers", "/api/v1/items/1"] {
