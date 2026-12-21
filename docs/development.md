@@ -330,6 +330,25 @@ The map opens `/ws/tracking` with the logged-in user's access token, so the
 user needs the `tracking.view` permission. To see vans moving, start the
 simulator against the same API as described in [Run the API](#run-the-api).
 
+### Live notifications and monitoring
+
+The management web opens `/ws/notifications` with the user's access token; the
+bell and the inbox refresh as soon as the API writes an alert or stores a
+message. The development proxy already sends `/ws` to the API.
+
+The monitoring service is optional in development. To see the
+**Monitoring** page as the administrator, run it next to the API and point the
+API at it:
+
+```text
+NATS_ENV=dev NATS_URL=nats://127.0.0.1:4222 MONITORING_TARGETS=api=http://127.0.0.1:3000/health cargo run -p monitoring
+# In the API's environment:
+MONITORING_URL=http://127.0.0.1:9100
+```
+
+Without `NATS_URL` it only checks the services. Without `MONITORING_URL` the
+page says that monitoring is not available.
+
 ### Driver app
 
 The service worker that makes the web installable only runs in a production

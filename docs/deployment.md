@@ -23,7 +23,7 @@ their tables are told apart by the prefix of ADR 0007.
 ## How a release reaches a VM
 
 1. On `dev`, **Deploy** runs when **CI** passes on a push, and builds the commit CI tested; a failed or cancelled CI deploys nothing. A push to `main` runs **Deploy** directly (CI does not run on `main`; the `prod` approval is the gate). A newer run on the same branch cancels the running one.
-2. Each image (`api`, `simulator`, `mail-service`, `files-service`, `web`, `deploy`) is built for AMD64 and ARM64 and tagged `src-<hash of its sources>` (`.github/scripts/image-source-hash.sh`). It is only built when that tag does not exist yet, so a web-only change does not rebuild the Rust images, and a change from a cancelled run is built by the next one.
+2. Each image (`api`, `simulator`, `mail-service`, `files-service`, `monitoring`, `web`, `deploy`) is built for AMD64 and ARM64 and tagged `src-<hash of its sources>` (`.github/scripts/image-source-hash.sh`). It is only built when that tag does not exist yet, so a web-only change does not rebuild the Rust images, and a change from a cancelled run is built by the next one.
 3. The release job moves the `dev` tag (or `prod`, after the Scrum Master's approval) to the `src-` images of that commit.
 4. Every 2 minutes, each VM pulls `deploy:<its environment>`, reads its secrets (Secret Manager on Google Cloud, OCI Vault on Oracle) and runs `docker compose pull && up -d`. GitHub never connects to the VMs.
 
@@ -330,6 +330,33 @@ refuse to start on a wrong value. Until their service-specific consumers are
 connected they only wait: the API links both crates and keeps sending mail and storing
 documents in process. Start them with `docker compose --profile services up -d`
 once the packages `mail-service` and `files-service` are public in GHCR.
+
+## Monitoring
+
+`monitoring` is step 5 of [ADR 0009](adr/0009-event-driven-service-split.md)
+and runs in every environment. It has no published port and no Caddy route.
+
+- Every 30 seconds it asks `GET /health` of each service in
+  `MONITORING_TARGETS` (`update-gcp.sh` lists `api`, plus `auth-service` when
+  `amason-auth-split` is not `off`). `/health` answers 200 when the service
+  reaches the database. Caddy does not route it, so it is internal only.
+- It subscribes to `amason.<env>.>` on NATS and counts the events by type, and
+  the dead letters (`dlq.<consumer>.<event>`) apart. It only reads: it has no
+  durable consumer and acknowledges nothing.
+- It keeps everything in memory, so a restart starts the counters again. The
+  API reads `http://monitoring:9100/status` (`MONITORING_URL`) and shows it to
+  the administrator under **Administration > Monitoring**.
+- A service going down or up, and each dead letter, is also written to its
+  log: `docker compose -f docker-compose.prod.yml logs monitoring`.
+
+## Live notifications
+
+The API serves `/ws/notifications` (Caddy already sends `/ws/*` to it). The
+management web opens one socket per tab, authenticated as the other sockets
+(ADR 0003), and the API pushes `{"type": "alert.created" | "mail.received",
+"id": N}` to the user the record belongs to, after it is committed. The bell
+and the inbox reload over REST when one arrives and whenever the socket
+reconnects, so the inbox no longer polls the API.
 
 ## Document FTP server
 

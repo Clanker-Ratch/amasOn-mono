@@ -48,6 +48,8 @@ services:
       API_BIND_ADDR: 0.0.0.0:3000
       AUTH_SERVICE_MODE: ${AUTH_SERVICE_MODE:-monolith}
       DOCUMENT_STORAGE_DIR: /var/lib/amason/documents
+      # The administrator's monitoring page reads it (ADR 0009).
+      MONITORING_URL: http://monitoring:9100
     volumes:
       - documents:/var/lib/amason/documents
     logging: *logging
@@ -212,6 +214,21 @@ services:
       - "${MAIL_REMOTE_HOST:-mail.remote.invalid}:${MAIL_SERVER_IP:-127.0.0.1}"
     volumes:
       - documents:/var/lib/amason/documents
+    depends_on: [nats]
+    logging: *logging
+
+  # ADR 0009, step 5: checks each service's /health and counts the events on
+  # NATS. No published port and no Caddy route: the API shows its status to
+  # the administrator. It keeps everything in memory and needs no secret.
+  monitoring:
+    image: ${IMAGE_PREFIX:?}/monitoring:${IMAGE_TAG:?}
+    restart: unless-stopped
+    environment:
+      MONITORING_BIND_ADDR: 0.0.0.0:9100
+      # update-gcp.sh adds auth-service when that environment runs it.
+      MONITORING_TARGETS: ${MONITORING_TARGETS:-api=http://api:3000/health}
+      NATS_URL: nats://nats:4222
+      NATS_ENV: ${IMAGE_TAG:?}
     depends_on: [nats]
     logging: *logging
 

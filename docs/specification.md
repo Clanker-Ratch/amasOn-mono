@@ -92,11 +92,11 @@ The web apps could be written in Rust with Leptos or Yew (compiled to WebAssembl
 | `auth-service` | Inside the API | [#283](https://github.com/Clanker-Ratch/amasOn-mono/issues/283) |
 | `shipments-api` | Inside the API | [#284](https://github.com/Clanker-Ratch/amasOn-mono/issues/284) |
 | `public-api` | Inside the API | [#285](https://github.com/Clanker-Ratch/amasOn-mono/issues/285) |
-| `management-api` | The rest of the API | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
+| `management-api` | The rest of the API. It already serves `/ws/notifications` (live alerts and mail for the management web); the rename waits for #284 and #285 | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
 | `mail-service` | Crate and container exist; the container validates its settings and waits. The API calls the mail library in process | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
 | `files-service` | Crate and container exist; the container validates its settings and waits. The API calls the storage library in process | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
 | NATS client, event envelope and outbox | Available in the current API with a durable alert consumer; the in-process adapter is the default | [#281](https://github.com/Clanker-Ratch/amasOn-mono/issues/281) |
-| `monitoring` | Not built | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
+| `monitoring` | Crate and container exist: it checks each service's `/health` and counts the events on NATS; the administrator sees it under Monitoring | [#286](https://github.com/Clanker-Ratch/amasOn-mono/issues/286) |
 | A database user per service | Done: script `0011` and its check in CI | [#287](https://github.com/Clanker-Ratch/amasOn-mono/issues/287) (closed) |
 
 Where ADR 0009 names parts that the PO took out of scope on December 16 (suppliers, items, daily assignment, rescue and fleet), [Functional scope](#functional-scope) wins: no service owns them.
@@ -380,6 +380,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET /payments/redsys/checkout/{reference}?proof= | The page that sends the customer to the Redsys POS for one pending payment; the `proof` in the link stands for the token | public, signed link |
 | POST /store/orders/{id}/payment-link | Returns `{"url":"…"}` for the persisted web order, for its current total: the products with VAT plus the shipping of its shipment with 21% VAT (PO, December 18, 2026) | customer who owns the order |
 | GET /alerts?unread= · POST /alerts/{id}/read                                                                                | The caller's alerts, newest first, with the unread count; mark one as read | employee (own alerts)       |
+| GET /monitoring | The status kept by the `monitoring` service: `problems`, each service's health (`unknown`, `up`, `down`) with since when, and the events seen by type with the dead letters apart; 503 `MONITORING_UNAVAILABLE` when the service does not answer | administrator |
 | GET /dashboard/today | Daily dashboard (see [Common base](#common-base)): `date` (`YYYY-MM-DD`), `shipments` (`registered`, `delivered`, `incidents`) and `invoices` (`issued`, `issued_cents`, `overdue`) only for who holds the permission of their section, and `pending`, a list of `{"task", "count"}` with the tasks the caller can act on (`unread_alerts`, `collaborator_applications`, `agreements_negotiating`, `seller_payouts`), also those at 0. When a part cannot be computed, `unavailable` lists it (`shipments`, `invoices` or a task code) and the rest of the answer is still returned; the field is left out when everything worked | employee; each part per permission |
 
 ### Real time over WebSocket
@@ -389,6 +390,7 @@ When any WebSocket opens, the client's first message is a JSON text with its tok
 - `/ws/positions` (in): the driver PWA or the simulator sends `{vehicle, lat, lon, speed, timestamp}` every 5 seconds, with `timestamp` in the date format above. The exact protocol is in [ADR 0003](adr/0003-position-websocket-protocol.md). The position has an optional `simulated` flag: the API sets it to `true` for positions that arrive with the simulator's token, whatever the message says, and the panel receives it.
 - `/ws/tracking` (out): the logistics dashboard receives positions, deviation alarms and status changes.
 - `/ws/driver` (out): urgent alerts to the driver PWA, such as an order cancelled during delivery or a new return to pick up.
+- `/ws/notifications` (out): any active employee. After the API commits an alert or a message for the user, it sends `{"type": "alert.created", "id": <alert>}` or `{"type": "mail.received", "id": <message>}` to that user only. The web reloads the bell or the inbox over REST, and reloads both whenever the socket reconnects, so a lost push leaves nothing stale ([ADR 0009](adr/0009-event-driven-service-split.md)).
 - The public tracking page (`web/public/track/`) polls `GET /api/v1/public/tracking/{code}` every 30 seconds; it does not need a WebSocket.
 
 If the PWA loses its connection, it keeps positions and deliveries in the browser (IndexedDB) and sends them when it reconnects, with the original time in the same format.

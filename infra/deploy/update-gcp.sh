@@ -346,6 +346,10 @@ fi
 		fi
 	fi
 	[ -z "$profiles" ] || echo "COMPOSE_PROFILES=$profiles"
+	# Services the monitoring checks: the ones this environment runs.
+	monitoring_targets=api=http://api:3000/health
+	[ "$auth_split" = off ] || monitoring_targets=$monitoring_targets,auth-service=http://auth-service:3000/health
+	echo "MONITORING_TARGETS=$monitoring_targets"
 } | write_if_changed .env
 
 {
