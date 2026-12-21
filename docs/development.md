@@ -139,6 +139,12 @@ Set `DB_TABLE_PREFIX=dev_` as well. It goes before every table name, because
 `prod`, and the API does not start if it is missing. In the code, queries write
 `{prefix}app_user` and go through `sql` in `crates/api/src/tables.rs`.
 
+`DB_MAX_CONNECTIONS` is optional: the most connections one API process opens
+to MariaDB, 5 when it is not set. A value that is not a whole number greater
+than 0 stops the API at startup. The auth service and the FTP server read it
+too, and each process has its own pool, so the total must fit in the
+`max_connections` of the shared server.
+
 ```text
 cargo run -p api
 ```
