@@ -1,5 +1,6 @@
 import { APIRequestContext, expect } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 
 // Shared by the demo-script checks on dev (demo.spec.ts and refusals.spec.ts,
 // #265): the environment, logins, throwaway employees and curl for FTPS and
@@ -56,7 +57,8 @@ export async function employee(
 ): Promise<Employee> {
   const name = `e2e.${label}.${Date.now()}`;
   const email = `${name}@amason.com`;
-  const password = `E2e-${Math.random().toString(36).slice(2)}-Aa1`;
+  // A real login on dev for the length of the run: never a guessable one.
+  const password = `E2e-${randomBytes(12).toString('base64url')}-Aa1`;
   const created = await request.post(`${API}/users`, {
     headers: bearer(adminToken),
     data: { email, name: 'E2E', last_name: label, type: 'employee', password },
