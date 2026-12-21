@@ -7,7 +7,11 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use domain::events::DomainEvent;
+use domain::{
+    events::{DomainEvent, EventEnvelope},
+    jwt::{AccessGrant, now},
+    revocations::Revocations,
+};
 use serde_json::{Value, json};
 use sqlx::mysql::MySqlPoolOptions;
 use tower::ServiceExt;
@@ -77,6 +81,58 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
          INSERT INTO dev_route (id,assignment_id,status) VALUES (60,50,'confirmed');",
     ).execute(&pool).await.unwrap();
     let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+    let revocations = Revocations::default();
+    let standalone =
+        shipments_api::access::routes(pool.clone(), state.jwt.clone(), revocations.clone());
+    let issue = |id, permissions: Vec<String>| {
+        state
+            .jwt
+            .issue_access(
+                id,
+                AccountKind::Employee,
+                AccessGrant {
+                    department_id: Some(10),
+                    permissions,
+                },
+                now(),
+            )
+            .unwrap()
+    };
+    let permission = issue(1, vec!["shipments.manage".into()]);
+    let refused = issue(2, vec!["shipments.view_delivery".into()]);
+    let path = "/api/v1/rates";
+    assert_eq!(
+        call_with(&standalone, None, "GET", path, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call_with(&standalone, Some(refused), "GET", path, None)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, rates) = call_with(&standalone, Some(permission.clone()), "GET", path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        rates
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|rate| rate["id"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [4, 1, 2]
+    );
+    revocations.apply(&EventEnvelope::new(
+        DomainEvent::PermissionsChanged { user_id: 1 },
+        None,
+        chrono::Utc::now(),
+    ));
+    assert_eq!(
+        call_with(&standalone, Some(permission), "GET", path, None)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
     let mut events = state.events.subscribe();
     let api = app(state.clone());
     let shipments = "/api/v1/shipments";

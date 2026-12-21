@@ -69,3 +69,47 @@ impl std::str::FromStr for ShipmentStatus {
         }
     }
 }
+
+#[derive(Serialize)]
+pub struct Rate {
+    pub id: i32,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub name: String,
+    pub max_weight_grams: i32,
+    pub max_length_cm: i16,
+    pub max_width_cm: i16,
+    pub max_height_cm: i16,
+    pub price_cents: i32,
+}
+
+pub type RateRow = (i32, String, String, i32, i16, i16, i16, i32);
+
+impl From<RateRow> for Rate {
+    fn from((id, kind, name, weight, length, width, height, price): RateRow) -> Self {
+        Self {
+            id,
+            kind,
+            name,
+            max_weight_grams: weight,
+            max_length_cm: length,
+            max_width_cm: width,
+            max_height_cm: height,
+            price_cents: price,
+        }
+    }
+}
+
+impl Rate {
+    /// A parcel can be turned to fit its rate's dimensions.
+    pub fn fits(&self, weight_grams: i32, mut sides: [i16; 3]) -> bool {
+        let mut limits = [self.max_length_cm, self.max_width_cm, self.max_height_cm];
+        sides.sort_unstable();
+        limits.sort_unstable();
+        weight_grams <= self.max_weight_grams
+            && sides
+                .into_iter()
+                .zip(limits)
+                .all(|(side, limit)| side <= limit)
+    }
+}

@@ -23,8 +23,8 @@ use sqlx::MySqlConnection;
 use uuid::Uuid;
 
 use super::{
-    NewShipment, RATE_COLUMNS, Rate, RateRow, ShipmentStatus, ShipmentType, Tx, audit_system,
-    current_user, database_error, insert, wire_time,
+    NewShipment, Rate, ShipmentStatus, ShipmentType, Tx, audit_system, current_user,
+    database_error, insert, wire_time,
 };
 use crate::{AppState, audit, auth::CustomerAccess, error::AppError, payments, tables::sql};
 
@@ -88,15 +88,10 @@ pub(super) async fn rate_for(
     weight_grams: i32,
     sides: [i16; 3],
 ) -> Result<Rate, AppError> {
-    let rows = sqlx::query_as::<_, RateRow>(&sql(&format!(
-        "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 AND type=? ORDER BY price_cents,id"
-    )))
-    .bind(kind)
-    .fetch_all(executor)
-    .await
-    .map_err(database_error)?;
+    let rows = shipments_api::rates::available(executor, Some(kind))
+        .await
+        .map_err(database_error)?;
     rows.into_iter()
-        .map(Rate::from)
         .find(|rate| rate.fits(weight_grams, sides))
         .ok_or(AppError::Unprocessable {
             code: "NO_APPLICABLE_RATE",

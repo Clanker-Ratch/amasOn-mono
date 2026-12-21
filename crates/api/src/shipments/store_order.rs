@@ -10,10 +10,7 @@ use domain::events::{DomainEvent, OrderFulfilment};
 use serde::Serialize;
 use serde_json::json;
 
-use super::{
-    NewShipment, RATE_COLUMNS, Rate, RateRow, ShipmentType, Tx, current_user, database_error,
-    insert,
-};
+use super::{NewShipment, Rate, ShipmentType, Tx, current_user, database_error, insert};
 use crate::{audit, error::AppError, tables::sql};
 
 /// Shipping is charged with the general VAT rate, 21%, in hundredths of a
@@ -214,20 +211,15 @@ async fn order_weight(tx: &mut Tx<'_>, order_id: i32) -> Result<i32, AppError> {
 }
 
 async fn parcel_rate(tx: &mut Tx<'_>, weight_grams: i32) -> Result<Rate, AppError> {
-    sqlx::query_as::<_, RateRow>(&sql(&format!(
-        "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 AND type='parcel'
-         ORDER BY price_cents,id"
-    )))
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(database_error)?
-    .into_iter()
-    .map(Rate::from)
-    .find(|rate| rate.fits(weight_grams, [0; 3]))
-    .ok_or(AppError::Unprocessable {
-        code: "NO_APPLICABLE_RATE",
-        message: "No active rate takes an order of this weight".into(),
-    })
+    shipments_api::rates::available(&mut **tx, Some("parcel"))
+        .await
+        .map_err(database_error)?
+        .into_iter()
+        .find(|rate| rate.fits(weight_grams, [0; 3]))
+        .ok_or(AppError::Unprocessable {
+            code: "NO_APPLICABLE_RATE",
+            message: "No active rate takes an order of this weight".into(),
+        })
 }
 
 #[cfg(test)]

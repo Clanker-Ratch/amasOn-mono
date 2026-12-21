@@ -307,7 +307,7 @@ itself.
 The public shipment service can be started on GCP after migration 0024 has
 been applied. The `amason-shipments-public-split` instance setting defaults
 to `off`. With `warmup`, the generated `shipments.env` contains the database
-URL from Secret Manager and the internal NATS connection, and the service
+URL and JWT secret from Secret Manager and the internal NATS connection, and the service
 starts without receiving public traffic. With `on`, Caddy routes public
 tracking and pickup-point reads to that service. Start and verify the service
 in warmup before switching traffic. Keep deferred store checkout disabled

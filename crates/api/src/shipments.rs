@@ -9,9 +9,12 @@ use axum::{
     routing::get,
 };
 
-use domain::{events::DomainEvent, shipment::ShipmentStatus};
+use domain::{
+    events::DomainEvent,
+    shipment::{Rate, ShipmentStatus},
+};
 use qrcode::{QrCode, render::svg};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{MySql, Transaction};
 use uuid::Uuid;
@@ -39,8 +42,6 @@ struct ManageShipments;
 impl RoutePermission for ManageShipments {
     const CODE: &'static str = MANAGE;
 }
-const RATE_COLUMNS: &str = "id, CAST(type AS CHAR), name, max_weight_g,
-    COALESCE(max_length_cm,32767), COALESCE(max_width_cm,32767), COALESCE(max_height_cm,32767), price_cents";
 const SUMMARY_FIELDS: &str = "'id',s.id,'tracking_code',s.tracking_code,
     'customer',JSON_OBJECT('id',c.id,'name',c.name),'recipient_name',s.recipient_name,
     'recipient_city',s.recipient_city,'status',s.status,'created_at',s.created_at";
@@ -55,7 +56,6 @@ const DETAIL_FIELDS: &str = "'qr_code',s.qr_code,'type',r.type,'amount_cents',s.
     'price_cents',r.price_cents)";
 
 type Tx<'a> = Transaction<'a, MySql>;
-type RateRow = (i32, String, String, i32, i16, i16, i16, i32);
 type HistoryRow = (
     String,
     String,
@@ -184,56 +184,6 @@ impl NewShipment {
     }
 }
 
-#[derive(Serialize)]
-struct Rate {
-    id: i32,
-    #[serde(rename = "type")]
-    kind: String,
-    name: String,
-    max_weight_grams: i32,
-    max_length_cm: i16,
-    max_width_cm: i16,
-    max_height_cm: i16,
-    price_cents: i32,
-}
-
-impl From<RateRow> for Rate {
-    fn from((id, kind, name, weight, length, width, height, price): RateRow) -> Self {
-        Self {
-            id,
-            kind,
-            name,
-            max_weight_grams: weight,
-            max_length_cm: length,
-            max_width_cm: width,
-            max_height_cm: height,
-            price_cents: price,
-        }
-    }
-}
-
-impl Rate {
-    fn accepts(&self, input: &NewShipment) -> bool {
-        self.fits(
-            input.weight_grams,
-            [input.length_cm, input.width_cm, input.height_cm],
-        )
-    }
-
-    /// The parcel fits when it weighs no more than the limit and each of its
-    /// sorted sides fits the matching sorted limit, so it can be turned.
-    fn fits(&self, weight_grams: i32, mut sides: [i16; 3]) -> bool {
-        let mut limits = [self.max_length_cm, self.max_width_cm, self.max_height_cm];
-        sides.sort_unstable();
-        limits.sort_unstable();
-        weight_grams <= self.max_weight_grams
-            && sides
-                .into_iter()
-                .zip(limits)
-                .all(|(side, limit)| side <= limit)
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ListQuery {
@@ -247,13 +197,10 @@ async fn rates(
     State(state): State<AppState>,
     _: RequirePermission<ManageShipments>,
 ) -> Result<Json<Vec<Rate>>, AppError> {
-    let rows = sqlx::query_as::<_, RateRow>(&sql(&format!(
-        "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 ORDER BY price_cents,id"
-    )))
-    .fetch_all(&state.database)
-    .await
-    .map_err(database_error)?;
-    Ok(Json(rows.into_iter().map(Rate::from).collect()))
+    shipments_api::rates::available(&state.database, None)
+        .await
+        .map(Json)
+        .map_err(database_error)
 }
 
 async fn list(
@@ -349,17 +296,17 @@ async fn register(
     input: &NewShipment,
     original_id: Option<i32>,
 ) -> Result<(StatusCode, Json<Value>), AppError> {
-    let rows = sqlx::query_as::<_, RateRow>(&sql(&format!(
-        "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 AND type=? ORDER BY price_cents,id"
-    )))
-    .bind(input.kind.value())
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(database_error)?;
+    let rows = shipments_api::rates::available(&mut *tx, Some(input.kind.value()))
+        .await
+        .map_err(database_error)?;
     let rate = rows
         .into_iter()
-        .map(Rate::from)
-        .find(|rate| rate.accepts(input))
+        .find(|rate| {
+            rate.fits(
+                input.weight_grams,
+                [input.length_cm, input.width_cm, input.height_cm],
+            )
+        })
         .ok_or(AppError::Unprocessable {
             code: "NO_APPLICABLE_RATE",
             message: "No active rate fits this shipment".into(),

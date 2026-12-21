@@ -1,0 +1,155 @@
+//! Employee permission checks use the JWT and the local revocation cutoff.
+
+use std::time::Duration;
+
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use domain::{
+    events::EventEnvelope,
+    http::ApiErrorBody,
+    jetstream::{Broker, BrokerError},
+    jwt::{ACCESS_SECONDS, AccountKind, Jwt, Purpose},
+    revocations::Revocations,
+    shipment::Rate,
+    tables::sql,
+    time::database_to_madrid,
+};
+use serde_json::{Value, json};
+use sqlx::MySqlPool;
+
+#[derive(Clone)]
+struct AccessState {
+    database: MySqlPool,
+    jwt: Jwt,
+    revocations: Revocations,
+}
+
+pub async fn start(database: &MySqlPool, broker: Broker) -> Result<Revocations, BrokerError> {
+    let revocations = Revocations::default();
+    let recent: Vec<(String, String, String)> = sqlx::query_as(&sql(
+        "SELECT type, CAST(data AS CHAR), CAST(occurred_at AS CHAR)
+         FROM {prefix}event WHERE type IN ('user.disabled','permissions.changed')
+         AND occurred_at >= TIMESTAMPADD(SECOND,-?,UTC_TIMESTAMP(3))",
+    ))
+    .bind(ACCESS_SECONDS as i64)
+    .fetch_all(database)
+    .await?;
+    for (kind, data, at) in recent {
+        let envelope: EventEnvelope = serde_json::from_value(json!({
+            "type":kind, "data":serde_json::from_str::<Value>(&data)?,
+            "actor":null, "occurred_at":database_to_madrid(&at)?
+        }))?;
+        revocations.apply(&envelope);
+    }
+
+    for kind in ["user.disabled", "permissions.changed"] {
+        let broker = broker.clone();
+        let revocations = revocations.clone();
+        tokio::spawn(async move {
+            loop {
+                let _ = broker
+                    .consume("shipments-access", kind, |event| {
+                        let revocations = revocations.clone();
+                        async move {
+                            revocations.apply(&event.envelope);
+                            Ok(())
+                        }
+                    })
+                    .await;
+                eprintln!("The shipment access consumer will reconnect");
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        });
+    }
+    Ok(revocations)
+}
+
+pub fn routes<S: Clone + Send + Sync + 'static>(
+    database: MySqlPool,
+    jwt: Jwt,
+    revocations: Revocations,
+) -> Router<S> {
+    Router::new()
+        .route("/api/v1/rates", get(rates))
+        .with_state(AccessState {
+            database,
+            jwt,
+            revocations,
+        })
+}
+
+async fn rates(
+    State(state): State<AccessState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<Rate>>, AccessError> {
+    state.require_employee(&headers, "shipments.manage")?;
+    super::rates::available(&state.database, None)
+        .await
+        .map(Json)
+        .map_err(|_| AccessError::Internal)
+}
+
+impl AccessState {
+    fn require_employee(&self, headers: &HeaderMap, permission: &str) -> Result<(), AccessError> {
+        let session = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split_once(' '))
+            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+            .and_then(|(_, token)| self.jwt.verify(token))
+            .filter(|session| {
+                session.purpose == Purpose::Access && !self.revocations.rejects(session)
+            })
+            .ok_or(AccessError::Unauthenticated)?;
+        if session.account != AccountKind::Employee {
+            return Err(AccessError::Forbidden);
+        }
+        let grant = session.access_grant.ok_or(AccessError::Unauthenticated)?;
+        if grant.permissions.iter().any(|code| code == permission) {
+            Ok(())
+        } else {
+            Err(AccessError::Forbidden)
+        }
+    }
+}
+
+enum AccessError {
+    Unauthenticated,
+    Forbidden,
+    Internal,
+}
+
+impl IntoResponse for AccessError {
+    fn into_response(self) -> Response {
+        let (status, code, message) = match self {
+            Self::Unauthenticated => (
+                StatusCode::UNAUTHORIZED,
+                "UNAUTHENTICATED",
+                "Authentication required",
+            ),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "PERMISSION_DENIED",
+                "Permission denied",
+            ),
+            Self::Internal => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR",
+                "internal error",
+            ),
+        };
+        (
+            status,
+            Json(ApiErrorBody {
+                code,
+                message: message.into(),
+            }),
+        )
+            .into_response()
+    }
+}

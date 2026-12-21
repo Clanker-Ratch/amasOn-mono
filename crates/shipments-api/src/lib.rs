@@ -1,7 +1,9 @@
 //! Public shipment tracking and pickup points owned by the shipments service.
 
+pub mod access;
 pub mod fulfilment;
 mod public_pickup_points;
+pub mod rates;
 
 use axum::{
     Json, Router,

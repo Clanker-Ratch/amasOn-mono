@@ -451,6 +451,7 @@ fi
 if [ "$shipments_split" != off ]; then
 	{
 		echo "DATABASE_URL=$(esc "$database_url")"
+		echo "JWT_SECRET=$(esc "$jwt_secret")"
 		echo "NATS_URL=nats://nats:4222"
 		echo "NATS_ENV=$AMASON_ENV"
 	} | write_if_changed shipments.env

@@ -2,8 +2,11 @@
 
 use std::{env, io, process::ExitCode};
 
-use domain::jetstream::{Broker, Environment};
-use shipments_api::{fulfilment, public_routes};
+use domain::{
+    jetstream::{Broker, Environment},
+    jwt::Jwt,
+};
+use shipments_api::{access, fulfilment, public_routes};
 use sqlx::mysql::MySqlPoolOptions;
 use tokio::net::TcpListener;
 
@@ -33,6 +36,7 @@ async fn run() -> Result<(), &'static str> {
         .connect(&url)
         .await
         .map_err(|_| "Could not connect to the shipments database")?;
+    let mut routes = public_routes::<()>(database.clone());
     if let Ok(nats_url) = env::var("NATS_URL")
         && !nats_url.is_empty()
     {
@@ -44,15 +48,22 @@ async fn run() -> Result<(), &'static str> {
         let broker = Broker::connect(&nats_url, environment)
             .await
             .map_err(|_| "Could not connect the shipments service to JetStream")?;
-        fulfilment::start(database.clone(), broker)
+        fulfilment::start(database.clone(), broker.clone())
             .await
             .map_err(|_| "Shipment fulfilment requires database migration 0024")?;
+        if let Ok(secret) = env::var("JWT_SECRET") {
+            let jwt = Jwt::new(secret.as_bytes()).ok_or("JWT_SECRET must be at least 32 bytes")?;
+            let revocations = access::start(&database, broker)
+                .await
+                .map_err(|_| "Could not initialise shipment permission revocations")?;
+            routes = routes.merge(access::routes(database.clone(), jwt, revocations));
+        }
     }
     let addr = env::var("SHIPMENTS_BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:3001".into());
     let listener = TcpListener::bind(&addr)
         .await
         .map_err(|_| "Could not bind the shipments service")?;
-    axum::serve(listener, public_routes::<()>(database))
+    axum::serve(listener, routes)
         .await
         .map_err(|_| "The shipments service stopped")
 }
