@@ -1,0 +1,99 @@
+name: Load test of dev
+
+# Runs load/api.js (k6) against dev and keeps the results (docs/testing.md).
+# Never on a PR (ADR 0010): dev is a shared server, so the weekly run is
+# gentle and the full target of the specification only runs by hand.
+on:
+  schedule:
+    # Mondays 06:00 UTC, before the team starts using dev.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: gentle = 20 customers and 5 employees; target = 300 customers and 50 employees, the target of the specification
+        type: choice
+        options: [gentle, target]
+        default: gentle
+      duration:
+        description: Length of the run (k6 duration, at most 5m)
+        type: choice
+        options: [1m, 2m, 5m]
+        default: 1m
+
+permissions:
+  contents: read
+
+# Two load tests at once would measure each other.
+concurrency:
+  group: load-dev
+  cancel-in-progress: false
+
+jobs:
+  k6:
+    name: k6 (${{ inputs.profile || 'gentle' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASE_URL: https://dev.amas0n.me
+      PROFILE: ${{ inputs.profile || 'gentle' }}
+      LOAD_DURATION: ${{ inputs.duration || '1m' }}
+      # Optional test employee (repository secrets). Without them only the
+      # customers run. Never a real person's account: a wrong password
+      # counts towards the lock.
+      LOAD_EMAIL: ${{ secrets.LOAD_EMAIL }}
+      LOAD_PASSWORD: ${{ secrets.LOAD_PASSWORD }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Choose the virtual users
+        run: |
+          if [ "$PROFILE" = target ]; then
+            echo "LOAD_CUSTOMERS=300" >> "$GITHUB_ENV"
+            echo "LOAD_EMPLOYEES=50" >> "$GITHUB_ENV"
+          else
+            echo "LOAD_CUSTOMERS=20" >> "$GITHUB_ENV"
+            echo "LOAD_EMPLOYEES=5" >> "$GITHUB_ENV"
+          fi
+
+      # The HTML report is k6's web dashboard, exported when the run ends.
+      - name: Run load/api.js
+        run: |
+          mkdir -p results
+          docker run --rm -u "$(id -u)" -v "$PWD:/work" -w /work \
+            -e BASE_URL -e LOAD_CUSTOMERS -e LOAD_EMPLOYEES -e LOAD_DURATION \
+            -e LOAD_EMAIL -e LOAD_PASSWORD \
+            -e K6_WEB_DASHBOARD=true -e K6_WEB_DASHBOARD_PORT=-1 \
+            -e "K6_WEB_DASHBOARD_EXPORT=results/load-$PROFILE.html" \
+            grafana/k6:2.4.0 run --no-usage-report \
+            --summary-export "results/load-$PROFILE.json" load/api.js
+
+      - name: Write the summary
+        if: ${{ !cancelled() }}
+        run: |
+          file="results/load-$PROFILE.json"
+          [ -f "$file" ] || exit 0
+          # k6 marks a threshold true when it was crossed.
+          jq -r --arg profile "$PROFILE" --arg duration "$LOAD_DURATION" '
+            .metrics as $m |
+            def ok(t): if ([t // {} | .[]] | any) then "fails" else "passes" end;
+            "### Load test of dev (\($profile), \($duration))",
+            "",
+            "| Indicator | Value | Target |",
+            "|---|---|---|",
+            "| Requests | \($m.http_reqs.count) (\($m.http_reqs.rate * 10 | round / 10)/s) | |",
+            "| p95 response | \($m.http_req_duration["p(95)"] | round) ms | < 200 ms, \(ok($m.http_req_duration.thresholds)) |",
+            "| Median response | \($m.http_req_duration.med | round) ms | |",
+            "| Failed requests | \($m.http_req_failed.value * 10000 | round / 100) % | < 1 %, \(ok($m.http_req_failed.thresholds)) |",
+            "| Checks passed | \($m.checks.value * 10000 | round / 100) % | > 99 %, \(ok($m.checks.thresholds)) |"
+          ' "$file" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-${{ env.PROFILE }}
+          path: results/
+          if-no-files-found: ignore

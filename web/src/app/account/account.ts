@@ -14,7 +14,7 @@ import { AuthService } from '../auth/auth.service';
   template: `
     <main class="account">
       <header class="account-header">
-        <app-brand-logo brand="store" [general]="true" />
+        <app-brand-logo />
         <app-language-selector />
       </header>
 

@@ -8,6 +8,7 @@ use std::pin::Pin;
 use std::sync::Mutex;
 
 use lettre::address::Envelope;
+use lettre::message::MessageBuilder;
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart, header::ContentType};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -208,14 +209,23 @@ pub fn build_message_with(
     for recipient in recipients {
         builder = builder.to(recipient);
     }
-    if mail.attachments.is_empty() {
+    with_content(builder, &mail.body, &mail.attachments)
+}
+
+/// Ends a message with its text and, if any, its files.
+pub(crate) fn with_content(
+    builder: MessageBuilder,
+    body: &str,
+    attachments: &[MailFile],
+) -> Result<Message, TransportError> {
+    if attachments.is_empty() {
         return builder
             .header(ContentType::TEXT_PLAIN)
-            .body(mail.body.clone())
+            .body(body.to_owned())
             .map_err(|error| TransportError(error.to_string()));
     }
-    let mut parts = MultiPart::mixed().singlepart(SinglePart::plain(mail.body.clone()));
-    for file in &mail.attachments {
+    let mut parts = MultiPart::mixed().singlepart(SinglePart::plain(body.to_owned()));
+    for file in attachments {
         let kind = ContentType::parse(&file.mime_type)
             .map_err(|_| TransportError("invalid attachment type".to_owned()))?;
         parts = parts.singlepart(Attachment::new(file.name.clone()).body(file.bytes.clone(), kind));

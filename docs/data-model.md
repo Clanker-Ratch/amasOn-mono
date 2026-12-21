@@ -65,11 +65,11 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`v_invoice`](#v_invoice) (view) | 13 | `invoice` |
 | [`delivery_note`](#delivery_note) | 6 | `customer_order`, `invoice` |
 | [`rate`](#rate) | 11 | — |
-| [`pickup_point`](#pickup_point) | 19 | `app_user`, `collaborator` |
+| [`pickup_point`](#pickup_point) | 20 | `app_user`, `collaborator` |
 | [`pickup_point_hours`](#pickup_point_hours) | 4 | `pickup_point` |
 | [`warehouse`](#warehouse) | 8 | — |
 | [`warehouse_sector`](#warehouse_sector) | 6 | `warehouse` |
-| [`shipment`](#shipment) | 32 | `app_user`, `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `vehicle`, `warehouse_sector` |
+| [`shipment`](#shipment) | 33 | `app_user`, `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `vehicle`, `warehouse_sector` |
 | [`shipment_reception`](#shipment_reception) | 11 | `app_user`, `pickup_point`, `shipment` |
 | [`v_shipment`](#v_shipment) (view) | 36 | `shipment` |
 | [`shipment_status_history`](#shipment_status_history) | 9 | `app_user`, `shipment` |
@@ -415,6 +415,8 @@ The name and description of a [`product`](#product) in each language of the publ
 
 ### `message`
 
+**Not used by the API** since December 21, 2026 (PO, issue 533): every employee's mail is kept in their own mailbox on the mail server ([ADR 0011](adr/0011-own-mail-server.md)), never in the database. This table, [`v_message`](#v_message), [`message_recipient`](#message_recipient) and [`message_attachment`](#message_attachment) keep only the messages written before then, which are not migrated. Dropping them is for the database team.
+
 A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Script `0015_add_inbound_mail_origin.sql` records the IMAP verdict independently of sender attribution. A null value means there is no recorded verdict. Older messages with only a sender address are shown as external with unknown verification. The existing [`v_message`](#v_message) type still describes collaborator mail.
 
 | Key | Column | Type | Required | Default | References |
@@ -447,6 +449,8 @@ A view with every column of [`message`](#message) plus its type: `external` if i
 
 ### `message_recipient`
 
+Not used by the API (see [`message`](#message)).
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
@@ -462,6 +466,8 @@ A view with every column of [`message`](#message) plus its type: `external` if i
 - Index `fk_message_recipient_user_id` (`user_id`).
 
 ### `message_attachment`
+
+Not used by the API (see [`message`](#message)).
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -640,6 +646,7 @@ The opening hours are in [`pickup_point_hours`](#pickup_point_hours). The point 
 |  | `longitude` | `DECIMAL(9,6)` | Yes |  |  |
 |  | `capacity` | `INT` | No |  |  |
 |  | `commission_pct` | `DECIMAL(5,2)` | Yes | `0.00` |  |
+|  | `last_shipment_number` | `INT` | Yes | `0` | The last `point_number` given at this point. Script `0024_add_shipment_point_number.sql` |
 | UQ, FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 | FK | `collaborator_id` | `INT` | No |  | [`collaborator`](#collaborator)`.id` |
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
@@ -734,6 +741,7 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 |  | `destination_latitude` | `DECIMAL(9,6)` | No |  |  |
 |  | `destination_longitude` | `DECIMAL(9,6)` | No |  |  |
 | FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
+|  | `point_number` | `INT` | No |  | 1, 2, 3... at each pickup point; NULL without a point. Script `0024_add_shipment_point_number.sql` |
 | FK | `sector_id` | `INT` | No |  | [`warehouse_sector`](#warehouse_sector)`.id` |
 | FK | `suggested_vehicle_id` | `INT` | No |  | [`vehicle`](#vehicle)`.id` |
 |  | `weight_g` | `INT` | Yes |  |  |
@@ -749,6 +757,7 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 |  | `row_version` | `INT` | Yes | `0` |  |
 
 - Unique key `uq_shipment_id_customer` (`id`, `customer_id`).
+- Unique key `uq_shipment_point_number` (`pickup_point_id`, `point_number`).
 - Unique key `uq_shipment_qr_code` (`qr_code`).
 - Unique key `uq_shipment_tracking_code` (`tracking_code`).
 - Foreign key `fk_shipment_created_by`: (`created_by`) → `app_user` (`id`), on delete: set null.
@@ -1083,7 +1092,7 @@ The time, the place and who recorded it are not stored here: they are in the `de
 - Index `fk_delivery_driver_id` (`driver_id`).
 - Index `fk_delivery_pickup_point_id` (`pickup_point_id`).
 - Check `delivery_chk1`: `driver_id is null <> (pickup_point_id is null)`.
-- **Differs from the specification:** since December 17, scanning the QR code is the whole proof of delivery, without signature, ID or PIN. This table still requires `receiver_name`, `receiver_id_number` and `signature_path`, and a trigger still asks for the PIN of the shipments that have one.
+- Written when the receiver of a parcel shows a DNI or NIE and signs (APP-03, PO, December 21, 2026). The receiver is not asked for a name, so `receiver_name` keeps the shipment's `recipient_name`. `signature_path` holds the storage key of the signature's JPEG, kept with the documents. The PIN is out of scope: `pin_verified` stays empty, and the trigger that asks for the PIN only stops shipments with a `pin_hash`, which the API never sets.
 
 ### `v_delivery`
 

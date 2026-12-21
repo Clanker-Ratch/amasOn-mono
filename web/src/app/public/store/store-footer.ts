@@ -8,10 +8,12 @@ import { BrandLogo } from '../../brand/brand-logo';
   imports: [RouterLink, BrandLogo],
   template: `
     <footer class="store-footer">
-      <app-brand-logo brand="store" [showLabel]="false" />
+      <app-brand-logo />
       <p class="hint" i18n>Products from local sellers, delivered by amaSón.</p>
-      <a routerLink="/store/catalogue" i18n>All products</a>
-      <a routerLink="/help" i18n>Help</a>
+      <div class="links">
+        <a class="button secondary" routerLink="/store/catalogue" i18n>All products</a>
+        <a class="button secondary" routerLink="/help" i18n>Help</a>
+      </div>
     </footer>
   `,
   styles: `
@@ -26,6 +28,11 @@ import { BrandLogo } from '../../brand/brand-logo';
     }
     p {
       margin: 0;
+    }
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
     }
   `,
 })

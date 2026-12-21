@@ -37,6 +37,9 @@ MAIL_DOMAINS=$(setting amason-mail-domains "${MAIL_DOMAINS:-}")
 # Domain of the employees' addresses in the database: <name>@<this> sends and
 # receives as <name>@$MAIL_DOMAIN. The database itself is not changed.
 MAIL_INTERNAL_DOMAIN=$(setting amason-mail-internal-domain "${MAIL_INTERNAL_DOMAIN:-amason.com}")
+# Redsys terminal of this environment, "<merchant code> <terminal>". Empty
+# (prod, or a VM created before the key existed): payments stay off.
+REDSYS_TERMINAL=$(setting amason-redsys-terminal "")
 
 # The updater and its timer are files of this bundle too: install the ones
 # that changed, so even they never need the VM to be recreated or opened.
@@ -116,6 +119,15 @@ MAIL_SERVER_ENV=$(setting amason-mail-server-env "$AMASON_ENV")
 own_mail=false
 remote_mail=false
 resend_api_key=$(secret resend-api-key 2> /dev/null || true)
+# Optional: payments only work with the terminal and its key. The API refuses
+# to start with only some of the Redsys variables, so all four are written
+# together or none.
+redsys_signing_key=$(secret redsys-signing-key 2> /dev/null || true)
+read -r redsys_merchant redsys_terminal _ <<< "$REDSYS_TERMINAL" || true
+redsys_ready=false
+if [ -n "${redsys_merchant:-}" ] && [ -n "${redsys_terminal:-}" ] && [ -n "$redsys_signing_key" ]; then
+	redsys_ready=true
+fi
 mailbox_password() {
 	printf 'mailbox:%s' "$1" | openssl dgst -sha256 -hmac "$resend_api_key" -binary |
 		base64 | tr -d '/+=\n' | cut -c1-32
@@ -378,6 +390,18 @@ fi
 		echo "MAIL_PUBLIC_DOMAIN=$MAIL_DOMAIN"
 		# The server writes its own host name in Authentication-Results.
 		echo "MAIL_VERIFIER=$mail_hostname"
+		# Each employee has a mailbox of their own, which the API creates with
+		# the server's API (HTTPS; 8443 on the hosting VM for the other one) and
+		# logs in to with a password derived from this key. The key comes from
+		# this environment's JWT secret, so the other environment cannot derive
+		# its passwords, and nothing new has to be stored.
+		if $remote_mail; then
+			echo "MAIL_ADMIN_URL=https://$mail_hostname:8443"
+		else
+			echo "MAIL_ADMIN_URL=https://$mail_hostname"
+		fi
+		echo "MAIL_SUBMISSION_PORT=587"
+		echo "MAIL_ACCOUNT_KEY=$(printf 'mail-accounts' | openssl dgst -sha256 -hmac "$jwt_secret" -binary | base64 | tr -d '\n')"
 	elif [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
 		# Gmail needs the app password and the full address as user name.
 		echo "MAIL_SMTP_HOST=smtp.gmail.com"
@@ -388,6 +412,14 @@ fi
 		echo "MAIL_IMAP_HOST=imap.gmail.com"
 		echo "MAIL_IMAP_USERNAME=$(esc "$mail_address")"
 		echo "MAIL_IMAP_PASSWORD=$(esc "$mail_password")"
+	fi
+	if $redsys_ready; then
+		# Redsys sends the customer back and posts its notification to the
+		# public name the site is served on.
+		echo "REDSYS_MERCHANT_CODE=$(esc "$redsys_merchant")"
+		echo "REDSYS_TERMINAL=$(esc "$redsys_terminal")"
+		echo "REDSYS_SIGNING_KEY=$(esc "$redsys_signing_key")"
+		echo "REDSYS_PUBLIC_ORIGIN=https://$site_address"
 	fi
 	if [ "$auth_split" != off ]; then
 		echo "NATS_URL=nats://nats:4222"

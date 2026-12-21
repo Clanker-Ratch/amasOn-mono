@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
 import { homeUrl } from '../../auth/home-url';
-import { LanguageSelector } from '../../language/language-selector';
+import { StoreHeader } from '../store/store-header';
 import { HelpTicketsService } from './help-tickets.service';
 
 /** Limits the API checks again. */
@@ -50,7 +50,7 @@ const FAQ: readonly Question[] = [
  */
 @Component({
   selector: 'app-help-page',
-  imports: [FormsModule, RouterLink, LanguageSelector],
+  imports: [FormsModule, RouterLink, StoreHeader],
   templateUrl: './help-page.html',
   styleUrl: './help-page.css',
   host: { class: 'brand-store' },

@@ -103,6 +103,13 @@ export const routes: Routes = [
         title: $localize`Cart · amaSón`,
         loadComponent: () => import('./public/store/cart-page').then((m) => m.CartPage),
       },
+      {
+        path: 'orders/:id',
+        title: $localize`:@@storeOrderReceiptTitle:Order receipt · amaSón`,
+        canActivate: [authGuard],
+        loadComponent: () =>
+          import('./public/store/order-receipt').then((m) => m.StoreOrderReceipt),
+      },
     ],
   },
   {

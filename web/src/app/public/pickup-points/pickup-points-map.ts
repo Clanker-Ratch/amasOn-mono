@@ -1,5 +1,6 @@
 import { Component, ElementRef, afterNextRender, inject, signal, viewChild } from '@angular/core';
 import * as L from 'leaflet';
+import { StoreHeader } from '../store/store-header';
 import { PickupPoint, PickupPointsService } from './pickup-points.service';
 
 /** Málaga, where the points are, until the points themselves set the view. */
@@ -12,8 +13,10 @@ const INITIAL_ZOOM = 13;
  */
 @Component({
   selector: 'app-pickup-points-map',
+  imports: [StoreHeader],
   template: `
     <main class="page">
+      <app-store-header />
       <h1>Pickup points</h1>
       <p class="hint">Collect your parcel at any of these points during their opening hours.</p>
       @if (error(); as error) {
@@ -60,6 +63,7 @@ const INITIAL_ZOOM = 13;
       display: grid;
     }
   `,
+  host: { class: 'brand-store' },
 })
 export class PickupPointsMap {
   private readonly container = viewChild.required<ElementRef<HTMLElement>>('map');

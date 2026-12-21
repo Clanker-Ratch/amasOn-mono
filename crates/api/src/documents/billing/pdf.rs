@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 
-use crate::pdf::{A4, BOLD, Page, REGULAR, document, fit};
+use crate::pdf::{A4, BOLD, Jpeg, Page, REGULAR, document, fit};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -69,6 +69,16 @@ pub(crate) struct Sheet {
     pub(crate) lines: Vec<SheetLine>,
     pub(crate) tax_rate: Option<u8>,
     pub(crate) notes: Option<String>,
+    /// Who received the goods, on a delivery note signed at delivery.
+    pub(crate) received: Option<Received>,
+}
+
+/// The receiver's ID and signature, taken when the parcel was handed over.
+pub(crate) struct Received {
+    pub(crate) id_number: String,
+    pub(crate) signature: Jpeg,
+    /// Madrid time, such as `21/12/2026 07:51`.
+    pub(crate) at: String,
 }
 
 impl Sheet {
@@ -110,6 +120,10 @@ impl Sheet {
             "tax_rate": self.tax_rate,
             "total_cents": self.totals().map(|totals| totals.total),
             "notes": self.notes,
+            "received": self.received.as_ref().map(|received| json!({
+                "id_number": received.id_number,
+                "at": received.at,
+            })),
         })
     }
 }
@@ -274,13 +288,34 @@ pub(crate) fn render(sheet: &Sheet) -> Vec<u8> {
             .set_line_width(0.5)
             .rect(320.0, 70.0, RIGHT - 320.0, 70.0)
             .stroke();
-        page.text(
-            REGULAR,
-            9.0,
-            326.0,
-            128.0,
-            "Received by (name, ID and signature)",
-        );
+        match &sheet.received {
+            Some(received) => {
+                page.text(
+                    REGULAR,
+                    9.0,
+                    326.0,
+                    128.0,
+                    &format!("Received by ID {} on {}", received.id_number, received.at),
+                );
+                // The signature keeps its shape inside the box.
+                let (room_w, room_h) = (RIGHT - 320.0 - 12.0, 50.0);
+                let picture = &received.signature;
+                let scale =
+                    (room_w / f32::from(picture.width)).min(room_h / f32::from(picture.height));
+                let (w, h) = (
+                    f32::from(picture.width) * scale,
+                    f32::from(picture.height) * scale,
+                );
+                page.jpeg(picture, 326.0, 74.0, w, h);
+            }
+            None => page.text(
+                REGULAR,
+                9.0,
+                326.0,
+                128.0,
+                "Received by (name, ID and signature)",
+            ),
+        }
     }
     page.text(
         REGULAR,
@@ -327,9 +362,36 @@ mod tests {
             }],
             tax_rate: Some(21),
             notes: None,
+            received: None,
         };
         let bytes = render(&sheet);
         assert!(bytes.starts_with(b"%PDF-"));
         assert!(bytes.windows(15).any(|w| w == b"WinAnsiEncoding"));
+    }
+
+    #[test]
+    fn a_signed_delivery_note_shows_the_signature() {
+        let sheet = Sheet {
+            kind: Kind::DeliveryNote,
+            number: "AMS-1".into(),
+            date: NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
+            due_date: None,
+            customer_name: "Ana Núñez".into(),
+            tax_id: "12345678Z".into(),
+            address: "Calle Mayor 1".into(),
+            delivery_address: None,
+            lines: Vec::new(),
+            tax_rate: None,
+            notes: None,
+            received: Some(Received {
+                id_number: "12345678Z".into(),
+                signature: Jpeg::parse(crate::pdf::tests::tiny_jpeg(600, 240)).unwrap(),
+                at: "21/12/2026 07:51".into(),
+            }),
+        };
+        let bytes = render(&sheet);
+        assert!(bytes.windows(10).any(|w| w == b"/DCTDecode"));
+        assert!(bytes.windows(15).any(|w| w == b"Received by ID "));
+        assert_eq!(sheet.to_json()["received"]["id_number"], "12345678Z");
     }
 }

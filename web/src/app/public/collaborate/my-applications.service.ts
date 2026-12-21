@@ -18,7 +18,7 @@ export abstract class MyApplicationsService {
    * Applies for a service. `collaborator` is required on the first
    * application and refused by the API afterwards.
    */
-  abstract apply(request: ApplicationRequest): Promise<MyApplication>;
+  abstract apply(request: ApplicationRequest, idImage?: File): Promise<MyApplication>;
 
   /** The details saved for the customer as a collaborator, to confirm them. */
   abstract details(): Promise<CollaboratorDetails>;
