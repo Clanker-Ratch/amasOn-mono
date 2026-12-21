@@ -262,6 +262,15 @@ async fn check_login_and_refresh(state: &AppState, email: &str) {
     }
     let cookie = cookie.split(';').next().unwrap().to_owned();
     assert!(json_body(web).await.get("refresh_token").is_none());
+    // Both logins of the employee are in the audit log.
+    let logins: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_audit_log
+         WHERE action = 'login' AND entity = 'user' AND user_id = entity_id",
+    )
+    .fetch_one(&state.database)
+    .await
+    .unwrap();
+    assert!(logins >= 2);
     assert_eq!(
         request(state, "refresh", None, Some(&cookie))
             .await
