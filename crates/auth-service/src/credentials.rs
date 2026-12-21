@@ -31,8 +31,8 @@ pub async fn authenticate_employee(
     password: String,
     lock_minutes: u16,
 ) -> Result<Option<i32>, sqlx::Error> {
-    let account = authenticate(database, email, password, lock_minutes, false).await?;
-    Ok(account.map(|(id, _)| id))
+    let check = authenticate(database, email, password, lock_minutes, false).await?;
+    Ok(check.valid().map(|(id, _)| id))
 }
 
 /// Like [`authenticate_employee`], but customers and collaborators can log in
@@ -44,6 +44,34 @@ pub async fn authenticate_account(
     password: String,
     lock_minutes: u16,
 ) -> Result<Option<(i32, AccountKind)>, sqlx::Error> {
+    let check = check_account_login(database, email, password, lock_minutes).await?;
+    Ok(check.valid())
+}
+
+/// What a login attempt found.
+pub enum LoginCheck {
+    Valid(i32, AccountKind),
+    /// A wrong password or a locked account, with the account when the email
+    /// belongs to one that may log in, so the caller can record the attempt.
+    Rejected(Option<(i32, AccountKind)>),
+}
+
+impl LoginCheck {
+    pub fn valid(self) -> Option<(i32, AccountKind)> {
+        match self {
+            Self::Valid(id, kind) => Some((id, kind)),
+            Self::Rejected(_) => None,
+        }
+    }
+}
+
+/// Like [`authenticate_account`], but a rejected attempt keeps the account.
+pub async fn check_account_login(
+    database: &MySqlPool,
+    email: &str,
+    password: String,
+    lock_minutes: u16,
+) -> Result<LoginCheck, sqlx::Error> {
     authenticate(database, email, password, lock_minutes, true).await
 }
 
@@ -54,7 +82,7 @@ async fn authenticate(
     password: String,
     lock_minutes: u16,
     outside_accounts: bool,
-) -> Result<Option<(i32, AccountKind)>, sqlx::Error> {
+) -> Result<LoginCheck, sqlx::Error> {
     let mut transaction = database.begin().await?;
     let record = sqlx::query_as::<_, (i32, String, i8, bool, bool, String)>(&sql(
         "SELECT id, password_hash, failed_attempts, locked_until IS NOT NULL,
@@ -70,11 +98,18 @@ async fn authenticate(
     .fetch_optional(&mut *transaction)
     .await?;
 
+    let account_kind = |kind: &str| match kind {
+        "customer" => AccountKind::Customer,
+        "collaborator" => AccountKind::Collaborator,
+        _ => AccountKind::Employee,
+    };
     let Some((id, hash, failures, had_lock, false, kind)) = record else {
         transaction.rollback().await?;
         // Use the same verifier for rejected accounts without holding a row lock.
         verify_password(password, None).await?;
-        return Ok(None);
+        // A locked account is still known, so the attempt can be recorded.
+        let locked = record.map(|(id, .., kind)| (id, account_kind(&kind)));
+        return Ok(LoginCheck::Rejected(locked));
     };
 
     let authenticated = verify_password(password, Some(hash)).await?;
@@ -99,12 +134,12 @@ async fn authenticate(
     .await?;
     transaction.commit().await?;
 
-    let kind = match kind.as_str() {
-        "customer" => AccountKind::Customer,
-        "collaborator" => AccountKind::Collaborator,
-        _ => AccountKind::Employee,
-    };
-    Ok(authenticated.then_some((id, kind)))
+    let kind = account_kind(&kind);
+    Ok(if authenticated {
+        LoginCheck::Valid(id, kind)
+    } else {
+        LoginCheck::Rejected(Some((id, kind)))
+    })
 }
 
 pub async fn active_employee(database: &MySqlPool, user_id: i32) -> Result<bool, sqlx::Error> {
