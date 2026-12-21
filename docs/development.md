@@ -382,7 +382,8 @@ npm run e2e
 
 A request the test did not plan for answers 500, so a new API call fails the
 test until it is mocked. The load tests (k6) are in `load/`; see
-[load/README.md](../load/README.md).
+[load/README.md](../load/README.md). The security tests and the automated
+load runs against `dev` are described in [testing.md](testing.md).
 
 The three main flows are also checked against the deployed dev environment,
 with the real API and database, by `web/e2e-dev/` (*Dev E2E* workflow, after
