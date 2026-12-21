@@ -39,9 +39,14 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let mut args = env::args().skip(1);
+    let mut ftp_only = false;
     let (simulator_id, auth_only) = match (args.next(), args.next(), args.next()) {
         (None, None, None) => (None, false),
         (Some(flag), None, None) if flag == "--auth-service" => (None, true),
+        (Some(flag), None, None) if flag == "--ftp-service" => {
+            ftp_only = true;
+            (None, false)
+        }
         (Some(flag), Some(id), None) if flag == "--issue-simulator-token" => {
             match id.parse::<i32>().ok().filter(|id| *id > 0) {
                 Some(id) => (Some(id), false),
@@ -52,7 +57,9 @@ async fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("Usage: api [--auth-service | --issue-simulator-token USER_ID]");
+            eprintln!(
+                "Usage: api [--auth-service | --ftp-service | --issue-simulator-token USER_ID]"
+            );
             return ExitCode::FAILURE;
         }
     };
@@ -119,6 +126,12 @@ async fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+
+    // The documents' FTPS server (#548): the same rules as the documents API,
+    // over the same database and file storage.
+    if ftp_only {
+        return run_ftp(database).await;
     }
 
     let addr = env::var("API_BIND_ADDR").unwrap_or_else(|_| DEFAULT_BIND_ADDR.to_owned());
@@ -263,6 +276,41 @@ async fn connect_database(database_url: &str) -> Result<MySqlPool, &'static str>
         .connect(database_url)
         .await
         .map_err(|_| "Could not connect to MariaDB. Check DATABASE_URL and the database service")
+}
+
+async fn run_ftp(database: MySqlPool) -> ExitCode {
+    let storage = match files_service::Storage::from_env() {
+        Ok(storage) => storage,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let config = match api::ftp::FtpConfig::from_env() {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if config.tls.is_none() {
+        println!("FTP_TLS_CERT is not set: the FTP server accepts plain FTP (local use only)");
+    }
+    let server = match api::ftp::server(database, storage, &config) {
+        Ok(server) => server,
+        Err(message) => {
+            eprintln!("could not start the FTP server: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("FTP listening on {}", config.bind);
+    match server.listen(config.bind.clone()).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("FTP server stopped: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]

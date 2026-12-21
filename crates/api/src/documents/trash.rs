@@ -217,7 +217,7 @@ async fn shared_documents(
 }
 
 /// Whether the document `d` names the user `u` in its own list.
-const SHARED_DIRECTLY: &str = "EXISTS(SELECT 1 FROM {prefix}document_grant g
+pub(super) const SHARED_DIRECTLY: &str = "EXISTS(SELECT 1 FROM {prefix}document_grant g
       WHERE g.document_id = d.id AND (g.scope = 'company' OR (g.scope = 'user' AND g.user_id = u.id)
         OR (g.scope = 'department' AND g.department_id <=> u.department_id)))
     OR EXISTS(SELECT 1 FROM {prefix}document_permission dp
@@ -249,7 +249,7 @@ pub(super) async fn shared_directly(tx: &mut Tx<'_>, user: i32, id: i32) -> Resu
     Ok(!hidden(&access, folder))
 }
 
-fn hidden(access: &access::Access, mut folder: i32) -> bool {
+pub(super) fn hidden(access: &access::Access, mut folder: i32) -> bool {
     for _ in 0..=access.folders.len() {
         let Some(info) = access.folders.get(&folder) else {
             return false;
