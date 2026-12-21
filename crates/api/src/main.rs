@@ -20,6 +20,9 @@ use tokio::net::TcpListener;
 /// Same address the simulator uses by default.
 const DEFAULT_BIND_ADDR: &str = "127.0.0.1:3000";
 
+/// Small on purpose: every process has its own pool on the shared server.
+const DEFAULT_MAX_CONNECTIONS: u32 = 5;
+
 #[tokio::main]
 async fn main() -> ExitCode {
     match dotenvy::dotenv() {
@@ -103,7 +106,14 @@ async fn main() -> ExitCode {
         eprintln!("{message}");
         return ExitCode::FAILURE;
     }
-    let database = match connect_database(&database_url).await {
+    let max_connections = match max_connections(env::var("DB_MAX_CONNECTIONS")) {
+        Ok(max_connections) => max_connections,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let database = match connect_database(&database_url, max_connections).await {
         Ok(database) => database,
         Err(message) => {
             eprintln!("{message}");
@@ -278,13 +288,25 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn connect_database(database_url: &str) -> Result<MySqlPool, &'static str> {
+fn max_connections(setting: Result<String, env::VarError>) -> Result<u32, &'static str> {
+    match setting {
+        Err(env::VarError::NotPresent) => Some(DEFAULT_MAX_CONNECTIONS),
+        Ok(value) => value.parse().ok().filter(|size| *size > 0),
+        Err(env::VarError::NotUnicode(_)) => None,
+    }
+    .ok_or("DB_MAX_CONNECTIONS must be a whole number greater than 0")
+}
+
+async fn connect_database(
+    database_url: &str,
+    max_connections: u32,
+) -> Result<MySqlPool, &'static str> {
     if !database_url.starts_with("mysql://") {
         return Err("DATABASE_URL must use mysql:// for MariaDB");
     }
 
     MySqlPoolOptions::new()
-        .max_connections(5)
+        .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(5))
         .connect(database_url)
         .await
@@ -358,9 +380,30 @@ fn spawn_certificate_watch(cert: std::path::PathBuf) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_pool_keeps_its_default_size_when_it_is_not_set() {
+        assert_eq!(max_connections(Err(env::VarError::NotPresent)), Ok(5));
+    }
+
+    #[test]
+    fn the_pool_size_can_be_set() {
+        assert_eq!(max_connections(Ok("20".to_owned())), Ok(20));
+    }
+
+    #[test]
+    fn an_invalid_pool_size_is_rejected() {
+        for value in ["", "0", "-1", "2.5", "many", "4294967296"] {
+            assert_eq!(
+                max_connections(Ok(value.to_owned())),
+                Err("DB_MAX_CONNECTIONS must be a whole number greater than 0"),
+                "{value:?}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn rejects_a_non_mysql_url_before_connecting() {
-        let error = connect_database("postgresql://test:test@localhost/app")
+        let error = connect_database("postgresql://test:test@localhost/app", 1)
             .await
             .unwrap_err();
         assert_eq!(error, "DATABASE_URL must use mysql:// for MariaDB");
@@ -368,7 +411,7 @@ mod tests {
 
     #[tokio::test]
     async fn database_connection_errors_do_not_include_the_url() {
-        let error = connect_database("mysql://test:test@[invalid/app")
+        let error = connect_database("mysql://test:test@[invalid/app", 1)
             .await
             .unwrap_err();
         assert_eq!(
