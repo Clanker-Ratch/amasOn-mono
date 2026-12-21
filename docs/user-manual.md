@@ -72,12 +72,12 @@ Internal mail never leaves amaSón and has no limit on recipients.
 **Write to someone outside (external mail)**
 
 1. Press **New external email**.
-2. Type the email of the collaborator and press **Add**.
+2. Type the email and press **Add**.
 3. Write the subject and the message, and press **Send**.
 
-External mail goes out from your own company address: the name of your amaSón account at `amas0n.me` (for example `logistica@amas0n.me`), and replies come back to your inbox. You can only write to accounts registered as collaborators (outside drivers, pickup points and sellers). If an address is not a collaborator, nothing is sent and the page lists the addresses to check.
+External mail goes out from your own company address: the name of your amaSón account at `amas0n.me` (for example `logistica@amas0n.me`), and replies come back to your inbox. You can write to collaborators (outside drivers, pickup points and sellers), to customers and to the domains and addresses the administrator allowed. If an address is none of those, nothing is sent, the page lists the addresses to check, and the attempt is written to the log. The same rule applies when you write from a mail program: the server refuses the address.
 
-**Mail from outside.** Anyone can write to any employee at `<name>@amas0n.me`, using the name of their amaSón account. The message appears in that person's inbox within seconds. Mail to an address that does not belong to an active employee is not delivered. A message that the mail server could not verify still arrives, so be careful with messages that ask for money or passwords, even if they seem to come from a colleague.
+**Mail from outside.** Collaborators, customers and the allowed domains and addresses can write to any employee at `<name>@amas0n.me`, using the name of their amaSón account. The message appears in that person's inbox within seconds. Mail from anyone else is refused by the server, the sender gets an error back, and the refusal is written to the log. Mail to an address that does not belong to an active employee is not delivered. A message that the mail server could not verify still arrives, so be careful with messages that ask for money or passwords, even if they seem to come from a colleague.
 
 **Use a mail program (Thunderbird, Outlook, a phone).** Your mailbox is on the company mail server, so any standard mail program can read it over IMAP and send over SMTP. Use your address on the mail server and the same password as in amaSón; when you change it here, the mail program needs the new one within a minute. In Thunderbird, choose **Account settings > Add mail account**, type your name, the address and the password, press **Configure manually** and enter:
 
@@ -178,6 +178,10 @@ Open **Audit log**. It lists, newest first, the completed actions (create, updat
 - Press a user's email to see only that person's activity, and **Show everyone** to go back.
 - **Load more** shows older entries.
 - **Export PDF** downloads the entries that match the filters (up to 5,000; narrow the filters if there are more).
+
+### Mail allowlist
+
+Open **Administration > Mail allowlist** to decide which outside domains and addresses the company may exchange mail with. Type a whole domain (`partner.com`) or one address (`ana@partner.com`) and press **Add**: from then on employees can write to it, and its mail reaches their inbox. Press **Remove** to close it again. Collaborators and customers need no entry, and mail inside the company is always allowed. Every change, and every message refused because of the list, is in the audit log.
 
 ## 6. Drivers: today's route
 

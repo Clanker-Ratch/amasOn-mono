@@ -237,6 +237,17 @@ the host VM opens the mail ports; the other one reaches the server over the VPC.
   the container). Stalwart only creates its defaults when it starts normally
   with no listener, and the first start applies the plan in recovery mode, so a
   plan with only 587 would leave the server listening on nothing else.
+- **Allowlist (#552).** The plan gives the server one hook per environment
+  (`MtaHook`): before accepting each recipient whose domain, or whose sender's
+  domain, is that environment's, it asks the environment's API at
+  `/api/v1/internal/mail-hook` (`http://api:3000` on the VM that hosts the
+  server, `https://<mail domain>` for the other one). Each hook signs with
+  HTTP Basic `stalwart:<secret>`, where the secret is an HMAC of the
+  environment's name keyed with the Resend key, like the mailbox passwords:
+  `update-gcp.sh` writes it to the API as `MAIL_HOOK_SECRET`. If the API does
+  not answer, senders get a temporary error and retry, so an environment whose
+  API is down (or not deployed yet) holds its incoming mail instead of letting
+  it through unchecked; `postmaster` is never checked.
 - **Versions.** The server (`stalwartlabs/stalwart:v1.3.1`) and the CLI
   (`stalwartlabs/cli:2.0.2`) are pinned and change together: a CLI that does not
   match the server cannot read its schema and the plan is not applied.
@@ -283,6 +294,10 @@ names hang from the base host of the environment (`SITE_ADDRESS`, which the
 deploy script sets to the DuckDNS name, or to the sslip.io name when DuckDNS is
 not available). Nothing is hardcoded: dev and prod use the same Caddyfile and
 Compose file.
+The update script recreates the `caddy` container when the Caddyfile of a new
+bundle differs from the one it started with (`caddyfile-hash` in
+`/opt/amason`): Caddy reads it only at start, so a new header or host would
+otherwise never reach the server.
 
 | Hostname | Area |
 |---|---|

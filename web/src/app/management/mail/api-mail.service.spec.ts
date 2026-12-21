@@ -7,7 +7,7 @@ import { ApiMailService } from './api-mail.service';
 import {
   AttachmentNotFoundError,
   MessageNotFoundError,
-  RecipientNotCollaboratorError,
+  RecipientNotAllowedError,
 } from './mail.service';
 
 describe('ApiMailService', () => {
@@ -112,11 +112,11 @@ describe('ApiMailService', () => {
     http
       .expectOne('/api/v1/messages')
       .flush(
-        { code: 'RECIPIENT_NOT_APPROVED', message: 'Not approved' },
-        { status: 409, statusText: '' },
+        { code: 'RECIPIENT_NOT_ALLOWED', message: 'Not allowed' },
+        { status: 422, statusText: '' },
       );
 
-    await expect(sent).rejects.toEqual(new RecipientNotCollaboratorError(['buyer@example.com']));
+    await expect(sent).rejects.toEqual(new RecipientNotAllowedError(['buyer@example.com']));
   });
 
   it('sends attachments as multipart, with the message as JSON in its own field', async () => {

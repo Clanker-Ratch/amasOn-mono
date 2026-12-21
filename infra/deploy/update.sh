@@ -100,6 +100,12 @@ chown 65532:65532 ftp-tls
 
 compose pull --quiet
 compose up -d --remove-orphans
+# Same as update-gcp.sh: a changed Caddyfile only reaches a new container.
+caddyfile_hash=$(sha256sum < Caddyfile | cut -d' ' -f1)
+if [ "$(cat caddyfile-hash 2> /dev/null)" != "$caddyfile_hash" ]; then
+	compose up -d --force-recreate caddy
+	printf '%s\n' "$caddyfile_hash" > caddyfile-hash
+fi
 # The FTPS server uses Caddy's Let's Encrypt certificate for SITE_ADDRESS, so
 # FileZilla trusts it. Caddy keeps it readable only by root: copy it for the
 # server's user. The key goes first, because the server restarts itself as

@@ -1,8 +1,8 @@
 <a routerLink="/app/mail">← Back to the inbox</a>
 <h1>New external email</h1>
 <p class="hint">
-  You can only write to accounts registered as collaborators, such as outside drivers, pickup points
-  and sellers.
+  You can write to collaborators (outside drivers, pickup points and sellers), customers and the
+  addresses the administrator allowed.
 </p>
 
 <form class="compose" [formGroup]="form" (ngSubmit)="submit()">
@@ -10,7 +10,7 @@
     <legend>To</legend>
     <p class="hint">{{ selected().length ? selected().join(', ') : 'Nobody added yet.' }}</p>
     <label>
-      Type the collaborator's email
+      Type the email
       <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" />
     </label>
     @if (typed(); as address) {
@@ -41,8 +41,8 @@
 
   @if (refused().length) {
     <p class="warning" role="alert">
-      <strong>Not sent.</strong> Only registered collaborators can receive external email. Check
-      {{ refused().join(', ') }} and try again.
+      <strong>Not sent.</strong> Only collaborators, customers and allowed addresses can receive
+      external email. Check {{ refused().join(', ') }} and try again.
     </p>
   }
   @if (error(); as error) {
