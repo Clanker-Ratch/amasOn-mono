@@ -142,7 +142,7 @@ async fn checkout(
                 .await?;
         let total_cents = fulfilment.total_cents;
         let shipping_cents = store_order::with_vat(fulfilment.shipping_cents);
-        reservations::create(&mut tx, id, total_cents, &reserved).await?;
+        reservations::create(&mut tx, id, total_cents, shipping_cents, &reserved).await?;
         let event = crate::events::EventBus::stage_store(
             &mut *tx,
             DomainEvent::OrderPlaced {

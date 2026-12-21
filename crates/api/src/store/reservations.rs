@@ -16,14 +16,16 @@ pub(crate) async fn create(
     tx: &mut MySqlConnection,
     order_id: i32,
     total_cents: i32,
+    shipping_cents: i64,
     stock: &[(i32, i32)],
 ) -> Result<(), AppError> {
     let stock = serde_json::to_string(stock).map_err(|_| database_error())?;
     sqlx::query(&sql("INSERT INTO {prefix}store_order_checkout
-         (order_id, total_cents, reserved_stock, expires_at)
-         VALUES (?, ?, ?, TIMESTAMPADD(MINUTE, 30, UTC_TIMESTAMP()))"))
+         (order_id, total_cents, shipping_cents, reserved_stock, expires_at)
+         VALUES (?, ?, ?, ?, TIMESTAMPADD(MINUTE, 30, UTC_TIMESTAMP()))"))
     .bind(order_id)
     .bind(total_cents)
+    .bind(shipping_cents)
     .bind(stock)
     .execute(tx)
     .await

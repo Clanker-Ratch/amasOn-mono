@@ -398,9 +398,9 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
     .await
     .unwrap();
     sqlx::raw_sql(
-        "INSERT INTO dev_store_order_checkout (order_id,total_cents,reserved_stock,expires_at)
-         VALUES (3,471,'[[1,2]]',TIMESTAMPADD(MINUTE,30,UTC_TIMESTAMP())),
-                (4,471,'[[1,1]]',TIMESTAMPADD(MINUTE,30,UTC_TIMESTAMP()));",
+        "INSERT INTO dev_store_order_checkout (order_id,total_cents,shipping_cents,reserved_stock,expires_at)
+         VALUES (3,471,351,'[[1,2]]',TIMESTAMPADD(MINUTE,30,UTC_TIMESTAMP())),
+                (4,471,351,'[[1,1]]',TIMESTAMPADD(MINUTE,30,UTC_TIMESTAMP()));",
     )
     .execute(pool)
     .await

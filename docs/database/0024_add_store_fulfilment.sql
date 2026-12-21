@@ -4,6 +4,7 @@
 CREATE TABLE IF NOT EXISTS dev_store_order_checkout (
   order_id INT NOT NULL PRIMARY KEY,
   total_cents INT NOT NULL CHECK (total_cents > 0),
+  shipping_cents INT NOT NULL CHECK (shipping_cents >= 0 AND shipping_cents <= total_cents),
   reserved_stock JSON NOT NULL,
   expires_at DATETIME NOT NULL,
   submitted_at DATETIME NULL,
