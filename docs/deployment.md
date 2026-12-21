@@ -317,7 +317,7 @@ itself.
 
 ## JetStream event transport
 
-The public shipment service can be started on GCP after migration 0024 has
+The public shipment service can be started on GCP after migration 0025 has
 been applied. The `amason-shipments-public-split` instance setting defaults
 to `off`. With `warmup`, the generated `shipments.env` contains the database
 URL and JWT secret from Secret Manager and the internal NATS connection, and the service

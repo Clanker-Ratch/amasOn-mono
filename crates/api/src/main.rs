@@ -253,7 +253,7 @@ async fn main() -> ExitCode {
         .await
         .is_err()
     {
-        eprintln!("Could not start stock reservations. Check migration 0024");
+        eprintln!("Could not start stock reservations. Check migration 0025");
         return ExitCode::FAILURE;
     }
 

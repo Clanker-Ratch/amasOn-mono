@@ -50,10 +50,10 @@ async fn run() -> Result<(), &'static str> {
             .map_err(|_| "Could not connect the shipments service to JetStream")?;
         fulfilment::start(database.clone(), broker.clone())
             .await
-            .map_err(|_| "Shipment fulfilment requires database migration 0024")?;
+            .map_err(|_| "Shipment fulfilment requires database migration 0025")?;
         directory::start(database.clone(), broker.clone())
             .await
-            .map_err(|_| "Shipment directory requires database migration 0024")?;
+            .map_err(|_| "Shipment directory requires database migration 0025")?;
         if let Ok(secret) = env::var("JWT_SECRET") {
             let jwt = Jwt::new(secret.as_bytes()).ok_or("JWT_SECRET must be at least 32 bytes")?;
             let revocations = access::start(&database, broker)

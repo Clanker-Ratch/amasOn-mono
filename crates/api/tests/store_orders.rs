@@ -308,7 +308,7 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
     .await
     .unwrap();
     sqlx::raw_sql(include_str!(
-        "../../../docs/database/0024_add_store_fulfilment.sql"
+        "../../../docs/database/0025_add_store_fulfilment.sql"
     ))
     .execute(&pool)
     .await

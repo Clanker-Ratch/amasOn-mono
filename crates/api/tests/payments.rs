@@ -472,7 +472,7 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
     .await
     .unwrap();
     sqlx::raw_sql(include_str!(
-        "../../../docs/database/0024_add_store_fulfilment.sql"
+        "../../../docs/database/0025_add_store_fulfilment.sql"
     ))
     .execute(pool)
     .await

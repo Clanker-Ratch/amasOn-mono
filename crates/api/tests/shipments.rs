@@ -187,7 +187,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
         .await
         .unwrap();
     sqlx::raw_sql(include_str!(
-        "../../../docs/database/0024_add_store_fulfilment.sql"
+        "../../../docs/database/0025_add_store_fulfilment.sql"
     ))
     .execute(&pool)
     .await

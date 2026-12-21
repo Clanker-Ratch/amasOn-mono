@@ -174,7 +174,7 @@ async fn proposes_reorders_and_confirms_routes() {
         .await
         .unwrap();
     sqlx::raw_sql(include_str!(
-        "../../../docs/database/0024_add_store_fulfilment.sql"
+        "../../../docs/database/0025_add_store_fulfilment.sql"
     ))
     .execute(&pool)
     .await
