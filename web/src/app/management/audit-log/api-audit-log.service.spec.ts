@@ -33,6 +33,7 @@ describe('ApiAuditLogService', () => {
       user: 7,
       entity: 'document',
       action: 'abandoned',
+      result: 'error',
       from: '2026-12-14T23:00:00.000Z',
       before: '2026-12-15T23:00:00.000Z',
       limit: 50,
@@ -44,6 +45,7 @@ describe('ApiAuditLogService', () => {
     expect(params.get('user')).toBe('7');
     expect(params.get('entity')).toBe('document');
     expect(params.get('action')).toBe('abandoned');
+    expect(params.get('result')).toBe('error');
     expect(params.get('from')).toBe('2026-12-14T23:00:00.000Z');
     expect(params.get('before')).toBe('2026-12-15T23:00:00.000Z');
     expect(params.get('offset')).toBe('50');

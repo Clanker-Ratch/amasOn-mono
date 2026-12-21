@@ -37,7 +37,17 @@ export const RECORD_ACTIONS = [
  */
 export const PROCESS_ACTIONS = ['started', 'abandoned', 'failed'] as const;
 
-export type AuditAction = (typeof RECORD_ACTIONS)[number] | (typeof PROCESS_ACTIONS)[number];
+/** A request the API refused with 403. The entity is the block and `process` the request. */
+export const DENIED_ACTION = 'denied';
+
+export type AuditAction =
+  (typeof RECORD_ACTIONS)[number] | (typeof PROCESS_ACTIONS)[number] | typeof DENIED_ACTION;
+
+/** Whether an entry is a success or an error (`denied`, `login_failed` or `failed`). */
+export type AuditResult = 'success' | 'error';
+
+/** The actions the API counts as errors for the `result` filter. */
+export const ERROR_ACTIONS: readonly AuditAction[] = [DENIED_ACTION, 'login_failed', 'failed'];
 
 export interface AuditEntry {
   readonly id: number;
@@ -60,6 +70,7 @@ export interface AuditCriteria {
   /** Table of the record, or block of the process. */
   readonly entity?: string;
   readonly action?: AuditAction;
+  readonly result?: AuditResult;
   /** ISO 8601 instant, inclusive. */
   readonly from?: string;
   /** ISO 8601 instant, exclusive. */

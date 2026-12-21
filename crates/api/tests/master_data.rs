@@ -398,11 +398,13 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     assert_eq!(visible[1]["id"], created["id"]);
     assert!(visible[1]["opening_hours"].is_null());
 
-    let audited: Vec<(String, String)> =
-        sqlx::query_as("SELECT entity,action FROM dev_audit_log ORDER BY id")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+    // Refused requests are audited too (`denied`, #556); this checks the changes.
+    let audited: Vec<(String, String)> = sqlx::query_as(
+        "SELECT entity,action FROM dev_audit_log WHERE action <> 'denied' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         audited
             .iter()
