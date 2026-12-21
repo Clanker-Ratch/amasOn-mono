@@ -3,8 +3,14 @@ name: Dev E2E
 # Runs the three main flows (marketplace purchase, prepaid shipment and
 # logistics, #265) against the deployed dev environment: the real API, the
 # shared database with the dev_ prefix, the mail and the Redsys test terminal.
+# It also follows the demo script of the presentation (demo.spec.ts) and tries
+# what must be refused (refusals.spec.ts): the audit log and
+# another person's files and mailbox, through the API, the FTPS server and
+# IMAP, and checks the refusals are in the audit log.
 # The PR checks cannot see a missing setting or a broken deploy; this can.
-# It writes a new test customer and a few cancelled parcels on every run.
+# It writes a new test customer and a few cancelled parcels on every run, and
+# a few employees, a role, a base and shared drives that it deactivates or
+# deletes at the end.
 on:
   workflow_run:
     workflows: [Deploy]
@@ -24,7 +30,7 @@ concurrency:
 
 jobs:
   flows:
-    name: Three flows on dev
+    name: Flows, demo script and refusals on dev
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
