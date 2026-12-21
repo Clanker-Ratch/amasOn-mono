@@ -476,7 +476,7 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     for (caller, query, status) in [
         (1, "format=pdf", StatusCode::FORBIDDEN),
         (2, "format=pdf", StatusCode::FORBIDDEN),
-        (99, "format=csv", StatusCode::BAD_REQUEST),
+        (99, "format=xml", StatusCode::BAD_REQUEST),
         (99, "format=pdf&limit=5", StatusCode::BAD_REQUEST),
     ] {
         let path = format!("/api/v1/audit-log/export?{query}");
