@@ -127,6 +127,8 @@ export interface Shipment
   readonly amount_cents: number;
   /** Where the customer drops a prepaid shipment; null for the others. */
   readonly pickup_point: ShipmentPickupPoint | null;
+  /** 1, 2, 3... inside its pickup point; null without one. */
+  readonly point_number: number | null;
   /** The active payment, or else the latest one; null when there is none. */
   readonly payment: ShipmentPayment | null;
   /** Oldest first. */
@@ -135,6 +137,7 @@ export interface Shipment
 
 export interface ShipmentPickupPoint {
   readonly id: number;
+  readonly code: string | null;
   readonly name: string;
   readonly address: string;
   readonly postal_code: string;

@@ -24,6 +24,12 @@ export const deliveryRoutes: Routes = [
         canActivate: [permissionGuard('fleet.manage')],
         loadComponent: () => import('./vehicles/vehicle-list').then((m) => m.VehicleList),
       },
+      {
+        path: 'bases',
+        title: 'Bases · amaSón',
+        canActivate: [permissionGuard('fleet.manage')],
+        loadComponent: () => import('../master-data/pages').then((m) => m.BasesPage),
+      },
     ],
   },
 ];

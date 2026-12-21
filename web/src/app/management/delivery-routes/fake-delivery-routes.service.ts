@@ -12,10 +12,38 @@ import {
 } from './delivery-routes.service';
 
 const VEHICLES: readonly Vehicle[] = [
-  { id: 1, plate_number: '1234-ABC', type: 'van', max_load_kg: 800, status: 'active' },
-  { id: 2, plate_number: '5678-DEF', type: 'van', max_load_kg: 800, status: 'active' },
-  { id: 3, plate_number: '9012-GHI', type: 'motorbike', max_load_kg: 30, status: 'active' },
-  { id: 4, plate_number: '3456-JKL', type: 'van', max_load_kg: 800, status: 'in_workshop' },
+  {
+    id: 1,
+    plate_number: '1234-ABC',
+    type: 'van',
+    warehouse_id: 1,
+    max_load_kg: 800,
+    status: 'active',
+  },
+  {
+    id: 2,
+    plate_number: '5678-DEF',
+    type: 'van',
+    warehouse_id: 1,
+    max_load_kg: 800,
+    status: 'active',
+  },
+  {
+    id: 3,
+    plate_number: '9012-GHI',
+    type: 'motorbike',
+    warehouse_id: 1,
+    max_load_kg: 30,
+    status: 'active',
+  },
+  {
+    id: 4,
+    plate_number: '3456-JKL',
+    type: 'van',
+    warehouse_id: 2,
+    max_load_kg: 800,
+    status: 'in_workshop',
+  },
 ];
 
 interface SampleParcel {
