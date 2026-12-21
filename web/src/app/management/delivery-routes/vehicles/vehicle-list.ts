@@ -1,9 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { errorMessage } from '../../../api/api-error';
 import { AuthService } from '../../../auth/auth.service';
-import { VEHICLES } from '../../master-data/kinds';
+import { VEHICLES, vehicleForm, vehicleTypeLabel } from '../../master-data/kinds';
 import { MasterDataForm } from '../../master-data/master-data-form';
-import { MasterRecord } from '../../master-data/master-data.service';
+import { MasterDataService, MasterRecord } from '../../master-data/master-data.service';
 import { DeliveryRoutesService, VEHICLE_STATUS_LABELS, Vehicle } from '../delivery-routes.service';
 
 /**
@@ -19,19 +19,26 @@ import { DeliveryRoutesService, VEHICLE_STATUS_LABELS, Vehicle } from '../delive
 })
 export class VehicleList {
   private readonly service = inject(DeliveryRoutesService);
+  private readonly masterData = inject(MasterDataService);
   private readonly auth = inject(AuthService);
   protected readonly vehicles = signal<Vehicle[] | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly labels = VEHICLE_STATUS_LABELS;
-  protected readonly kind = VEHICLES;
+  protected readonly typeLabel = vehicleTypeLabel;
+  /** Every base, the removed ones too: a retired vehicle may still have one. */
+  protected readonly bases = signal<readonly MasterRecord[] | null>(null);
   protected readonly canManage = computed(() => this.auth.hasPermission(VEHICLES.permission));
   /** The vehicle in the form: null when closed, `{ record: null }` for a new one. */
   protected readonly editing = signal<{ record: MasterRecord | null } | null>(null);
+  protected readonly form = computed(() =>
+    vehicleForm(this.bases() ?? [], this.editing()?.record ?? null),
+  );
 
   constructor() {
     this.load();
+    this.loadBases();
   }
 
   protected openNew(): void {
@@ -53,6 +60,18 @@ export class VehicleList {
     this.editing.set(null);
     this.notice.set(message);
     this.load();
+  }
+
+  protected baseName(vehicle: Vehicle): string {
+    const base = this.bases()?.find((candidate) => candidate.id === vehicle.warehouse_id);
+    return base ? String(base['name']) : '—';
+  }
+
+  private loadBases(): void {
+    this.masterData.list('warehouses', { includeInactive: true }).then(
+      (bases) => this.bases.set(bases),
+      (error) => this.error.set(errorMessage(error, 'Could not load the bases. Try again.')),
+    );
   }
 
   private load(): void {

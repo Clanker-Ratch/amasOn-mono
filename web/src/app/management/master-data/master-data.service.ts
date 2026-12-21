@@ -1,9 +1,9 @@
 /** The master-data collections of the API (MAE-01). */
-export type MasterDataResource = 'customers' | 'vehicles' | 'pickup-points';
+export type MasterDataResource = 'customers' | 'vehicles' | 'pickup-points' | 'warehouses';
 
 /**
  * One record as the API returns it: `id`, `active` and the fields of its
- * kind (see `docs/specification.md`, CRUD /customers, /vehicles, /pickup-points).
+ * kind (see `docs/specification.md`, CRUD /customers, /vehicles, /pickup-points, /warehouses).
  */
 export interface MasterRecord {
   readonly id: number;
@@ -22,7 +22,7 @@ export interface MasterDataFilters {
 export const PAGE_SIZE = 50;
 
 /**
- * Customers, vehicles and pickup points. Deleting deactivates: the API keeps
+ * Customers, vehicles, pickup points and bases. Deleting deactivates: the API keeps
  * the record. Components depend on this class only; `app.config.ts`
  * decides which implementation runs.
  */
