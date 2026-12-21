@@ -37,11 +37,11 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
          INSERT INTO dev_role_permission VALUES (10,1),(11,1),(10,2);
          CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,drive_owner_id INT,created_at DATETIME,trashed_at DATETIME,trashed_by INT,
            UNIQUE(parent_folder_id,name), FOREIGN KEY(parent_folder_id) REFERENCES dev_folder(id) ON DELETE SET NULL);
-         CREATE TABLE dev_folder_permission (folder_id INT,role_id INT,access_level ENUM('view','edit'),PRIMARY KEY(folder_id,role_id),
+         CREATE TABLE dev_folder_permission (folder_id INT,role_id INT,access_level ENUM('view','edit','owner'),PRIMARY KEY(folder_id,role_id),
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id) ON DELETE CASCADE);
          CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,trashed_at DATETIME,trashed_by INT,
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id));
-         CREATE TABLE dev_document_permission (document_id INT,role_id INT,access_level ENUM('view','edit') NOT NULL DEFAULT 'view',PRIMARY KEY(document_id,role_id),
+         CREATE TABLE dev_document_permission (document_id INT,role_id INT,access_level ENUM('view','edit','owner') NOT NULL DEFAULT 'view',PRIMARY KEY(document_id,role_id),
            FOREIGN KEY(document_id) REFERENCES dev_document(id) ON DELETE CASCADE, FOREIGN KEY(role_id) REFERENCES dev_role(id));
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
          CREATE TABLE dev_setting (setting_key VARCHAR(80) PRIMARY KEY,setting_value VARCHAR(500) NOT NULL,description VARCHAR(255),updated_by INT,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);
@@ -51,10 +51,10 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
          CREATE TABLE dev_department (id INT PRIMARY KEY, name VARCHAR(80));
          INSERT INTO dev_department VALUES (10,'Sales'),(20,'Accounting');
          CREATE TABLE dev_folder_grant (id INT PRIMARY KEY AUTO_INCREMENT, folder_id INT NOT NULL, scope ENUM('user','department','company') NOT NULL,
-           user_id INT, department_id INT, access_level ENUM('view','edit') NOT NULL DEFAULT 'view',
+           user_id INT, department_id INT, access_level ENUM('view','edit','owner') NOT NULL DEFAULT 'view',
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id) ON DELETE CASCADE);
          CREATE TABLE dev_document_grant (id INT PRIMARY KEY AUTO_INCREMENT, document_id INT NOT NULL, scope ENUM('user','department','company') NOT NULL,
-           user_id INT, department_id INT, access_level ENUM('view','edit') NOT NULL DEFAULT 'view',
+           user_id INT, department_id INT, access_level ENUM('view','edit','owner') NOT NULL DEFAULT 'view',
            FOREIGN KEY(document_id) REFERENCES dev_document(id) ON DELETE CASCADE);",
     ).execute(&pool).await.unwrap();
     let root = std::env::temp_dir().join(format!("amason-documents-{}", Uuid::new_v4()));
@@ -172,6 +172,31 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         .await
         .status(),
         StatusCode::FORBIDDEN
+    );
+    // The edit grant does not let the head rename or trash the administrator's folder.
+    assert_eq!(
+        request(2, "PATCH", path.clone(), json!({"name":"Forbidden rename"}))
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(2, "DELETE", path.clone(), Value::Null)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    // Owner grants restore control of the whole subtree.
+    assert_eq!(
+        request(
+            1,
+            "PUT",
+            format!("{path}/permissions/10"),
+            json!({"access_level":"owner"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
     );
     assert_eq!(
         request(
@@ -347,6 +372,7 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     }
 
     file_permissions_replace_the_folder_grants(&client, &state, &pool, child_id).await;
+    owner_permissions(&client, &state).await;
     people_departments_and_the_company_open_folders_and_files(&client, &state, &pool, child_id)
         .await;
     access_rules_list_every_grant_with_its_source(&client, &state, &pool).await;
@@ -623,6 +649,247 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
 /// The folder belongs to department 20: role 10 edits it and role 11 views it.
 /// User 2 (role 10) is the head of the department, user 4 has role 11, user 3
 /// has role 11 in another department and user 5 only has role 13.
+/// Verifies all three levels for role grants and for individual file grants.
+async fn owner_permissions(client: &Router, state: &AppState) {
+    let send = async |user, method: &str, path: String, data: Value| {
+        call(
+            client,
+            state,
+            user,
+            method,
+            &path,
+            "application/json",
+            data.to_string(),
+        )
+        .await
+    };
+    let created = send(
+        1,
+        "POST",
+        "/api/v1/folders".into(),
+        json!({"name":"Permission test","department_id":20,"editor_role_id":10}),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let folder = json_body(created).await["id"].as_i64().unwrap();
+    let path = format!("/api/v1/folders/{folder}");
+    let grants = format!("{path}/grants");
+    let initial = json!({"grants":[
+        {"type":"role","id":10,"access_level":"edit"},
+        {"type":"role","id":11,"access_level":"view"},
+        {"type":"user","id":3,"access_level":"edit"}
+    ]});
+    assert_eq!(
+        send(1, "PUT", grants.clone(), initial.clone())
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let escalation = json!({"grants":[{"type":"user","id":3,"access_level":"owner"}]});
+    assert_eq!(
+        send(3, "PUT", grants.clone(), escalation).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let upload = async |user, folder, name: &str| {
+        let form = format!(
+            "--fixture\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n{folder}\r\n--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\nfixture\r\n--fixture--\r\n"
+        );
+        call(
+            client,
+            state,
+            user,
+            "POST",
+            "/api/v1/documents",
+            "multipart/form-data; boundary=fixture",
+            form,
+        )
+        .await
+    };
+    assert_eq!(
+        upload(4, folder, "denied.txt").await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let foreign = upload(1, folder, "administrator.txt").await;
+    assert_eq!(foreign.status(), StatusCode::CREATED);
+    let foreign_id = json_body(foreign).await["id"].as_i64().unwrap();
+    let foreign_path = format!("/api/v1/documents/{foreign_id}");
+    assert_eq!(
+        send(4, "GET", format!("{foreign_path}/download"), Value::Null)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    for user in [2, 3, 4] {
+        assert_eq!(
+            send(
+                user,
+                "PATCH",
+                foreign_path.clone(),
+                json!({"name":"wrong.txt"})
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(user, "DELETE", foreign_path.clone(), Value::Null)
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    let denied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM dev_audit_log WHERE action='denied' AND user_id=2 AND JSON_UNQUOTE(JSON_EXTRACT(data_after,'$.process'))=?)")
+        .bind(format!("DELETE {foreign_path}")).fetch_one(&state.database).await.unwrap();
+    assert!(denied, "the forbidden deletion is in the audit log");
+    let own = upload(2, folder, "own.txt").await;
+    assert_eq!(own.status(), StatusCode::CREATED);
+    let own_id = json_body(own).await["id"].as_i64().unwrap();
+    let own_path = format!("/api/v1/documents/{own_id}");
+    assert_eq!(
+        send(
+            2,
+            "PATCH",
+            own_path.clone(),
+            json!({"name":"owned-renamed.txt"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(2, "DELETE", own_path, Value::Null).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let sub = send(
+        3,
+        "POST",
+        "/api/v1/folders".into(),
+        json!({"name":"Owned folder","parent_id":folder}),
+    )
+    .await;
+    assert_eq!(sub.status(), StatusCode::CREATED);
+    let sub_id = json_body(sub).await["id"].as_i64().unwrap();
+    let sub_path = format!("/api/v1/folders/{sub_id}");
+    assert_eq!(
+        send(
+            3,
+            "PATCH",
+            sub_path.clone(),
+            json!({"name":"Owned folder renamed"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        upload(1, sub_id, "foreign-child.txt").await.status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        send(3, "DELETE", sub_path.clone(), Value::Null)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            3,
+            "PATCH",
+            format!("{sub_path}/move"),
+            json!({"folder_id":folder})
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // A file-specific owner can rename and delete another person's file, even
+    // with only view access on its enclosing folder. Both APIs preserve owner.
+    let document_permissions = format!("{foreign_path}/permissions");
+    let role_owner = json!({"permissions":[{"role_id":11,"access_level":"owner"}]});
+    assert_eq!(
+        send(1, "PUT", document_permissions.clone(), role_owner)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let stored = json_body(send(1, "GET", document_permissions, Value::Null).await).await;
+    assert_eq!(stored[0]["access_level"], "owner");
+    assert_eq!(
+        send(
+            4,
+            "PATCH",
+            foreign_path.clone(),
+            json!({"name":"role-owner.txt"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    let file_grants = format!("{foreign_path}/grants");
+    let scoped_owner = json!({"grants":[{"type":"user","id":4,"access_level":"owner"}]});
+    assert_eq!(
+        send(1, "PUT", file_grants.clone(), scoped_owner)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let stored = json_body(send(1, "GET", file_grants, Value::Null).await).await;
+    assert_eq!(stored[0]["access_level"], "owner");
+    assert_eq!(
+        send(
+            4,
+            "PATCH",
+            foreign_path.clone(),
+            json!({"name":"delegated.txt"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(4, "DELETE", foreign_path, Value::Null).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let folder_owner = json!({"grants":[{"type":"role","id":10,"access_level":"owner"},{"type":"user","id":3,"access_level":"owner"}]});
+    assert_eq!(
+        send(1, "PUT", grants.clone(), folder_owner).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let stored = json_body(send(1, "GET", grants, Value::Null).await).await;
+    assert_eq!(stored[0]["access_level"], "owner");
+    assert_eq!(stored[1]["access_level"], "owner");
+    assert_eq!(
+        send(
+            3,
+            "PATCH",
+            path.clone(),
+            json!({"name":"Delegated folder owner"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(
+            2,
+            "PATCH",
+            sub_path.clone(),
+            json!({"name":"Owner can rename"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(2, "DELETE", sub_path, Value::Null).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(2, "DELETE", path, Value::Null).await.status(),
+        StatusCode::NO_CONTENT
+    );
+}
 async fn file_permissions_replace_the_folder_grants(
     client: &Router,
     state: &AppState,
@@ -739,8 +1006,7 @@ async fn file_permissions_replace_the_folder_grants(
         assert_eq!(shared_with_me[0]["id"].as_i64(), Some(id));
     }
 
-    // Deleting depends on the folder: role 11 only views it, although it may
-    // edit the document, and role 10 edits it, although it only views this one.
+    // The editor role cannot delete a file owned by another user; the inherited owner role can.
     let delete = async |user| {
         call(client, state, user, "DELETE", &path, "", String::new())
             .await
@@ -1102,6 +1368,30 @@ where
         StatusCode::NOT_FOUND
     );
 
+    // Knowing a private folder ID cannot be used to install an owner role.
+    assert_eq!(
+        send(
+            1,
+            "PUT",
+            format!("/api/v1/folders/{projects}/permissions/11"),
+            json!({"access_level":"owner"})
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(
+            1,
+            "PUT",
+            format!("/api/v1/documents/{file}/permissions"),
+            json!({"permissions":[{"role_id":11,"access_level":"owner"}]})
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+
     // Shared with user 3, the folder and everything inside it open for them.
     let grants = json!({"grants":[{"type":"user","id":3,"access_level":"view"}]});
     assert_eq!(
@@ -1125,6 +1415,50 @@ where
     assert!(ids(&theirs).contains(&inner));
     assert_eq!(download(3).await, StatusCode::OK);
     assert_eq!(download(1).await, StatusCode::NOT_FOUND);
+    // The administrator only receives the level that was shared from a private drive.
+    let folder_grants = format!("/api/v1/folders/{projects}/grants");
+    let shared_with_admin = json!({"grants":[{"type":"user","id":3,"access_level":"view"},{"type":"user","id":1,"access_level":"view"}]});
+    assert_eq!(
+        send(4, "PUT", folder_grants.clone(), shared_with_admin)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(download(1).await, StatusCode::OK);
+    assert_eq!(
+        send(
+            1,
+            "PATCH",
+            format!("/api/v1/documents/{file}"),
+            json!({"name":"forbidden.txt"})
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            1,
+            "DELETE",
+            format!("/api/v1/folders/{projects}"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            4,
+            "PUT",
+            folder_grants,
+            json!({"grants":[{"type":"user","id":3,"access_level":"view"}]})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+
     // Viewing is not enough to share it further or to trash it.
     assert_eq!(
         send(
@@ -1169,8 +1503,13 @@ where
     );
     assert_eq!(download(3).await, StatusCode::NOT_FOUND);
     let trash = json_body(send(4, "GET", "/api/v1/trash".into(), Value::Null).await).await;
-    assert_eq!(trash["documents"][0]["id"].as_i64(), Some(file));
-    assert_eq!(trash["documents"][0]["name"], "plan.txt");
+    let trashed = trash["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"].as_i64() == Some(file))
+        .unwrap();
+    assert_eq!(trashed["name"], "plan.txt");
     assert_eq!(
         send(
             4,

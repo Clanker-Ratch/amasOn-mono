@@ -1,6 +1,6 @@
 //! Permissions of a single document (DOC-07). A document with its own list
 //! uses it instead of the grants of its folder, but its folder must still be
-//! visible to the employee. Moving and deleting depend on the folder only.
+//! visible to the employee, or shared directly. The selected level also governs changes.
 
 use std::collections::BTreeMap;
 
@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::{
-    Grant, Tx, check_role, database_error, invalid, load_document, lock_folder,
-    require_folder_manager,
+    Document, Grant, Tx, access, check_role, database_error, invalid, load_document, lock_folder,
+    require_role_grant_manager,
 };
 use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
 
@@ -146,22 +146,25 @@ async fn replace_permissions(
 async fn lock_managed(tx: &mut Tx<'_>, user: i32, id: i32) -> Result<Option<i32>, AppError> {
     let (document, _) = load_document(tx, id).await?;
     let department = lock_folder(tx, document.folder_id).await?;
-    require_folder_manager(tx, user, department).await?;
+    require_role_grant_manager(tx, user, document.folder_id, department).await?;
     Ok(department)
 }
 
 async fn load(tx: &mut Tx<'_>, id: i32) -> Result<BTreeMap<i32, Grant>, AppError> {
-    let rows: Vec<(i32, bool)> = sqlx::query_as(&sql(
-        "SELECT role_id, access_level='edit' FROM {prefix}document_permission WHERE document_id=?",
+    let rows: Vec<(i32, String)> = sqlx::query_as(&sql(
+        "SELECT role_id, CAST(access_level AS CHAR) FROM {prefix}document_permission WHERE document_id=?",
     ))
     .bind(id)
     .fetch_all(&mut **tx)
     .await
     .map_err(database_error)?;
-    Ok(rows
-        .into_iter()
-        .map(|(role, edit)| (role, if edit { Grant::Edit } else { Grant::View }))
-        .collect())
+    rows.into_iter()
+        .map(|(role, level)| {
+            Grant::parse(&level)
+                .map(|grant| (role, grant))
+                .ok_or_else(|| AppError::Internal("Invalid document grant".into()))
+        })
+        .collect()
 }
 
 fn role_grants(grants: &BTreeMap<i32, Grant>) -> Vec<RoleGrant> {
@@ -188,5 +191,48 @@ pub(super) async fn require_visible(tx: &mut Tx<'_>, user: i32, id: i32) -> Resu
         Ok(())
     } else {
         Err(AppError::NotFound("Document"))
+    }
+}
+
+/// The effective access to a single file. Its explicit grants replace inherited
+/// grants, except that a private drive owner or the administrator of a shared
+/// drive keeps control. A file shared directly needs no access to its folder.
+pub(super) async fn require_change(
+    tx: &mut Tx<'_>,
+    user: i32,
+    document: &Document,
+) -> Result<(), AppError> {
+    let folder = document.folder_id;
+    let access = access::load(tx, user).await?;
+    if super::trash::hidden(&access, folder) {
+        return Err(AppError::NotFound("Document"));
+    }
+    let drive_owner = access
+        .folders
+        .get(&access.root(folder))
+        .and_then(|root| root.drive_owner);
+    if domain::documents::controls_drive(user, access.admin, drive_owner) {
+        return Ok(());
+    }
+    let (custom, rank): (bool, i32) = sqlx::query_as(&sql(
+        "SELECT EXISTS(SELECT 1 FROM {prefix}document_permission WHERE document_id=d.id)
+              OR EXISTS(SELECT 1 FROM {prefix}document_grant WHERE document_id=d.id),
+              GREATEST(COALESCE((SELECT MAX(CASE dp.access_level WHEN 'owner' THEN 3 WHEN 'edit' THEN 2 ELSE 1 END)
+                FROM {prefix}document_permission dp JOIN {prefix}user_role ur ON ur.role_id=dp.role_id AND ur.user_id=u.id
+                JOIN {prefix}role r ON r.id=dp.role_id WHERE dp.document_id=d.id
+                  AND (r.department_id IS NULL OR r.department_id <=> u.department_id)),0),
+                COALESCE((SELECT MAX(CASE g.access_level WHEN 'owner' THEN 3 WHEN 'edit' THEN 2 ELSE 1 END)
+                FROM {prefix}document_grant g WHERE g.document_id=d.id AND
+                 (g.scope='company' OR (g.scope='user' AND g.user_id=u.id)
+                    OR (g.scope='department' AND g.department_id <=> u.department_id))),0))
+         FROM {prefix}document d JOIN {prefix}app_user u ON u.id=? WHERE d.id=?",
+    )).bind(user).bind(document.id).fetch_one(&mut **tx).await.map_err(database_error)?;
+    let level =
+        domain::documents::document_level(access.level(folder), Grant::from_rank(rank), custom)
+            .ok_or(AppError::NotFound("Document"))?;
+    if level.can_change(user, document.owner_id) {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden)
     }
 }

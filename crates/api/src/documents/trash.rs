@@ -209,7 +209,7 @@ async fn shared_documents(
     for row in rows {
         let (document, _) = document(row)?;
         let folder = document.folder_id;
-        if access.level(folder) == 0 && !hidden(&access, folder) {
+        if access.level(folder).is_none() && !hidden(&access, folder) {
             documents.push(document);
         }
     }
