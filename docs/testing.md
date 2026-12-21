@@ -56,8 +56,6 @@ A finding is accepted only with a reason, next to it in the repository:
 - **Rust advisories** in [`.cargo/audit.toml`](../.cargo/audit.toml). `rsa`,
   `crypto-bigint` and `curve25519-dalek` come from the crypto backend of
   `jsonwebtoken`, but the API only uses HS256, so that code never runs.
-  `rustls-webpki` 0.102 comes from `async-nats` 0.46, and NATS is reached
-  without TLS inside the Compose network; upgrading it is [#529](https://github.com/Clanker-Ratch/amasOn-mono/issues/529).
 - **ZAP findings** in [`security/zap-rules.tsv`](../security/zap-rules.tsv):
   informational alerts and code inside Angular's service worker, and
   `style-src 'unsafe-inline'` in the CSP, which Angular and Leaflet need to
