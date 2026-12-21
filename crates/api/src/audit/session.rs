@@ -15,19 +15,23 @@ use axum::{
     extract::{Request, State},
     http::{StatusCode, header},
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
     AppState,
+    error::AppError,
     jwt::{AccountKind, Purpose},
     tables::sql,
 };
 
-/// A login request is a short JSON object.
-const MAX_BODY: usize = 4 * 1024;
+/// The body limit the login route has anyway (Axum's default). Reading less
+/// here answered a larger body before the client had sent it, and the client
+/// saw the connection end instead of an answer (#571); a lower limit here than
+/// in the route would also let a padded login skip the audit.
+const MAX_BODY: usize = 2 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct Credentials {
@@ -66,10 +70,11 @@ pub(crate) async fn audit_sessions(
     // handed on again.
     let (parts, body) = request.into_parts();
     let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
-        return Response::builder()
-            .status(StatusCode::PAYLOAD_TOO_LARGE)
-            .body(Body::empty())
-            .expect("an empty response is valid");
+        return AppError::TooLarge {
+            code: "REQUEST_TOO_LARGE",
+            message: "the request body is too large",
+        }
+        .into_response();
     };
     let email = serde_json::from_slice::<Credentials>(&bytes)
         .ok()

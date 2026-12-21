@@ -53,6 +53,31 @@ async fn malformed_login_and_missing_refresh_use_common_errors() {
     assert!(missing["message"].is_string());
 }
 
+/// #571: a login body as large as the API accepts is read whole and refused
+/// in the common format; a larger one gets 413, also in the common format.
+#[tokio::test]
+async fn oversized_login_bodies_get_a_clean_answer() {
+    let pool = MySqlPoolOptions::new()
+        .connect_lazy("mysql://test:test@127.0.0.1:1/test")
+        .unwrap();
+    let state = AppState::new(Jwt::new(TEST_JWT_SECRET.as_bytes()).unwrap(), pool);
+    let send = |size: usize| {
+        app(state.clone()).oneshot(
+            Request::post("/api/v1/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("a".repeat(size)))
+                .unwrap(),
+        )
+    };
+
+    let largest = send(2 * 1024 * 1024).await.unwrap();
+    assert_eq!(largest.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(json_body(largest).await["code"], "INVALID_REQUEST");
+    let over = send(2 * 1024 * 1024 + 1).await.unwrap();
+    assert_eq!(over.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(json_body(over).await["code"], "REQUEST_TOO_LARGE");
+}
+
 #[test]
 fn the_api_does_not_start_without_a_valid_table_prefix() {
     let start = |prefix: Option<&str>| {

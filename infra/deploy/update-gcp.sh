@@ -536,6 +536,15 @@ if $own_mail && [ "$(cat mail-plan-hash 2> /dev/null)" != "$(mail_plan_hash)" ] 
 	run_mail_plan
 fi
 compose up -d --remove-orphans
+# Caddy reads its Caddyfile only when it starts, and Compose does not recreate
+# a container whose mounted file changed (a single-file bind mount may even
+# keep the old copy). Recreate Caddy when the file differs from the one it
+# was started with, so a new header or host reaches the server.
+caddyfile_hash=$(sha256sum < Caddyfile | cut -d' ' -f1)
+if [ "$(cat caddyfile-hash 2> /dev/null)" != "$caddyfile_hash" ]; then
+	compose up -d --force-recreate caddy
+	printf '%s\n' "$caddyfile_hash" > caddyfile-hash
+fi
 if $own_mail; then
 	# Compose recreates a container whose image or environment changed, but a
 	# container it stopped by hand can be started again as it was. Make sure the
