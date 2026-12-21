@@ -93,21 +93,19 @@ describe('CartPage', () => {
 
   it('places the order of a customer and empties the cart', async () => {
     const { page, press, place, cart, saveAddress } = await setUp(CUSTOMER);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     expect(page.querySelector('fieldset.address')).toBeNull();
     await press();
 
     expect(saveAddress).not.toHaveBeenCalled();
     expect(place).toHaveBeenCalledWith([{ product_id: 1, quantity: 2 }]);
     expect(cart.lines()).toEqual([]);
-    expect(page.querySelector('h1')!.textContent).toBe('Order placed');
-    expect(page.textContent).toContain('W-ABC123');
-    expect(page.textContent).toContain('AMS-000123');
-    expect(page.textContent).toContain('€3.51');
-    expect(page.textContent).toContain('€27.71');
+    expect(navigate).toHaveBeenCalledWith(['/store/orders', 5], { state: { placed: PLACED } });
   });
 
   it('asks for a missing address on pressing the button, saves it and then places the order', async () => {
     const { page, press, place, saveAddress, type } = await setUp(CUSTOMER, undefined, MISSING);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const field = (name: string) =>
       page.querySelector<HTMLInputElement>(`input[formControlName="${name}"]`)!;
 
@@ -130,7 +128,7 @@ describe('CartPage', () => {
       city: 'Málaga',
     });
     expect(place).toHaveBeenCalledOnce();
-    expect(page.querySelector('h1')!.textContent).toBe('Order placed');
+    expect(navigate).toHaveBeenCalledWith(['/store/orders', 5], { state: { placed: PLACED } });
   });
 
   it('opens the address form when the order is refused for it, and keeps the cart', async () => {
