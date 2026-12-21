@@ -70,11 +70,17 @@ describe('ApiMyApplicationsService', () => {
       postal_code: null,
       city: null,
     };
-    const applied = service.apply({ service: 'driver', collaborator });
+    const image = new File(['fixture'], 'test.png', { type: 'image/png' });
+    const applied = service.apply({ service: 'driver', collaborator }, image);
 
     const request = http.expectOne('/api/v1/collaborator-applications');
     expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ service: 'driver', collaborator });
+    const form = request.request.body as FormData;
+    expect(JSON.parse(form.get('application') as string)).toEqual({
+      service: 'driver',
+      collaborator,
+    });
+    expect(form.get('id_image')).toEqual(image);
     request.flush(APPLICATION, { status: 201, statusText: 'Created' });
     expect(await applied).toEqual(APPLICATION);
   });

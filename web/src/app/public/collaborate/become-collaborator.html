@@ -60,6 +60,18 @@
                 <input type="text" formControlName="tax_id" autocomplete="off" />
               </label>
             </div>
+            <label>
+              <span i18n="@@collaboratorImageLabel">Tax ID card image</span>
+              <input
+                type="file"
+                aria-required="true"
+                accept="image/jpeg,image/png,image/webp"
+                (change)="chooseImage($event)"
+              />
+              <small i18n="@@collaboratorImageHint"
+                >JPEG, PNG or WebP, up to 10 MiB. Only the reviewer can open it.</small
+              >
+            </label>
             <div class="fields">
               <label>
                 <span i18n>Legal name</span>

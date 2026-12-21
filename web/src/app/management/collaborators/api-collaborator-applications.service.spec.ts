@@ -42,6 +42,15 @@ describe('ApiCollaboratorApplicationsService', () => {
     await done;
   });
 
+  it('opens the reviewer-only image as a blob', async () => {
+    const image = applications.idImage(4);
+    const request = http.expectOne('/api/v1/collaborator-applications/4/id-image');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.responseType).toBe('blob');
+    request.flush(new Blob([], { type: 'image/png' }));
+    expect((await image).type).toBe('image/png');
+  });
+
   it('sends the reason to reject and to revoke', async () => {
     const rejected = applications.reject(5, 'Missing papers');
     const reject = http.expectOne('/api/v1/collaborator-applications/5/reject');
