@@ -44,7 +44,10 @@ async fn schema(pool: &MySqlPool) {
          CREATE TABLE dev_document_grant (id INT PRIMARY KEY AUTO_INCREMENT, document_id INT NOT NULL, scope ENUM('user','department','company') NOT NULL,
            user_id INT, department_id INT, access_level ENUM('view','edit','owner') NOT NULL DEFAULT 'view');
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20), entity VARCHAR(50),
-           entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3));
+           entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3),
+           -- As in the real schema: an entry written on another connection while
+           -- the user's row is locked waits for that lock (the dev hang of #548).
+           FOREIGN KEY (user_id) REFERENCES dev_app_user (id));
          INSERT INTO dev_role VALUES (10, 20, 'Accounting editors'), (11, NULL, 'Readers');
          INSERT INTO dev_folder (id, name, department_id, owner_id, created_at) VALUES (1, 'Accounting', 20, 1, UTC_TIMESTAMP());
          INSERT INTO dev_folder_permission VALUES (1, 10, 'edit'), (1, 11, 'view');",

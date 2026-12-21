@@ -96,7 +96,7 @@ export async function audit(
 /**
  * Runs curl and returns its exit code. curl is on every runner and speaks
  * FTPS and IMAPS, so no FTP or mail library is needed. Useful codes: 0 done,
- * 21 FTP command refused, 25 upload refused, 67 login refused.
+ * 21 FTP command refused, 18 or 25 upload refused, 67 login refused.
  */
 export function curl(...args: string[]): number {
   const result = spawnSync('curl', ['--silent', '--show-error', '--max-time', '30', ...args], {

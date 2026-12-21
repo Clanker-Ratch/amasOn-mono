@@ -297,6 +297,33 @@ impl Documents {
     fn tree(&self, user: &FtpUser) -> DocumentTree {
         DocumentTree::new(self.database.clone(), self.storage.clone(), user.id)
     }
+
+    /// The answer of a tree operation for the client. A refusal goes to the
+    /// audit log here, once the operation's transaction is over: inside it,
+    /// the user's row is locked and the log's foreign key to it would wait
+    /// for that same transaction.
+    async fn checked<T>(
+        &self,
+        user: &FtpUser,
+        result: std::result::Result<T, TreeError>,
+    ) -> Result<T> {
+        if let Err(TreeError::Denied(Some(refusal))) = &result {
+            let detail =
+                json!({"channel": "ftp", "operation": refusal.operation, "path": refusal.path});
+            if let Err(error) = crate::audit::record_unnumbered(
+                &self.database,
+                user.id,
+                "denied",
+                "document",
+                detail,
+            )
+            .await
+            {
+                eprintln!("refused FTP operation not audited: {error:?}");
+            }
+        }
+        result.map_err(ftp_error)
+    }
 }
 
 fn text(path: &Path) -> String {
@@ -306,7 +333,7 @@ fn text(path: &Path) -> String {
 fn ftp_error(error: TreeError) -> Error {
     match error {
         TreeError::NotFound => ErrorKind::PermanentFileNotAvailable.into(),
-        TreeError::Denied => ErrorKind::PermissionDenied.into(),
+        TreeError::Denied(_) => ErrorKind::PermissionDenied.into(),
         TreeError::Invalid(why) => Error::new(ErrorKind::FileNameNotAllowedError, why),
         TreeError::Internal(why) => {
             eprintln!("FTP storage error: {why}");
@@ -329,10 +356,8 @@ impl StorageBackend<FtpUser> for Documents {
         path: P,
     ) -> Result<Meta> {
         let stat = self
-            .tree(user)
-            .stat(&text(path.as_ref()))
-            .await
-            .map_err(ftp_error)?;
+            .checked(user, self.tree(user).stat(&text(path.as_ref())).await)
+            .await?;
         Ok(match stat {
             Some((size, modified)) => Meta {
                 size,
@@ -353,10 +378,8 @@ impl StorageBackend<FtpUser> for Documents {
         path: P,
     ) -> Result<Vec<Fileinfo<PathBuf, Meta>>> {
         let entries = self
-            .tree(user)
-            .list(&text(path.as_ref()))
-            .await
-            .map_err(ftp_error)?;
+            .checked(user, self.tree(user).list(&text(path.as_ref())).await)
+            .await?;
         Ok(entries
             .into_iter()
             .map(|Entry { name, kind }| Fileinfo {
@@ -384,10 +407,8 @@ impl StorageBackend<FtpUser> for Documents {
         start_pos: u64,
     ) -> Result<Box<dyn AsyncRead + Send + Sync + Unpin>> {
         let bytes = self
-            .tree(user)
-            .read(&text(path.as_ref()))
-            .await
-            .map_err(ftp_error)?;
+            .checked(user, self.tree(user).read(&text(path.as_ref())).await)
+            .await?;
         let start = usize::try_from(start_pos)
             .unwrap_or(usize::MAX)
             .min(bytes.len());
@@ -419,25 +440,28 @@ impl StorageBackend<FtpUser> for Documents {
             ));
         }
         let written = bytes.len() as u64;
-        self.tree(user)
-            .write(&text(path.as_ref()), bytes)
-            .await
-            .map_err(ftp_error)?;
+        self.checked(
+            user,
+            self.tree(user).write(&text(path.as_ref()), bytes).await,
+        )
+        .await?;
         Ok(written)
     }
 
     async fn del<P: AsRef<Path> + Send + Debug>(&self, user: &FtpUser, path: P) -> Result<()> {
-        self.tree(user)
-            .delete_file(&text(path.as_ref()))
-            .await
-            .map_err(ftp_error)
+        self.checked(
+            user,
+            self.tree(user).delete_file(&text(path.as_ref())).await,
+        )
+        .await
     }
 
     async fn mkd<P: AsRef<Path> + Send + Debug>(&self, user: &FtpUser, path: P) -> Result<()> {
-        self.tree(user)
-            .create_folder(&text(path.as_ref()))
-            .await
-            .map_err(ftp_error)
+        self.checked(
+            user,
+            self.tree(user).create_folder(&text(path.as_ref())).await,
+        )
+        .await
     }
 
     async fn rename<P: AsRef<Path> + Send + Debug>(
@@ -446,24 +470,28 @@ impl StorageBackend<FtpUser> for Documents {
         from: P,
         to: P,
     ) -> Result<()> {
-        self.tree(user)
-            .rename(&text(from.as_ref()), &text(to.as_ref()))
-            .await
-            .map_err(ftp_error)
+        self.checked(
+            user,
+            self.tree(user)
+                .rename(&text(from.as_ref()), &text(to.as_ref()))
+                .await,
+        )
+        .await
     }
 
     async fn rmd<P: AsRef<Path> + Send + Debug>(&self, user: &FtpUser, path: P) -> Result<()> {
-        self.tree(user)
-            .delete_folder(&text(path.as_ref()))
-            .await
-            .map_err(ftp_error)
+        self.checked(
+            user,
+            self.tree(user).delete_folder(&text(path.as_ref())).await,
+        )
+        .await
     }
 
     async fn cwd<P: AsRef<Path> + Send + Debug>(&self, user: &FtpUser, path: P) -> Result<()> {
-        match self.tree(user).is_folder(&text(path.as_ref())).await {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(ErrorKind::PermanentDirectoryNotAvailable.into()),
-            Err(error) => Err(ftp_error(error)),
+        let result = self.tree(user).is_folder(&text(path.as_ref())).await;
+        match self.checked(user, result).await? {
+            true => Ok(()),
+            false => Err(ErrorKind::PermanentDirectoryNotAvailable.into()),
         }
     }
 }
