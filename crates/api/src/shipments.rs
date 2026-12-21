@@ -68,7 +68,15 @@ type HistoryRow = (
     Option<f64>,
 );
 type LabelRow = (String, String, String, String, String, String);
-type PickupPointRow = (i32, String, String, String, String);
+type PickupPointRow = (
+    i32,
+    Option<String>,
+    String,
+    String,
+    String,
+    String,
+    Option<i32>,
+);
 type PaymentRow = (String, String, Option<String>);
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -546,8 +554,9 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
         let location = lat.zip(lon).map(|(latitude, longitude)| format!("{latitude:.6}, {longitude:.6}"));
         Ok(json!({"status":status,"changed_at":wire_time(&at)?,"changed_by":user,"comment":comment,"location":location}))
     }).collect::<Result<Vec<_>, AppError>>()?);
+    detail["point_number"] = Value::Null;
     let point = sqlx::query_as::<_, PickupPointRow>(&sql(
-        "SELECT p.id,p.name,p.address,p.postal_code,p.city FROM {prefix}shipment s
+        "SELECT p.id,p.code,p.name,p.address,p.postal_code,p.city,s.point_number FROM {prefix}shipment s
          JOIN {prefix}pickup_point p ON p.id=s.pickup_point_id WHERE s.id=?",
     ))
     .bind(id)
@@ -555,8 +564,9 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
     .await
     .map_err(database_error)?;
     detail["pickup_point"] = match point {
-        Some((point_id, name, address, postal_code, city)) => {
-            json!({"id":point_id,"name":name,"address":address,"postal_code":postal_code,"city":city})
+        Some((point_id, code, name, address, postal_code, city, number)) => {
+            detail["point_number"] = json!(number);
+            json!({"id":point_id,"code":code,"name":name,"address":address,"postal_code":postal_code,"city":city})
         }
         None => Value::Null,
     };

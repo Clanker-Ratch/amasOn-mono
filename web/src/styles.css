@@ -278,6 +278,44 @@ button.secondary:hover,
   color: var(--danger);
 }
 
+/*
+ * Tables on a phone: each row is a block and each cell says its column, taken
+ * from `data-label`, so nothing is cut off. Wider screens keep the table.
+ */
+@media (max-width: 40rem) {
+  .stacked,
+  .stacked tbody,
+  .stacked tr,
+  .stacked td {
+    display: block;
+  }
+
+  .stacked thead {
+    display: none;
+  }
+
+  .stacked tr {
+    padding: 0.5rem 0;
+    border-bottom: 3px solid var(--border);
+  }
+
+  .stacked tr:last-child {
+    border-bottom: 0;
+  }
+
+  .stacked td {
+    overflow-wrap: anywhere;
+  }
+
+  .stacked td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+}
+
 /* Printing a shipping label (WEB-06) leaves out the menu and the buttons. */
 @media print {
   body:has(.shipping-label) .topbar,

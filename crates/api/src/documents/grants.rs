@@ -200,7 +200,7 @@ async fn replace(
         }
     }
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    let department = lock_managed(&mut tx, caller.user_id, id, target).await?;
+    let (department, can_grant_owner) = lock_managed(&mut tx, caller.user_id, id, target).await?;
     for &(kind, grantee) in after.keys() {
         match kind {
             Kind::Role => check_role(&mut tx, grantee, department).await?,
@@ -210,6 +210,16 @@ async fn replace(
         }
     }
     let before = load(&mut tx, id, target).await?;
+    if !can_grant_owner
+        && (before
+            .iter()
+            .any(|(key, level)| *level == Grant::Owner && after.get(key) != Some(level))
+            || after
+                .iter()
+                .any(|(key, level)| *level == Grant::Owner && before.get(key) != Some(level)))
+    {
+        return Err(AppError::Forbidden);
+    }
     if before != after {
         write(&mut tx, id, target, &after).await?;
         let action = match (before.is_empty(), after.is_empty()) {
@@ -304,29 +314,42 @@ async fn lock_managed(
     user: i32,
     id: i32,
     target: Target,
-) -> Result<Option<i32>, AppError> {
+) -> Result<(Option<i32>, bool), AppError> {
     let folder = match target {
         Target::Folder => id,
         Target::Document => load_document(tx, id).await?.0.folder_id,
     };
     let department = lock_folder(tx, folder).await?;
     let access = super::access::load(tx, user).await?;
-    if access.level(folder) >= super::access::EDIT {
-        return Ok(department);
-    }
     let private = access
         .folders
         .get(&access.root(folder))
         .is_some_and(|root| root.drive_owner.is_some());
+    let level = access.level(folder);
+    if level == Some(Grant::Owner) {
+        return Ok((department, true));
+    }
+    if level == Some(Grant::Edit) {
+        let can_grant_owner = if private {
+            false
+        } else {
+            match require_folder_manager(tx, user, department).await {
+                Ok(()) => true,
+                Err(AppError::Forbidden) => false,
+                Err(error) => return Err(error),
+            }
+        };
+        return Ok((department, can_grant_owner));
+    }
     if private {
-        return Err(if access.level(folder) == 0 {
+        return Err(if access.level(folder).is_none() {
             AppError::NotFound("Folder")
         } else {
             AppError::Forbidden
         });
     }
     require_folder_manager(tx, user, department).await?;
-    Ok(department)
+    Ok((department, true))
 }
 
 #[derive(Serialize)]
@@ -385,9 +408,11 @@ async fn check_department(tx: &mut Tx<'_>, department: i32) -> Result<(), AppErr
 }
 
 async fn load(tx: &mut Tx<'_>, id: i32, target: Target) -> Result<Grants, AppError> {
-    let level = |edit: bool| if edit { Grant::Edit } else { Grant::View };
-    let roles: Vec<(i32, bool)> = sqlx::query_as(&sql(&format!(
-        "SELECT role_id, access_level = 'edit' FROM {{prefix}}{} WHERE {} = ?",
+    let level = |value: &str| {
+        Grant::parse(value).ok_or_else(|| AppError::Internal("Invalid stored grant".into()))
+    };
+    let roles: Vec<(i32, String)> = sqlx::query_as(&sql(&format!(
+        "SELECT role_id, CAST(access_level AS CHAR) FROM {{prefix}}{} WHERE {} = ?",
         target.roles(),
         target.column()
     )))
@@ -395,8 +420,8 @@ async fn load(tx: &mut Tx<'_>, id: i32, target: Target) -> Result<Grants, AppErr
     .fetch_all(&mut **tx)
     .await
     .map_err(database_error)?;
-    let others: Vec<(String, i32, bool)> = sqlx::query_as(&sql(&format!(
-        "SELECT CAST(scope AS CHAR), COALESCE(user_id, department_id, 0), access_level = 'edit'
+    let others: Vec<(String, i32, String)> = sqlx::query_as(&sql(&format!(
+        "SELECT CAST(scope AS CHAR), COALESCE(user_id, department_id, 0), CAST(access_level AS CHAR)
          FROM {{prefix}}{} WHERE {} = ?",
         target.others(),
         target.column()
@@ -407,9 +432,9 @@ async fn load(tx: &mut Tx<'_>, id: i32, target: Target) -> Result<Grants, AppErr
     .map_err(database_error)?;
     let mut grants: Grants = roles
         .into_iter()
-        .map(|(role, edit)| ((Kind::Role, role), level(edit)))
-        .collect();
-    for (scope, grantee, edit) in others {
+        .map(|(role, value)| Ok(((Kind::Role, role), level(&value)?)))
+        .collect::<Result<_, AppError>>()?;
+    for (scope, grantee, value) in others {
         let kind = match scope.as_str() {
             "user" => Kind::User,
             "department" => Kind::Department,
@@ -418,9 +443,7 @@ async fn load(tx: &mut Tx<'_>, id: i32, target: Target) -> Result<Grants, AppErr
         // Two rows for the same grantee can only come from outside the API:
         // the higher level is the one that applies.
         let entry = grants.entry((kind, grantee)).or_insert(Grant::View);
-        if edit {
-            *entry = Grant::Edit;
-        }
+        *entry = (*entry).max(level(&value)?);
     }
     Ok(grants)
 }

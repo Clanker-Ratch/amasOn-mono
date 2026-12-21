@@ -1,5 +1,5 @@
 import { Component } from '@angular/core';
-import { CUSTOMERS, PICKUP_POINTS } from './kinds';
+import { BASES, CUSTOMERS, PICKUP_POINTS } from './kinds';
 import { MasterDataPage } from './master-data-page';
 
 /** Customers (WEB-05), for `customers.manage`. */
@@ -10,6 +10,16 @@ import { MasterDataPage } from './master-data-page';
 })
 export class CustomersPage {
   protected readonly kind = CUSTOMERS;
+}
+
+/** The bases of the vehicles (#555), for `fleet.manage`. */
+@Component({
+  selector: 'app-bases',
+  imports: [MasterDataPage],
+  template: '<app-master-data-page [kind]="kind" />',
+})
+export class BasesPage {
+  protected readonly kind = BASES;
 }
 
 /** Pickup points (WEB-05), for `settings.manage`. */

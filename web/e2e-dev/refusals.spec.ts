@@ -122,7 +122,13 @@ test('over FTPS nobody goes beyond their level', async ({ request }) => {
   expect(ftp(viewer, `${folderName}/${fileName}`, '--output', join(work, 'copy'))).toBe(0);
   const local = join(work, 'upload.txt');
   writeFileSync(local, 'from the viewer');
-  expect(ftp(viewer, `${folderName}/viewer.txt`, '--upload-file', local)).toBe(25);
+  // curl ends with 18 or 25 depending on when the 550 arrives, so the check
+  // is that it failed and that nothing was stored.
+  expect(ftp(viewer, `${folderName}/viewer.txt`, '--upload-file', local)).not.toBe(0);
+  const stored = await request.get(`${API}/folders/${folderId}/documents`, {
+    headers: bearer(adminToken),
+  });
+  expect(JSON.stringify(await stored.json())).not.toContain('viewer.txt');
   expect(ftp(viewer, '', '--quote', `DELE /${folderName}/${fileName}`)).toBe(21);
 
   // The editor cannot delete a file of someone else.

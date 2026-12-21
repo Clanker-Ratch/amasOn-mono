@@ -44,7 +44,10 @@ async fn schema(pool: &MySqlPool) {
          CREATE TABLE dev_document_grant (id INT PRIMARY KEY AUTO_INCREMENT, document_id INT NOT NULL, scope ENUM('user','department','company') NOT NULL,
            user_id INT, department_id INT, access_level ENUM('view','edit','owner') NOT NULL DEFAULT 'view');
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20), entity VARCHAR(50),
-           entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3));
+           entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3),
+           -- As in the real schema: an entry written on another connection while
+           -- the user's row is locked waits for that lock (the dev hang of #548).
+           FOREIGN KEY (user_id) REFERENCES dev_app_user (id));
          INSERT INTO dev_role VALUES (10, 20, 'Accounting editors'), (11, NULL, 'Readers');
          INSERT INTO dev_folder (id, name, department_id, owner_id, created_at) VALUES (1, 'Accounting', 20, 1, UTC_TIMESTAMP());
          INSERT INTO dev_folder_permission VALUES (1, 10, 'edit'), (1, 11, 'view');",
@@ -312,6 +315,84 @@ async fn employees_see_and_change_only_what_their_level_allows() {
         ),
     ] {
         assert_eq!(count(&pool, query).await, expected, "{query}");
+    }
+    // The web's three permission levels also apply through an FTP client.
+    let mut admin = connect(&address, "admin").await;
+    let mut editor = connect(&address, "editor").await;
+    let mut viewer = connect(&address, "viewer").await;
+    let mut nobody = connect(&address, "nobody").await;
+    assert!(upload(&mut admin, "/Accounting/delegated.txt", b"delegated").await);
+    sqlx::query("INSERT INTO dev_document_permission SELECT id, 11, 'owner' FROM dev_document WHERE name='delegated.txt'")
+        .execute(&pool).await.unwrap();
+    viewer
+        .rename(
+            "/Accounting/delegated.txt",
+            "/Accounting/delegated-renamed.txt",
+        )
+        .await
+        .unwrap();
+    viewer
+        .rm("/Accounting/delegated-renamed.txt")
+        .await
+        .unwrap();
+
+    assert!(upload(&mut editor, "/Accounting/locked-own.txt", b"original").await);
+    sqlx::query("INSERT INTO dev_document_permission SELECT id, 10, 'view' FROM dev_document WHERE name='locked-own.txt'")
+        .execute(&pool).await.unwrap();
+    assert!(
+        editor
+            .rename("/Accounting/locked-own.txt", "/Accounting/locked-other.txt")
+            .await
+            .is_err()
+    );
+    assert!(editor.rm("/Accounting/locked-own.txt").await.is_err());
+    assert!(!upload(&mut editor, "/Accounting/locked-own.txt", b"overwrite").await);
+    assert_eq!(
+        download(&mut editor, "/Accounting/locked-own.txt")
+            .await
+            .as_deref(),
+        Some(&b"original"[..])
+    );
+
+    editor.mkdir("/Accounting/Mixed").await.unwrap();
+    assert!(upload(&mut admin, "/Accounting/Mixed/admin.txt", b"admin").await);
+    assert!(editor.rmdir("/Accounting/Mixed").await.is_err());
+    sqlx::query("INSERT INTO dev_folder_grant (folder_id, scope, user_id, access_level) SELECT id,'user',2,'owner' FROM dev_folder WHERE name='Mixed'")
+        .execute(&pool).await.unwrap();
+    editor.rmdir("/Accounting/Mixed").await.unwrap();
+
+    // Sharing a private drive as view does not turn the administrator into its owner.
+    sqlx::query("INSERT INTO dev_folder_grant (folder_id, scope, user_id, access_level) SELECT id,'user',1,'view' FROM dev_folder WHERE drive_owner_id=2 AND parent_folder_id IS NULL")
+        .execute(&pool).await.unwrap();
+    assert_eq!(
+        download(&mut admin, "/editor@amason.com/private.txt")
+            .await
+            .as_deref(),
+        Some(&b"mine"[..])
+    );
+    assert!(admin.rm("/editor@amason.com/private.txt").await.is_err());
+
+    // The virtual Shared with me directory remains read-only, as ADR 0012 requires.
+    assert!(upload(&mut admin, "/Accounting/standalone.txt", b"shared").await);
+    sqlx::query("INSERT INTO dev_document_grant (document_id, scope, user_id, access_level) SELECT id,'user',4,'owner' FROM dev_document WHERE name='standalone.txt'")
+        .execute(&pool).await.unwrap();
+    assert_eq!(
+        download(&mut nobody, "/Shared with me/standalone.txt")
+            .await
+            .as_deref(),
+        Some(&b"shared"[..])
+    );
+    assert!(nobody.rm("/Shared with me/standalone.txt").await.is_err());
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT COUNT(*) FROM dev_audit_log WHERE user_id=4 AND action='denied'"
+        )
+        .await,
+        1
+    );
+    for mut session in [admin, viewer, editor, nobody] {
+        session.quit().await.unwrap();
     }
     let _ = std::fs::remove_dir_all(root);
 }

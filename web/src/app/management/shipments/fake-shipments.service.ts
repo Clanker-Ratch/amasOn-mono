@@ -59,6 +59,7 @@ function rate(
 
 const PICKUP_POINT: ShipmentPickupPoint = {
   id: 1,
+  code: 'P-1',
   name: 'amaSón Málaga Centro',
   address: 'Calle Larios 10',
   postal_code: '29005',
@@ -71,7 +72,11 @@ function sample(
   recipient_name: string,
   recipient_city: string,
   history: Shipment['history'],
-  prepaid: { pickup_point: ShipmentPickupPoint; payment: ShipmentPayment } | null = null,
+  prepaid: {
+    pickup_point: ShipmentPickupPoint;
+    point_number: number;
+    payment: ShipmentPayment;
+  } | null = null,
 ): Shipment {
   const tracking_code = `AMS-${100000 + id}`;
   const paid = history.find((change) => change.status === 'paid');
@@ -98,6 +103,7 @@ function sample(
     recipient_postal_code: '41001',
     recipient_city,
     pickup_point: prepaid?.pickup_point ?? null,
+    point_number: prepaid?.point_number ?? null,
     payment:
       prepaid?.payment ??
       (paid ? { status: 'collected', method: 'card', paid_at: paid.changed_at } : null),
@@ -145,6 +151,7 @@ const SAMPLE_SHIPMENTS: readonly Shipment[] = [
     ],
     {
       pickup_point: PICKUP_POINT,
+      point_number: 1,
       payment: { status: 'collected', method: 'redsys', paid_at: '2026-12-15T10:03:00+01:00' },
     },
   ),
@@ -155,7 +162,11 @@ const SAMPLE_SHIPMENTS: readonly Shipment[] = [
     'Pedro Gil',
     'Málaga',
     [step('registered', '2026-12-16T17:20:00+01:00', 'customer@example.com', 'Online')],
-    { pickup_point: PICKUP_POINT, payment: { status: 'pending', method: 'redsys', paid_at: null } },
+    {
+      pickup_point: PICKUP_POINT,
+      point_number: 2,
+      payment: { status: 'pending', method: 'redsys', paid_at: null },
+    },
   ),
 ];
 
@@ -237,6 +248,7 @@ export class FakeShipmentsService extends ShipmentsService {
       rate: chosen,
       amount_cents: chosen.price_cents,
       pickup_point: null,
+      point_number: null,
       payment: null,
       status: 'registered',
       created_at: now,
