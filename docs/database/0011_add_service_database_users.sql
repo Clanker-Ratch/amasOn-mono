@@ -143,6 +143,7 @@ INSERT INTO service_grant (service, table_name, access) VALUES
   ('public-api', 'order_line', 'owner'),
   ('public-api', 'payment', 'owner'),
   ('public-api', 'product_translation', 'owner'),
+  ('public-api', 'store_product', 'owner'),
   ('public-api', 'sales_agreement', 'owner'),
   ('public-api', 'sales_negotiation_step', 'owner'),
   ('public-api', 'seller_payout', 'owner'),

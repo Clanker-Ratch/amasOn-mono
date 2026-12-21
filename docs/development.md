@@ -50,6 +50,8 @@ with `-- --ignored`:
 | `prepaid` | `PREPAID_TEST_DATABASE_URL` | `amason_prepaid_test` |
 | `orders` | `ORDERS_TEST_DATABASE_URL` | `amason_orders_test` |
 | `store_orders` (store checkout) | `STORE_ORDERS_TEST_DATABASE_URL` | `amason_store_orders_test` |
+| `catalogue` (`public-api` read model, optionally `PUBLIC_CATALOGUE_TEST_NATS_URL` for JetStream) | `PUBLIC_CATALOGUE_TEST_DATABASE_URL` | `amason_public_catalogue_test` |
+| `catalogue_bridge` (owner-side product event publisher) | `CATALOGUE_BRIDGE_TEST_DATABASE_URL` | `amason_catalogue_bridge_test` |
 | `payouts` | `PAYOUTS_TEST_DATABASE_URL` | `amason_payouts_test` |
 
 For example, in PowerShell:
@@ -81,6 +83,10 @@ If a service needs a table it does not own, get the data from an event. If the
 table really moves, change its row in a new numbered script and point the job to it.
 
 ## JetStream outbox
+
+### Independent catalogue (public-api)
+
+Apply database script `0025_create_store_product_projection.sql` to a disposable database before starting `cargo run -p public-api`. Set `DB_TABLE_PREFIX`, a `PUBLIC_DATABASE_URL` (or `DATABASE_URL`), `NATS_URL`, and `NATS_ENV` to match that environment. The service listens on `127.0.0.1:3002` by default, configurable via `PUBLIC_BIND_ADDR`. It serves the public product, featured and category catalogue reads from its own projection. It refuses to start without the projection migration; the existing monolith remains the fallback while the remaining public routes are extracted. The optional `PUBLIC_CATALOGUE_TEST_NATS_URL` must point to a dedicated test broker.
 
 For durable customer registration, apply `0016_create_auth_registration.sql` to the disposable database and set `AUTH_JETSTREAM_REGISTRATION=true` along with the JetStream settings below. Without the flag, registration keeps the single-transaction path. When the broker is enabled, changes to access are read from the outbox at startup and applied to access JWTs through JetStream.
 
