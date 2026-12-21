@@ -196,6 +196,8 @@ Without an account a visitor can only browse the store and track a shipment with
 4. **At the point** (pickup point view): the point checks weight and volume and puts the label on.
 5. **Delivery** (Logistics and driver): the parcel enters the routes like any other shipment and is followed with its tracking code.
 
+**Number per pickup point (#534, pending PO approval).** Besides its tracking code, a shipment handed to a pickup point has a `point_number`: 1, 2, 3... at each point, independent between points, given when the customer prepays and returned by `POST /shipments/prepaid`. The tracking code stays the global public code. Shipments without a pickup point have no number.
+
 If the weight or the volume at the point does not match the quote, the real price is calculated, and the shipment goes on only if the customer agrees to it (PO, December 16, 2026).
 
 ## Technology stack
@@ -308,7 +310,7 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 | Shipments | `rate` | type (`letter`, `parcel`), max. weight and size, price | configured from administration |
 | | `pickup_point` | name, address, location, own or external, commission %, active | created by the super admin; opening hours in `pickup_point_hours`, commissions in `commission` |
 | | `warehouse` / `warehouse_sector` | name, address, location / code, capacity in parcels | a warehouse has N sectors; a sector holds N shipments |
-| | `shipment` | tracking code, QR, customer, sender, recipient, weight, size, amount to collect, declared value, PIN hash (if high value), warehouse sector; status and estimated arrival in `v_shipment` | optional: order; return → `original_shipment_id`. The PIN hash is not used: scanning the QR code closes the delivery |
+| | `shipment` | tracking code, QR, customer, sender, recipient, weight, size, amount to collect, declared value, PIN hash (if high value), warehouse sector, number inside its pickup point (`point_number`); status and estimated arrival in `v_shipment` | optional: order; return → `original_shipment_id`. The PIN hash is not used: scanning the QR code closes the delivery |
 | | `shipment_status_history` | status, date, user, location, comment | N per shipment (full history) |
 | | `complaint` | customer, shipment or order, channel, description, status | customer claims |
 | Fleet | `vehicle` | plate, type (`motorbike`, `van`, `truck`), max. load and volume, mileage, MOT (`inspection_date`) and next service, status (`active`, `broken_down`, `in_workshop`, `decommissioned`) | make and model in `vehicle_model`, required licence in `vehicle_type`; all in `v_vehicle`. The product only uses the plate, the load, the volume and whether it is available |

@@ -64,11 +64,11 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`v_invoice`](#v_invoice) (view) | 13 | `invoice` |
 | [`delivery_note`](#delivery_note) | 6 | `customer_order`, `invoice` |
 | [`rate`](#rate) | 11 | — |
-| [`pickup_point`](#pickup_point) | 19 | `app_user`, `collaborator` |
+| [`pickup_point`](#pickup_point) | 20 | `app_user`, `collaborator` |
 | [`pickup_point_hours`](#pickup_point_hours) | 4 | `pickup_point` |
 | [`warehouse`](#warehouse) | 8 | — |
 | [`warehouse_sector`](#warehouse_sector) | 6 | `warehouse` |
-| [`shipment`](#shipment) | 32 | `app_user`, `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `vehicle`, `warehouse_sector` |
+| [`shipment`](#shipment) | 33 | `app_user`, `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `vehicle`, `warehouse_sector` |
 | [`shipment_reception`](#shipment_reception) | 11 | `app_user`, `pickup_point`, `shipment` |
 | [`v_shipment`](#v_shipment) (view) | 36 | `shipment` |
 | [`shipment_status_history`](#shipment_status_history) | 9 | `app_user`, `shipment` |
@@ -635,6 +635,7 @@ The opening hours are in [`pickup_point_hours`](#pickup_point_hours). The point 
 |  | `longitude` | `DECIMAL(9,6)` | Yes |  |  |
 |  | `capacity` | `INT` | No |  |  |
 |  | `commission_pct` | `DECIMAL(5,2)` | Yes | `0.00` |  |
+|  | `last_shipment_number` | `INT` | Yes | `0` | The last `point_number` given at this point. Script `0024_add_shipment_point_number.sql` |
 | UQ, FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 | FK | `collaborator_id` | `INT` | No |  | [`collaborator`](#collaborator)`.id` |
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
@@ -729,6 +730,7 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 |  | `destination_latitude` | `DECIMAL(9,6)` | No |  |  |
 |  | `destination_longitude` | `DECIMAL(9,6)` | No |  |  |
 | FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
+|  | `point_number` | `INT` | No |  | 1, 2, 3... at each pickup point; NULL without a point. Script `0024_add_shipment_point_number.sql` |
 | FK | `sector_id` | `INT` | No |  | [`warehouse_sector`](#warehouse_sector)`.id` |
 | FK | `suggested_vehicle_id` | `INT` | No |  | [`vehicle`](#vehicle)`.id` |
 |  | `weight_g` | `INT` | Yes |  |  |
@@ -744,6 +746,7 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 |  | `row_version` | `INT` | Yes | `0` |  |
 
 - Unique key `uq_shipment_id_customer` (`id`, `customer_id`).
+- Unique key `uq_shipment_point_number` (`pickup_point_id`, `point_number`).
 - Unique key `uq_shipment_qr_code` (`qr_code`).
 - Unique key `uq_shipment_tracking_code` (`tracking_code`).
 - Foreign key `fk_shipment_created_by`: (`created_by`) → `app_user` (`id`), on delete: set null.
