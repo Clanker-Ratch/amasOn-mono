@@ -23,24 +23,6 @@ export abstract class UsersService {
   abstract assignRole(userId: number, roleId: number): Promise<void>;
 
   abstract revokeRole(userId: number, roleId: number): Promise<void>;
-
-  /**
-   * A new password for the user's standard mail client (IMAP and SMTP).
-   * Administrator only; any earlier one stops working.
-   */
-  abstract mailClientPassword(userId: number): Promise<MailClientAccess>;
-}
-
-/** What a mail client such as Thunderbird needs. The password is shown once. */
-export interface MailClientAccess {
-  /** The user name of the mailbox, its address on the mail server. */
-  readonly mailbox: string;
-  readonly password: string;
-  readonly host: string;
-  /** IMAP with SSL/TLS. */
-  readonly imap_port: number;
-  /** SMTP with SSL/TLS. */
-  readonly smtp_port: number;
 }
 
 /** `service` accounts are created by the backend, never from this screen. */

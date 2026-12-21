@@ -3,7 +3,6 @@ import { errorMessage } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
 import {
   Department,
-  MailClientAccess,
   NewUser,
   Role,
   SERVICE_LABELS,
@@ -115,10 +114,6 @@ export class Users {
   /** The role being assigned or revoked. */
   protected readonly changingRole = signal<number | null>(null);
   protected readonly roleError = signal<string | null>(null);
-  /** The user whose mail client password is being created. */
-  protected readonly resettingMail = signal<number | null>(null);
-  /** The last mail client password, shown until the card is closed. */
-  protected readonly mailAccess = signal<MailClientAccess | null>(null);
 
   /** Roles the edited user may hold: shared ones and those of their department. */
   protected readonly eligibleRoles = computed(() => {
@@ -284,26 +279,6 @@ export class Users {
       this.listError.set(errorMessage(error, 'Could not change the account. Try again.'));
     } finally {
       this.toggling.set(null);
-    }
-  }
-
-  /** Only active staff have a mailbox, and only the administrator sets this. */
-  protected hasMailbox(user: User): boolean {
-    return this.isAdmin() && user.active && (user.type === 'employee' || user.type === 'admin');
-  }
-
-  protected async resetMailPassword(user: User): Promise<void> {
-    if (this.resettingMail() !== null) return;
-    this.resettingMail.set(user.id);
-    this.notice.set(null);
-    this.listError.set(null);
-    this.mailAccess.set(null);
-    try {
-      this.mailAccess.set(await this.service.mailClientPassword(user.id));
-    } catch (error) {
-      this.listError.set(errorMessage(error, 'Could not create the mail password. Try again.'));
-    } finally {
-      this.resettingMail.set(null);
     }
   }
 

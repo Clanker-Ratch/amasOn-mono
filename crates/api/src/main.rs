@@ -4,7 +4,9 @@ use std::{env, io, time::Duration};
 
 use api::alerts::spawn_alert_writer;
 use api::events::{InMemoryEventLog, JetStreamConfig, ServiceMode, spawn_recorder};
-use api::mail::{MailboxConfig, SmtpConfig, SmtpTransport, StalwartMailboxes};
+use api::mail::{
+    MailboxConfig, Mailboxes, SmtpConfig, SmtpTransport, StalwartMailboxes, spawn_account_sync,
+};
 use api::payments::RedsysConfig;
 use api::{
     AppState, app, auth_app, await_auth_projection,
@@ -197,10 +199,13 @@ async fn main() -> ExitCode {
     let state = match MailboxConfig::from_env() {
         Ok(Some(config)) => {
             let addresses = config.addresses.clone();
-            state.with_mailboxes(Arc::new(StalwartMailboxes::new(config)), addresses)
+            let mailboxes: Arc<dyn Mailboxes> = Arc::new(StalwartMailboxes::new(config));
+            // Employees open their mailbox with their login password (#551).
+            spawn_account_sync(state.database.clone(), mailboxes.clone(), addresses.clone());
+            state.with_mailboxes(mailboxes, addresses)
         }
         Ok(None) => {
-            println!("MAIL_ACCOUNT_KEY is not set: internal mail is off");
+            println!("MAIL_ADMIN_URL is not set: internal mail is off");
             state
         }
         Err(message) => {

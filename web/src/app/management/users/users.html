@@ -27,35 +27,6 @@
   <p class="card success" role="status">{{ notice }}</p>
 }
 
-@if (mailAccess(); as access) {
-  <section class="card mail-access" role="status" aria-label="Mail client access">
-    <h2>Mail client access</h2>
-    <p class="hint">
-      Give these settings to the user. The password is shown only now: any earlier one no longer
-      works, and their web mail is not affected.
-    </p>
-    <dl>
-      <dt>User name</dt>
-      <dd>
-        <code>{{ access.mailbox }}</code>
-      </dd>
-      <dt>Password</dt>
-      <dd>
-        <code class="secret">{{ access.password }}</code>
-      </dd>
-      <dt>Incoming (IMAP)</dt>
-      <dd>
-        <code>{{ access.host }}</code>, port {{ access.imap_port }}, SSL/TLS
-      </dd>
-      <dt>Outgoing (SMTP)</dt>
-      <dd>
-        <code>{{ access.host }}</code>, port {{ access.smtp_port }}, SSL/TLS
-      </dd>
-    </dl>
-    <button type="button" class="secondary" (click)="mailAccess.set(null)">Close</button>
-  </section>
-}
-
 @if (editing(); as current) {
   <form
     class="card user-form"
@@ -334,16 +305,6 @@
                 >
                   {{ user.active ? 'Deactivate' : 'Activate' }}
                 </button>
-                @if (hasMailbox(user)) {
-                  <button
-                    type="button"
-                    class="secondary"
-                    [disabled]="resettingMail() !== null"
-                    (click)="resetMailPassword(user)"
-                  >
-                    {{ resettingMail() === user.id ? 'Creating…' : 'Mail password' }}
-                  </button>
-                }
               </td>
             </tr>
           }

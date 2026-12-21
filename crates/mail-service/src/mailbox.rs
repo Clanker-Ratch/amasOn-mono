@@ -6,27 +6,25 @@
 //! IMAP, and reads both folders over IMAP. The read state is the IMAP
 //! `\Seen` flag and the files travel inside the message.
 //!
-//! Employees never log in to the server themselves. The API derives each
-//! password from a key of its environment, and creates the account the first
-//! time it is needed, with the environment's own account, which may only
-//! create and read accounts (ADR 0011).
+//! The account's password is the employee's own login password (the same
+//! Argon2 hash as in the database, kept in step by the API), so they also use
+//! it from a mail client. The API never knows that password: it opens the
+//! mailbox with an app password of its own, which it gets from the server and
+//! keeps only in memory. The environment's own account creates the accounts
+//! and sets their password (ADR 0011).
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use domain::mail::{Folder, MAX_BODY_CHARS, MAX_SUBJECT_CHARS};
 use futures_util::TryStreamExt;
-use hmac::{Hmac, Mac};
 use lettre::message::Mailbox;
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use mail_parser::{MessageParser, MimeHeaders};
 use serde_json::{Value, json};
-use sha2::Sha256;
 
 use crate::MailFile;
 use crate::imap::{addresses, connect, vouches_for_with};
@@ -93,6 +91,12 @@ pub trait Mailboxes: Send + Sync + 'static {
     /// Creates the account if it does not exist yet. Every other call
     /// expects it to exist.
     fn ensure(&self, mailbox: &str) -> MailboxFuture<'_, ()>;
+    /// Gives the mailbox the employee's login password, as its Argon2 hash
+    /// (PHC string), creating the mailbox if needed. `None`, for an account
+    /// that may no longer log in, leaves it a random password nobody knows;
+    /// a mailbox that does not exist is then left alone. The API keeps
+    /// opening the mailbox either way.
+    fn set_password(&self, mailbox: &str, hash: Option<String>) -> MailboxFuture<'_, ()>;
     /// Sends and keeps a copy in Sent. Returns the id of that copy.
     fn send(&self, mailbox: &str, mail: NewMail) -> MailboxFuture<'_, u64>;
     /// The messages of a folder, newest first.
@@ -101,33 +105,7 @@ pub trait Mailboxes: Send + Sync + 'static {
     fn get(&self, mailbox: &str, id: u64) -> MailboxFuture<'_, Option<StoredMail>>;
     /// Marks a message of the inbox read or unread. `false` if there is none.
     fn set_seen(&self, mailbox: &str, id: u64, seen: bool) -> MailboxFuture<'_, bool>;
-    /// Gives the mailbox a new password for standard mail clients (IMAP and
-    /// SMTP) and returns it. Any earlier one stops working. The API
-    /// keeps its own login, so the employee's web mail is not affected.
-    /// The mailbox must exist (`ensure`).
-    fn client_password(&self, mailbox: &str) -> MailboxFuture<'_, ClientAccess>;
 }
-
-/// How a standard mail client reaches a mailbox. The password is shown once
-/// and never stored by the API.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ClientAccess {
-    /// The server's host name for IMAP and SMTP.
-    pub host: String,
-    pub password: String,
-}
-
-impl std::fmt::Debug for ClientAccess {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ClientAccess")
-            .field("host", &self.host)
-            .finish_non_exhaustive()
-    }
-}
-
-/// What the server calls the password of a standard client, so it is told
-/// apart from anything else in the account.
-const CLIENT_PASSWORD_DESCRIPTION: &str = "Mail client";
 
 /// How the employees' addresses on the server relate to those in the
 /// database: `ana@amason.com` is `ana@amas0n.me`.
@@ -180,8 +158,6 @@ pub struct MailboxConfig {
     /// The environment's own account, which creates the employees' ones.
     pub account: String,
     pub account_password: String,
-    /// Derives each employee's password. Each environment has its own.
-    pub account_key: String,
     pub addresses: Addresses,
     /// Host name that writes the `Authentication-Results` the API trusts.
     pub verifier: String,
@@ -199,10 +175,10 @@ impl std::fmt::Debug for MailboxConfig {
 }
 
 impl MailboxConfig {
-    /// `Ok(None)` when `MAIL_ACCOUNT_KEY` is unset: the environment has no
-    /// mail server, and internal mail answers 503.
+    /// `Ok(None)` when `MAIL_ADMIN_URL` is unset: the environment has no
+    /// mail server of its own, and internal mail answers 503.
     pub fn from_env() -> Result<Option<Self>, &'static str> {
-        let Some(account_key) = non_empty("MAIL_ACCOUNT_KEY") else {
+        let Some(admin_url) = non_empty("MAIL_ADMIN_URL") else {
             return Ok(None);
         };
         let required = |name: &'static str, message: &'static str| non_empty(name).ok_or(message);
@@ -213,7 +189,7 @@ impl MailboxConfig {
         Ok(Some(Self {
             host: required(
                 "MAIL_IMAP_HOST",
-                "MAIL_IMAP_HOST must be set with MAIL_ACCOUNT_KEY",
+                "MAIL_IMAP_HOST must be set with MAIL_ADMIN_URL",
             )?,
             imap_port: port(
                 "MAIL_IMAP_PORT",
@@ -225,28 +201,22 @@ impl MailboxConfig {
                 587,
                 "MAIL_SUBMISSION_PORT must be a port number",
             )?,
-            admin_url: required(
-                "MAIL_ADMIN_URL",
-                "MAIL_ADMIN_URL must be set with MAIL_ACCOUNT_KEY",
-            )?
-            .trim_end_matches('/')
-            .to_owned(),
+            admin_url: admin_url.trim_end_matches('/').to_owned(),
             account: required(
                 "MAIL_IMAP_USERNAME",
-                "MAIL_IMAP_USERNAME must be set with MAIL_ACCOUNT_KEY",
+                "MAIL_IMAP_USERNAME must be set with MAIL_ADMIN_URL",
             )?,
             account_password: required(
                 "MAIL_IMAP_PASSWORD",
-                "MAIL_IMAP_PASSWORD must be set with MAIL_ACCOUNT_KEY",
+                "MAIL_IMAP_PASSWORD must be set with MAIL_ADMIN_URL",
             )?,
-            account_key,
             addresses: Addresses {
                 internal_domain: non_empty("MAIL_INTERNAL_DOMAIN")
                     .unwrap_or_else(|| "amason.com".to_owned())
                     .to_lowercase(),
                 public_domain: required(
                     "MAIL_PUBLIC_DOMAIN",
-                    "MAIL_PUBLIC_DOMAIN must be set with MAIL_ACCOUNT_KEY",
+                    "MAIL_PUBLIC_DOMAIN must be set with MAIL_ADMIN_URL",
                 )?
                 .to_lowercase(),
             },
@@ -259,17 +229,6 @@ impl MailboxConfig {
 
 fn non_empty(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
-}
-
-/// The password of a mailbox: an HMAC of its address with the environment's
-/// key, so nothing has to be stored and the other environment, which has
-/// another key, cannot log in to it.
-pub fn mailbox_password(key: &str, mailbox: &str) -> String {
-    let mut mac =
-        Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC accepts keys of any length");
-    mac.update(b"mailbox:");
-    mac.update(mailbox.trim().to_lowercase().as_bytes());
-    URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
 }
 
 fn message_id(folder: Folder, uid: u32) -> u64 {
@@ -360,12 +319,28 @@ pub fn read_mail(
     })
 }
 
+/// Description of the app password the API opens each mailbox with.
+const API_PASSWORD_DESCRIPTION: &str = "amasOn API";
+
 /// The mailboxes on Stalwart.
 pub struct StalwartMailboxes {
     config: MailboxConfig,
     http: reqwest::Client,
     /// Mailboxes known to exist, so the server is asked once per mailbox.
     known: Mutex<HashSet<String>>,
+    /// What the API knows of each mailbox's passwords. One lock for all, held
+    /// across the server calls that change a password: a new app password
+    /// briefly swaps the main one (see [`StalwartMailboxes::api_password`]).
+    passwords: tokio::sync::Mutex<Passwords>,
+}
+
+#[derive(Default)]
+struct Passwords {
+    /// The API's app password of each mailbox. Lost on restart: a new one is
+    /// made then, and the old one destroyed.
+    api: HashMap<String, String>,
+    /// The login hash each mailbox was last given (`None`: no password).
+    login: HashMap<String, Option<String>>,
 }
 
 impl StalwartMailboxes {
@@ -374,6 +349,7 @@ impl StalwartMailboxes {
             config,
             http: http_client(),
             known: Mutex::default(),
+            passwords: tokio::sync::Mutex::default(),
         }
     }
 
@@ -387,10 +363,6 @@ impl StalwartMailboxes {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn password(&self, mailbox: &str) -> String {
-        mailbox_password(&self.config.account_key, mailbox)
-    }
-
     async fn open(
         &self,
         mailbox: &str,
@@ -398,14 +370,106 @@ impl StalwartMailboxes {
         async_imap::Session<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>,
         MailboxError,
     > {
-        connect(
-            &self.config.host,
-            self.config.imap_port,
-            mailbox,
-            &self.password(mailbox),
-        )
-        .await
-        .map_err(|error| MailboxError(error.0))
+        let password = self.api_password(mailbox).await?;
+        connect(&self.config.host, self.config.imap_port, mailbox, &password)
+            .await
+            .map_err(|error| MailboxError(error.0))
+    }
+
+    /// The API's app password for the mailbox. The server only gives one to
+    /// someone logged in to the account, so the first time (and after a
+    /// restart) the main password is swapped for a one-time one, the app
+    /// password is made with it, and the employee's password is put back. The
+    /// employee's mail client may fail for that moment only.
+    async fn api_password(&self, mailbox: &str) -> Result<String, MailboxError> {
+        let mut passwords = self.passwords.lock().await;
+        if let Some(password) = passwords.api.get(mailbox) {
+            return Ok(password.clone());
+        }
+        let id = self.create(mailbox).await?;
+        let once = random_secret();
+        self.patch_password(&id, &once).await?;
+        let made = self.new_api_password(mailbox, &once).await;
+        // The employee's password goes back whether or not that worked.
+        let login = passwords.login.get(mailbox).cloned().flatten();
+        let back = self
+            .patch_password(&id, &login.unwrap_or_else(random_secret))
+            .await;
+        let password = made?;
+        back?;
+        passwords.api.insert(mailbox.to_owned(), password.clone());
+        Ok(password)
+    }
+
+    /// Replaces the API's app passwords of the mailbox with a new one.
+    async fn new_api_password(&self, mailbox: &str, password: &str) -> Result<String, MailboxError> {
+        let found = self
+            .jmap_as(
+                mailbox,
+                password,
+                json!([
+                    ["x:AppPassword/query", {}, "0"],
+                    ["x:AppPassword/get", {
+                        "#ids": {"resultOf": "0", "name": "x:AppPassword/query", "path": "/ids"},
+                        "properties": ["id", "description"],
+                    }, "1"],
+                ]),
+            )
+            .await?;
+        let old: Vec<&str> = found
+            .get(1)
+            .and_then(|result| result["list"].as_array())
+            .map(|list| {
+                list.iter()
+                    .filter(|entry| entry["description"] == API_PASSWORD_DESCRIPTION)
+                    .filter_map(|entry| entry["id"].as_str())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let results = self
+            .jmap_as(
+                mailbox,
+                password,
+                json!([["x:AppPassword/set", {
+                    "destroy": old,
+                    "create": {"new": {"description": API_PASSWORD_DESCRIPTION}},
+                }, "0"]]),
+            )
+            .await?;
+        results
+            .first()
+            .and_then(|result| result["created"]["new"]["secret"].as_str())
+            .filter(|secret| !secret.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                let reason = results
+                    .first()
+                    .map(|result| result["notCreated"]["new"]["type"].to_string())
+                    .unwrap_or_default();
+                MailboxError(format!("API password not created: {reason}"))
+            })
+    }
+
+    /// Sets the account's main password, keeping its app passwords. `secret`
+    /// is a PHC hash or a plain one-time password; the server hashes the latter.
+    async fn patch_password(&self, id: &str, secret: &str) -> Result<(), MailboxError> {
+        let results = self
+            .jmap(json!([["x:Account/set", {
+                "update": {id: {"credentials/0/secret": secret}},
+            }, "0"]]))
+            .await?;
+        if results
+            .first()
+            .is_some_and(|result| result["updated"].get(id).is_some())
+        {
+            Ok(())
+        } else {
+            let reason = results
+                .first()
+                .map(|result| result["notUpdated"][id]["type"].to_string())
+                .unwrap_or_default();
+            Err(MailboxError(format!("mailbox password not set: {reason}")))
+        }
     }
 
     /// One JMAP request to the server's management objects, as the
@@ -460,37 +524,40 @@ impl StalwartMailboxes {
             .ok_or_else(|| MailboxError(format!("the mail server has no domain {domain}")))
     }
 
-    /// Whether the domain has an account with exactly that name. Names repeat
-    /// across domains (dev and prod share them), so the domain is part of it.
-    async fn exists(&self, name: &str, domain_id: &str) -> Result<bool, MailboxError> {
+    /// The server's id of the account with exactly that name in the domain.
+    /// Names repeat across domains (dev and prod share them), so the domain is
+    /// part of it.
+    async fn find(&self, name: &str, domain_id: &str) -> Result<Option<String>, MailboxError> {
         let results = self
             .jmap(json!([
                 ["x:Account/query", {"filter": {"name": name, "domainId": domain_id}}, "0"],
                 ["x:Account/get", {
                     "#ids": {"resultOf": "0", "name": "x:Account/query", "path": "/ids"},
-                    "properties": ["name", "domainId"],
+                    "properties": ["id", "name", "domainId"],
                 }, "1"],
             ]))
             .await?;
         Ok(results
             .get(1)
             .and_then(|result| result["list"].as_array())
-            .is_some_and(|accounts| {
-                accounts.iter().any(|account| {
+            .and_then(|accounts| {
+                accounts.iter().find(|account| {
                     account["name"].as_str() == Some(name)
                         && account["domainId"].as_str() == Some(domain_id)
                 })
-            }))
+            })
+            .and_then(|account| account["id"].as_str())
+            .map(str::to_owned))
     }
 
-    /// Creates the mailbox unless it exists, as the first use of each one.
-    async fn create(&self, mailbox: &str) -> Result<(), MailboxError> {
-        let (name, domain) = mailbox
-            .rsplit_once('@')
-            .ok_or_else(|| MailboxError("mailbox without domain".to_owned()))?;
+    /// The account's id, creating it first if it does not exist. A new
+    /// account gets a random password nobody knows, until
+    /// [`Mailboxes::set_password`] gives it the employee's.
+    async fn create(&self, mailbox: &str) -> Result<String, MailboxError> {
+        let (name, domain) = split_mailbox(mailbox)?;
         let domain_id = self.domain_id(domain).await?;
-        if self.exists(name, &domain_id).await? {
-            return Ok(());
+        if let Some(id) = self.find(name, &domain_id).await? {
+            return Ok(id);
         }
         let results = self
             .jmap(json!([["x:Account/set", {"create": {"new": {
@@ -498,23 +565,44 @@ impl StalwartMailboxes {
                 "name": name,
                 "domainId": domain_id,
                 "description": "amasOn employee mailbox",
-                "credentials": {"0": {"@type": "Password", "secret": self.password(mailbox)}},
+                "credentials": {"0": {"@type": "Password", "secret": random_secret()}},
             }}}, "0"]]))
             .await?;
         let created = results
             .first()
-            .is_some_and(|result| result["created"]["new"].is_object());
+            .and_then(|result| result["created"]["new"]["id"].as_str())
+            .map(str::to_owned);
         // Another request may have created it in the meantime.
-        if created || self.exists(name, &domain_id).await? {
-            Ok(())
-        } else {
-            let reason = results
-                .first()
-                .map(|result| result["notCreated"]["new"]["type"].to_string())
-                .unwrap_or_default();
-            Err(MailboxError(format!("mailbox not created: {reason}")))
+        match created {
+            Some(id) => Ok(id),
+            None => match self.find(name, &domain_id).await? {
+                Some(id) => Ok(id),
+                None => {
+                    let reason = results
+                        .first()
+                        .map(|result| result["notCreated"]["new"]["type"].to_string())
+                        .unwrap_or_default();
+                    Err(MailboxError(format!("mailbox not created: {reason}")))
+                }
+            },
         }
     }
+}
+
+/// A password nobody will type: 64 random hexadecimal digits.
+fn random_secret() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+/// The account name and the domain of a mailbox address.
+fn split_mailbox(mailbox: &str) -> Result<(&str, &str), MailboxError> {
+    mailbox
+        .rsplit_once('@')
+        .ok_or_else(|| MailboxError("mailbox without domain".to_owned()))
 }
 
 /// HTTPS with the same TLS as IMAP (ring and the system's roots), so the API
@@ -550,6 +638,28 @@ impl Mailboxes for StalwartMailboxes {
         })
     }
 
+    fn set_password(&self, mailbox: &str, hash: Option<String>) -> MailboxFuture<'_, ()> {
+        let mailbox = mailbox.to_lowercase();
+        Box::pin(async move {
+            let mut passwords = self.passwords.lock().await;
+            let id = match hash {
+                Some(_) => Some(self.create(&mailbox).await?),
+                None => {
+                    let (name, domain) = split_mailbox(&mailbox)?;
+                    let domain_id = self.domain_id(domain).await?;
+                    self.find(name, &domain_id).await?
+                }
+            };
+            if let Some(id) = id {
+                let secret = hash.clone().unwrap_or_else(random_secret);
+                self.patch_password(&id, &secret).await?;
+                self.known().insert(mailbox.clone());
+                passwords.login.insert(mailbox, hash);
+            }
+            Ok(())
+        })
+    }
+
     fn send(&self, mailbox: &str, mail: NewMail) -> MailboxFuture<'_, u64> {
         let mailbox = mailbox.to_lowercase();
         Box::pin(async move {
@@ -572,7 +682,10 @@ impl Mailboxes for StalwartMailboxes {
             let mailer = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&self.config.host)
                 .map_err(|error| MailboxError(format!("SMTP host: {error}")))?
                 .port(self.config.smtp_port)
-                .credentials(Credentials::new(mailbox.clone(), self.password(&mailbox)))
+                .credentials(Credentials::new(
+                    mailbox.clone(),
+                    self.api_password(&mailbox).await?,
+                ))
                 .build();
             mailer
                 .send(message)
@@ -721,44 +834,6 @@ impl Mailboxes for StalwartMailboxes {
             Ok(updates.iter().any(|fetch| fetch.uid == Some(uid)))
         })
     }
-
-    fn client_password(&self, mailbox: &str) -> MailboxFuture<'_, ClientAccess> {
-        let mailbox = mailbox.to_lowercase();
-        Box::pin(async move {
-            // The account replaces its own app passwords: the environment's
-            // account may only create and read accounts (render-plan.py).
-            let results = self
-                .jmap_as(
-                    &mailbox,
-                    &self.password(&mailbox),
-                    json!([
-                        ["x:AppPassword/query", {}, "0"],
-                        ["x:AppPassword/set", {
-                            "#destroy": {"resultOf": "0", "name": "x:AppPassword/query", "path": "/ids"},
-                        }, "1"],
-                        ["x:AppPassword/set", {
-                            "create": {"new": {"description": CLIENT_PASSWORD_DESCRIPTION}},
-                        }, "2"],
-                    ]),
-                )
-                .await?;
-            let password = results
-                .get(2)
-                .and_then(|result| result["created"]["new"]["secret"].as_str())
-                .filter(|secret| !secret.is_empty())
-                .ok_or_else(|| {
-                    let reason = results
-                        .get(2)
-                        .map(|result| result["notCreated"]["new"]["type"].to_string())
-                        .unwrap_or_default();
-                    MailboxError(format!("client password not created: {reason}"))
-                })?;
-            Ok(ClientAccess {
-                host: self.config.host.clone(),
-                password: password.to_owned(),
-            })
-        })
-    }
 }
 
 /// Mailboxes in memory, for the tests of the API. Sending delivers to the
@@ -774,11 +849,11 @@ struct MemoryState {
     /// `(mailbox, stored)`, in the order they arrived.
     mail: Vec<(String, StoredMail)>,
     created: HashSet<String>,
+    /// The password hash each mailbox has; absent or `None` means none.
+    passwords: HashMap<String, Option<String>>,
     next_uid: u32,
     /// Messages that went to addresses outside the server.
     outside: Vec<(String, NewMail)>,
-    /// The current client password of each mailbox.
-    client_passwords: HashMap<String, String>,
 }
 
 impl MemoryMailboxes {
@@ -793,17 +868,18 @@ impl MemoryMailboxes {
         self.lock().created.clone()
     }
 
+    /// The password hash a mailbox has, if any.
+    pub fn password_of(&self, mailbox: &str) -> Option<String> {
+        self.lock()
+            .passwords
+            .get(&mailbox.to_lowercase())
+            .cloned()
+            .flatten()
+    }
+
     /// What left the server, with the address it went to.
     pub fn outside(&self) -> Vec<(String, NewMail)> {
         self.lock().outside.clone()
-    }
-
-    /// The client password a mailbox has now, if it was ever given one.
-    pub fn client_password_of(&self, mailbox: &str) -> Option<String> {
-        self.lock()
-            .client_passwords
-            .get(&mailbox.to_lowercase())
-            .cloned()
     }
 
     /// Puts a message from outside in a mailbox, as the server would after
@@ -824,6 +900,20 @@ impl Mailboxes for MemoryMailboxes {
         let mailbox = mailbox.to_lowercase();
         Box::pin(async move {
             self.lock().created.insert(mailbox);
+            Ok(())
+        })
+    }
+
+    fn set_password(&self, mailbox: &str, hash: Option<String>) -> MailboxFuture<'_, ()> {
+        let mailbox = mailbox.to_lowercase();
+        Box::pin(async move {
+            let mut state = self.lock();
+            if hash.is_some() {
+                state.created.insert(mailbox.clone());
+            }
+            if state.created.contains(&mailbox) {
+                state.passwords.insert(mailbox, hash);
+            }
             Ok(())
         })
     }
@@ -910,23 +1000,6 @@ impl Mailboxes for MemoryMailboxes {
             Ok(true)
         })
     }
-
-    fn client_password(&self, mailbox: &str) -> MailboxFuture<'_, ClientAccess> {
-        let mailbox = mailbox.to_lowercase();
-        Box::pin(async move {
-            let mut state = self.lock();
-            if !state.created.contains(&mailbox) {
-                return Err(MailboxError("no such mailbox".to_owned()));
-            }
-            state.next_uid += 1;
-            let password = format!("app_memory_{}", state.next_uid);
-            state.client_passwords.insert(mailbox, password.clone());
-            Ok(ClientAccess {
-                host: "localhost".to_owned(),
-                password,
-            })
-        })
-    }
 }
 
 #[cfg(test)]
@@ -955,18 +1028,6 @@ mod tests {
         );
         assert!(addresses.is_own("x@amas0n.me") && addresses.is_own("x@amason.com"));
         assert!(!addresses.is_own("x@example.com"));
-    }
-
-    #[test]
-    fn each_environment_derives_other_passwords() {
-        let dev = mailbox_password("dev key", "ana@dev.amas0n.me");
-        assert_eq!(dev, mailbox_password("dev key", "ANA@dev.amas0n.me"));
-        assert_ne!(dev, mailbox_password("prod key", "ana@dev.amas0n.me"));
-        assert_ne!(dev, mailbox_password("dev key", "bob@dev.amas0n.me"));
-        assert!(
-            dev.len() >= 40,
-            "long enough for the server's password policy"
-        );
     }
 
     #[test]

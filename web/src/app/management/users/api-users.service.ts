@@ -3,7 +3,6 @@ import { Injectable, inject } from '@angular/core';
 import { apiCall } from '../../api/api-error';
 import {
   Department,
-  MailClientAccess,
   NewUser,
   Role,
   User,
@@ -54,9 +53,5 @@ export class ApiUsersService extends UsersService {
 
   async revokeRole(userId: number, roleId: number): Promise<void> {
     await apiCall(this.http.delete(`/api/v1/users/${userId}/roles/${roleId}`));
-  }
-
-  mailClientPassword(userId: number): Promise<MailClientAccess> {
-    return apiCall(this.http.put<MailClientAccess>(`/api/v1/users/${userId}/mail-password`, null));
   }
 }

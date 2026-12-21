@@ -6,8 +6,8 @@
 
 use api::jwt::Purpose;
 use api::mail::{
-    Addresses, ClientAccess, MailFile, MailboxError, MailboxFuture, Mailboxes, MemoryMailboxes,
-    NewMail, StoredMail, Verdict,
+    Addresses, MailFile, MailboxError, MailboxFuture, Mailboxes, MemoryMailboxes, NewMail,
+    StoredMail, Synced, Verdict, sync_accounts,
 };
 use api::{AppState, app};
 use axum::Router;
@@ -113,7 +113,75 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
     external_mail_goes_only_to_active_collaborators(state, &fixture).await;
     mail_from_outside_says_who_vouches_for_it(state, &fixture).await;
     attachments_reach_only_the_people_of_their_message(state, &fixture).await;
-    the_administrator_gives_mail_client_passwords(state, password_hash, &fixture).await;
+    mailboxes_take_the_login_password(state, password_hash).await;
+}
+
+/// #551: an employee opens their mailbox from a mail client with the address
+/// and password of the web, and loses it when they may no longer log in.
+async fn mailboxes_take_the_login_password(state: &AppState, password_hash: &str) {
+    let execute = |query: &'static str| async move {
+        sqlx::query(query).execute(&state.database).await.unwrap();
+    };
+    execute(
+        "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at) VALUES
+         (70, 'former@amason.com', '$argon2id$v=19$m=19456,t=2,p=1$b2xk$b2xk', 'employee', 0, UTC_TIMESTAMP()),
+         (71, 'legacy@amason.com', '$2b$12$notargon', 'employee', 1, UTC_TIMESTAMP()),
+         (72, 'boss@amason.com', '$argon2id$v=19$m=19456,t=2,p=1$Ym9zcw$Ym9zcw', 'admin', 1, UTC_TIMESTAMP())",
+    )
+    .await;
+    let boxes = MemoryMailboxes::default();
+    let mut synced = Synced::new();
+
+    sync_accounts(&state.database, &boxes, &addresses(), &mut synced)
+        .await
+        .unwrap();
+    assert_eq!(boxes.password_of(&mailbox(SALES)).as_deref(), Some(password_hash));
+    assert_eq!(
+        boxes.password_of(&mailbox("boss@amason.com")).as_deref(),
+        Some("$argon2id$v=19$m=19456,t=2,p=1$Ym9zcw$Ym9zcw"),
+        "administrators have a mailbox too"
+    );
+    for (who, why) in [
+        ("former@amason.com", "a deactivated employee"),
+        ("legacy@amason.com", "a hash the web does not accept"),
+    ] {
+        assert!(!boxes.created().contains(&mailbox(who)), "{why}");
+    }
+    assert!(
+        boxes.created().iter().all(|created| created.ends_with(DOMAIN)),
+        "collaborators get no mailbox"
+    );
+
+    // A new password, a deactivation and a new address reach the server on
+    // the next pass.
+    execute("UPDATE dev_app_user SET password_hash = '$argon2id$v=19$m=19456,t=2,p=1$bmV3$bmV3' WHERE id = 10").await;
+    execute("UPDATE dev_app_user SET active = 0 WHERE id = 11").await;
+    execute("UPDATE dev_app_user SET email = 'accounts@amason.com' WHERE id = 12").await;
+    sync_accounts(&state.database, &boxes, &addresses(), &mut synced)
+        .await
+        .unwrap();
+    assert_eq!(
+        boxes.password_of(&mailbox(SALES)).as_deref(),
+        Some("$argon2id$v=19$m=19456,t=2,p=1$bmV3$bmV3")
+    );
+    assert_eq!(boxes.password_of(&mailbox(LOGISTICS)), None);
+    assert!(boxes.created().contains(&mailbox(LOGISTICS)), "the mail stays");
+    assert_eq!(boxes.password_of(&mailbox(ACCOUNTING)), None);
+    assert_eq!(
+        boxes.password_of(&mailbox("accounts@amason.com")).as_deref(),
+        Some(password_hash)
+    );
+
+    // Nothing changed: the server is not asked again.
+    let before = synced.clone();
+    sync_accounts(&state.database, &boxes, &addresses(), &mut synced)
+        .await
+        .unwrap();
+    assert_eq!(synced, before);
+
+    execute("UPDATE dev_app_user SET active = 1 WHERE id = 11").await;
+    execute("UPDATE dev_app_user SET email = 'accounting@amason.com' WHERE id = 12").await;
+    execute("DELETE FROM dev_app_user WHERE id IN (70, 71, 72)").await;
 }
 
 /// The id of the newest message in a user's inbox.
@@ -557,6 +625,9 @@ impl Mailboxes for FailingMailboxes {
     fn ensure(&self, _: &str) -> MailboxFuture<'_, ()> {
         Box::pin(async { Ok(()) })
     }
+    fn set_password(&self, _: &str, _: Option<String>) -> MailboxFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
     fn send(&self, _: &str, _: NewMail) -> MailboxFuture<'_, u64> {
         Box::pin(async { Err(MailboxError("simulated failure".to_owned())) })
     }
@@ -568,112 +639,6 @@ impl Mailboxes for FailingMailboxes {
     }
     fn set_seen(&self, _: &str, _: u64, _: bool) -> MailboxFuture<'_, bool> {
         Box::pin(async { Ok(false) })
-    }
-    fn client_password(&self, _: &str) -> MailboxFuture<'_, ClientAccess> {
-        Box::pin(async { Err(MailboxError("simulated failure".to_owned())) })
-    }
-}
-
-const MAIL_ADMIN: &str = "mail-admin@amason.com";
-
-/// #551: the administrator sets the password of a standard mail client
-/// (IMAP and SMTP); nobody else can, and the log never holds it.
-async fn the_administrator_gives_mail_client_passwords(
-    state: &AppState,
-    password_hash: &str,
-    base: &MailFixture,
-) {
-    sqlx::query(
-        "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at)
-         VALUES (40, ?, ?, 'admin', 1, UTC_TIMESTAMP())",
-    )
-    .bind(MAIL_ADMIN)
-    .bind(password_hash)
-    .execute(&state.database)
-    .await
-    .unwrap();
-    let mut fixture = base.fresh(state);
-    let response = fixture
-        .router
-        .clone()
-        .oneshot(
-            Request::post("/api/v1/auth/login")
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    json!({"email": MAIL_ADMIN, "password": "correct password"}).to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    let body: Value = serde_json::from_slice(&body).unwrap();
-    fixture.tokens.insert(
-        MAIL_ADMIN,
-        body["access_token"].as_str().unwrap().to_owned(),
-    );
-
-    let uri = "/api/v1/users/11/mail-password";
-    let (status, first) = call(&fixture, Method::PUT, uri, Some(MAIL_ADMIN), None).await;
-    assert_eq!(status, StatusCode::OK, "{first}");
-    assert_eq!(first["mailbox"], mailbox(LOGISTICS));
-    assert_eq!(first["imap_port"], 993);
-    assert_eq!(
-        first["password"].as_str(),
-        fixture
-            .boxes
-            .client_password_of(&mailbox(LOGISTICS))
-            .as_deref()
-    );
-
-    // A new one replaces the old one on the server.
-    let (status, second) = call(&fixture, Method::PUT, uri, Some(MAIL_ADMIN), None).await;
-    assert_eq!(status, StatusCode::OK, "{second}");
-    assert_ne!(first["password"], second["password"]);
-    assert_eq!(
-        second["password"].as_str(),
-        fixture
-            .boxes
-            .client_password_of(&mailbox(LOGISTICS))
-            .as_deref()
-    );
-
-    // Employees cannot, not even for their own mailbox.
-    for user in [SALES, LOGISTICS] {
-        let (status, _) = call(&fixture, Method::PUT, uri, Some(user), None).await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-    }
-    let (status, _) = call(&fixture, Method::PUT, uri, None, None).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-
-    // A collaborator has no mailbox here.
-    let (status, error) = call(
-        &fixture,
-        Method::PUT,
-        "/api/v1/users/13/mail-password",
-        Some(MAIL_ADMIN),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
-    assert_eq!(error["code"], "NO_MAILBOX");
-
-    let logged: Vec<(i32, Option<String>)> = sqlx::query_as(
-        "SELECT user_id, data_after FROM dev_audit_log
-         WHERE entity = 'mail_client_password' AND entity_id = 11 ORDER BY id",
-    )
-    .fetch_all(&state.database)
-    .await
-    .unwrap();
-    assert_eq!(logged.len(), 2);
-    for (actor, after) in logged {
-        assert_eq!(actor, 40);
-        let after = after.unwrap();
-        assert!(after.contains(&mailbox(LOGISTICS)));
-        for password in [&first["password"], &second["password"]] {
-            assert!(!after.contains(password.as_str().unwrap()));
-        }
     }
 }
 

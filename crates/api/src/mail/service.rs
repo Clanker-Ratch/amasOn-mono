@@ -14,8 +14,7 @@ use crate::auth::CurrentUser;
 use crate::error::AppError;
 use crate::tables::sql;
 use mail_service::{
-    Addresses, ClientAccess, MailFile, MailTransport, Mailboxes, NewMail, OutgoingMail, StoredMail,
-    Verdict,
+    Addresses, MailFile, MailTransport, Mailboxes, NewMail, OutgoingMail, StoredMail, Verdict,
 };
 
 /// Rules of mail. Every employee has their own mailbox on the mail server
@@ -246,28 +245,6 @@ impl MailService {
             Some(message) => self.view(addresses, &message).await,
             None => Err(AppError::NotFound("message")),
         }
-    }
-
-    /// A new password for a standard mail client (IMAP and SMTP) on the
-    /// mailbox of `email`, an employee's address in the company domain.
-    /// Returns the mailbox address and how to reach it.
-    pub async fn client_password(&self, email: &str) -> Result<(String, ClientAccess), AppError> {
-        let Some((mailboxes, addresses)) = &self.mailboxes else {
-            return Err(AppError::Unavailable {
-                code: "MAIL_UNAVAILABLE",
-                message: "this environment has no mail server",
-            });
-        };
-        let mailbox = addresses.mailbox(email).ok_or(AppError::Unprocessable {
-            code: "NO_MAILBOX",
-            message: format!("{email} has no mailbox in the company domain"),
-        })?;
-        mailboxes.ensure(&mailbox).await.map_err(server_error)?;
-        let access = mailboxes
-            .client_password(&mailbox)
-            .await
-            .map_err(server_error)?;
-        Ok((mailbox, access))
     }
 
     /// Only a message in the inbox can be marked read or unread: in Sent
