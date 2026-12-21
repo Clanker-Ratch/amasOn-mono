@@ -1,0 +1,78 @@
+.heading,
+.role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.editor {
+  margin-bottom: 1rem;
+}
+
+.fields,
+.permissions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+}
+
+.fields :is(input, select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+
+.fields textarea {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  resize: vertical;
+}
+
+.description {
+  grid-column: 1 / -1;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.editor .actions,
+.editor .permissions {
+  margin-top: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.role-row {
+  border-bottom: 1px solid var(--border);
+  padding: 0.75rem 0;
+}
+
+.role-row:last-child {
+  border-bottom: 0;
+}
+
+.role-row small,
+.permission small {
+  display: block;
+  color: var(--muted);
+}
+
+.permission {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+}
+
+.permission input {
+  flex-shrink: 0;
+}
