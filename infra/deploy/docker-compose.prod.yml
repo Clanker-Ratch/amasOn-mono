@@ -111,8 +111,9 @@ services:
   # Own mail server (ADR 0011), on the environments that have a mail domain.
   # update-gcp.sh writes mail.env, renders mail/plan.ndjson and applies it.
   # The image is pinned: the plan format and the CLI follow the server version.
-  # Only the mail ports are published. The management API (8080) and the
-  # administrator exist only in recovery mode (mail-recovery), never published.
+  # Only the mail ports and HTTPS (for the other environment's API, inside the
+  # VPC) are published. The administrator exists only in recovery mode
+  # (mail-recovery), never published.
   mail:
     image: stalwartlabs/stalwart:v1.3.1
     profiles: [mail]
@@ -126,6 +127,9 @@ services:
       - "465:465"
       - "587:587"
       - "993:993"
+      # Its HTTPS API, where the API of the other environment creates the
+      # employees' mailboxes. The firewall opens it only inside the VPC.
+      - "8443:443"
     volumes:
       # Only the data store is a file; the rest of the settings live in it and
       # come from the plan.
