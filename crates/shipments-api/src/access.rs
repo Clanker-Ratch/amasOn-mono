@@ -78,6 +78,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/v1/rates", get(rates))
         .route("/api/v1/shipments", get(super::listing::list))
         .route("/api/v1/shipments/{id}/label", get(super::label::handler))
+        .route("/api/v1/routes", get(super::route_read::list))
         .with_state(AccessState {
             database,
             jwt,
@@ -155,7 +156,7 @@ impl IntoResponse for AccessError {
             Self::DirectoryUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "SHIPMENTS_DIRECTORY_NOT_READY",
-                "Shipment names are still synchronising",
+                "Shipment directory is still synchronising",
             ),
             Self::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND", "Shipment not found"),
         };

@@ -7,7 +7,11 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use domain::events::DomainEvent;
+use domain::{
+    events::{DomainEvent, EventEnvelope, StoredEvent},
+    jwt::{AccessGrant, AccountKind, now},
+    revocations::Revocations,
+};
 use serde_json::{Value, json};
 use sqlx::mysql::MySqlPoolOptions;
 use tower::ServiceExt;
@@ -165,6 +169,70 @@ async fn proposes_reorders_and_confirms_routes() {
     assert_eq!(stop_ids(&again[1]), vec![104, 105]);
     let (_, listed) = call(&api, &state, Some(1), "GET", "/api/v1/routes", None).await;
     assert_eq!(listed, again);
+    sqlx::query("CREATE TABLE dev_customer_order (id INT PRIMARY KEY)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0024_add_store_fulfilment.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let standalone =
+        shipments_api::access::routes(pool.clone(), state.jwt.clone(), Revocations::default());
+    let grant = AccessGrant {
+        department_id: Some(10),
+        permissions: vec!["shipments.manage".into()],
+    };
+    let access = state
+        .jwt
+        .issue_access(1, AccountKind::Employee, grant, now())
+        .unwrap();
+    let request = || {
+        Request::builder()
+            .uri("/api/v1/routes")
+            .header("authorization", format!("Bearer {access}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    assert_eq!(
+        standalone
+            .clone()
+            .oneshot(request())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    for (user_id, name, email) in [
+        (11, "Ana Driver", "driver1@amason.test"),
+        (12, "Ben", "driver2@amason.test"),
+    ] {
+        shipments_api::directory::apply(
+            &pool,
+            StoredEvent {
+                id: user_id as u64,
+                envelope: EventEnvelope::new(
+                    DomainEvent::UserProfileChanged {
+                        user_id,
+                        name: name.into(),
+                        email: email.into(),
+                        active: true,
+                    },
+                    None,
+                    chrono::Utc::now(),
+                ),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let reply = standalone.oneshot(request()).await.unwrap();
+    assert_eq!(reply.status(), StatusCode::OK);
+    let actual: Value =
+        serde_json::from_slice(&to_bytes(reply.into_body(), 262144).await.unwrap()).unwrap();
+    assert_eq!(actual, listed);
 
     // A departure that has already passed today means "now": the vehicle
     // cannot leave in the past, so no stop is expected before this moment.

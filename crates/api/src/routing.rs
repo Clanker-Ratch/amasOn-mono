@@ -19,15 +19,15 @@ use domain::{
     geo::Point,
     routing::{Pace, Stop as RoutedStop, arrival_times, nearest_neighbour},
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
+use shipments_api::route_read::{RouteReadError, RouteRow, RouteView, assemble};
 use sqlx::MySqlConnection;
 
 use crate::{
     AppState, audit,
     auth::{RequirePermission, RoutePermission},
     error::AppError,
-    shipments::wire_time,
     tables::sql,
 };
 
@@ -65,63 +65,19 @@ struct RouteEdit {
     status: Option<String>,
 }
 
-#[derive(Serialize)]
-struct RouteView {
-    id: i32,
-    status: String,
-    date: String,
-    vehicle: VehicleView,
-    driver: DriverView,
-    stops: Vec<StopView>,
-}
-
-#[derive(Serialize)]
-struct VehicleView {
-    id: i32,
-    plate_number: String,
-}
-
-#[derive(Serialize)]
-struct DriverView {
-    id: i32,
-    name: String,
-    email: String,
-}
-
-#[derive(Serialize)]
-struct StopView {
-    id: i32,
-    order: i16,
-    #[serde(rename = "type")]
-    kind: String,
-    status: String,
-    shipment_id: Option<i32>,
-    tracking_code: Option<String>,
-    name: Option<String>,
-    address: Option<String>,
-    city: Option<String>,
-    /// When the vehicle is expected at the stop (RUT-03), with the Madrid offset.
-    estimated_time: Option<String>,
-}
-
-type RouteRow = (i32, String, String, i32, String, i32, String, String);
-type StopRow = (
-    i32,
-    i32,
-    i16,
-    String,
-    String,
-    Option<i32>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-);
 type ParcelRow = (i32, Option<i32>, Option<f64>, Option<f64>);
 
 fn database_error(_: sqlx::Error) -> AppError {
     AppError::Internal("Route database operation failed".into())
+}
+
+fn route_read_error(error: RouteReadError) -> AppError {
+    match error {
+        RouteReadError::Timestamp => AppError::Internal("Invalid shipment timestamp".into()),
+        RouteReadError::Database | RouteReadError::DirectoryUnavailable => {
+            AppError::Internal("Route database operation failed".into())
+        }
+    }
 }
 
 /// The day of the query, today in Madrid when it is missing.
@@ -516,7 +472,9 @@ async fn load(
     .await
     .map_err(database_error)?;
     let ids: Vec<i32> = rows.iter().map(|row| row.0).collect();
-    assemble(connection, rows, &ids).await
+    assemble(connection, rows, &ids)
+        .await
+        .map_err(route_read_error)
 }
 
 async fn load_one(connection: &mut MySqlConnection, id: i32) -> Result<RouteView, AppError> {
@@ -526,88 +484,10 @@ async fn load_one(connection: &mut MySqlConnection, id: i32) -> Result<RouteView
         .await
         .map_err(database_error)?;
     assemble(connection, rows, &[id])
-        .await?
+        .await
+        .map_err(route_read_error)?
         .pop()
         .ok_or(AppError::NotFound("Route"))
-}
-
-async fn assemble(
-    connection: &mut MySqlConnection,
-    rows: Vec<RouteRow>,
-    ids: &[i32],
-) -> Result<Vec<RouteView>, AppError> {
-    let mut stops: HashMap<i32, Vec<StopView>> = HashMap::new();
-    if !ids.is_empty() {
-        let marks = vec!["?"; ids.len()].join(",");
-        let query = sql(&format!(
-            "SELECT t.route_id,t.id,t.stop_order,CAST(t.type AS CHAR),CAST(t.status AS CHAR),t.shipment_id,
-               s.tracking_code,
-               CASE t.type WHEN 'pickup_point' THEN p.name ELSE s.recipient_name END,
-               CASE t.type WHEN 'pickup_point' THEN p.address ELSE s.recipient_address END,
-               CASE t.type WHEN 'pickup_point' THEN p.city ELSE s.recipient_city END,
-               CAST(t.estimated_time AS CHAR)
-             FROM {{prefix}}route_stop t
-             LEFT JOIN {{prefix}}v_shipment s ON s.id=t.shipment_id
-             LEFT JOIN {{prefix}}pickup_point p ON p.id=t.pickup_point_id
-             WHERE t.route_id IN ({marks}) AND t.status NOT IN ('cancelled','reassigned')
-               AND COALESCE(s.status,'registered')<>'cancelled'
-             ORDER BY t.route_id,t.stop_order,t.id"
-        ));
-        let mut statement = sqlx::query_as::<_, StopRow>(&query);
-        for id in ids {
-            statement = statement.bind(id);
-        }
-        for (
-            route_id,
-            id,
-            order,
-            kind,
-            status,
-            shipment_id,
-            tracking_code,
-            name,
-            address,
-            city,
-            time,
-        ) in statement
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(database_error)?
-        {
-            stops.entry(route_id).or_default().push(StopView {
-                id,
-                order,
-                kind,
-                status,
-                shipment_id,
-                tracking_code,
-                name,
-                address,
-                city,
-                estimated_time: time.as_deref().map(wire_time).transpose()?,
-            });
-        }
-    }
-    Ok(rows
-        .into_iter()
-        .map(
-            |(id, status, date, vehicle_id, plate_number, driver_id, name, email)| RouteView {
-                id,
-                status,
-                date,
-                vehicle: VehicleView {
-                    id: vehicle_id,
-                    plate_number,
-                },
-                driver: DriverView {
-                    id: driver_id,
-                    name,
-                    email,
-                },
-                stops: stops.remove(&id).unwrap_or_default(),
-            },
-        )
-        .collect())
 }
 
 /// Settings of the estimate, read from the `setting` table (RUT-03). A missing
