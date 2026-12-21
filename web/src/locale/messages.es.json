@@ -1,6 +1,9 @@
 {
   "locale": "es",
   "translations": {
+    "accountHeading": "Mi cuenta",
+    "accountCollaborate": "Hazte colaborador",
+    "accountCollaboratorRoles": "Conductor, punto de recogida o vendedor.",
     "1312598080173936709": " Sesión iniciada como {$START_TAG_STRONG}{$INTERPOLATION}{$CLOSE_TAG_STRONG}",
     "234053505221344287": "Aquí aparecerán tu historial de envíos y tus facturas.",
     "2917090053655040277": "{$START_LINK}Hazte colaborador{$CLOSE_LINK}: conductor, punto de recogida o vendedor. ",
