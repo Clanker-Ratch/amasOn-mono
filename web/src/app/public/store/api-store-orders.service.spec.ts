@@ -35,6 +35,32 @@ describe('ApiStoreOrdersService', () => {
     expect((await placed).total_cents).toBe(2771);
   });
 
+  it('creates a signed payment link for the same order', async () => {
+    const link = service.paymentLink(5);
+    const request = http.expectOne('/api/v1/store/orders/5/payment-link');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBeNull();
+    request.flush({
+      url: 'https://demo.example/api/v1/payments/redsys/checkout/123?proof=fixture',
+    });
+    expect(await link).toContain('proof=fixture');
+  });
+
+  it('reads the order status even before deferred fulfilment creates a shipment', async () => {
+    const receipt = service.receipt(5);
+    const request = http.expectOne('/api/v1/store/orders/5');
+    expect(request.request.method).toBe('GET');
+    request.flush({
+      order: { id: 5, number: 'W-ABC', status: 'registered', total_cents: 2420 },
+      shipment: null,
+      shipping_cents: 351,
+      total_cents: 2771,
+      payment_status: 'pending',
+      payment_matches_total: true,
+    });
+    expect((await receipt).shipment).toBeNull();
+  });
+
   it('turns a refusal into an ApiError with its code', async () => {
     const placed = service.place([{ product_id: 1, quantity: 9 }]);
 

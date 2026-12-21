@@ -24,6 +24,7 @@ use crate::{AppState, error::AppError, tables::sql};
 
 mod address;
 mod checkout;
+mod receipt;
 pub(crate) mod reservations;
 
 /// A search answers with one page: the public web has no pagination yet.
@@ -65,6 +66,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/store/categories", get(categories))
         .merge(address::routes())
         .merge(checkout::routes())
+        .merge(receipt::routes())
 }
 
 /// Only what a visitor may see: never the stock number, the cost or the

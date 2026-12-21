@@ -6,7 +6,7 @@ import { AuthService } from '../../auth/auth.service';
 import { formatPrice } from '../../management/shipments/shipments.service';
 import { CartLine, CartService, MAX_QUANTITY } from './cart.service';
 import { priceWithVat } from './catalogue.service';
-import { CustomerAddress, PlacedOrder, StoreOrdersService } from './store-orders.service';
+import { CustomerAddress, StoreOrdersService } from './store-orders.service';
 import { StoreHeader } from './store-header';
 import { StoreFooter } from './store-footer';
 
@@ -66,7 +66,6 @@ export class CartPage {
   protected readonly cart = inject(CartService);
   private readonly fb = inject(NonNullableFormBuilder);
 
-  protected readonly placed = signal<PlacedOrder | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly loggedIn = computed(() => this.auth.user() !== null);
@@ -114,10 +113,12 @@ export class CartPage {
   }
 
   protected async checkout(): Promise<void> {
+    if (this.busy() || this.cart.lines().length === 0) return;
     if (!this.loggedIn()) {
       await this.router.navigate(['/login'], { queryParams: { returnUrl: '/store/cart' } });
       return;
     }
+    if (!this.isCustomer()) return;
     // The form appears only when the customer tries to order (PO, December 21).
     if (!this.needsAddress() && this.stored && !this.stored.complete) {
       this.askFor(this.stored);
@@ -145,7 +146,7 @@ export class CartPage {
         this.cart.lines().map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
       );
       this.cart.clear();
-      this.placed.set(placed);
+      await this.router.navigate(['/store/orders', placed.order.id], { state: { placed } });
     } catch (error) {
       const known = error instanceof ApiError ? MESSAGES[error.code] : undefined;
       if (error instanceof ApiError && error.code === 'ADDRESS_REQUIRED') this.askFor(this.stored);

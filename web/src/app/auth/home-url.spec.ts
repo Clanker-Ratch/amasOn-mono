@@ -71,6 +71,11 @@ describe('homeUrl', () => {
 });
 
 describe('canOpen', () => {
+  it('only a customer can return to a private store order receipt', () => {
+    expect(canOpen(user([], 'customer'), '/store/orders/8')).toBe(true);
+    expect(canOpen(user([], 'employee'), '/store/orders/8')).toBe(false);
+    expect(canOpen(user([], 'employee'), '/store/cart')).toBe(true);
+  });
   it('lets a driver, a pickup point and a seller open their views only', () => {
     expect(canOpen(user([], 'collaborator', ['driver']), '/driver')).toBe(true);
     expect(canOpen(user([], 'collaborator', ['driver']), '/pickup-point')).toBe(false);

@@ -1,0 +1,117 @@
+<main class="page">
+  <app-store-header />
+  <h1 i18n="@@storeOrderReceiptHeading">Order receipt</h1>
+  @if (!isCustomer()) {
+    <p class="error" i18n>Only a customer account can buy in the store.</p>
+  } @else {
+    @if (order(); as order) {
+      <section class="card">
+        <h2>{{ order.order.number }}</h2>
+        <p i18n="@@storeOrderAmounts">
+          Products {{ formatPrice(order.order.total_cents) }} · Shipping
+          {{ formatPrice(order.shipping_cents) }} ·
+          <strong>Total {{ formatPrice(order.total_cents) }}</strong>
+        </p>
+        @if (order.shipment; as shipment) {
+          <p i18n="@@storeOrderTracking">
+            Tracking code of the shipment: <strong>{{ shipment.tracking_code }}</strong>
+          </p>
+        } @else if (accepted() || awaitingFulfilment()) {
+          <p class="hint" i18n="@@storeOrderAwaitingTracking">
+            The tracking code will appear when the shipment is ready.
+          </p>
+        }
+      </section>
+    }
+
+    @if (statusError(); as error) {
+      <p class="error" role="alert">{{ error }}</p>
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="loading()"
+        (click)="refresh(true)"
+        i18n="@@storeOrderRefresh"
+      >
+        Refresh order
+      </button>
+    }
+    @if (paid()) {
+      <section class="card success" role="status">
+        <h2 i18n="@@storeOrderPaid">Payment confirmed</h2>
+        @if (accepted()) {
+          <p i18n="@@storeOrderConfirmed">
+            Redsys has confirmed your payment. Your order has been accepted.
+          </p>
+        } @else if (awaitingFulfilment()) {
+          <p i18n="@@storeOrderFulfilmentPending">
+            Your payment is confirmed. Your order is waiting for its shipment.
+          </p>
+        } @else {
+          <p i18n="@@storeOrderPaidReview">
+            Redsys has recorded your payment, but the order needs review. Contact amaSón.
+          </p>
+        }
+      </section>
+    } @else if (collected()) {
+      <p class="card error" i18n="@@storeOrderPaymentMismatch">
+        The collected payment does not match the order total. Contact amaSón.
+      </p>
+    } @else if (refunded()) {
+      <p class="card" i18n="@@storeOrderRefunded">The payment for this order has been refunded.</p>
+    } @else if (confirmed() && !canPay()) {
+      <p class="card" i18n="@@storeOrderNotPayable">
+        This order cannot be paid. Check its status with amaSón.
+      </p>
+    } @else if (order() && !statusError()) {
+      <section class="card" role="status">
+        <h2 i18n="@@storeOrderWaiting">Waiting for payment</h2>
+        <p i18n="@@storeOrderPending">
+          Your order is registered. We will send it once Redsys confirms the payment.
+        </p>
+        @if (confirmed()?.payment_status === 'failed') {
+          <p class="error" i18n="@@storeOrderFailed">
+            The previous payment failed. You can try again.
+          </p>
+        }
+        @if (paymentError(); as error) {
+          <p class="error" role="alert">{{ error }}</p>
+        }
+        <div class="actions">
+          @if (paymentUrl(); as url) {
+            <a
+              class="button"
+              [href]="url"
+              target="_blank"
+              rel="noopener noreferrer"
+              i18n="@@storeOrderPay"
+              >Pay with Redsys</a
+            >
+          } @else {
+            <button
+              type="button"
+              [disabled]="preparing() || loading() || !canPay()"
+              (click)="preparePayment()"
+              i18n="@@storeOrderRetryPayment"
+            >
+              Prepare payment
+            </button>
+          }
+          <button
+            type="button"
+            class="secondary"
+            [disabled]="loading()"
+            (click)="refresh()"
+            i18n="@@storeOrderRefresh"
+          >
+            Refresh order
+          </button>
+        </div>
+      </section>
+    } @else if (!statusError()) {
+      <p class="hint" role="status" i18n="@@storeOrderLoading">Loading your order…</p>
+    }
+  }
+  <p><a routerLink="/account" i18n>Go to my account</a></p>
+  <app-store-footer />
+</main>
