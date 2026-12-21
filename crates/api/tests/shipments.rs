@@ -489,6 +489,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(pickups[0]["pickup_address"], "Test Street");
     let (_, pickups) = call(&api, &state, Some(5), "GET", driver_route, None).await;
     assert_eq!(pickups, json!([]));
+    check_standalone_status_and_returns(&pool, &state, &standalone, second_id, return_id).await;
 
     driver_checks_the_load_and_starts_the_route(&api, &state).await;
     driver_closes_the_stops_in_order(&api, &state).await;
@@ -1366,6 +1367,239 @@ async fn check_standalone_detail_and_create(
         "DELETE FROM dev_shipment_status_history WHERE shipment_id={new_id};
          DELETE FROM dev_shipment WHERE id={new_id}; DELETE FROM dev_event;
          DELETE FROM dev_shipment_payment"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// An employee access token with the permissions the test database grants.
+async fn employee_token(pool: &sqlx::MySqlPool, state: &AppState, user: i32) -> String {
+    let permissions: Vec<String> = sqlx::query_scalar(
+        "SELECT p.code FROM dev_user_role ur JOIN dev_role_permission rp ON rp.role_id=ur.role_id
+         JOIN dev_permission p ON p.id=rp.permission_id WHERE ur.user_id=?",
+    )
+    .bind(user)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    state
+        .jwt
+        .issue_access(
+            user,
+            AccountKind::Employee,
+            AccessGrant {
+                department_id: Some(10),
+                permissions,
+            },
+            now(),
+        )
+        .unwrap()
+}
+
+/// Status changes, cancellations and returns answer from shipments-api as
+/// the monolith does, and stage their events and audit for the outbox.
+async fn check_standalone_status_and_returns(
+    pool: &sqlx::MySqlPool,
+    state: &AppState,
+    standalone: &Router,
+    delivered_id: i64,
+    return_id: i64,
+) {
+    let manage = employee_token(pool, state, 1).await;
+    let accounting = employee_token(pool, state, 2).await;
+    let input = json!({"type":"parcel","weight_grams":500,"length_cm":10,"width_cm":20,"height_cm":14,
+        "customer_id":7,"sender_name":"Sender","sender_address":"Warehouse street","recipient_name":"Standalone",
+        "recipient_address":"Other Street","recipient_postal_code":"29001","recipient_city":"Málaga"});
+    let (status, created) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "POST",
+        "/api/v1/shipments",
+        Some(input),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_i64().unwrap();
+    let item = format!("/api/v1/shipments/{id}");
+    let status_path = format!("{item}/status");
+    let (status, error) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"delivered"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "INVALID_SHIPMENT_TRANSITION");
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(accounting),
+            "PATCH",
+            &status_path,
+            Some(json!({"status":"paid"}))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(manage.clone()),
+            "PATCH",
+            &status_path,
+            Some(json!({"status":"paid","latitude":91.0,"longitude":0.0}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let (status, changed) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"paid","latitude":36.72,"longitude":-4.42,"comment":"  Paid  "})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["history"][1]["location"], "36.720000, -4.420000");
+    assert_eq!(changed["history"][1]["changed_by"], "logistics@amason.test");
+    assert_eq!(changed["history"][1]["comment"], "Paid");
+    let (_, same) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "PATCH",
+        &status_path,
+        Some(json!({"status":"paid"})),
+    )
+    .await;
+    assert_eq!(same["history"].as_array().unwrap().len(), 2);
+    let (status, cancelled) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "POST",
+        &format!("{item}/cancel"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["status"], "cancelled");
+    let events: Vec<(String, String)> = sqlx::query_as(
+        "SELECT type,CAST(data AS CHAR) FROM dev_event WHERE source='shipments-api' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let kinds: Vec<&str> = events.iter().map(|(kind, _)| kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "user.audit_recorded",
+            "shipment.registered",
+            "user.audit_recorded",
+            "shipment.status_changed",
+            "user.audit_recorded",
+            "shipment.status_changed",
+            "shipment.cancelled"
+        ]
+    );
+    let cancelled: Value = serde_json::from_str(&events[6].1).unwrap();
+    assert_eq!(cancelled, json!({"shipment_id":id,"during_delivery":false}));
+
+    let returns = json!({"recipient_postal_code":"28001","recipient_city":"Madrid"});
+    let (status, error) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "POST",
+        &format!("{item}/return"),
+        Some(returns.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "SHIPMENT_NOT_RETURNABLE");
+    let delivered_return = format!("/api/v1/shipments/{delivered_id}/return");
+    let (status, error) = call_with(
+        standalone,
+        Some(manage.clone()),
+        "POST",
+        &delivered_return,
+        Some(returns.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "RETURN_ALREADY_EXISTS");
+    // The driver app's pickups: an employee with routes.drive and one without.
+    let driver = employee_token(pool, state, 4).await;
+    let (status, pickups) = call_with(
+        standalone,
+        Some(driver),
+        "GET",
+        "/api/v1/driver/returns",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{pickups}");
+    assert_eq!(pickups[0]["id"], return_id);
+    assert_eq!(pickups[0]["pickup_address"], "Test Street");
+    assert_eq!(
+        call_with(
+            standalone,
+            Some(employee_token(pool, state, 1).await),
+            "GET",
+            "/api/v1/driver/returns",
+            None
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    // Once the first return is cancelled, another one can be registered.
+    sqlx::query(
+        "INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
+         VALUES (?,2,'cancelled',1,UTC_TIMESTAMP())",
+    )
+    .bind(return_id)
+    .execute(pool)
+    .await
+    .unwrap();
+    let (status, returned) = call_with(
+        standalone,
+        Some(manage),
+        "POST",
+        &delivered_return,
+        Some(returns),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{returned}");
+    assert_eq!(returned["original_shipment_id"], delivered_id);
+    assert_eq!(returned["recipient_name"], "Sender");
+    assert_eq!(returned["sender_address"], "Test Street");
+    assert_eq!(returned["recipient_city"], "Madrid");
+    let audit: String = sqlx::query_scalar(
+        "SELECT CAST(data AS CHAR) FROM dev_event WHERE source='shipments-api' AND type='user.audit_recorded'
+         ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let after: Value = serde_json::from_str(
+        serde_json::from_str::<Value>(&audit).unwrap()["after"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(after["original_shipment_id"], delivered_id);
+
+    // Restore what the rest of the test expects.
+    let new_return = returned["id"].as_i64().unwrap();
+    sqlx::raw_sql(&format!(
+        "DELETE FROM dev_shipment_status_history WHERE shipment_id IN ({id},{new_return})
+           OR (shipment_id={return_id} AND sequence=2);
+         DELETE FROM dev_shipment WHERE id IN ({id},{new_return}); DELETE FROM dev_event;"
     ))
     .execute(pool)
     .await

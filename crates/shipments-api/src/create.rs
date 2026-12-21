@@ -48,7 +48,21 @@ pub(super) async fn create(
     if active != Some(true) {
         return Err(AccessError::NotFound("Customer"));
     }
-    let rate = rates::available(&mut *tx, Some(input.kind.value()))
+    let shipment = register(&mut tx, actor, &email, &input, None).await?;
+    tx.commit().await.map_err(|_| AccessError::Internal)?;
+    Ok((StatusCode::CREATED, Json(shipment)))
+}
+
+/// Registers a shipment, its first status and its events in the caller's
+/// transaction, and answers with its detail.
+pub(super) async fn register(
+    connection: &mut MySqlConnection,
+    actor: i32,
+    email: &str,
+    input: &NewShipment,
+    original_id: Option<i32>,
+) -> Result<Value, AccessError> {
+    let rate = rates::available(&mut *connection, Some(input.kind.value()))
         .await
         .map_err(|_| AccessError::Internal)?
         .into_iter()
@@ -62,20 +76,20 @@ pub(super) async fn create(
             code: "NO_APPLICABLE_RATE",
             message: "No active rate fits this shipment",
         })?;
-    let (id, tracking_code) = insert(&mut tx, actor, &input, &rate).await?;
+    let (id, tracking_code) = insert(&mut *connection, actor, input, &rate, original_id).await?;
     sqlx::query(&sql(
         "INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
          VALUES (?,1,'registered',?,UTC_TIMESTAMP())",
     ))
     .bind(id)
     .bind(actor)
-    .execute(&mut *tx)
+    .execute(&mut *connection)
     .await
     .map_err(|_| AccessError::Internal)?;
-    let shipment = detail::details(&mut tx, id).await?;
+    let shipment = detail::details(&mut *connection, id).await?;
     let after = json!({
         "tracking_code":tracking_code,"customer_id":input.customer_id,"rate_id":rate.id,
-        "status":"registered","amount_cents":rate.price_cents,"original_shipment_id":null
+        "status":"registered","amount_cents":rate.price_cents,"original_shipment_id":original_id
     });
     // Management writes the audit entry; the shipment and both events commit together.
     for event in [
@@ -93,13 +107,12 @@ pub(super) async fn create(
             tracking_code,
         },
     ] {
-        let actor = matches!(event, DomainEvent::ShipmentRegistered { .. }).then_some(&email);
-        service_events::stage(&mut tx, actor.map(String::as_str), event)
+        let actor = matches!(event, DomainEvent::ShipmentRegistered { .. }).then_some(email);
+        service_events::stage(&mut *connection, actor, event)
             .await
             .map_err(|_| AccessError::Internal)?;
     }
-    tx.commit().await.map_err(|_| AccessError::Internal)?;
-    Ok((StatusCode::CREATED, Json(shipment)))
+    Ok(shipment)
 }
 
 pub(super) async fn actor_email(
@@ -125,6 +138,7 @@ async fn insert(
     actor: i32,
     input: &NewShipment,
     rate: &Rate,
+    original_id: Option<i32>,
 ) -> Result<(i32, String), AccessError> {
     for _ in 0..3 {
         let random = Uuid::new_v4().simple().to_string();
@@ -133,13 +147,13 @@ async fn insert(
           (tracking_code,qr_code,customer_id,rate_id,sender_name,sender_address,recipient_name,recipient_phone,recipient_email,
            recipient_address,recipient_postal_code,recipient_city,weight_g,length_cm,width_cm,height_cm,amount_cents,
            original_shipment_id,created_by,created_at,updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())"))
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())"))
             .bind(&code).bind(&code).bind(input.customer_id).bind(rate.id)
             .bind(input.sender_name.trim()).bind(input.sender_address.trim()).bind(input.recipient_name.trim())
             .bind(&input.recipient_phone).bind(&input.recipient_email).bind(input.recipient_address.trim())
             .bind(&input.recipient_postal_code).bind(input.recipient_city.trim()).bind(input.weight_grams)
             .bind(known_size(input.length_cm)).bind(known_size(input.width_cm)).bind(known_size(input.height_cm))
-            .bind(rate.price_cents).bind(actor)
+            .bind(rate.price_cents).bind(original_id).bind(actor)
             .execute(&mut *connection).await;
         match result {
             Ok(result) => {

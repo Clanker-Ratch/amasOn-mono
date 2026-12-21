@@ -13,7 +13,7 @@ use domain::{
     events::EventEnvelope,
     http::ApiErrorBody,
     jetstream::{Broker, BrokerError},
-    jwt::{ACCESS_SECONDS, AccountKind, Jwt, Purpose},
+    jwt::{ACCESS_SECONDS, AccountKind, Jwt, Purpose, Session},
     revocations::Revocations,
     shipment::Rate,
     tables::sql,
@@ -81,6 +81,19 @@ pub fn routes<S: Clone + Send + Sync + 'static>(
             get(super::listing::list).post(super::create::create),
         )
         .route("/api/v1/shipments/{id}", get(super::detail::get_one))
+        .route(
+            "/api/v1/shipments/{id}/status",
+            patch(super::status::update),
+        )
+        .route("/api/v1/shipments/{id}/cancel", post(super::status::cancel))
+        .route(
+            "/api/v1/shipments/{id}/return",
+            post(super::returns::create),
+        )
+        .route(
+            "/api/v1/driver/returns",
+            get(super::returns::waiting_pickups),
+        )
         .route("/api/v1/shipments/{id}/label", get(super::label::handler))
         .route("/api/v1/routes", get(super::route_read::list))
         .route("/api/v1/routes/propose", post(super::route_write::propose))
@@ -119,7 +132,46 @@ impl AccessState {
 
     /// The employee's user ID and the permissions their token grants.
     pub(super) fn employee(&self, headers: &HeaderMap) -> Result<(i32, Vec<String>), AccessError> {
-        let session = headers
+        let session = self.session(headers)?;
+        if session.account != AccountKind::Employee {
+            return Err(AccessError::Forbidden);
+        }
+        let grant = session.access_grant.ok_or(AccessError::Unauthenticated)?;
+        Ok((session.user_id, grant.permissions))
+    }
+
+    /// A driver: an employee with `routes.drive`, or a collaborator or
+    /// customer account linked to an active driver in the directory.
+    pub(super) async fn driver(&self, headers: &HeaderMap) -> Result<i32, AccessError> {
+        let session = self.session(headers)?;
+        if session.account == AccountKind::Employee {
+            let grant = session.access_grant.ok_or(AccessError::Unauthenticated)?;
+            return if grant.permissions.iter().any(|code| code == DRIVE_ROUTES) {
+                Ok(session.user_id)
+            } else {
+                Err(AccessError::Forbidden)
+            };
+        }
+        let (user_active, driver): (Option<bool>, bool) = sqlx::query_as(&sql(
+            "SELECT (SELECT active FROM {prefix}shipment_user WHERE user_id=?),
+                    EXISTS(SELECT 1 FROM {prefix}shipment_collaborator
+                           WHERE user_id=? AND active=1 AND driver=1)",
+        ))
+        .bind(session.user_id)
+        .bind(session.user_id)
+        .fetch_one(&self.database)
+        .await
+        .map_err(|_| AccessError::Internal)?;
+        match (user_active, driver) {
+            (None, _) => Err(AccessError::DirectoryUnavailable),
+            (Some(false), _) => Err(AccessError::Unauthenticated),
+            (Some(true), false) => Err(AccessError::Forbidden),
+            (Some(true), true) => Ok(session.user_id),
+        }
+    }
+
+    fn session(&self, headers: &HeaderMap) -> Result<Session, AccessError> {
+        headers
             .get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.split_once(' '))
@@ -128,20 +180,22 @@ impl AccessState {
             .filter(|session| {
                 session.purpose == Purpose::Access && !self.revocations.rejects(session)
             })
-            .ok_or(AccessError::Unauthenticated)?;
-        if session.account != AccountKind::Employee {
-            return Err(AccessError::Forbidden);
-        }
-        let grant = session.access_grant.ok_or(AccessError::Unauthenticated)?;
-        Ok((session.user_id, grant.permissions))
+            .ok_or(AccessError::Unauthenticated)
     }
 }
+
+/// Permission of the driver app: today's route, its stops and the returns.
+pub(super) const DRIVE_ROUTES: &str = "routes.drive";
 
 pub(super) enum AccessError {
     Unauthenticated,
     Forbidden,
     Internal,
     InvalidRequest(&'static str),
+    Conflict {
+        code: &'static str,
+        message: &'static str,
+    },
     DirectoryUnavailable,
     NotFound(&'static str),
     Unprocessable {
@@ -185,6 +239,7 @@ impl IntoResponse for AccessError {
                 )
                     .into_response();
             }
+            Self::Conflict { code, message } => (StatusCode::CONFLICT, *code, *message),
             Self::Unprocessable { code, message } => {
                 (StatusCode::UNPROCESSABLE_ENTITY, *code, *message)
             }
