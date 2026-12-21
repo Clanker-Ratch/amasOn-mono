@@ -67,7 +67,9 @@ async function shipmentId(request: APIRequestContext, code: string): Promise<num
 /** Opens a payment link and checks that it hands the customer to Redsys. */
 async function reachesRedsys(page: import('@playwright/test').Page, url: string) {
   await page.goto(url);
-  // The checkout page posts the signed form to the Redsys test POS by itself.
+  // The page only holds the signed form and a button (its CSP allows no
+  // scripts), so the customer has to press it to go to the Redsys test POS.
+  await page.getByRole('button', { name: 'Continuar a Redsys' }).click();
   await page.waitForURL(/sis-t\.redsys\.es/, { timeout: 30_000 });
   await expect(page.locator('body')).not.toContainText(/SIS0\d{3}/);
 }
