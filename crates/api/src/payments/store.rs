@@ -169,7 +169,15 @@ pub(super) async fn check_checkout(state: &AppState, payment_id: i32) -> Result<
     .await
     .map_err(database_error)?;
     let total = order_total(&mut tx, &order).await?;
-    if !order.web || !order.registered || total <= 0 || amount.map(i64::from) != Some(total) {
+    // A reservation past its deadline can still be settled by a notification,
+    // but the customer must not be sent to Redsys again.
+    let expired = order.reservation.as_ref().is_some_and(|r| !r.open);
+    if !order.web
+        || !order.registered
+        || expired
+        || total <= 0
+        || amount.map(i64::from) != Some(total)
+    {
         return Err(not_payable(
             "The order changed after the payment link was created",
         ));

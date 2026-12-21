@@ -422,17 +422,70 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
     let abandoned_id = abandoned["order"]["id"].as_i64().unwrap() as i32;
     sqlx::query("UPDATE dev_store_order_checkout SET expires_at=TIMESTAMPADD(SECOND,-1,UTC_TIMESTAMP()) WHERE order_id=?")
         .bind(abandoned_id).execute(&pool).await.unwrap();
+
+    // Redsys does not notify a payment page the customer closes, so a
+    // presented payment without an answer is released after the hold.
+    sqlx::query("UPDATE dev_product SET stock=stock+1 WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, unpaid) = call(&deferred, Some(&ana), cart(&[(1, 1)])).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let unpaid_id = unpaid["order"]["id"].as_i64().unwrap() as i32;
+    let link = deferred
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/store/orders/{unpaid_id}/payment-link"))
+                .header("authorization", format!("Bearer {ana}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(link.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(link.into_body(), 4096).await.unwrap()).unwrap();
+    let url = Url::parse(body["url"].as_str().unwrap()).unwrap();
+    let checkout = format!("{}?{}", url.path(), url.query().unwrap());
+    let open_checkout = || {
+        deferred.clone().oneshot(
+            Request::builder()
+                .uri(&checkout)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    assert_eq!(open_checkout().await.unwrap().status(), StatusCode::OK);
+    sqlx::query(
+        "UPDATE dev_store_order_checkout
+         SET submitted_at=TIMESTAMPADD(MINUTE,-61,UTC_TIMESTAMP()),
+             expires_at=TIMESTAMPADD(MINUTE,-31,UTC_TIMESTAMP()) WHERE order_id=?",
+    )
+    .bind(unpaid_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Past the hold, the customer cannot be sent to Redsys again.
+    assert_eq!(
+        open_checkout().await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+
     api::start_stock_reservations(pool.clone(), true)
         .await
         .unwrap();
     let released = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            let cancelled: bool =
-                sqlx::query_scalar("SELECT status='cancelled' FROM dev_customer_order WHERE id=?")
-                    .bind(abandoned_id)
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap();
+            let cancelled: bool = sqlx::query_scalar(
+                "SELECT COUNT(*)=2 FROM dev_customer_order WHERE id IN (?,?) AND status='cancelled'",
+            )
+            .bind(abandoned_id)
+            .bind(unpaid_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
             if cancelled {
                 break;
             }
@@ -445,7 +498,15 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(stock, 1);
+    assert_eq!(stock, 2);
+    // The unanswered payment stays pending: a late collected notification is
+    // still recorded instead of being lost.
+    let pending: String = sqlx::query_scalar("SELECT status FROM dev_payment WHERE order_id=?")
+        .bind(unpaid_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(pending, "pending");
     // A release may arrive before the corresponding order snapshot.
     let events: Vec<(i64, String, String)> = sqlx::query_as(
         "SELECT id,type,CAST(data AS CHAR) FROM dev_event

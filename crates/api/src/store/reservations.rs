@@ -7,9 +7,19 @@ use sqlx::{MySqlConnection, MySqlPool};
 use crate::{error::AppError, events::EventBus, tables::sql};
 use domain::events::DomainEvent;
 
+/// Minutes a reservation stays held after the customer was sent to Redsys.
+/// Redsys does not notify a payment page that the customer abandons, so
+/// without this limit the stock of an abandoned payment would never return.
+/// The window is far longer than a Redsys payment session, so a real
+/// notification always arrives before it ends.
+pub(crate) const SUBMITTED_HOLD_MINUTES: i32 = 60;
+
 pub(crate) struct Reservation {
     pub total_cents: i32,
+    /// Not released yet: a signed notification can still settle it.
     pub payable: bool,
+    /// Also within its deadline: the customer may still be sent to Redsys.
+    pub open: bool,
 }
 
 pub(crate) async fn create(
@@ -38,17 +48,20 @@ pub(crate) async fn read(
     tx: &mut MySqlConnection,
     order_id: i32,
 ) -> Result<Option<Reservation>, AppError> {
-    let result: Result<Option<(i32, bool)>, _> = sqlx::query_as(&sql(
-        "SELECT total_cents, released_at IS NULL AND (submitted_at IS NOT NULL OR expires_at > UTC_TIMESTAMP())
-         FROM {prefix}store_order_checkout WHERE order_id = ? FOR UPDATE",
-    ))
-    .bind(order_id)
-    .fetch_optional(tx)
-    .await;
+    let result: Result<Option<(i32, bool, bool)>, _> =
+        sqlx::query_as(&sql("SELECT total_cents, released_at IS NULL,
+                released_at IS NULL AND (expires_at > UTC_TIMESTAMP()
+                  OR submitted_at > TIMESTAMPADD(MINUTE, -?, UTC_TIMESTAMP()))
+         FROM {prefix}store_order_checkout WHERE order_id = ? FOR UPDATE"))
+        .bind(SUBMITTED_HOLD_MINUTES)
+        .bind(order_id)
+        .fetch_optional(tx)
+        .await;
     match result {
-        Ok(row) => Ok(row.map(|(total_cents, payable)| Reservation {
+        Ok(row) => Ok(row.map(|(total_cents, payable, open)| Reservation {
             total_cents,
             payable,
+            open,
         })),
         Err(error) if missing_table(&error) => Ok(None),
         Err(_) => Err(database_error()),
@@ -70,20 +83,26 @@ pub(crate) async fn mark_submitted(
     Ok(())
 }
 
-/// Only invoked after a signed decline or when the reservation expires before
-/// the payment was presented to Redsys. The caller holds the order lock.
+/// Only invoked after a signed decline, when the reservation expires before
+/// the payment was presented to Redsys, or when a presented payment got no
+/// notification within the hold. The caller holds the order lock.
 pub(crate) async fn release(
     tx: &mut MySqlConnection,
     order_id: i32,
     expired: bool,
 ) -> Result<(), AppError> {
     let stock: Option<String> = sqlx::query_scalar(&sql(
-        "SELECT CAST(reserved_stock AS CHAR) FROM {prefix}store_order_checkout
-         WHERE order_id = ? AND released_at IS NULL
-           AND (NOT ? OR (submitted_at IS NULL AND expires_at <= UTC_TIMESTAMP())) FOR UPDATE",
+        "SELECT CAST(c.reserved_stock AS CHAR) FROM {prefix}store_order_checkout c
+         WHERE c.order_id = ? AND c.released_at IS NULL
+           AND (NOT ? OR (c.submitted_at IS NULL AND c.expires_at <= UTC_TIMESTAMP())
+                OR (c.submitted_at <= TIMESTAMPADD(MINUTE, -?, UTC_TIMESTAMP())
+                    AND NOT EXISTS (SELECT 1 FROM {prefix}payment p
+                                    WHERE p.order_id = c.order_id AND p.status = 'collected')))
+         FOR UPDATE",
     ))
     .bind(order_id)
     .bind(expired)
+    .bind(SUBMITTED_HOLD_MINUTES)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|_| database_error())?;
@@ -141,15 +160,17 @@ pub async fn start(database: MySqlPool, required: bool) -> Result<(), sqlx::Erro
 }
 
 async fn expire(database: &MySqlPool) -> Result<(), AppError> {
-    let ids: Vec<i32> = sqlx::query_scalar(&sql(
-        "SELECT c.order_id FROM {prefix}store_order_checkout c
+    let ids: Vec<i32> =
+        sqlx::query_scalar(&sql("SELECT c.order_id FROM {prefix}store_order_checkout c
          JOIN {prefix}customer_order o ON o.id = c.order_id
-         WHERE o.status IN ('registered', 'cancelled') AND c.expires_at <= UTC_TIMESTAMP()
-           AND c.submitted_at IS NULL AND c.released_at IS NULL ORDER BY c.expires_at LIMIT 100",
-    ))
-    .fetch_all(database)
-    .await
-    .map_err(|_| database_error())?;
+         WHERE o.status IN ('registered', 'cancelled') AND c.released_at IS NULL
+           AND ((c.submitted_at IS NULL AND c.expires_at <= UTC_TIMESTAMP())
+                OR c.submitted_at <= TIMESTAMPADD(MINUTE, -?, UTC_TIMESTAMP()))
+         ORDER BY c.expires_at LIMIT 100"))
+        .bind(SUBMITTED_HOLD_MINUTES)
+        .fetch_all(database)
+        .await
+        .map_err(|_| database_error())?;
     for id in ids {
         let mut tx = database.begin().await.map_err(|_| database_error())?;
         let eligible: bool = sqlx::query_scalar(&sql(
