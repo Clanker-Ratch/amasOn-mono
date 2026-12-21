@@ -202,7 +202,20 @@ async fn main() -> ExitCode {
             let mailboxes: Arc<dyn Mailboxes> = Arc::new(StalwartMailboxes::new(config));
             // Employees open their mailbox with their login password (#551).
             spawn_account_sync(state.database.clone(), mailboxes.clone(), addresses.clone());
-            state.with_mailboxes(mailboxes, addresses)
+            let state = state.with_mailboxes(mailboxes, addresses);
+            // The server asks the API about every outside recipient and sender
+            // (#552). A short secret would be guessable from the Internet.
+            match std::env::var("MAIL_HOOK_SECRET") {
+                Ok(secret) if secret.len() >= 32 => state.with_mail_hook_secret(secret),
+                Ok(_) => {
+                    eprintln!("MAIL_HOOK_SECRET must have at least 32 characters");
+                    return ExitCode::FAILURE;
+                }
+                Err(_) => {
+                    println!("MAIL_HOOK_SECRET is not set: the mail server applies no allowlist");
+                    state
+                }
+            }
         }
         Ok(None) => {
             println!("MAIL_ADMIN_URL is not set: internal mail is off");

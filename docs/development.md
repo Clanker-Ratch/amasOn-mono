@@ -242,6 +242,10 @@ creates the mailbox of every active employee with their login password, so a
 mail client on `localhost:1993` opens it with the same address and password. The local server does
 not deliver to other domains: mail to collaborators stays in its queue.
 
+The local plan has no allowlist hook (#552), because the server in Docker
+cannot reach an API started on the host: locally the allowlist applies to the
+web only. The hook's own tests are in `crates/api/tests/fixtures/mail.rs`.
+
 The test of the mailboxes against that server is ignored by default:
 
 ```text

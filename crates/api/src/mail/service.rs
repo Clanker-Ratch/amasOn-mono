@@ -8,7 +8,7 @@ use domain::mail::{
 };
 use sqlx::MySqlPool;
 
-use super::external::is_collaborator;
+use super::external::is_allowed;
 use crate::audit;
 use crate::auth::CurrentUser;
 use crate::error::AppError;
@@ -28,15 +28,9 @@ pub struct MailService {
     database: MySqlPool,
     /// Mail the system sends on its own, such as invoices. `None` switches it off.
     transport: Option<Arc<dyn MailTransport>>,
-}
-
-/// Where an address leads, from the `app_user` row it belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Destination {
-    /// An active employee or admin: their mailbox on the server.
-    Internal,
-    /// An active collaborator: the message leaves the server.
-    External,
+    /// What the mail server signs its allowlist checks with (`MAIL_HOOK_SECRET`).
+    /// `None`: the check endpoint does not exist.
+    hook_secret: Option<String>,
 }
 
 impl MailService {
@@ -45,6 +39,35 @@ impl MailService {
             mailboxes: None,
             database,
             transport: None,
+            hook_secret: None,
+        }
+    }
+
+    pub fn with_hook_secret(mut self, secret: String) -> Self {
+        self.hook_secret = Some(secret);
+        self
+    }
+
+    pub(crate) fn hook_secret(&self) -> Option<&str> {
+        self.hook_secret.as_deref()
+    }
+
+    pub(crate) fn database(&self) -> &MySqlPool {
+        &self.database
+    }
+
+    /// The mail server's addresses, if this environment has one.
+    pub(crate) fn addresses(&self) -> Option<&Addresses> {
+        self.mailboxes.as_ref().map(|(_, addresses)| addresses)
+    }
+
+    /// Whether a domain is one of the company's own, which the allowlist
+    /// never needs. Without a mail server only the database's domain is known.
+    pub(crate) fn is_own_domain(&self, domain: &str) -> bool {
+        let probe = format!("x@{domain}");
+        match self.addresses() {
+            Some(addresses) => addresses.is_own(&probe),
+            None => domain.eq_ignore_ascii_case("amason.com"),
         }
     }
 
@@ -106,30 +129,38 @@ impl MailService {
         let (mailboxes, addresses, mailbox) = self.mailbox_of(user).await?;
         let mut to = Vec::with_capacity(message.to.len());
         for email in &message.to {
-            let row: Option<(i32, String)> = sqlx::query_as(&sql(
-                "SELECT id, type FROM {prefix}app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin', 'collaborator')",
+            let colleague: bool = sqlx::query_scalar(&sql(
+                "SELECT EXISTS(SELECT 1 FROM {prefix}app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin'))",
             ))
             .bind(email)
-            .fetch_optional(&self.database)
+            .fetch_one(&self.database)
             .await
             .map_err(|_| AppError::Internal("Mail recipient lookup failed".into()))?;
-            let found = row.map(|(id, kind)| (id, destination(&kind)));
-            match classify(&user.email, email, found)? {
-                (_, Destination::Internal) => {
-                    let colleague = addresses.mailbox(email).ok_or(AppError::Unprocessable {
-                        code: "UNKNOWN_RECIPIENT",
-                        message: format!("{email} has no mailbox in the company domain"),
-                    })?;
-                    mailboxes.ensure(&colleague).await.map_err(server_error)?;
-                    to.push(colleague);
-                }
-                (_, Destination::External) => {
-                    // The rule of COM-02, kept in one place for every caller.
-                    if !is_collaborator(&self.database, email).await? {
-                        return Err(not_a_collaborator());
-                    }
-                    to.push(email.clone());
-                }
+            if colleague {
+                let colleague = addresses.mailbox(email).ok_or(AppError::Unprocessable {
+                    code: "UNKNOWN_RECIPIENT",
+                    message: format!("{email} has no mailbox in the company domain"),
+                })?;
+                mailboxes.ensure(&colleague).await.map_err(server_error)?;
+                to.push(colleague);
+            } else if addresses.is_own(email) {
+                // A typo in a colleague's address, or someone who left.
+                return Err(AppError::Unprocessable {
+                    code: "UNKNOWN_RECIPIENT",
+                    message: format!("{email} is not an employee"),
+                });
+            } else if is_allowed(&self.database, email).await? {
+                to.push(email.clone());
+            } else {
+                // The rule of COM-02 and #552, the same as for mail clients.
+                self.audit_denied(user.id, json_denied("web", &user.email, email))
+                    .await;
+                return Err(AppError::Unprocessable {
+                    code: "RECIPIENT_NOT_ALLOWED",
+                    message: format!(
+                        "{email} is not an allowed outside address: ask the administrator to add it"
+                    ),
+                });
             }
         }
         let mail = NewMail {
@@ -229,6 +260,17 @@ impl MailService {
         let message = self.fetch(user, id).await?;
         self.audit(user, "read", id).await?;
         Ok(message)
+    }
+
+    /// A message refused by the allowlist, in the audit log as `denied`. The
+    /// refusal stands even if the log cannot be written (the action needs
+    /// script 0025, #547): the error is logged instead.
+    pub(crate) async fn audit_denied(&self, user_id: i32, detail: serde_json::Value) {
+        if let Err(error) =
+            audit::record_unnumbered(&self.database, user_id, "denied", "message", detail).await
+        {
+            eprintln!("refused message not audited: {error}");
+        }
     }
 
     async fn audit(&self, user: &CurrentUser, action: &str, id: u64) -> Result<(), AppError> {
@@ -414,6 +456,11 @@ pub fn check_attachment(name: &str, declared: &str, bytes: Vec<u8>) -> Result<Ma
     })
 }
 
+/// The detail of a refused message: where it was tried and between whom.
+pub(crate) fn json_denied(channel: &str, from: &str, to: &str) -> serde_json::Value {
+    serde_json::json!({"mail": "not_allowed", "channel": channel, "from": from, "to": to})
+}
+
 /// Checks how many files a message has and how much they weigh together.
 pub fn check_attachments(files: &[MailFile]) -> Result<(), AppError> {
     if files.len() > MAX_ATTACHMENTS {
@@ -431,77 +478,9 @@ pub fn check_attachments(files: &[MailFile]) -> Result<(), AppError> {
     Ok(())
 }
 
-fn destination(user_type: &str) -> Destination {
-    if user_type == "collaborator" {
-        Destination::External
-    } else {
-        Destination::Internal
-    }
-}
-
-/// Decides what to do with one recipient. `found` is the active user with
-/// that address, if any. An unknown address in the sender's own domain is a
-/// typo (422); anywhere else it is not a registered collaborator (409).
-fn classify(
-    sender: &str,
-    recipient: &str,
-    found: Option<(i32, Destination)>,
-) -> Result<(i32, Destination), AppError> {
-    if let Some(found) = found {
-        return Ok(found);
-    }
-    let domain = |address: &str| {
-        address
-            .rsplit_once('@')
-            .map(|(_, domain)| domain.to_owned())
-    };
-    if domain(sender) == domain(recipient) {
-        Err(AppError::Unprocessable {
-            code: "UNKNOWN_RECIPIENT",
-            message: format!("{recipient} is not an employee"),
-        })
-    } else {
-        Err(not_a_collaborator())
-    }
-}
-
-fn not_a_collaborator() -> AppError {
-    AppError::Conflict {
-        code: "RECIPIENT_NOT_COLLABORATOR",
-        message: "external mail can only go to registered collaborators",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn known_users_keep_their_destination() {
-        let found = Some((7, Destination::External));
-        assert_eq!(
-            classify("a@amason.com", "b@example.com", found).unwrap(),
-            (7, Destination::External)
-        );
-    }
-
-    #[test]
-    fn unknown_outside_address_is_a_conflict() {
-        let error = classify("a@amason.com", "b@example.com", None).unwrap_err();
-        assert!(matches!(
-            error,
-            AppError::Conflict {
-                code: "RECIPIENT_NOT_COLLABORATOR",
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn unknown_address_in_the_company_domain_is_unprocessable() {
-        let error = classify("a@amason.com", "nobody@amason.com", None).unwrap_err();
-        assert!(matches!(error, AppError::Unprocessable { .. }));
-    }
 
     fn file(name: &str, mime: &str, size: usize) -> MailFile {
         MailFile {
@@ -555,12 +534,5 @@ mod tests {
             })
         ));
         assert!(check_attachments(&heavy[..1]).is_ok());
-    }
-
-    #[test]
-    fn only_collaborators_leave_the_system() {
-        assert_eq!(destination("collaborator"), Destination::External);
-        assert_eq!(destination("employee"), Destination::Internal);
-        assert_eq!(destination("admin"), Destination::Internal);
     }
 }

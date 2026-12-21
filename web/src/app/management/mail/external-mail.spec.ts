@@ -82,14 +82,14 @@ describe('External mail pages', () => {
     expect(send.mock.calls[0][0].attachments).toEqual([file]);
   });
 
-  it('says why an address that is not a collaborator was refused', async () => {
+  it('says why an address that is not allowed was refused', async () => {
     const page = await openAs('sales@amason.com', '/app/mail/new-external');
 
     await sendTo(page, 'someone@example.com');
 
     await vi.waitFor(() =>
       expect(page.querySelector('.warning')?.textContent).toContain(
-        'Only registered collaborators can receive external email',
+        'Only collaborators, customers and allowed addresses can receive',
       ),
     );
     expect(page.querySelector('.warning')!.textContent).toContain('someone@example.com');

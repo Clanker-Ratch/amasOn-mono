@@ -7,8 +7,10 @@
 //! (`mail_service::Mailboxes`), never in the database.
 
 mod accounts;
+mod allowlist;
 mod external;
 mod handlers;
+mod hook;
 mod routes;
 mod service;
 
