@@ -13,7 +13,6 @@ use domain::{
     events::DomainEvent,
     shipment::{Rate, ShipmentStatus},
 };
-use qrcode::{QrCode, render::svg};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{MySql, Transaction};
@@ -64,7 +63,6 @@ type HistoryRow = (
     Option<f64>,
     Option<f64>,
 );
-type LabelRow = (String, String, String, String, String, String);
 type PickupPointRow = (i32, String, String, String, String);
 type PaymentRow = (String, String, Option<String>);
 
@@ -468,37 +466,18 @@ async fn label(
     path: Result<Path<i32>, PathRejection>,
 ) -> Result<([(header::HeaderName, &'static str); 1], Html<String>), AppError> {
     let Path(id) = path?;
-    let (code, payload, recipient, address, postal, city): LabelRow = sqlx::query_as(
-        &sql("SELECT tracking_code,qr_code,recipient_name,recipient_address,recipient_postal_code,recipient_city FROM {prefix}shipment WHERE id=?"),
-    ).bind(id).fetch_optional(&state.database).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment"))?;
-    let graphic = QrCode::new(payload.as_bytes())
-        .map_err(|_| AppError::Internal("Shipment QR could not be generated".into()))?
-        .render::<svg::Color>()
-        .min_dimensions(180, 180)
-        .build();
-    // Drop the XML declaration before embedding the generated SVG in HTML.
-    let svg = graphic
-        .find("<svg")
-        .map_or(graphic.as_str(), |index| &graphic[index..]);
-    Ok((
-        [(header::CACHE_CONTROL, "private, no-store")],
-        Html(format!(
-            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Shipment label</title>\
-        <main><h1>{}</h1>{svg}<p>{}<br>{}<br>{} {}</p></main></html>",
-            escape(&code),
-            escape(&recipient),
-            escape(&address),
-            escape(&postal),
-            escape(&city)
-        )),
-    ))
-}
-
-fn escape(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    let body = shipments_api::label::render(&state.database, id)
+        .await
+        .map_err(|error| match error {
+            shipments_api::label::LabelError::Database => {
+                AppError::Internal("Shipment database operation failed".into())
+            }
+            shipments_api::label::LabelError::QrCode => {
+                AppError::Internal("Shipment QR could not be generated".into())
+            }
+        })?
+        .ok_or(AppError::NotFound("Shipment"))?;
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], Html(body)))
 }
 
 fn decode(row: &str) -> Result<Value, AppError> {

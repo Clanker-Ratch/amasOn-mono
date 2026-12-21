@@ -262,6 +262,21 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(status, StatusCode::OK, "{label}");
     let label = label.as_str().unwrap();
     assert!(label.contains("<svg") && label.contains(code) && label.contains("&lt;Test&gt;"));
+    let path = format!("{shipments}/{id}/label");
+    let (status, extracted_label) = call_with(
+        &standalone,
+        Some(issue(1, vec!["shipments.manage".into()])),
+        "GET",
+        &path,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(extracted_label.as_str(), Some(label));
+    assert_eq!(
+        call_with(&standalone, None, "GET", &path, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 
     let mut oversized = input.clone();
     oversized["weight_grams"] = json!(3200);

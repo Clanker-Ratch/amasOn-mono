@@ -2850,6 +2850,7 @@ dependencies = [
  "axum",
  "domain",
  "dotenvy",
+ "qrcode",
  "serde",
  "serde_json",
  "sqlx",

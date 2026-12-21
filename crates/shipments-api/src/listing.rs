@@ -19,6 +19,17 @@ pub(super) struct ListQuery {
     offset: Option<u32>,
 }
 
+type ShipmentRow = (
+    i32,
+    String,
+    i32,
+    Option<String>,
+    String,
+    String,
+    String,
+    String,
+);
+
 pub(super) async fn list(
     State(state): State<AccessState>,
     headers: HeaderMap,
@@ -43,7 +54,7 @@ pub(super) async fn list(
         ),
     };
     let status = status.map(ShipmentStatus::value);
-    let rows: Vec<(i32,String,i32,Option<String>,String,String,String,String)> = sqlx::query_as(&sql(
+    let rows: Vec<ShipmentRow> = sqlx::query_as(&sql(
         "SELECT s.id,s.tracking_code,s.customer_id,c.name,s.recipient_name,s.recipient_city,
                 CAST(s.status AS CHAR),CAST(s.created_at AS CHAR)
          FROM {prefix}v_shipment s LEFT JOIN {prefix}shipment_customer c ON c.customer_id=s.customer_id

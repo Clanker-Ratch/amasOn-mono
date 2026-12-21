@@ -3,6 +3,7 @@
 pub mod access;
 pub mod directory;
 pub mod fulfilment;
+pub mod label;
 mod listing;
 mod public_pickup_points;
 pub mod rates;
