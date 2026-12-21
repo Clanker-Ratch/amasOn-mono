@@ -22,6 +22,7 @@ use sqlx::{MySql, QueryBuilder};
 
 use crate::{AppState, error::AppError, tables::sql};
 
+mod address;
 mod checkout;
 
 /// A search answers with one page: the public web has no pagination yet.
@@ -61,6 +62,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/store/products/{id}", get(product))
         .route("/api/v1/store/featured", get(featured))
         .route("/api/v1/store/categories", get(categories))
+        .merge(address::routes())
         .merge(checkout::routes())
 }
 

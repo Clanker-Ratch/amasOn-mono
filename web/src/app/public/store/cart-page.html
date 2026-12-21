@@ -65,6 +65,30 @@
       <p class="total" i18n>Total {{ formatPrice(cart.total()) }}</p>
       <p class="hint" i18n>VAT included. Shipping is added when you place the order.</p>
 
+      @if (isCustomer() && needsAddress()) {
+        <fieldset class="card address" [formGroup]="address">
+          <legend i18n>Where we send your order</legend>
+          <label>
+            <span i18n>Address</span>
+            <input type="text" formControlName="address" autocomplete="street-address" />
+          </label>
+          <div class="fields">
+            <label>
+              <span i18n>Postal code</span>
+              <input
+                type="text"
+                formControlName="postal_code"
+                inputmode="numeric"
+                autocomplete="postal-code"
+              />
+            </label>
+            <label>
+              <span i18n>City</span>
+              <input type="text" formControlName="city" autocomplete="address-level2" />
+            </label>
+          </div>
+        </fieldset>
+      }
       @if (error(); as error) {
         <p class="error" role="alert">{{ error }}</p>
       }
