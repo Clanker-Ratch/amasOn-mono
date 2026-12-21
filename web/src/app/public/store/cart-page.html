@@ -1,6 +1,6 @@
 <main class="page">
   <app-store-header />
-  <p><a routerLink="/store/catalogue" i18n>← Keep shopping</a></p>
+  <p><a class="button secondary back" routerLink="/store/catalogue" i18n>← Keep shopping</a></p>
 
   @if (placed(); as placed) {
     <h1 i18n>Order placed</h1>
@@ -18,12 +18,12 @@
     <p class="hint" i18n>
       Payment with Redsys is coming soon. We will send the order once it is paid.
     </p>
-    <p><a routerLink="/account" i18n>Go to my account</a></p>
+    <p><a class="button" routerLink="/account" i18n>Go to my account</a></p>
   } @else {
     <h1 i18n>Cart</h1>
     @if (cart.lines().length === 0) {
       <p class="hint" i18n>Your cart is empty.</p>
-      <p><a routerLink="/store/catalogue" i18n>See the catalogue</a></p>
+      <p><a class="button" routerLink="/store/catalogue" i18n>See the catalogue</a></p>
     } @else {
       <table class="lines">
         <thead>

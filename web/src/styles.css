@@ -72,7 +72,7 @@ html:has(.brand-store) {
   text-underline-offset: 0.2em;
 }
 
-:where(.brand-store) a:hover {
+:where(.brand-store a:hover) {
   color: var(--brand-dark);
 }
 
@@ -308,4 +308,10 @@ button.secondary:hover,
   body:has(.shipping-label) {
     background: #fff;
   }
+}
+
+/* "← Back" style links are secondary buttons, a little smaller than the main ones. */
+.button.back {
+  padding: 0.4rem 0.85rem;
+  font-size: 0.9rem;
 }

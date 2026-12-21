@@ -1,6 +1,6 @@
 <main class="page">
   <app-store-header />
-  <p><a [routerLink]="back()" i18n>← Back</a></p>
+  <p><a class="button secondary back" [routerLink]="back()" i18n>← Back</a></p>
   <h1 i18n>Help</h1>
 
   <section aria-labelledby="faq-title">
@@ -17,7 +17,8 @@
     <h2 id="ticket-title" i18n>Open an incident ticket</h2>
     @if (!user()) {
       <p i18n>
-        <a routerLink="/login" [queryParams]="{ returnUrl: '/help' }">Log in</a> to open a ticket.
+        <a class="button" routerLink="/login" [queryParams]="{ returnUrl: '/help' }">Log in</a> to
+        open a ticket.
       </p>
     } @else if (opened(); as number) {
       <p class="sent" role="status" i18n>
