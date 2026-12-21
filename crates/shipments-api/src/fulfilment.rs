@@ -7,7 +7,6 @@ use domain::{
     jetstream::{Broker, BrokerError},
     tables::sql,
 };
-use serde_json::json;
 use sqlx::{MySqlConnection, MySqlPool};
 use uuid::Uuid;
 
@@ -178,15 +177,15 @@ async fn register_paid(
     .bind(shipment_id)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(&sql(
-        "INSERT INTO {prefix}event (type, data, source, occurred_at)
-         VALUES ('shipment.registered', ?, 'shipments-api', UTC_TIMESTAMP(3))",
-    ))
-    .bind(
-        json!({ "shipment_id": shipment_id, "tracking_code": tracking_code, "order_id": order_id })
-            .to_string(),
+    super::service_events::stage(
+        tx,
+        None,
+        DomainEvent::ShipmentRegistered {
+            shipment_id: shipment_id as u64,
+            tracking_code,
+            order_id: Some(order_id),
+        },
     )
-    .execute(tx)
     .await?;
     Ok(shipment_id)
 }

@@ -91,45 +91,81 @@ pub(super) struct DayQuery {
     date: Option<String>,
 }
 
+pub(super) fn day(
+    query: Result<Query<DayQuery>, QueryRejection>,
+) -> Result<NaiveDate, AccessError> {
+    let Query(query) = query.map_err(|_| AccessError::InvalidRequest("Invalid route query"))?;
+    match query.date {
+        None => Ok(madrid_date(&Utc::now())),
+        Some(text) => NaiveDate::parse_from_str(&text, "%Y-%m-%d")
+            .map_err(|_| AccessError::InvalidRequest("The date must be YYYY-MM-DD")),
+    }
+}
+
 pub(super) async fn list(
     State(state): State<AccessState>,
     headers: HeaderMap,
     query: Result<Query<DayQuery>, QueryRejection>,
 ) -> Result<Json<Vec<RouteView>>, AccessError> {
     state.require_employee(&headers, "shipments.manage")?;
-    let Query(query) = query.map_err(|_| AccessError::InvalidRequest("Invalid route query"))?;
-    let date = match query.date {
-        None => madrid_date(&Utc::now()),
-        Some(text) => NaiveDate::parse_from_str(&text, "%Y-%m-%d")
-            .map_err(|_| AccessError::InvalidRequest("The date must be YYYY-MM-DD"))?,
-    };
+    let date = day(query)?;
     let mut connection = state
         .database
         .acquire()
         .await
         .map_err(|_| AccessError::Internal)?;
-    let rows: Vec<RouteRow> = sqlx::query_as(&sql(
-        "SELECT r.id,CAST(r.status AS CHAR),CAST(a.assignment_date AS CHAR),
+    read_day(&mut connection, date)
+        .await
+        .map(Json)
+        .map_err(read_error)
+}
+
+const ROUTE_SELECT: &str = "SELECT r.id,CAST(r.status AS CHAR),CAST(a.assignment_date AS CHAR),
                 v.id,v.plate_number,d.id,u.name,u.email
          FROM {prefix}route r
          JOIN {prefix}vehicle_assignment a ON a.id=r.assignment_id
          JOIN {prefix}vehicle v ON v.id=a.vehicle_id
          JOIN {prefix}driver d ON d.id=a.driver_id
-         LEFT JOIN {prefix}shipment_user u ON u.user_id=d.user_id
-         WHERE a.assignment_date=? AND r.status<>'closed' ORDER BY v.plate_number,r.id",
-    ))
+         LEFT JOIN {prefix}shipment_user u ON u.user_id=d.user_id";
+
+pub(super) async fn read_day(
+    connection: &mut MySqlConnection,
+    date: NaiveDate,
+) -> Result<Vec<RouteView>, RouteReadError> {
+    let rows: Vec<RouteRow> = sqlx::query_as(&sql(&format!(
+        "{ROUTE_SELECT} WHERE a.assignment_date=? AND r.status<>'closed' ORDER BY v.plate_number,r.id"
+    )))
     .bind(date.to_string())
     .fetch_all(&mut *connection)
     .await
-    .map_err(|_| AccessError::Internal)?;
+    .map_err(|_| RouteReadError::Database)?;
     let ids: Vec<i32> = rows.iter().map(|row| row.0).collect();
-    assemble(&mut connection, rows, &ids)
+    assemble(connection, rows, &ids).await
+}
+
+pub(super) async fn read_one(
+    connection: &mut MySqlConnection,
+    id: i32,
+) -> Result<Option<RouteView>, RouteReadError> {
+    let rows: Vec<RouteRow> = sqlx::query_as(&sql(&format!("{ROUTE_SELECT} WHERE r.id=?")))
+        .bind(id)
+        .fetch_all(&mut *connection)
         .await
-        .map(Json)
-        .map_err(|error| match error {
-            RouteReadError::DirectoryUnavailable => AccessError::DirectoryUnavailable,
-            _ => AccessError::Internal,
-        })
+        .map_err(|_| RouteReadError::Database)?;
+    Ok(assemble(connection, rows, &[id]).await?.pop())
+}
+
+impl RouteView {
+    pub(super) fn parties(&self) -> (String, String) {
+        (self.vehicle.plate_number.clone(), self.driver.email.clone())
+    }
+}
+
+pub(super) fn read_error(error: RouteReadError) -> AccessError {
+    match error {
+        RouteReadError::DirectoryUnavailable => AccessError::DirectoryUnavailable,
+        _ => AccessError::Internal,
+    }
 }
 
 /// Shared by the standalone route read and the legacy fallback.

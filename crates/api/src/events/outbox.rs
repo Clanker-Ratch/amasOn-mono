@@ -264,6 +264,10 @@ impl JetStreamConfig {
                     database.clone(),
                     events.clone(),
                 ));
+            }
+            if mode == ServiceMode::ManagementBridge
+                || (self.shipment_directory && mode != ServiceMode::Authentication)
+            {
                 let broker = broker.clone();
                 let database = database.clone();
                 tokio::spawn(async move {
@@ -279,7 +283,7 @@ impl JetStreamConfig {
                             })
                             .await;
                         if outcome.is_err() {
-                            eprintln!("The JetStream authentication audit worker will reconnect");
+                            eprintln!("The JetStream audit worker will reconnect");
                         }
                         tokio::time::sleep(POLL).await;
                     }

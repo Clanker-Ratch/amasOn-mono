@@ -7,7 +7,10 @@ pub mod label;
 mod listing;
 mod public_pickup_points;
 pub mod rates;
+pub mod route_plan;
 pub mod route_read;
+mod route_write;
+mod service_events;
 
 use axum::{
     Json, Router,

@@ -7,7 +7,7 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, patch, post},
 };
 use domain::{
     events::EventEnvelope,
@@ -79,6 +79,8 @@ pub fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/v1/shipments", get(super::listing::list))
         .route("/api/v1/shipments/{id}/label", get(super::label::handler))
         .route("/api/v1/routes", get(super::route_read::list))
+        .route("/api/v1/routes/propose", post(super::route_write::propose))
+        .route("/api/v1/routes/{id}", patch(super::route_write::edit))
         .with_state(AccessState {
             database,
             jwt,
@@ -102,7 +104,7 @@ impl AccessState {
         &self,
         headers: &HeaderMap,
         permission: &str,
-    ) -> Result<(), AccessError> {
+    ) -> Result<i32, AccessError> {
         let session = headers
             .get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
@@ -118,7 +120,7 @@ impl AccessState {
         }
         let grant = session.access_grant.ok_or(AccessError::Unauthenticated)?;
         if grant.permissions.iter().any(|code| code == permission) {
-            Ok(())
+            Ok(session.user_id)
         } else {
             Err(AccessError::Forbidden)
         }
@@ -132,11 +134,12 @@ pub(super) enum AccessError {
     InvalidRequest(&'static str),
     DirectoryUnavailable,
     NotFound,
+    RouteWrite(super::route_plan::WriteError),
 }
 
 impl IntoResponse for AccessError {
     fn into_response(self) -> Response {
-        let (status, code, message) = match self {
+        let (status, code, message) = match &self {
             Self::Unauthenticated => (
                 StatusCode::UNAUTHORIZED,
                 "UNAUTHENTICATED",
@@ -152,13 +155,30 @@ impl IntoResponse for AccessError {
                 "INTERNAL_ERROR",
                 "internal error",
             ),
-            Self::InvalidRequest(message) => (StatusCode::BAD_REQUEST, "INVALID_REQUEST", message),
+            Self::InvalidRequest(message) => (StatusCode::BAD_REQUEST, "INVALID_REQUEST", *message),
             Self::DirectoryUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "SHIPMENTS_DIRECTORY_NOT_READY",
                 "Shipment directory is still synchronising",
             ),
             Self::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND", "Shipment not found"),
+            Self::RouteWrite(error) => match error {
+                super::route_plan::WriteError::InvalidRequest(message) => {
+                    (StatusCode::BAD_REQUEST, "INVALID_REQUEST", message.as_str())
+                }
+                super::route_plan::WriteError::Conflict { code, message } => {
+                    (StatusCode::CONFLICT, *code, *message)
+                }
+                super::route_plan::WriteError::NotFound(_) => {
+                    (StatusCode::NOT_FOUND, "NOT_FOUND", "Route not found")
+                }
+                super::route_plan::WriteError::Database
+                | super::route_plan::WriteError::Internal(_) => (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "INTERNAL_ERROR",
+                    "internal error",
+                ),
+            },
         };
         (
             status,
