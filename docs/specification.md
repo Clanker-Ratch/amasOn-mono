@@ -23,7 +23,7 @@ This version aligns the specification with the feature schema the PO approved on
 - **No own items:** amaSón sells nothing of its own. Everything in the store comes from sellers, so supplier and item management, stock and the minimum-stock alert leave the scope.
 - **Send a parcel:** a customer can quote, prepay and drop a parcel at a pickup point from the public web (see [Send a parcel](#send-a-parcel)).
 - **Lighter logistics:** fleet maintenance and MOT, the daily vehicle assignment by driving licence, the "I'm stranded" button and the automatic rescue leave the scope. Vehicles are a simple list of available or not.
-- **Simpler driver flow:** load check, start of the route, delivery by scanning the QR code and the urgent cancellation alert, which the PO confirmed on December 17. Scanning the QR code is the whole proof of delivery: the signature, the ID check and the PIN for high-value shipments leave the scope (PO, December 17).
+- **Simpler driver flow:** load check, start of the route, delivery by scanning the QR code and the urgent cancellation alert, which the PO confirmed on December 17. The PIN for high-value shipments leaves the scope (PO, December 17). Since December 21 the receiver also shows a DNI or NIE and signs on the screen, both at the door and at a pickup point, and the signature goes on a delivery note (PO, December 21, APP-03, see [Proof of delivery](#proof-of-delivery)).
 - **Log:** the log records completed actions, processes started and abandoned, and failed procedures, of everyone except customers, and only the administrator reads it (the "super administrator" of the schema is the administrator, not a new role: PO, December 17).
 - **Accounts:** browsing the store and tracking a shipment need no login, but buying in the store and sending a parcel need an account (PO, December 17). Customers and collaborators have an account for their own area, and one login sends each account to its view.
 
@@ -140,8 +140,17 @@ The system proposes and the manager confirms.
 
 **Driver and pickup point views.** Inside the same PWA, the account type decides which view opens.
 
-- **Driver view:** load check (scan every QR code at the start of the day), today's route (start it on leaving, stops and map), delivery (at the address, scanning the QR code) and urgent cancellation (a full-screen alert with a sound when one of its parcels is cancelled, and that QR code is blocked).
-- **Pickup point view:** parcels waiting to be collected (a list), hand over a parcel (scanning its QR code) and receive a prepaid shipment (check weight and volume, recalculate the price if they do not match, put the label on).
+- **Driver view:** load check (scan every QR code at the start of the day), today's route (start it on leaving, stops and map), delivery (at the address, scanning the QR code, then the receiver's DNI or NIE and signature) and urgent cancellation (a full-screen alert with a sound when one of its parcels is cancelled, and that QR code is blocked).
+- **Pickup point view:** parcels waiting to be collected (a list), hand over a parcel (scanning its QR code, then the receiver's DNI or NIE and signature) and receive a prepaid shipment (check weight and volume, recalculate the price if they do not match, put the label on).
+
+#### Proof of delivery
+
+When a parcel is handed to its receiver, by the driver at the address or by a pickup point, the receiver types a DNI or NIE and signs on the screen (PO, December 21, 2026, APP-03). The receiver is not asked for a name. A driver who leaves a parcel at a pickup point or collects a return does not ask for one.
+
+- The app sends `receipt`: `id_number` and `signature`, a JPEG data URL (`data:image/jpeg;base64,...`, at most 200 KB) drawn on a white background. The app and the API check the DNI or NIE letter; a wrong one answers 422 `INVALID_ID_NUMBER` and the stop stays open. A missing or unreadable signature answers 400.
+- In the same transaction as the move to `delivered`, the API writes the `delivery` row (driver or pickup point, the ID, and the signature file's key in `signature_path`), the audit entry and a delivery note numbered with the tracking code, `Delivery note <tracking code>`, as PDF and CSV in the shared "Delivery notes" folder of Documents. The PDF shows the parcel, the recipient's address, the order number if there is one, the pickup point if it handed the parcel over, and in the "Received by" box the ID, the Madrid date and time and the signature.
+- This delivery note is a document, not a `delivery_note` row: that table needs an order and only one per order, so the delivery note of an order is still issued by hand (PED-01).
+- A retry after a lost answer writes nothing again.
 
 ### Marketplace
 
@@ -310,7 +319,7 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 | Routes and delivery | `route` | status (`proposed`, `confirmed`, `in_progress`, `closed`), deviation threshold in metres, trace | of a vehicle assignment, which gives its date, vehicle and driver (`v_route`); N stops |
 | | `route_stop` | order, type, shipment or pickup point, estimated and actual time, status, original route if reassigned | of a route |
 | | `vehicle_position` | route or vehicle, location, speed, simulated or not, date | many per route; purged after 30 days |
-| | `delivery` | shipment, driver, signature (image path), ID number and whether it is valid, PIN verified, location, date | 1–1 with a delivered shipment. Not written: the QR scan is the whole proof of delivery, recorded as a `delivered` row of `shipment_status_history` |
+| | `delivery` | shipment, driver, signature (image path), ID number and whether it is valid, PIN verified, location, date | 1–1 with a delivered shipment, written when the receiver signs (APP-03). The receiver is not asked for a name, so `receiver_name` keeps the shipment's recipient; `pin_verified` stays empty. The time and place stay in the `delivered` row of `shipment_status_history` |
 | Alerts | `alert` | type (low stock, unpaid, deviation, invalid ID, cancellation in delivery, breakdown, stopped vehicle, upcoming maintenance…), target, message, read | addressed to a department or a user. The product writes deviation, cancellation in delivery and new collaborator application alerts; the other types are not used |
 | Marketplace | `collaborator` | individual or company, tax ID, legal and trade name, contact, address, IBAN, active | one user account (`user_id`); N applications, agreements, products and payouts |
 | | `logistics_application` | collaborator, service (`driver`, `pickup_point`), status, reviewer, date, reason | reviewed by logistics |
@@ -321,7 +330,7 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 
 - `app_user` has no column to invalidate the tokens of one user (`token_version`), which logout everywhere and password changes would need (see [Requirements pending PO approval](#requirements-pending-po-approval)).
 
-**Tables the product does not use.** The database keeps tables and columns from the first model that are now out of scope: suppliers, stock, fleet maintenance, vehicle incidents and rescue, and the signature, ID and PIN at delivery. They stay as they are (the database team owns them), but the product does not read or write them. The nine tables of the Android app (`language`, `screen`, `text`...) are not used either ([#154](https://github.com/Clanker-Ratch/amasOn-mono/issues/154)).
+**Tables the product does not use.** The database keeps tables and columns from the first model that are now out of scope: suppliers, stock, fleet maintenance, vehicle incidents and rescue, and the PIN at delivery. They stay as they are (the database team owns them), but the product does not read or write them. The nine tables of the Android app (`language`, `screen`, `text`...) are not used either ([#154](https://github.com/Clanker-Ratch/amasOn-mono/issues/154)).
 
 Shipment states, as in the database: `registered → paid → in_warehouse → assigned → out_for_delivery → delivered`, with exits to `at_pickup_point`, `cancelled` and `incident`. A return is a new shipment with its own QR code and a reference to the original one.
 
@@ -369,9 +378,9 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET /routes?date= · POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder) | The day's routes with their estimated times, proposed by the system and confirmed by the logistics manager | `shipments.manage` |
 | GET /simulator/routes?date= | The day's confirmed and in-progress routes for the simulator: `route_id`, the vehicle's `plate_number` as `vehicle`, `path_kind` and `path` as `[lon, lat]` pairs. `path` is the stored road geometry (`road`) or, while no geometry is stored, the warehouse followed by the located stops in order (`stops`). Routes with nowhere to go are left out | simulator token (service account with only `tracking.positions.send`) |
 | GET /driver/todays-route · POST /driver/todays-route/start (scanned QR codes)                                                | Today's route, and its start after the load check                          | driver (`routes.drive`, or a collaborator approved as a driver) |
-| POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop: scanning the QR code is the proof of delivery     | driver (`routes.drive`, or a collaborator approved as a driver) |
+| POST /driver/todays-route/stops/{id}/close (done with the QR code, or failed with a reason)                                 | Closes the current stop. A delivery to the customer also needs `receipt` (`id_number`, `signature`): see [Proof of delivery](#proof-of-delivery) | driver (`routes.drive`, or a collaborator approved as a driver) |
 | GET /driver/returns | Returns waiting to be picked up by the driver | `routes.drive`, or a collaborator approved as a driver |
-| GET /pickup-point/parcels · POST /pickup-point/handover (QR code)                                                       | Parcels waiting at the caller's own points; the handover moves the shipment to `delivered` | user of an active pickup point, or a collaborator approved as a pickup point (its own active points) |
+| GET /pickup-point/parcels · POST /pickup-point/handover (QR code and `receipt`)                                          | Parcels waiting at the caller's own points; the handover, with the receiver's ID and signature, moves the shipment to `delivered` | user of an active pickup point, or a collaborator approved as a pickup point (its own active points) |
 | POST /pickup-point/receive | Reads `drop_off_code`, weight in grams and dimensions in centimetres. A different price requires the customer's decision. The web includes the accepted total as `accepted_price_cents`; a stale total returns the current quote without receiving or charging the parcel. A successful response includes the printable label and any additional payment link or refund amount. | user of an active pickup point, or a collaborator approved as a pickup point (its own active points) |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | GET /store/products?q=&category= · GET /store/products/{id} · GET /store/featured · GET /store/categories                   | Store catalogue: search by name or description and category (up to 100, by name), one product, the featured products and the categories. Only active products with a price whose seller is active and has an agreement in force; never the stock number or the commission. The database has no category or featured column, so both are settings (PO, December 17): `store.featured_products` lists product ids in display order, and `store.category.<id>` holds `<PREFIX>:<name>`; a product is in the category whose prefix is the part of its reference before the first `-` | public                      |
@@ -643,7 +652,7 @@ Priority is a proposal (must, should, could), for the PO to confirm.
 | Pickup points | A parcel left more than 3 days at a point goes back to the warehouse. (Each point's capacity and opening hours are in [Functional scope](#functional-scope).) | must | Pending PO approval |
 | Returns | The customer requests the return with a reason (does not work, wrong item, broken, found it cheaper). The return shipping is paid before pickup; until then, the driver PWA and the pickup point cannot accept it. | must | Pending PO approval |
 
-**Out of scope** (PO, December 16, 2026): supplier and item management, stock movements and the minimum-stock alert, because amaSón has no items of its own; purchasing; the signature, ID check and PIN at delivery (PO, December 17), since scanning the QR code closes it; fleet maintenance and MOT, the daily vehicle assignment by licence, the "I'm stranded" button and the automatic rescue.
+**Out of scope** (PO, December 16, 2026): supplier and item management, stock movements and the minimum-stock alert, because amaSón has no items of its own; purchasing; the PIN at delivery (PO, December 17); fleet maintenance and MOT, the daily vehicle assignment by licence, the "I'm stranded" button and the automatic rescue.
 
 ### To confirm with the PO
 
