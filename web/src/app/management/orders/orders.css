@@ -50,3 +50,8 @@
 .placed {
   margin-bottom: 1rem;
 }
+
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
