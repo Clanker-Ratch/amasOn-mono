@@ -3,7 +3,7 @@
 use std::{env, io, process::ExitCode};
 
 use domain::jetstream::{Broker, Environment};
-use shipments_api::{fulfilment, public_tracking};
+use shipments_api::{fulfilment, public_routes};
 use sqlx::mysql::MySqlPoolOptions;
 use tokio::net::TcpListener;
 
@@ -52,7 +52,7 @@ async fn run() -> Result<(), &'static str> {
     let listener = TcpListener::bind(&addr)
         .await
         .map_err(|_| "Could not bind the shipments service")?;
-    axum::serve(listener, public_tracking::<()>(database))
+    axum::serve(listener, public_routes::<()>(database))
         .await
         .map_err(|_| "The shipments service stopped")
 }

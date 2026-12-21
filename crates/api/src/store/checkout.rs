@@ -88,7 +88,7 @@ async fn checkout(
                     message: format!("Product {} is no longer for sale", line.product_id),
                 });
             }
-            Some(Some(stock)) if i64::from(stock) < i64::from(line.quantity) => {
+            Some(Some(stock)) if stock < line.quantity => {
                 return Err(AppError::Unprocessable {
                     code: "OUT_OF_STOCK",
                     message: format!("Not enough stock of product {}", line.product_id),
@@ -103,7 +103,7 @@ async fn checkout(
                 .execute(&mut *tx)
                 .await
                 .map_err(database_error)?;
-                reserved.push((line.product_id, i32::from(line.quantity)));
+                reserved.push((line.product_id, line.quantity));
             }
             Some(_) => {}
         }
@@ -120,6 +120,11 @@ async fn checkout(
     )
     .await?;
     orders::insert_lines(&mut tx, id, &cart.lines).await?;
+    let shipment = if deferred {
+        None
+    } else {
+        Some(store_order::register(&mut tx, customer.user_id, customer.customer_id, id).await?)
+    };
     let order = orders::read(&mut tx, id).await?;
     audit::record(
         &mut tx,
@@ -131,7 +136,7 @@ async fn checkout(
         Some(json!(order)),
     )
     .await?;
-    if deferred {
+    let Some(shipment) = shipment else {
         let fulfilment =
             store_order::fulfilment_quote(&mut tx, customer.customer_id, id, order.total_cents())
                 .await?;
@@ -157,9 +162,7 @@ async fn checkout(
                 total_cents: i64::from(total_cents),
             }),
         ));
-    }
-    let shipment =
-        store_order::register(&mut tx, customer.user_id, customer.customer_id, id).await?;
+    };
     let email: Option<String> =
         sqlx::query_scalar(&sql("SELECT email FROM {prefix}app_user WHERE id=?"))
             .bind(customer.user_id)

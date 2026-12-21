@@ -7,6 +7,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use domain::events::{DomainEvent, EventEnvelope, StoredEvent};
 use serde_json::{Value, json};
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tower::ServiceExt;
@@ -213,4 +214,111 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
         audited,
         [(1, "shipment".into()), (1, "customer_order".into())]
     );
+
+    sqlx::raw_sql(
+        "CREATE TABLE dev_event (id BIGINT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(64), data JSON,
+             actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3));",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0024_add_store_fulfilment.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut state = AppState::new(jwt.clone(), pool.clone());
+    state.events = state.events.with_outbox().with_deferred_checkout();
+    let deferred = app(state);
+    let (a, b) = tokio::join!(
+        call(&deferred, Some(&ana), cart(&[(1, 3)])),
+        call(&deferred, Some(&ana), cart(&[(1, 3)])),
+    );
+    let (placed, rejected) = if a.0 == StatusCode::CREATED {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    assert_eq!(placed.0, StatusCode::CREATED);
+    assert_eq!(rejected.1["code"], "OUT_OF_STOCK");
+    let order_id = placed.1["order"]["id"].as_i64().unwrap() as i32;
+    // Three mugs weigh 1.2 kg and require the large rate.
+    let total = 3630 + 714;
+    assert_eq!(placed.1["total_cents"], total);
+    assert_eq!(placed.1["shipping_cents"], 714);
+    assert!(placed.1["shipment"].is_null());
+    let stock: i32 = sqlx::query_scalar("SELECT stock FROM dev_product WHERE id=1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stock, 1);
+    let (event_id, raw): (i64, String) =
+        sqlx::query_as("SELECT id, CAST(data AS CHAR) FROM dev_event WHERE type='order.placed'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let order = serde_json::from_value::<DomainEvent>(json!({
+        "type":"order.placed", "data":serde_json::from_str::<Value>(&raw).unwrap()
+    }))
+    .unwrap();
+    let at = chrono::Utc::now();
+    let order_event = StoredEvent {
+        id: event_id as u64,
+        envelope: EventEnvelope::new(order, None, at),
+    };
+    // Deliver the signed-payment outcome before the order event, then replay.
+    let payment = StoredEvent {
+        id: event_id as u64 + 1,
+        envelope: EventEnvelope::new(
+            DomainEvent::PaymentConfirmed {
+                order_id,
+                payment_id: 1,
+                amount_cents: total,
+                shipment_pending: true,
+            },
+            None,
+            at,
+        ),
+    };
+    shipments_api::fulfilment::apply(&pool, payment.clone())
+        .await
+        .unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_shipment WHERE order_id=?")
+        .bind(order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    shipments_api::fulfilment::apply(&pool, order_event.clone())
+        .await
+        .unwrap();
+    shipments_api::fulfilment::apply(&pool, payment)
+        .await
+        .unwrap();
+    shipments_api::fulfilment::apply(&pool, order_event)
+        .await
+        .unwrap();
+    let shipments: Vec<(i32, i32)> =
+        sqlx::query_as("SELECT id,amount_cents FROM dev_shipment WHERE order_id=?")
+            .bind(order_id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(shipments.len(), 1);
+    assert_eq!(shipments[0].1, 590);
+    let history: Vec<String> = sqlx::query_scalar(
+        "SELECT status FROM dev_shipment_status_history WHERE shipment_id=? ORDER BY sequence",
+    )
+    .bind(shipments[0].0)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(history, ["registered", "paid"]);
+    let registrations: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM dev_event WHERE type='shipment.registered'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(registrations, 1);
 }

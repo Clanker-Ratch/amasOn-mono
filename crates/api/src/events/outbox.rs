@@ -375,7 +375,7 @@ async fn relay_for(
         // A crash between these two operations may redeliver the same id.
         sqlx::query(&sql(
             "UPDATE {prefix}event SET published_at = UTC_TIMESTAMP(3)
-             WHERE id = ? AND published_at IS NULL AND IF(?, source='auth-service', source IN ('api', 'public-api'))",
+             WHERE id = ? AND published_at IS NULL AND IF(?, source='auth-service', source IN ('api', 'public-api', 'shipments-api'))",
         ))
         .bind(id)
         .bind(auth_only)

@@ -1851,6 +1851,7 @@ Authentication owns this projection for #283. Migration `0017_create_auth_custom
 | `pickup_point` | `BOOLEAN` | Required. Defaults to false. |
 | `seller` | `BOOLEAN` | Required. Defaults to false. |
 | `event_id` | `BIGINT UNSIGNED` | Latest snapshot event applied. Defaults to zero before the first snapshot. |
+
 ### Deferred checkout tables (script 0024)
 
 `store_order_checkout` is owned by public-api. Its primary key and foreign key is the order ID. It stores the frozen total in integer cents, reserved finite-stock product IDs and quantities (JSON), and UTC expiration, payment submission and release timestamps. Until the public API and stock owner are extracted, the monolith performs the reservation.

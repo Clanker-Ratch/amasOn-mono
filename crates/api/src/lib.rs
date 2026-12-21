@@ -76,7 +76,7 @@ pub fn app(state: AppState) -> Router {
         .merge(master_data::routes())
         .merge(orders::routes())
         .merge(shipments::routes())
-        .merge(shipments_api::public_tracking(state.database.clone()))
+        .merge(shipments_api::public_routes(state.database.clone()))
         .merge(routing::routes())
         .merge(simulator_routes::routes())
         .merge(audit::routes())

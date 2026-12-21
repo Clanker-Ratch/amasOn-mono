@@ -1,4 +1,7 @@
-//! Public shipment tracking owned by the shipments service.
+//! Public shipment tracking and pickup points owned by the shipments service.
+
+pub mod fulfilment;
+mod public_pickup_points;
 
 use axum::{
     Json, Router,
@@ -65,6 +68,10 @@ pub fn public_tracking<S: Clone + Send + Sync + 'static>(database: MySqlPool) ->
     Router::new()
         .route("/api/v1/public/tracking/{code}", get(track))
         .with_state(database)
+}
+
+pub fn public_routes<S: Clone + Send + Sync + 'static>(database: MySqlPool) -> Router<S> {
+    public_tracking(database.clone()).merge(public_pickup_points::routes(database))
 }
 
 async fn track(
@@ -151,4 +158,3 @@ fn public_location(
             .all(|ch| ch.is_alphabetic() || " -'’.".contains(ch)))
     .then(|| city.to_owned())
 }
-pub mod fulfilment;

@@ -394,6 +394,82 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
         .await
         .unwrap();
     assert_eq!(count, 1);
+
+    sqlx::raw_sql(
+        "CREATE TABLE dev_product (id INT PRIMARY KEY, stock INT);
+         INSERT INTO dev_product VALUES (1,1);
+         INSERT INTO dev_customer_order (id,customer_id,channel,status,total_cents)
+            VALUES (3,10,'web','registered',120),(4,10,'web','registered',120);",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0024_add_store_fulfilment.sql"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO dev_store_order_checkout (order_id,total_cents,reserved_stock,expires_at)
+         VALUES (3,471,'[[1,2]]',TIMESTAMPADD(MINUTE,30,UTC_TIMESTAMP())),
+                (4,471,'[[1,1]]',TIMESTAMPADD(MINUTE,30,UTC_TIMESTAMP()));",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    for (id, result) in [(3, "0000"), (4, "0190")] {
+        let link = payment_link(
+            call(
+                router,
+                "POST",
+                &format!("/api/v1/store/orders/{id}/payment-link"),
+                Some(customer),
+                "",
+            )
+            .await,
+        )
+        .await;
+        let url = Url::parse(&link).unwrap();
+        let reference = url.path().rsplit('/').next().unwrap();
+        let checkout = format!("{}?{}", url.path(), url.query().unwrap());
+        assert_eq!(
+            call(router, "GET", &checkout, None, "").await.status(),
+            StatusCode::OK
+        );
+        let wrong = signed_response(reference, 120, result, false);
+        assert_eq!(
+            call(router, "POST", CALLBACK, None, &wrong).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        let notification = signed_response(reference, 471, result, false);
+        for _ in 0..2 {
+            assert_eq!(
+                call(router, "POST", CALLBACK, None, &notification)
+                    .await
+                    .status(),
+                StatusCode::OK
+            );
+        }
+    }
+    let rows: Vec<(i32, String)> =
+        sqlx::query_as("SELECT id,status FROM dev_customer_order WHERE id IN (3,4) ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(rows, [(3, "in_logistics".into()), (4, "cancelled".into())]);
+    let stock: i32 = sqlx::query_scalar("SELECT stock FROM dev_product WHERE id=1")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(stock, 2);
+    let deferred: String = sqlx::query_scalar(
+        "SELECT CAST(data AS CHAR) FROM dev_event WHERE type='payment.confirmed' AND JSON_VALUE(data,'$.order_id')=3",
+    ).fetch_one(pool).await.unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&deferred).unwrap()["shipment_pending"],
+        true
+    );
 }
 
 fn signed_response(reference: &str, amount: i32, response: &str, tampered: bool) -> String {
