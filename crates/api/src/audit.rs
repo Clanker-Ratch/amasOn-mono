@@ -60,6 +60,27 @@ async fn insert(
     Ok(())
 }
 
+/// An entry about no single row, such as the mail allowlist or a refused
+/// message. Written on its own, outside any business transaction.
+pub(crate) async fn record_unnumbered(
+    database: &sqlx::MySqlPool,
+    actor: i32,
+    action: &str,
+    entity: &str,
+    after: Value,
+) -> Result<(), AppError> {
+    sqlx::query(&sql("INSERT INTO {prefix}audit_log (user_id, action, entity, entity_id, data_after, occurred_at)
+                 VALUES (?, ?, ?, NULL, ?, UTC_TIMESTAMP(3))"))
+        .bind(actor)
+        .bind(action)
+        .bind(entity)
+        .bind(after.to_string())
+        .execute(database)
+        .await
+        .map_err(db_error)?;
+    Ok(())
+}
+
 /// When authentication runs in its own process, only the Management worker
 /// writes the audit table. The mutation and the audit event commit together.
 pub(crate) async fn record_auth(

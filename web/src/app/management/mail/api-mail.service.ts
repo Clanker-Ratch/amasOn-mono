@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { apiCall, hasStatus } from '../../api/api-error';
+import { ApiError, apiCall, hasStatus } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
 import {
   AttachmentNotFoundError,
@@ -11,7 +11,7 @@ import {
   MessageSummary,
   NewMessage,
   nameMatches,
-  RecipientNotCollaboratorError,
+  RecipientNotAllowedError,
   searchWords,
 } from './mail.service';
 
@@ -72,9 +72,11 @@ export class ApiMailService extends MailService {
     try {
       await this.send(message);
     } catch (error) {
-      // The API answers 409 when a recipient is not a registered collaborator.
-      // Its body does not say which one, so every recipient is shown to check.
-      if (hasStatus(error, 409)) throw new RecipientNotCollaboratorError(message.to);
+      // The API answers 422 RECIPIENT_NOT_ALLOWED when a recipient is off the
+      // allowlist (#552). Every recipient is shown to check.
+      if (error instanceof ApiError && error.code === 'RECIPIENT_NOT_ALLOWED') {
+        throw new RecipientNotAllowedError(message.to);
+      }
       throw error;
     }
   }

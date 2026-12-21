@@ -130,6 +130,10 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
          CREATE TABLE dev_v_collaborator (
             id INT PRIMARY KEY, user_id INT NULL, active TINYINT(1) NOT NULL,
             is_driver INT NOT NULL, is_pickup_point INT NOT NULL, is_seller INT NOT NULL);
+         CREATE TABLE dev_setting (
+            setting_key VARCHAR(80) PRIMARY KEY, setting_value VARCHAR(500) NOT NULL,
+            description VARCHAR(255) NULL, updated_by INT NULL,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);
          CREATE TABLE dev_audit_log (
             id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT NOT NULL, action VARCHAR(20) NOT NULL,
             entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT,
