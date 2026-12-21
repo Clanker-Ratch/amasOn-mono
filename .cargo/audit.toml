@@ -1,0 +1,20 @@
+# cargo audit (Security workflow, docs/testing.md). Every ignored advisory
+# says why it does not affect amaSón and what removes it. Review this list
+# when a dependency is upgraded: an advisory that no longer appears must go.
+[advisories]
+ignore = [
+    # rsa, crypto-bigint and curve25519-dalek come from the "rust_crypto"
+    # backend of jsonwebtoken. The API only signs and verifies HS256
+    # (crates/domain/src/jwt.rs): the RSA, ECDSA and EdDSA code is never run.
+    "RUSTSEC-2023-0071", # rsa: Marvin timing attack, no fixed release
+    "RUSTSEC-2026-0387", # crypto-bigint: timing variability
+    "RUSTSEC-2026-0620", # curve25519-dalek: AVX-512 scalar multiplication
+    # rustls-webpki 0.102 comes from async-nats 0.46. The services reach NATS
+    # with plain nats:// inside the Compose network, so no certificate is
+    # ever verified. Upgrading async-nats removes them (#529).
+    "RUSTSEC-2026-0049",
+    "RUSTSEC-2026-0098",
+    "RUSTSEC-2026-0099",
+    "RUSTSEC-2026-0104",
+    "RUSTSEC-2026-0382",
+]
