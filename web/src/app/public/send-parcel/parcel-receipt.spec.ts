@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { ApiError } from '../../api/api-error';
 import { ParcelReceipt, RECEIPT_POLL_MS } from './parcel-receipt';
 import { PrepaidShipmentsService, Receipt } from './prepaid-shipments.service';
@@ -24,7 +25,7 @@ describe('ParcelReceipt', () => {
   function render(receipt: () => Promise<Receipt | null>) {
     const service = { quote: vi.fn(), prepay: vi.fn(), receipt: vi.fn(receipt) };
     TestBed.configureTestingModule({
-      providers: [{ provide: PrepaidShipmentsService, useValue: service }],
+      providers: [provideRouter([]), { provide: PrepaidShipmentsService, useValue: service }],
     });
     const fixture = TestBed.createComponent(ParcelReceipt);
     fixture.componentRef.setInput('code', 'AMS-000123');
@@ -41,7 +42,9 @@ describe('ParcelReceipt', () => {
     expect(page.querySelector('.tracking-code')!.textContent).toContain('QR-AMS-000123');
     expect(page.textContent).toContain('6.50');
     expect(page.textContent).toContain('Papelería Teatinos, Bulevar Louis Pasteur 25');
-    expect(page.querySelector('img')!.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
+    expect(page.querySelector('img[alt^="QR code"]')!.getAttribute('src')).toMatch(
+      /^data:image\/svg\+xml/,
+    );
   });
 
   it('waits for the payment and asks again until it is confirmed', async () => {

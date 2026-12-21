@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { PickupPointsMap } from './pickup-points-map';
 import { PickupPoint, PickupPointsService } from './pickup-points.service';
 
@@ -28,7 +29,7 @@ const POINTS: PickupPoint[] = [
 describe('PickupPointsMap', () => {
   async function render(active: () => Promise<PickupPoint[]>) {
     TestBed.configureTestingModule({
-      providers: [{ provide: PickupPointsService, useValue: { active } }],
+      providers: [provideRouter([]), { provide: PickupPointsService, useValue: { active } }],
     });
     const fixture = TestBed.createComponent(PickupPointsMap);
     await fixture.whenStable();
