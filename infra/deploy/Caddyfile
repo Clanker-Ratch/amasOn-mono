@@ -13,6 +13,10 @@
 		handle @auth {
 			reverse_proxy {$AUTH_UPSTREAM:api:3000}
 		}
+		@shipmentsPublic path /api/v1/public/tracking/* /api/v1/public/pickup-points
+		handle @shipmentsPublic {
+			reverse_proxy {$SHIPMENTS_PUBLIC_UPSTREAM:api:3000}
+		}
 
 		handle /api/* {
 			reverse_proxy api:3000

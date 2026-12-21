@@ -7,7 +7,10 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use domain::events::{DomainEvent, EventEnvelope, StoredEvent};
+use domain::{
+    events::{DomainEvent, EventEnvelope, StoredEvent},
+    jetstream::{Broker, Environment},
+};
 use serde_json::{Value, json};
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tower::ServiceExt;
@@ -281,18 +284,48 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
             at,
         ),
     };
-    shipments_api::fulfilment::apply(&pool, payment.clone())
-        .await
-        .unwrap();
+    let broker = if let Ok(url) = std::env::var("STORE_ORDERS_TEST_NATS_URL") {
+        let broker = Broker::connect(&url, Environment::Dev).await.unwrap();
+        shipments_api::fulfilment::start(pool.clone(), broker.clone())
+            .await
+            .unwrap();
+        broker
+            .publish(
+                payment.id,
+                "payment.confirmed",
+                serde_json::to_vec(&payment).unwrap(),
+            )
+            .await
+            .unwrap();
+        await_fulfilment(&pool, order_id, false).await;
+        Some(broker)
+    } else {
+        shipments_api::fulfilment::apply(&pool, payment.clone())
+            .await
+            .unwrap();
+        None
+    };
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_shipment WHERE order_id=?")
         .bind(order_id)
         .fetch_one(&pool)
         .await
         .unwrap();
     assert_eq!(count, 0);
-    shipments_api::fulfilment::apply(&pool, order_event.clone())
-        .await
-        .unwrap();
+    if let Some(broker) = broker {
+        broker
+            .publish(
+                order_event.id,
+                "order.placed",
+                serde_json::to_vec(&order_event).unwrap(),
+            )
+            .await
+            .unwrap();
+        await_fulfilment(&pool, order_id, true).await;
+    } else {
+        shipments_api::fulfilment::apply(&pool, order_event.clone())
+            .await
+            .unwrap();
+    }
     shipments_api::fulfilment::apply(&pool, payment)
         .await
         .unwrap();
@@ -321,4 +354,26 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
             .await
             .unwrap();
     assert_eq!(registrations, 1);
+}
+
+async fn await_fulfilment(pool: &MySqlPool, order_id: i32, completed: bool) {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            let ready: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM dev_shipment_fulfilment
+                 WHERE order_id=? AND paid_cents IS NOT NULL AND (shipment_id IS NOT NULL)=?)",
+            )
+            .bind(order_id)
+            .bind(completed)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if ready {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("JetStream fulfilment did not reach the expected stage");
 }

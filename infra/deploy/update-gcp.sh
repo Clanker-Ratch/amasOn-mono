@@ -92,6 +92,11 @@ case "$auth_split" in
 	warmup|on) auth_database_url=$database_url ;;
 	*) echo "Invalid amason-auth-split setting" >&2; exit 1 ;;
 esac
+shipments_split=$(setting amason-shipments-public-split off)
+case "$shipments_split" in
+	off|warmup|on) ;;
+	*) echo "Invalid amason-shipments-public-split setting" >&2; exit 1 ;;
+esac
 # Optional: the simulator only runs when this secret exists.
 simulator_token=$(secret simulator-token 2> /dev/null || true)
 # Optional: the document FTP server only runs when this secret exists. Without
@@ -345,6 +350,12 @@ fi
 			echo "AUTH_UPSTREAM=auth-service:3000"
 		fi
 	fi
+	if [ "$shipments_split" != off ]; then
+		profiles=${profiles:+$profiles,}shipments
+		if [ "$shipments_split" = on ]; then
+			echo "SHIPMENTS_PUBLIC_UPSTREAM=shipments-api:3001"
+		fi
+	fi
 	[ -z "$profiles" ] || echo "COMPOSE_PROFILES=$profiles"
 } | write_if_changed .env
 
@@ -389,9 +400,11 @@ fi
 		echo "MAIL_IMAP_USERNAME=$(esc "$mail_address")"
 		echo "MAIL_IMAP_PASSWORD=$(esc "$mail_password")"
 	fi
-	if [ "$auth_split" != off ]; then
+	if [ "$auth_split" != off ] || [ "$shipments_split" != off ]; then
 		echo "NATS_URL=nats://nats:4222"
 		echo "NATS_ENV=$AMASON_ENV"
+	fi
+	if [ "$auth_split" != off ]; then
 		echo "AUTH_JETSTREAM_REGISTRATION=true"
 	fi
 } | write_if_changed api.env
@@ -421,6 +434,16 @@ if [ "$auth_split" != off ]; then
 	} | write_if_changed auth.env
 elif [ -f auth.env ]; then
 	rm -f auth.env
+fi
+
+if [ "$shipments_split" != off ]; then
+	{
+		echo "DATABASE_URL=$(esc "$database_url")"
+		echo "NATS_URL=nats://nats:4222"
+		echo "NATS_ENV=$AMASON_ENV"
+	} | write_if_changed shipments.env
+elif [ -f shipments.env ]; then
+	rm -f shipments.env
 fi
 
 compose() { docker compose -f docker-compose.prod.yml "$@"; }

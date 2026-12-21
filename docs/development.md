@@ -86,6 +86,8 @@ From the repository root, set `DB_TABLE_PREFIX` and `DATABASE_URL` to an isolate
 
 For deferred store fulfilment, apply migration 0024 to the disposable database and start the shipment process with `NATS_URL` and `NATS_ENV` matching the API. Enable `STORE_DEFERRED_CHECKOUT=true` in the API only when the checkout client supports a nullable shipment in the response. A stock reservation expires after thirty minutes before presentation to Redsys. Once presented, it is retained until a definitive payment result; a signed decline releases it. Purchase confirmation and shipment registration are independent events.
 
+The store orders integration test can also use a separate disposable NATS instance by setting `STORE_ORDERS_TEST_NATS_URL`. It exercises payment-before-order delivery through the broker and replay after successful registration.
+
 ## JetStream outbox
 
 For durable customer registration, apply `0016_create_auth_registration.sql` to the disposable database and set `AUTH_JETSTREAM_REGISTRATION=true` along with the JetStream settings below. Without the flag, registration keeps the single-transaction path. When the broker is enabled, changes to access are read from the outbox at startup and applied to access JWTs through JetStream.
