@@ -1,6 +1,6 @@
 # Data model
 
-The database of amaSón: 68 tables, 18 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amaSón: 70 tables, 18 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 **The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. Every table, view and trigger was checked on December 17, 2026 against an export of the database, kept in [`0000_baseline.sql`](database/0000_baseline.sql). The numbered scripts merged after it are described here too, also before the database team runs them.
 
@@ -19,6 +19,13 @@ The database of amaSón: 68 tables, 18 views and 26 triggers. Every table uses t
 | `user` | [`app_user`](#app_user) |
 
 **Simultaneous edits.** Several tables have a `row_version` column for detecting that somebody else changed a record. The API does not use it yet.
+
+## Entity-relationship diagrams
+
+- [Full physical schema (SVG)](diagrams/physical-schema.svg) and [Graphviz source](diagrams/physical-schema.dot). It contains all 70 base tables, 590 columns and 142 foreign keys from the local MariaDB schema through script 0025. The environment prefix is omitted from table names. The 18 read-only views are described below.
+- [Logistics and order relationships (SVG)](diagrams/logistics-relationships.svg) and [Graphviz source](diagrams/logistics-relationships.dot). This detail shows the routes and pickup points through `route_stop`, the unique pair `(pickup_point_id, point_number)` in `shipment`, and both order pickup points. Amber rows and teal connectors highlight these relationships. It shows key columns and selected attributes for the presentation.
+
+The diagrams include `auth_registration` and `auth_customer_access` from scripts [0016](database/0016_create_auth_registration.sql) and [0017](database/0017_create_auth_customer_access.sql), which are present in the physical schema and not yet listed in the table catalogue below. To edit or regenerate an image, change its `.dot` source and run `dot -Tsvg source.dot -o image.svg` with Graphviz. No data rows or connection settings are included.
 
 ## Legend
 
