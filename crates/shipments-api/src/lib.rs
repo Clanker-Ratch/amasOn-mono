@@ -2,6 +2,7 @@
 
 pub mod access;
 mod create;
+mod daily_assignment;
 mod detail;
 pub mod directory;
 pub mod fulfilment;
@@ -15,6 +16,7 @@ pub mod route_read;
 mod route_write;
 mod service_events;
 mod status;
+pub mod warehouse;
 
 use axum::{
     Json, Router,

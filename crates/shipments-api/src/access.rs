@@ -95,6 +95,11 @@ pub fn routes<S: Clone + Send + Sync + 'static>(
             get(super::returns::waiting_pickups),
         )
         .route("/api/v1/shipments/{id}/label", get(super::label::handler))
+        .route("/api/v1/warehouse/scan", post(super::warehouse::scan))
+        .route(
+            "/api/v1/warehouse/shipments/{id}/assignment",
+            post(super::warehouse::assign),
+        )
         .route("/api/v1/routes", get(super::route_read::list))
         .route("/api/v1/routes/propose", post(super::route_write::propose))
         .route("/api/v1/routes/{id}", patch(super::route_write::edit))

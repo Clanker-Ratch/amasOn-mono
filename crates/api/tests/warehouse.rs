@@ -1,13 +1,16 @@
 use api::{
     AppState, app,
-    jwt::{Jwt, Purpose},
+    jwt::{AccountKind, Jwt, Purpose},
 };
 use axum::{
     Router,
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use domain::events::DomainEvent;
+use domain::{
+    events::DomainEvent,
+    jwt::{AccessGrant, now},
+};
 use serde_json::{Value, json};
 use sqlx::mysql::MySqlPoolOptions;
 use tower::ServiceExt;
@@ -24,6 +27,31 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
         .await
         .unwrap();
     assert_eq!(database, "amason_warehouse_test");
+    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+    for target in [Target::Monolith, Target::Standalone] {
+        setup(&pool, target).await;
+        scenario(&pool, &state, target).await;
+        sqlx::raw_sql(
+            "DROP VIEW dev_v_shipment;
+             DROP TABLE dev_app_user,dev_role,dev_user_role,dev_permission,dev_role_permission,dev_shipment,
+               dev_shipment_status_history,dev_audit_log,dev_vehicle,dev_vehicle_type,dev_driver,
+               dev_driver_license,dev_vehicle_assignment;
+             DROP TABLE IF EXISTS dev_shipment_user,dev_event;",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+}
+
+/// The monolith and the extracted shipments-api must behave the same.
+#[derive(Clone, Copy, PartialEq)]
+enum Target {
+    Monolith,
+    Standalone,
+}
+
+async fn setup(pool: &sqlx::MySqlPool, target: Target) {
     sqlx::raw_sql(
         "CREATE TABLE dev_app_user (id INT PRIMARY KEY,email VARCHAR(150),active TINYINT(1),type VARCHAR(20),department_id INT);
          INSERT INTO dev_app_user VALUES (1,'logistics@amason.test',1,'employee',10),(2,'sales@amason.test',1,'employee',30);
@@ -79,18 +107,42 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
            (101,1,'assigned',NOW()),(102,1,'assigned',NOW()),(1,1,'in_warehouse',NOW()),(2,1,'in_warehouse',NOW()),
            (3,1,'in_warehouse',NOW()),(4,1,'paid',NOW()),(5,1,'in_warehouse',NOW());",
     )
-    .execute(&pool)
+    .execute(pool)
     .await
     .unwrap();
-    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+    if target == Target::Standalone {
+        // The service's own read model of users and its event outbox.
+        sqlx::raw_sql(
+            "CREATE TABLE dev_shipment_user (user_id INT PRIMARY KEY,name VARCHAR(201),email VARCHAR(150),
+               active BOOLEAN,event_id BIGINT UNSIGNED);
+             INSERT INTO dev_shipment_user VALUES (1,'Logistics','logistics@amason.test',1,1),
+               (2,'Sales','sales@amason.test',1,1);
+             CREATE TABLE dev_event (id BIGINT PRIMARY KEY AUTO_INCREMENT,type VARCHAR(64),data JSON,
+               actor VARCHAR(150),occurred_at DATETIME(3),source VARCHAR(40),published_at DATETIME(3));",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+async fn scenario(pool: &sqlx::MySqlPool, state: &AppState, target: Target) {
     let mut events = state.events.subscribe();
-    let api = app(state.clone());
+    let api = match target {
+        Target::Monolith => app(state.clone()),
+        Target::Standalone => shipments_api::access::routes(
+            pool.clone(),
+            state.jwt.clone(),
+            domain::revocations::Revocations::default(),
+        ),
+    };
     let scan = "/api/v1/warehouse/scan";
 
     // Permissions: no token, and an employee without the permission.
     let (status, _) = call(
         &api,
-        &state,
+        state,
+        target,
         None,
         "POST",
         scan,
@@ -100,7 +152,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (status, _) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(2),
         "POST",
         scan,
@@ -113,7 +166,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     // unassigned vehicles never show up, and the motorbike is listed last.
     let (status, found) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         scan,
@@ -134,7 +188,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     // 50 kg does not fit the motorbike (20 kg).
     let (_, heavy) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         scan,
@@ -150,7 +205,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     // Parcels in other states and unknown codes are refused.
     let (status, body) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         scan,
@@ -161,7 +217,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     assert_eq!(body["code"], "SHIPMENT_NOT_IN_WAREHOUSE");
     let (status, _) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         scan,
@@ -171,7 +228,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         scan,
@@ -183,7 +241,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     // A parcel without coordinates still gets a suggestion.
     let (_, unlocated) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         scan,
@@ -196,7 +255,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     let assign = |id: i32| format!("/api/v1/warehouse/shipments/{id}/assignment");
     let (status, assigned) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         &assign(1),
@@ -209,19 +269,46 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     let stored: (i32, String) = sqlx::query_as(
         "SELECT suggested_vehicle_id,CAST(status AS CHAR) FROM dev_v_shipment WHERE id=1",
     )
-    .fetch_one(&pool)
+    .fetch_one(pool)
     .await
     .unwrap();
     assert_eq!(stored, (2, "assigned".into()));
-    assert!(matches!(
-        events.recv().await.unwrap().event,
-        DomainEvent::ShipmentStatusChanged { shipment_id: 1, ref to, .. } if to == "assigned"
-    ));
+    if target == Target::Monolith {
+        assert!(matches!(
+            events.recv().await.unwrap().event,
+            DomainEvent::ShipmentStatusChanged { shipment_id: 1, ref to, .. } if to == "assigned"
+        ));
+    } else {
+        let staged: Vec<(String, String)> = sqlx::query_as(
+            "SELECT type,CAST(data AS CHAR) FROM dev_event WHERE source='shipments-api' ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        let kinds: Vec<&str> = staged.iter().map(|(kind, _)| kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "user.audit_recorded",
+                "shipment.status_changed",
+                "user.audit_recorded"
+            ]
+        );
+        let changed: Value = serde_json::from_str(&staged[1].1).unwrap();
+        assert_eq!(
+            changed,
+            json!({"shipment_id":1,"from":"in_warehouse","to":"assigned"})
+        );
+        let audit: Value = serde_json::from_str(&staged[2].1).unwrap();
+        assert_eq!(audit["entity"], "shipment_assignment");
+        assert_eq!(audit["after"], json!({"vehicle_id":2}).to_string());
+    }
     // ...but not one that is out of service, without a driver, or too small.
     for vehicle in [4, 5, 6] {
         let (status, body) = call(
             &api,
-            &state,
+            state,
+            target,
             Some(1),
             "POST",
             &assign(3),
@@ -233,7 +320,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     }
     let (status, body) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         &assign(2),
@@ -244,7 +332,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     assert_eq!(body["code"], "VEHICLE_OVERLOADED");
     let (status, _) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         &assign(4),
@@ -254,7 +343,8 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     assert_eq!(status, StatusCode::CONFLICT);
     let (status, _) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         &assign(999),
@@ -267,12 +357,13 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     // 2 kg parcel no longer fits once the van can only carry 2.5 kg. The
     // parcel was assigned to van 2 before, which a new choice replaces.
     sqlx::query("UPDATE dev_vehicle SET max_load_kg=2.5 WHERE id=1")
-        .execute(&pool)
+        .execute(pool)
         .await
         .unwrap();
     let (status, body) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         &assign(1),
@@ -282,10 +373,16 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "VEHICLE_OVERLOADED");
 
-    let audited: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM dev_audit_log WHERE entity='shipment_assignment' AND entity_id=1",
-    )
-    .fetch_one(&pool)
+    let audited: i64 = sqlx::query_scalar(match target {
+        Target::Monolith => {
+            "SELECT COUNT(*) FROM dev_audit_log WHERE entity='shipment_assignment' AND entity_id=1"
+        }
+        Target::Standalone => {
+            "SELECT COUNT(*) FROM dev_event WHERE type='user.audit_recorded'
+             AND JSON_VALUE(data,'$.entity')='shipment_assignment' AND JSON_VALUE(data,'$.entity_id')=1"
+        }
+    })
+    .fetch_one(pool)
     .await
     .unwrap();
     assert_eq!(audited, 1);
@@ -296,12 +393,13 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
         "INSERT INTO dev_driver VALUES (7,1,1);
          INSERT INTO dev_driver_license VALUES (7,'B');",
     )
-    .execute(&pool)
+    .execute(pool)
     .await
     .unwrap();
     let (status, found) = call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         scan,
@@ -317,14 +415,15 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     let automatic: Vec<(i32, i32, String)> = sqlx::query_as(
         "SELECT vehicle_id,driver_id,CAST(status AS CHAR) FROM dev_vehicle_assignment WHERE source='automatic'",
     )
-    .fetch_all(&pool)
+    .fetch_all(pool)
     .await
     .unwrap();
     assert_eq!(automatic, vec![(6, 7, "confirmed".into())]);
     // The next scan finds them paired and adds nothing.
     call(
         &api,
-        &state,
+        state,
+        target,
         Some(1),
         "POST",
         scan,
@@ -332,7 +431,7 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     )
     .await;
     let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_vehicle_assignment")
-        .fetch_one(&pool)
+        .fetch_one(pool)
         .await
         .unwrap();
     assert_eq!(rows, 6);
@@ -341,6 +440,7 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
 async fn call(
     api: &Router,
     state: &AppState,
+    target: Target,
     user: Option<i32>,
     method: &str,
     path: &str,
@@ -351,10 +451,26 @@ async fn call(
         .uri(path)
         .header("content-type", "application/json");
     if let Some(id) = user {
-        request = request.header(
-            "authorization",
-            format!("Bearer {}", state.jwt.issue(id, Purpose::Access).unwrap()),
-        );
+        // The monolith reads permissions from the database; the service trusts the token.
+        let token = match target {
+            Target::Monolith => state.jwt.issue(id, Purpose::Access).unwrap(),
+            Target::Standalone => {
+                let permissions = if id == 1 {
+                    vec!["shipments.manage".to_owned()]
+                } else {
+                    Vec::new()
+                };
+                let grant = AccessGrant {
+                    department_id: Some(10),
+                    permissions,
+                };
+                state
+                    .jwt
+                    .issue_access(id, AccountKind::Employee, grant, now())
+                    .unwrap()
+            }
+        };
+        request = request.header("authorization", format!("Bearer {token}"));
     }
     let response = api
         .clone()
