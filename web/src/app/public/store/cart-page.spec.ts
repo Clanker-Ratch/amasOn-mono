@@ -106,11 +106,14 @@ describe('CartPage', () => {
     expect(page.textContent).toContain('€27.71');
   });
 
-  it('asks for a missing address, saves it and then places the order', async () => {
+  it('asks for a missing address on pressing the button, saves it and then places the order', async () => {
     const { page, press, place, saveAddress, type } = await setUp(CUSTOMER, undefined, MISSING);
     const field = (name: string) =>
       page.querySelector<HTMLInputElement>(`input[formControlName="${name}"]`)!;
 
+    expect(page.querySelector('fieldset.address')).toBeNull();
+    await press();
+    expect(place).not.toHaveBeenCalled();
     expect(page.querySelector('fieldset.address')).not.toBeNull();
     expect(field('address').value).toBe('Calle Mayor 1');
     await press();

@@ -89,16 +89,18 @@ export class CartPage {
     });
   }
 
+  /** Read early so that pressing "Place order" can ask for it at once. */
+  private stored: CustomerAddress | null = null;
+
   private async loadAddress(): Promise<void> {
     try {
-      this.askFor(await this.orders.address());
+      this.stored = await this.orders.address();
     } catch {
       // Checkout still refuses an incomplete address, and then the form opens.
     }
   }
 
   private askFor(stored: CustomerAddress | null): void {
-    if (stored?.complete) return;
     this.address.patchValue({
       address: stored?.address ?? '',
       postal_code: stored?.postal_code ?? '',
@@ -116,6 +118,11 @@ export class CartPage {
       await this.router.navigate(['/login'], { queryParams: { returnUrl: '/store/cart' } });
       return;
     }
+    // The form appears only when the customer tries to order (PO, December 21).
+    if (!this.needsAddress() && this.stored && !this.stored.complete) {
+      this.askFor(this.stored);
+      return;
+    }
     if (this.needsAddress() && this.address.invalid) {
       this.address.markAllAsTouched();
       this.error.set($localize`Complete the address, a 5-digit postal code and the city.`);
@@ -131,6 +138,7 @@ export class CartPage {
           postal_code: postal_code.trim(),
           city: city.trim(),
         });
+        this.stored = saved;
         this.needsAddress.set(!saved.complete);
       }
       const placed = await this.orders.place(
@@ -140,7 +148,7 @@ export class CartPage {
       this.placed.set(placed);
     } catch (error) {
       const known = error instanceof ApiError ? MESSAGES[error.code] : undefined;
-      if (error instanceof ApiError && error.code === 'ADDRESS_REQUIRED') this.askFor(null);
+      if (error instanceof ApiError && error.code === 'ADDRESS_REQUIRED') this.askFor(this.stored);
       this.error.set(
         known ?? errorMessage(error, $localize`Could not place the order. Try again.`),
       );
