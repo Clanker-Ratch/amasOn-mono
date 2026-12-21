@@ -19,7 +19,11 @@ pub async fn start(database: MySqlPool, broker: Broker) -> Result<(), sqlx::Erro
     ))
     .execute(&database)
     .await?;
-    for kind in ["order.placed", "payment.confirmed"] {
+    for kind in [
+        "order.placed",
+        "payment.confirmed",
+        "order.reservation_released",
+    ] {
         let database = database.clone();
         let broker = broker.clone();
         tokio::spawn(async move {
@@ -41,17 +45,23 @@ pub async fn start(database: MySqlPool, broker: Broker) -> Result<(), sqlx::Erro
 /// Acknowledge either half independently once persisted. A row lock serialises
 /// concurrent deliveries for an order, including replays from a previous run.
 pub async fn apply(database: &MySqlPool, stored: StoredEvent) -> Result<(), BrokerError> {
-    let (order_id, snapshot, paid_cents) = match stored.envelope.event {
+    let (order_id, snapshot, paid_cents, released) = match stored.envelope.event {
         DomainEvent::OrderPlaced {
             order_id,
             fulfilment,
-        } => (order_id, Some(serde_json::to_string(&fulfilment)?), None),
+        } => (
+            order_id,
+            Some(serde_json::to_string(&fulfilment)?),
+            None,
+            false,
+        ),
         DomainEvent::PaymentConfirmed {
             order_id,
             amount_cents,
             shipment_pending: true,
             ..
-        } => (order_id, None, Some(amount_cents)),
+        } => (order_id, None, Some(amount_cents), false),
+        DomainEvent::OrderReservationReleased { order_id } => (order_id, None, None, true),
         _ => return Ok(()),
     };
     if order_id <= 0 || paid_cents.is_some_and(|amount| amount <= 0) {
@@ -65,15 +75,32 @@ pub async fn apply(database: &MySqlPool, stored: StoredEvent) -> Result<(), Brok
     .bind(order_id)
     .execute(&mut *tx)
     .await?;
-    let (old_snapshot, old_amount, shipment_id): (Option<String>, Option<i32>, Option<i32>) =
-        sqlx::query_as(&sql(
-            "SELECT CAST(order_snapshot AS CHAR), paid_cents, shipment_id
+    let (old_snapshot, old_amount, shipment_id, cancelled): (
+        Option<String>,
+        Option<i32>,
+        Option<i32>,
+        bool,
+    ) = sqlx::query_as(&sql(
+        "SELECT CAST(order_snapshot AS CHAR), paid_cents, shipment_id, cancelled
              FROM {prefix}shipment_fulfilment WHERE order_id = ? FOR UPDATE",
+    ))
+    .bind(order_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if shipment_id.is_some() || cancelled {
+        tx.commit().await?;
+        return Ok(());
+    }
+    if released {
+        if old_amount.is_some() {
+            return Err("Cannot release fulfilment after payment confirmation".into());
+        }
+        sqlx::query(&sql(
+            "UPDATE {prefix}shipment_fulfilment SET cancelled=TRUE, order_snapshot=NULL WHERE order_id=?",
         ))
         .bind(order_id)
-        .fetch_one(&mut *tx)
+        .execute(&mut *tx)
         .await?;
-    if shipment_id.is_some() {
         tx.commit().await?;
         return Ok(());
     }

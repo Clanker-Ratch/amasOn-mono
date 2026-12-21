@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS dev_shipment_fulfilment (
   order_snapshot JSON NULL,
   paid_cents INT NULL,
   shipment_id INT NULL,
+  cancelled BOOLEAN NOT NULL DEFAULT FALSE,
   FOREIGN KEY (shipment_id) REFERENCES dev_shipment(id),
   CHECK (paid_cents IS NULL OR paid_cents > 0),
-  CHECK (shipment_id IS NULL OR order_snapshot IS NULL)
+  CHECK (shipment_id IS NULL OR order_snapshot IS NULL),
+  CHECK (NOT cancelled OR (shipment_id IS NULL AND order_snapshot IS NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

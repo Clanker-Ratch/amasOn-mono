@@ -97,6 +97,15 @@ case "$shipments_split" in
 	off|warmup|on) ;;
 	*) echo "Invalid amason-shipments-public-split setting" >&2; exit 1 ;;
 esac
+store_deferred_checkout=$(setting amason-store-deferred-checkout off)
+case "$store_deferred_checkout" in
+	off) ;;
+	on)
+		if [ "$shipments_split" = off ]; then
+			echo "Deferred checkout requires a running shipments service" >&2; exit 1
+		fi ;;
+	*) echo "Invalid amason-store-deferred-checkout setting" >&2; exit 1 ;;
+esac
 # Optional: the simulator only runs when this secret exists.
 simulator_token=$(secret simulator-token 2> /dev/null || true)
 # Optional: the document FTP server only runs when this secret exists. Without
@@ -406,6 +415,9 @@ fi
 	fi
 	if [ "$auth_split" != off ]; then
 		echo "AUTH_JETSTREAM_REGISTRATION=true"
+	fi
+	if [ "$store_deferred_checkout" = on ]; then
+		echo "STORE_DEFERRED_CHECKOUT=true"
 	fi
 } | write_if_changed api.env
 

@@ -127,6 +127,8 @@ pub enum DomainEvent {
         order_id: i32,
         fulfilment: Box<OrderFulfilment>,
     },
+    #[serde(rename = "order.reservation_released")]
+    OrderReservationReleased { order_id: i32 },
     /// An authorised store order is ready to be passed to logistics.
     #[serde(rename = "payment.confirmed")]
     PaymentConfirmed {

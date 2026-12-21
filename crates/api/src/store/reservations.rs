@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use sqlx::{MySqlConnection, MySqlPool};
 
-use crate::{error::AppError, tables::sql};
+use crate::{error::AppError, events::EventBus, tables::sql};
+use domain::events::DomainEvent;
 
 pub(crate) struct Reservation {
     pub total_cents: i32,
@@ -61,7 +62,7 @@ pub(crate) async fn mark_submitted(
          WHERE order_id = ?",
     ))
     .bind(order_id)
-    .execute(tx)
+    .execute(&mut *tx)
     .await
     .map_err(|_| database_error())?;
     Ok(())
@@ -108,9 +109,10 @@ pub(crate) async fn release(
          WHERE id = ? AND status = 'registered'",
     ))
     .bind(order_id)
-    .execute(tx)
+    .execute(&mut *tx)
     .await
     .map_err(|_| database_error())?;
+    EventBus::stage_store(&mut *tx, DomainEvent::OrderReservationReleased { order_id }).await?;
     Ok(())
 }
 

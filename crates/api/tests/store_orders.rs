@@ -415,6 +415,72 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
             .await
             .unwrap();
     assert_eq!(registrations, 1);
+
+    // An abandoned checkout releases finite stock even without a payment.
+    let (status, abandoned) = call(&deferred, Some(&ana), cart(&[(1, 1)])).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let abandoned_id = abandoned["order"]["id"].as_i64().unwrap() as i32;
+    sqlx::query("UPDATE dev_store_order_checkout SET expires_at=TIMESTAMPADD(SECOND,-1,UTC_TIMESTAMP()) WHERE order_id=?")
+        .bind(abandoned_id).execute(&pool).await.unwrap();
+    api::start_stock_reservations(pool.clone(), true)
+        .await
+        .unwrap();
+    let released = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let cancelled: bool =
+                sqlx::query_scalar("SELECT status='cancelled' FROM dev_customer_order WHERE id=?")
+                    .bind(abandoned_id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            if cancelled {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await;
+    assert!(released.is_ok());
+    let stock: i32 = sqlx::query_scalar("SELECT stock FROM dev_product WHERE id=1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stock, 1);
+    // A release may arrive before the corresponding order snapshot.
+    let events: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT id,type,CAST(data AS CHAR) FROM dev_event
+         WHERE JSON_VALUE(data,'$.order_id')=? ORDER BY id DESC",
+    )
+    .bind(abandoned_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].1, "order.reservation_released");
+    for (id, kind, data) in events {
+        let event = serde_json::from_value::<DomainEvent>(json!({
+            "type":kind, "data":serde_json::from_str::<Value>(&data).unwrap()
+        }))
+        .unwrap();
+        shipments_api::fulfilment::apply(
+            &pool,
+            StoredEvent {
+                id: id as u64,
+                envelope: EventEnvelope::new(event, None, chrono::Utc::now()),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT cancelled=1 AND order_snapshot IS NULL AND shipment_id IS NULL
+         FROM dev_shipment_fulfilment WHERE order_id=?",
+    )
+    .bind(abandoned_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(released);
 }
 
 async fn await_fulfilment(pool: &MySqlPool, order_id: i32, completed: bool) {
