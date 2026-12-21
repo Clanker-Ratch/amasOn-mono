@@ -1,3 +1,4 @@
+import { StoreHeader } from '../store/store-header';
 import { Component, DestroyRef, OnInit, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import QRCode from 'qrcode';
@@ -15,6 +16,7 @@ export const RECEIPT_POLL_MS = 5000;
  */
 @Component({
   selector: 'app-parcel-receipt',
+  imports: [StoreHeader],
   templateUrl: './parcel-receipt.html',
   styleUrl: './send-parcel.css',
   host: { class: 'brand-store' },

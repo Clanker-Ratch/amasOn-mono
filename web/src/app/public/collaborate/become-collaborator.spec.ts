@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
 import { ApiError } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
@@ -53,6 +54,7 @@ describe('BecomeCollaborator', () => {
     };
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
         { provide: AuthService, useValue: { user: signal(user) } },
         { provide: MyApplicationsService, useValue: applications },
       ],
