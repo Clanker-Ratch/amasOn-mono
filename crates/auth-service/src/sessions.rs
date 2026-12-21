@@ -12,7 +12,10 @@ use domain::{
 use serde::{Deserialize, Serialize};
 use sqlx::MySqlPool;
 
-use crate::{authorization::employee_grant, credentials::authenticate_account};
+use crate::{
+    authorization::employee_grant,
+    credentials::{LoginCheck, check_account_login},
+};
 
 pub const LOCK_MINUTES: u16 = 15;
 const REFRESH_COOKIE: &str = "amason_refresh";
@@ -90,13 +93,20 @@ pub struct Tokens {
     pub refresh_token: Option<String>,
 }
 
-/// Checks the credentials and builds the answer of `POST /auth/login`. It
-/// also returns who logged in, so the caller can record it.
+/// What `POST /auth/login` did, with the account, so the caller can record it.
+pub enum LoginOutcome {
+    LoggedIn(i32, AccountKind, Response),
+    /// To be answered with 401. The account is known when the email belongs
+    /// to one that may log in.
+    Rejected(Option<(i32, AccountKind)>),
+}
+
+/// Checks the credentials and builds the answer of `POST /auth/login`.
 pub async fn log_in(
     database: &MySqlPool,
     jwt: &Jwt,
     request: Result<Json<LoginRequest>, JsonRejection>,
-) -> Result<(i32, AccountKind, Response), SessionError> {
+) -> Result<LoginOutcome, SessionError> {
     let Json(request) = request.map_err(|_| SessionError::InvalidRequest)?;
     let email = request.email.trim();
     let valid_email = email.split_once('@').is_some_and(|(local, domain)| {
@@ -111,10 +121,13 @@ pub async fn log_in(
         return Err(SessionError::InvalidRequest);
     }
 
-    let (user_id, account) = authenticate_account(database, email, request.password, LOCK_MINUTES)
+    let check = check_account_login(database, email, request.password, LOCK_MINUTES)
         .await
-        .map_err(|_| SessionError::Internal("Account authentication failed"))?
-        .ok_or(SessionError::Unauthenticated)?;
+        .map_err(|_| SessionError::Internal("Account authentication failed"))?;
+    let (user_id, account) = match check {
+        LoginCheck::Valid(user_id, account) => (user_id, account),
+        LoginCheck::Rejected(account) => return Ok(LoginOutcome::Rejected(account)),
+    };
 
     let access_token = issue_access(database, jwt, user_id, account).await?;
     let refresh_token = jwt
@@ -145,7 +158,7 @@ pub async fn log_in(
         }),
     )
         .into_response();
-    Ok((user_id, account, response))
+    Ok(LoginOutcome::LoggedIn(user_id, account, response))
 }
 
 pub async fn issue_access(

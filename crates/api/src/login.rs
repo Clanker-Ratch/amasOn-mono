@@ -1,8 +1,8 @@
 use auth_service::{
     authorization::{Profile, employee_grant, profile},
     sessions::{
-        LOCK_MINUTES, LoginRequest, REFRESH_PATH, SessionError, Tokens, issue_access, log_in,
-        no_store, refresh_cookie,
+        LOCK_MINUTES, LoginOutcome, LoginRequest, REFRESH_PATH, SessionError, Tokens, issue_access,
+        log_in, no_store, refresh_cookie,
     },
 };
 use axum::{
@@ -114,29 +114,50 @@ impl FromRequestParts<AppState> for AuthAccount {
     }
 }
 
-/// Logs in and writes the login to the audit log, which records everyone
-/// except customers (PO, 2026-12-21).
+/// Logs in and writes the login, or the failed attempt on a known account,
+/// to the audit log, which records everyone except customers (PO,
+/// 2026-12-21). Attempts with an unknown email are not recorded: the email
+/// box may hold a password typed in the wrong place.
 async fn login(
     State(state): State<AppState>,
     request: Result<Json<LoginRequest>, JsonRejection>,
 ) -> Result<Response, AppError> {
-    let (user_id, account, response) = log_in(&state.database, &state.jwt, request).await?;
-    if audited(&state, user_id, account).await? {
-        let failed = |_| AppError::Internal("Login audit failed".into());
-        let mut tx = state.database.begin().await.map_err(failed)?;
-        crate::audit::record_auth(
-            &state,
-            &mut tx,
-            user_id,
-            "login",
-            "user",
-            user_id,
-            (None, None),
-        )
-        .await?;
-        tx.commit().await.map_err(failed)?;
+    match log_in(&state.database, &state.jwt, request).await? {
+        LoginOutcome::LoggedIn(user_id, account, response) => {
+            record_login(&state, user_id, account, "login").await?;
+            Ok(response)
+        }
+        LoginOutcome::Rejected(account) => {
+            if let Some((user_id, account)) = account {
+                record_login(&state, user_id, account, "login_failed").await?;
+            }
+            Err(AppError::Unauthenticated)
+        }
     }
-    Ok(response)
+}
+
+async fn record_login(
+    state: &AppState,
+    user_id: i32,
+    account: AccountKind,
+    action: &str,
+) -> Result<(), AppError> {
+    if !audited(state, user_id, account).await? {
+        return Ok(());
+    }
+    let failed = |_| AppError::Internal("Login audit failed".into());
+    let mut tx = state.database.begin().await.map_err(failed)?;
+    crate::audit::record_auth(
+        state,
+        &mut tx,
+        user_id,
+        action,
+        "user",
+        user_id,
+        (None, None),
+    )
+    .await?;
+    tx.commit().await.map_err(failed)
 }
 
 /// Whether the account's activity goes to the audit log: employees, the
