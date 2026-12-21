@@ -113,3 +113,113 @@ impl Rate {
                 .all(|(side, limit)| side <= limit)
     }
 }
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShipmentType {
+    Letter,
+    Parcel,
+}
+
+impl ShipmentType {
+    pub fn value(self) -> &'static str {
+        match self {
+            Self::Letter => "letter",
+            Self::Parcel => "parcel",
+        }
+    }
+}
+
+/// The details of a shipment registered by an employee, a customer or a
+/// store order. The monolith and shipments-api validate it the same way.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewShipment {
+    #[serde(rename = "type")]
+    pub kind: ShipmentType,
+    pub weight_grams: i32,
+    pub length_cm: i16,
+    pub width_cm: i16,
+    pub height_cm: i16,
+    pub customer_id: i32,
+    pub sender_name: String,
+    pub sender_address: String,
+    pub recipient_name: String,
+    pub recipient_phone: Option<String>,
+    pub recipient_email: Option<String>,
+    pub recipient_address: String,
+    pub recipient_postal_code: String,
+    pub recipient_city: String,
+}
+
+/// The shipment request breaks one of the rules of [`NewShipment::validate`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct InvalidShipment;
+
+impl NewShipment {
+    /// Blank optional contacts are stored as missing, not as empty text.
+    pub fn normalize_contacts(&mut self) {
+        for contact in [&mut self.recipient_email, &mut self.recipient_phone] {
+            *contact = contact
+                .take()
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty());
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), InvalidShipment> {
+        if self.weight_grams <= 0
+            || self.length_cm <= 0
+            || self.width_cm <= 0
+            || self.height_cm <= 0
+        {
+            return Err(InvalidShipment);
+        }
+        self.validate_addresses()
+    }
+
+    /// The customer, the sender and the recipient, without the parcel's
+    /// size: a store order's shipment has no size.
+    pub fn validate_addresses(&self) -> Result<(), InvalidShipment> {
+        let valid_text = |value: &str, max| {
+            !value.trim().is_empty()
+                && value.chars().count() <= max
+                && !value.chars().any(char::is_control)
+        };
+        let email = |address: &str| {
+            valid_text(address, 150)
+                && !address.chars().any(char::is_whitespace)
+                && address.split_once('@').is_some_and(|(local, host)| {
+                    !local.is_empty() && !host.is_empty() && !host.contains('@')
+                })
+        };
+        if self.customer_id <= 0
+            || !valid_text(&self.sender_name, 150)
+            || !valid_text(&self.sender_address, 200)
+            || !valid_text(&self.recipient_name, 150)
+            || !valid_text(&self.recipient_address, 200)
+            || !valid_text(&self.recipient_city, 80)
+            || self.recipient_postal_code.len() != 5
+            || !self
+                .recipient_postal_code
+                .bytes()
+                .all(|byte| byte.is_ascii_digit())
+            || self
+                .recipient_email
+                .as_deref()
+                .is_some_and(|value| !email(value))
+            || self
+                .recipient_phone
+                .as_deref()
+                .is_some_and(|value| !valid_text(value, 20))
+        {
+            return Err(InvalidShipment);
+        }
+        Ok(())
+    }
+}
+
+/// A size of 0 is unknown, as in a store order: it is stored as NULL.
+pub fn known_size(side: i16) -> Option<i16> {
+    (side > 0).then_some(side)
+}

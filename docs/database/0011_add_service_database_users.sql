@@ -122,6 +122,7 @@ INSERT INTO service_grant (service, table_name, access) VALUES
   ('shipments-api', 'shipment_customer', 'owner'),
   ('shipments-api', 'shipment_user', 'owner'),
   ('shipments-api', 'shipment_collaborator', 'owner'),
+  ('shipments-api', 'shipment_payment', 'owner'),
   ('shipments-api', 'shipment_status_history', 'owner'),
   ('shipments-api', 'vehicle', 'owner'),
   ('shipments-api', 'vehicle_assignment', 'owner'),

@@ -442,6 +442,7 @@ Every event has this shape, with the date format above:
 | `customer.changed` | `customer_id`, optional `user_id`, name, active | management (monolith bridge during extraction) | shipments directory |
 | `user.profile_changed` | `user_id`, display name, email, active | authentication (monolith bridge during extraction) | shipments directory |
 | `collaborator.logistics_changed` | `collaborator_id`, optional `user_id`, active, driver, pickup-point flags | public-api (monolith bridge during extraction) | shipments directory |
+| `shipment.payment_changed` | `shipment_id`, status, method, nullable UTC `paid_at` of the payment shown with the shipment | public-api (monolith bridge during extraction) | shipments directory (shipment detail) |
 | `shipment.registered` | `shipment_id`, `tracking_code`, optional `order_id` for deferred store fulfilment | shipments (ENV-01) | event log, store tracking association |
 | `shipment.status_changed` | `shipment_id`, `from`, `to` (values of the shipment `status` column)                                 | shipments (ENV-02)              | event log, logistics panel (`/ws/tracking`)                                 |
 | `shipment.cancelled`      | `shipment_id`, `during_delivery`                                                                     | shipments (ENV-02)              | event log, routes (remove the stop), driver PWA (`/ws/driver`, APP-04), alerts (NOT-01) |

@@ -81,6 +81,27 @@ async fn publish_snapshot(
             },
         );
     }
+    // The payment shown with each shipment, as the shipment detail picks it.
+    let payments: Vec<(i32, String, String, Option<String>)> = sqlx::query_as(&sql(
+        "SELECT p.shipment_id,CAST(p.status AS CHAR),CAST(p.method AS CHAR),CAST(p.paid_at AS CHAR)
+         FROM {prefix}payment p WHERE p.shipment_id IS NOT NULL AND p.id=(
+           SELECT l.id FROM {prefix}payment l WHERE l.shipment_id=p.shipment_id
+           ORDER BY l.active_key IS NULL,l.id DESC LIMIT 1)",
+    ))
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(error)?;
+    for (shipment_id, status, method, paid_at) in payments {
+        next.insert(
+            ("shipment_payment", shipment_id),
+            DomainEvent::ShipmentPaymentChanged {
+                shipment_id,
+                status,
+                method,
+                paid_at,
+            },
+        );
+    }
     for (key, event) in &next {
         if previous.get(key) != Some(event) {
             events.stage(&mut *tx, None, event.clone()).await?;

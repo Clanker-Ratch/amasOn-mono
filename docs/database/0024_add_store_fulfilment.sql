@@ -9,19 +9,20 @@
 --   - dev_shipment_fulfilment (shipments-api): correlates order.placed and
 --     payment.confirmed, which can arrive in any order, so a paid store
 --     order creates exactly one shipment.
---   - dev_shipment_customer, dev_shipment_user, dev_shipment_collaborator
---     (shipments-api): the minimal copies of customers, users and
---     collaborators that shipments and routes show, filled from events.
+--   - dev_shipment_customer, dev_shipment_user, dev_shipment_collaborator,
+--     dev_shipment_payment (shipments-api): the minimal copies of customers,
+--     users, collaborators and payments that shipments and routes show,
+--     filled from events.
 --
 -- The old code keeps working: the API only uses these tables when deferred
 -- checkout or the shipments service is turned on (docs/deployment.md).
 --
 -- It can run more than once (IF NOT EXISTS). The shared service account
--- must be able to use the five tables.
+-- must be able to use the six tables.
 --
 -- Rollback, after a backup and with deferred checkout turned off and its
 -- outstanding orders paid or released (it loses the data):
---   DROP TABLE dev_shipment_collaborator, dev_shipment_user,
+--   DROP TABLE dev_shipment_payment, dev_shipment_collaborator, dev_shipment_user,
 --     dev_shipment_customer, dev_shipment_fulfilment, dev_store_order_checkout;
 -- =====================================================================
 
@@ -77,4 +78,13 @@ CREATE TABLE IF NOT EXISTS dev_shipment_collaborator (
   pickup_point BOOLEAN NOT NULL,
   event_id BIGINT UNSIGNED NOT NULL,
   INDEX (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dev_shipment_payment (
+  shipment_id INT NOT NULL PRIMARY KEY,
+  status VARCHAR(16) NOT NULL,
+  method VARCHAR(16) NOT NULL,
+  paid_at DATETIME NULL,
+  event_id BIGINT UNSIGNED NOT NULL,
+  FOREIGN KEY (shipment_id) REFERENCES dev_shipment(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

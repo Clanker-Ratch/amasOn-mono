@@ -76,7 +76,11 @@ pub fn routes<S: Clone + Send + Sync + 'static>(
 ) -> Router<S> {
     Router::new()
         .route("/api/v1/rates", get(rates))
-        .route("/api/v1/shipments", get(super::listing::list))
+        .route(
+            "/api/v1/shipments",
+            get(super::listing::list).post(super::create::create),
+        )
+        .route("/api/v1/shipments/{id}", get(super::detail::get_one))
         .route("/api/v1/shipments/{id}/label", get(super::label::handler))
         .route("/api/v1/routes", get(super::route_read::list))
         .route("/api/v1/routes/propose", post(super::route_write::propose))
@@ -105,6 +109,16 @@ impl AccessState {
         headers: &HeaderMap,
         permission: &str,
     ) -> Result<i32, AccessError> {
+        let (user_id, permissions) = self.employee(headers)?;
+        if permissions.iter().any(|code| code == permission) {
+            Ok(user_id)
+        } else {
+            Err(AccessError::Forbidden)
+        }
+    }
+
+    /// The employee's user ID and the permissions their token grants.
+    pub(super) fn employee(&self, headers: &HeaderMap) -> Result<(i32, Vec<String>), AccessError> {
         let session = headers
             .get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
@@ -119,11 +133,7 @@ impl AccessState {
             return Err(AccessError::Forbidden);
         }
         let grant = session.access_grant.ok_or(AccessError::Unauthenticated)?;
-        if grant.permissions.iter().any(|code| code == permission) {
-            Ok(session.user_id)
-        } else {
-            Err(AccessError::Forbidden)
-        }
+        Ok((session.user_id, grant.permissions))
     }
 }
 
@@ -133,7 +143,11 @@ pub(super) enum AccessError {
     Internal,
     InvalidRequest(&'static str),
     DirectoryUnavailable,
-    NotFound,
+    NotFound(&'static str),
+    Unprocessable {
+        code: &'static str,
+        message: &'static str,
+    },
     RouteWrite(super::route_plan::WriteError),
 }
 
@@ -161,7 +175,19 @@ impl IntoResponse for AccessError {
                 "SHIPMENTS_DIRECTORY_NOT_READY",
                 "Shipment directory is still synchronising",
             ),
-            Self::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND", "Shipment not found"),
+            Self::NotFound(entity) => {
+                return (
+                    StatusCode::NOT_FOUND,
+                    Json(ApiErrorBody {
+                        code: "NOT_FOUND",
+                        message: format!("{entity} not found"),
+                    }),
+                )
+                    .into_response();
+            }
+            Self::Unprocessable { code, message } => {
+                (StatusCode::UNPROCESSABLE_ENTITY, *code, *message)
+            }
             Self::RouteWrite(error) => match error {
                 super::route_plan::WriteError::InvalidRequest(message) => {
                     (StatusCode::BAD_REQUEST, "INVALID_REQUEST", message.as_str())

@@ -64,6 +64,6 @@ pub(super) async fn handler(
     let body = render(&state.database, id)
         .await
         .map_err(|_| AccessError::Internal)?
-        .ok_or(AccessError::NotFound)?;
+        .ok_or(AccessError::NotFound("Shipment"))?;
     Ok(([(header::CACHE_CONTROL, "private, no-store")], Html(body)))
 }

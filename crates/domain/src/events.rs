@@ -160,6 +160,16 @@ pub enum DomainEvent {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         shipment_pending: bool,
     },
+    /// The payment shown with a shipment changed: the active one (pending
+    /// or collected) or, without one, the latest. `paid_at` is UTC, as the
+    /// database stores it (`YYYY-MM-DD HH:MM:SS`).
+    #[serde(rename = "shipment.payment_changed")]
+    ShipmentPaymentChanged {
+        shipment_id: i32,
+        status: String,
+        method: String,
+        paid_at: Option<String>,
+    },
     #[serde(rename = "shipment.registered")]
     ShipmentRegistered {
         shipment_id: u64,

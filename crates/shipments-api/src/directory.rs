@@ -1,4 +1,4 @@
-//! Local read models supplied by the owners of the customer and user records.
+//! Local read models supplied by the owners of the customer, user and payment records.
 
 use std::time::Duration;
 
@@ -23,10 +23,16 @@ pub async fn start(database: MySqlPool, broker: Broker) -> Result<(), sqlx::Erro
     ))
     .execute(&database)
     .await?;
+    sqlx::query(&sql(
+        "SELECT shipment_id FROM {prefix}shipment_payment LIMIT 0",
+    ))
+    .execute(&database)
+    .await?;
     for kind in [
         "customer.changed",
         "user.profile_changed",
         "collaborator.logistics_changed",
+        "shipment.payment_changed",
     ] {
         let database = database.clone();
         let broker = broker.clone();
@@ -95,6 +101,26 @@ pub async fn apply(database: &MySqlPool, event: StoredEvent) -> Result<(), sqlx:
             .bind(active)
             .bind(driver)
             .bind(pickup_point)
+            .bind(event.id)
+            .execute(database)
+            .await?;
+        }
+        DomainEvent::ShipmentPaymentChanged {
+            shipment_id,
+            status,
+            method,
+            paid_at,
+        } => {
+            sqlx::query(&sql("INSERT INTO {prefix}shipment_payment
+             (shipment_id,status,method,paid_at,event_id) VALUES (?,?,?,?,?)
+             ON DUPLICATE KEY UPDATE status=IF(VALUES(event_id)>event_id,VALUES(status),status),
+             method=IF(VALUES(event_id)>event_id,VALUES(method),method),
+             paid_at=IF(VALUES(event_id)>event_id,VALUES(paid_at),paid_at),
+             event_id=GREATEST(event_id,VALUES(event_id))"))
+            .bind(shipment_id)
+            .bind(status)
+            .bind(method)
+            .bind(paid_at)
             .bind(event.id)
             .execute(database)
             .await?;

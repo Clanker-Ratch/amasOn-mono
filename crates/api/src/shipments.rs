@@ -11,7 +11,7 @@ use axum::{
 
 use domain::{
     events::DomainEvent,
-    shipment::{Rate, ShipmentStatus},
+    shipment::{InvalidShipment, NewShipment, Rate, ShipmentStatus, ShipmentType, known_size},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -83,22 +83,6 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/shipments/{id}/label", get(label))
 }
 
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum ShipmentType {
-    Letter,
-    Parcel,
-}
-
-impl ShipmentType {
-    fn value(self) -> &'static str {
-        match self {
-            Self::Letter => "letter",
-            Self::Parcel => "parcel",
-        }
-    }
-}
-
 fn stored_status(value: &str) -> Result<ShipmentStatus, AppError> {
     value
         .parse()
@@ -111,76 +95,9 @@ fn query_status(value: &str) -> Result<ShipmentStatus, AppError> {
         .map_err(|_| AppError::InvalidRequest("Invalid shipment status".into()))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NewShipment {
-    #[serde(rename = "type")]
-    kind: ShipmentType,
-    weight_grams: i32,
-    length_cm: i16,
-    width_cm: i16,
-    height_cm: i16,
-    customer_id: i32,
-    sender_name: String,
-    sender_address: String,
-    recipient_name: String,
-    recipient_phone: Option<String>,
-    recipient_email: Option<String>,
-    recipient_address: String,
-    recipient_postal_code: String,
-    recipient_city: String,
-}
-
-impl NewShipment {
-    fn validate(&self) -> Result<(), AppError> {
-        if self.weight_grams <= 0
-            || self.length_cm <= 0
-            || self.width_cm <= 0
-            || self.height_cm <= 0
-        {
-            return Err(AppError::InvalidRequest("Invalid shipment details".into()));
-        }
-        self.validate_addresses()
-    }
-
-    /// The customer, the sender and the recipient, without the parcel's
-    /// size: a store order's shipment has no size (see `store_order`).
-    fn validate_addresses(&self) -> Result<(), AppError> {
-        let valid_text = |value: &str, max| {
-            !value.trim().is_empty()
-                && value.chars().count() <= max
-                && !value.chars().any(char::is_control)
-        };
-        let email = |address: &str| {
-            valid_text(address, 150)
-                && !address.chars().any(char::is_whitespace)
-                && address.split_once('@').is_some_and(|(local, host)| {
-                    !local.is_empty() && !host.is_empty() && !host.contains('@')
-                })
-        };
-        if self.customer_id <= 0
-            || !valid_text(&self.sender_name, 150)
-            || !valid_text(&self.sender_address, 200)
-            || !valid_text(&self.recipient_name, 150)
-            || !valid_text(&self.recipient_address, 200)
-            || !valid_text(&self.recipient_city, 80)
-            || self.recipient_postal_code.len() != 5
-            || !self
-                .recipient_postal_code
-                .bytes()
-                .all(|byte| byte.is_ascii_digit())
-            || self
-                .recipient_email
-                .as_deref()
-                .is_some_and(|value| !email(value))
-            || self
-                .recipient_phone
-                .as_deref()
-                .is_some_and(|value| !valid_text(value, 20))
-        {
-            return Err(AppError::InvalidRequest("Invalid shipment details".into()));
-        }
-        Ok(())
+impl From<InvalidShipment> for AppError {
+    fn from(_: InvalidShipment) -> Self {
+        AppError::InvalidRequest("Invalid shipment details".into())
     }
 }
 
@@ -267,12 +184,7 @@ async fn create(
 ) -> Result<(StatusCode, Json<Value>), AppError> {
     let Json(mut input) =
         body.map_err(|_| AppError::InvalidRequest("Invalid shipment request".into()))?;
-    for contact in [&mut input.recipient_email, &mut input.recipient_phone] {
-        *contact = contact
-            .take()
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty());
-    }
+    input.normalize_contacts();
     input.validate()?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, access.employee.user_id).await?;
@@ -361,7 +273,6 @@ async fn insert(
             .bind(input.sender_name.trim()).bind(input.sender_address.trim()).bind(input.recipient_name.trim())
             .bind(&input.recipient_phone).bind(&input.recipient_email).bind(input.recipient_address.trim())
             .bind(&input.recipient_postal_code).bind(input.recipient_city.trim()).bind(input.weight_grams)
-            // A size of 0 is unknown, as in a store order: stored as NULL.
             .bind(known_size(input.length_cm)).bind(known_size(input.width_cm)).bind(known_size(input.height_cm))
             .bind(rate.price_cents)
             .bind(original_id).bind(actor)
@@ -385,10 +296,6 @@ async fn insert(
     Err(AppError::Internal(
         "Could not assign a unique shipment code".into(),
     ))
-}
-
-fn known_size(side: i16) -> Option<i16> {
-    (side > 0).then_some(side)
 }
 
 /// Audit entry of an action with no logged-in user, such as a payment
