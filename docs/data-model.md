@@ -51,6 +51,7 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`v_customer`](#v_customer) (view) | 20 | `customer` |
 | [`supplier`](#supplier) | 10 | — |
 | [`product`](#product) | 16 | `collaborator`, `supplier` |
+| [`store_product`](#store_product) | 11 | local projection |
 | [`product_translation`](#product_translation) | 4 | `product` |
 | [`message`](#message) | 9 | `app_user`, `message` |
 | [`v_message`](#v_message) (view) | 10 | `message` |
@@ -393,6 +394,10 @@ A product with `collaborator_id` belongs to a marketplace seller.
 - Check `product_chk3`: `stock is null or stock >= 0`.
 - Check `product_chk4`: `min_stock is null or min_stock >= 0`.
 - Check `product_chk5`: `collaborator_id is null or is_own = 0 and price_cents is not null`.
+
+### `store_product`
+
+The public-api local copy of management-owned catalogue products. Migration `0025` creates the initial snapshot and the `product.changed` event keeps it current. Its key is the source product ID. It stores the nullable seller ID, reference, name, optional description, nullable price and stock, exact VAT rate, optional weight, active flag and last applied event ID. The projection deliberately has no foreign key to the source product; the next event can rebuild a missing copy. An event with an older ID cannot overwrite a newer copy.
 
 ### `product_translation`
 

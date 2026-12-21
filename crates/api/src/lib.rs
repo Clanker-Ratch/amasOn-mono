@@ -25,6 +25,7 @@ mod shipments;
 mod simulator_routes;
 pub mod state;
 mod store;
+pub mod store_catalogue_bridge;
 pub mod tables;
 pub mod tracking;
 mod users;

@@ -104,6 +104,21 @@ pub enum DomainEvent {
     /// The actor downloaded a document.
     #[serde(rename = "document.downloaded")]
     DocumentDownloaded { document_id: u64 },
+    /// Management publishes the product fields needed by the marketplace projection.
+    #[serde(rename = "product.changed")]
+    ProductChanged {
+        product_id: i32,
+        collaborator_id: Option<i32>,
+        reference: String,
+        name: String,
+        description: Option<String>,
+        price_cents: Option<i32>,
+        /// Preserve the exact decimal value without a binary floating-point conversion.
+        vat_rate: String,
+        stock: Option<i32>,
+        weight_g: Option<i32>,
+        active: bool,
+    },
     /// An authorised store order is ready to be passed to logistics.
     #[serde(rename = "payment.confirmed")]
     PaymentConfirmed {
