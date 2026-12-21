@@ -123,6 +123,7 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
     a_recipient_marks_a_message_as_read_and_unread(fixture.fresh(state)).await;
     opening_a_message_does_not_mark_it_read(fixture.fresh(state)).await;
     an_employee_never_sees_other_peoples_messages(fixture.fresh(state)).await;
+    a_message_is_deleted_only_from_its_owners_mailbox(state, fixture.fresh(state)).await;
     only_a_recipient_can_mark_a_message_read(fixture.fresh(state)).await;
     rejects_callers_who_are_not_known_employees(fixture.fresh(state)).await;
     rejects_invalid_messages_with_the_common_error_format(fixture.fresh(state)).await;
@@ -457,6 +458,86 @@ async fn an_employee_never_sees_other_peoples_messages(router: MailFixture) {
     assert_eq!(get_body, missing_body);
 }
 
+/// #558: each person deletes their own copy, from the inbox or Sent, and the
+/// deletion is in the audit log without the body.
+async fn a_message_is_deleted_only_from_its_owners_mailbox(state: &AppState, router: MailFixture) {
+    let sent = send(&router, SALES, &[LOGISTICS], "To be deleted").await;
+    let received = newest_in_inbox(&router, LOGISTICS).await;
+    let uri = |id: &Value| format!("/api/v1/messages/{id}");
+
+    let (status, _) = call(
+        &router,
+        Method::DELETE,
+        &uri(&received),
+        Some(ACCOUNTING),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = call(
+        &router,
+        Method::DELETE,
+        &uri(&received),
+        Some(LOGISTICS),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, inbox) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages",
+        Some(LOGISTICS),
+        None,
+    )
+    .await;
+    assert_eq!(inbox, json!([]));
+    let (status, _) = call(
+        &router,
+        Method::DELETE,
+        &uri(&received),
+        Some(LOGISTICS),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The sender's copy is theirs: it stays until they delete it.
+    let (_, outbox) = call(
+        &router,
+        Method::GET,
+        "/api/v1/messages?folder=sent",
+        Some(SALES),
+        None,
+    )
+    .await;
+    assert_eq!(outbox[0]["id"], sent["id"]);
+    let (status, _) = call(
+        &router,
+        Method::DELETE,
+        &uri(&sent["id"]),
+        Some(SALES),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let entries: Vec<(i32, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT user_id, data_before, data_after FROM dev_audit_log
+         WHERE action = 'delete' AND entity = 'message' ORDER BY id",
+    )
+    .fetch_all(&state.database)
+    .await
+    .unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!((entries[0].0, entries[1].0), (11, 10));
+    let before: Value = serde_json::from_str(entries[0].1.as_deref().unwrap()).unwrap();
+    assert_eq!(before["subject"], "To be deleted");
+    assert_eq!(before["from"], SALES);
+    assert!(before.get("body").is_none());
+    assert!(entries.iter().all(|(_, _, after)| after.is_none()));
+}
+
 async fn only_a_recipient_can_mark_a_message_read(router: MailFixture) {
     let message = send(&router, SALES, &[LOGISTICS], "Mine to read").await;
     let uri = format!("/api/v1/messages/{}", message["id"]);
@@ -667,6 +748,9 @@ impl Mailboxes for FailingMailboxes {
         Box::pin(async { Ok(None) })
     }
     fn set_seen(&self, _: &str, _: u64, _: bool) -> MailboxFuture<'_, bool> {
+        Box::pin(async { Ok(false) })
+    }
+    fn delete(&self, _: &str, _: u64) -> MailboxFuture<'_, bool> {
         Box::pin(async { Ok(false) })
     }
 }
