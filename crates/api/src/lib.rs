@@ -1,5 +1,6 @@
 //! amasOn HTTP and WebSocket API.
 
+mod access_rules;
 pub mod alerts;
 mod applications;
 mod audit;
@@ -86,6 +87,7 @@ pub fn app(state: AppState) -> Router {
         .merge(alerts::routes())
         .merge(applications::routes())
         .merge(dashboard::routes())
+        .merge(access_rules::routes())
         .with_state(state.clone())
         // Outermost, so it sees the final status of every request.
         .layer(axum::middleware::from_fn_with_state(

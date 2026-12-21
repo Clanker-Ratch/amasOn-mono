@@ -144,3 +144,14 @@ pub async fn update(
     let Json(body) = body?;
     Ok(Json(state.mail.set_read(&user, id, body.read).await?))
 }
+
+/// `DELETE /api/v1/messages/{id}`
+pub async fn delete(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    id: Result<Path<u64>, PathRejection>,
+) -> Result<StatusCode, AppError> {
+    let Path(id) = id?;
+    state.mail.delete(&user, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

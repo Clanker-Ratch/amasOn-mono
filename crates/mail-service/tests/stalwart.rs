@@ -108,6 +108,14 @@ async fn employees_write_to_each_other_through_their_own_mailboxes() {
     // Sent has nothing to read, and a mailbox never opens another's messages.
     assert!(!boxes.set_seen(&ana, sent, true).await.unwrap());
     assert!(boxes.get(&ana, received.id).await.unwrap().is_none());
+
+    // #558: a mailbox deletes only its own messages, from either folder.
+    assert!(!boxes.delete(&ana, received.id).await.unwrap());
+    assert!(boxes.delete(&bob, received.id).await.unwrap());
+    assert!(boxes.list(&bob, Folder::Inbox).await.unwrap().is_empty());
+    assert!(!boxes.delete(&bob, received.id).await.unwrap());
+    assert!(boxes.delete(&ana, sent).await.unwrap());
+    assert!(boxes.list(&ana, Folder::Sent).await.unwrap().is_empty());
 }
 
 /// #551: the employee opens their mailbox from a mail client with their login

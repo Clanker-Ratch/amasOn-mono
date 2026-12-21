@@ -1,5 +1,5 @@
 import { Component, OnInit, inject, input, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../../api/api-error';
 import { formatSize } from '../../documents/documents.service';
 import {
@@ -19,6 +19,7 @@ import {
 })
 export class MessageView implements OnInit {
   private readonly mail = inject(MailService);
+  private readonly router = inject(Router);
 
   /** From the route. */
   readonly id = input.required<string>();
@@ -26,6 +27,10 @@ export class MessageView implements OnInit {
   protected readonly message = signal<Message | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly downloadError = signal<string | null>(null);
+  /** The first click on Delete asks to confirm in place, without a browser dialog. */
+  protected readonly confirmingDelete = signal(false);
+  protected readonly deleting = signal(false);
+  protected readonly deleteError = signal<string | null>(null);
   protected readonly formatSentAt = formatSentAt;
   protected readonly formatSize = formatSize;
 
@@ -65,6 +70,25 @@ export class MessageView implements OnInit {
           ? error.message
           : errorMessage(error, `Could not download ${attachment.name}. Try again.`),
       );
+    }
+  }
+
+  /** Deletes the user's copy and goes back to the inbox. */
+  protected async delete(message: Message): Promise<void> {
+    this.deleteError.set(null);
+    this.deleting.set(true);
+    try {
+      await this.mail.delete(message.id);
+      await this.router.navigateByUrl('/app/mail');
+    } catch (error) {
+      this.deleteError.set(
+        error instanceof MessageNotFoundError
+          ? error.message
+          : errorMessage(error, 'Could not delete the message. Try again.'),
+      );
+    } finally {
+      this.deleting.set(false);
+      this.confirmingDelete.set(false);
     }
   }
 }
