@@ -10,6 +10,7 @@ import {
   PendingPayout,
   TRANSFER_REFERENCE_MAX,
 } from './payouts.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 type Tab = 'pending' | 'history';
 
@@ -26,6 +27,7 @@ interface SellerFilter {
  */
 @Component({
   selector: 'app-payouts',
+  imports: [StackedTable],
   templateUrl: './payouts.html',
   styleUrl: './payouts.css',
 })

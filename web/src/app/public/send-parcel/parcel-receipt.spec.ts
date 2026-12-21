@@ -86,7 +86,7 @@ describe('ParcelReceipt', () => {
     fixture.detectChanges();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(page.querySelector('.error')!.textContent).toContain('Shipment not found');
+      expect(page.querySelector('.error')!.textContent).toContain('It does not exist');
     });
   });
 });

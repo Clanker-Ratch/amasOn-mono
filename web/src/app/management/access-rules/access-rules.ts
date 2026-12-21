@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { errorMessage } from '../../api/api-error';
 import { Role, User, UsersService } from '../users/users.service';
 import { AccessRule, AccessRules, AccessRulesService } from './access-rules.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** What the person picked: a role or a person, as `kind:id`. */
 type Choice = `role:${number}` | `user:${number}` | '';
@@ -12,6 +13,7 @@ type Choice = `role:${number}` | `user:${number}` | '';
  */
 @Component({
   selector: 'app-access-rules',
+  imports: [StackedTable],
   templateUrl: './access-rules.html',
   styleUrl: './access-rules.css',
 })

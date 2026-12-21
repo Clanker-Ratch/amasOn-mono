@@ -1,0 +1,18 @@
+/*
+ * The Documents page on a phone. The table keeps its columns, because the name
+ * and the actions are what people use there.
+ */
+@media (max-width: 40rem) {
+  .dialog {
+    box-sizing: border-box;
+  }
+
+  .segmented label {
+    padding: 0.4rem 0.5rem;
+    white-space: nowrap;
+  }
+
+  .document-list .document-size {
+    display: none;
+  }
+}

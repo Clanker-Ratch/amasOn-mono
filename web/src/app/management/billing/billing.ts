@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { errorMessage } from '../../api/api-error';
 import { DocumentSummary, DocumentsService } from '../documents/documents.service';
 import { BillingForm, BillingKind, BillingService, IssuedDocuments } from './billing.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** One row of the lines table as typed, before it is checked. */
 interface LineInput {
@@ -36,6 +37,7 @@ export function toCents(value: string): number | null {
  */
 @Component({
   selector: 'app-billing',
+  imports: [StackedTable],
   templateUrl: './billing.html',
   styleUrl: './billing.css',
 })

@@ -209,16 +209,24 @@ describe('Seller payouts page', () => {
 
     expect(reload).toHaveBeenCalled();
     expect(page.querySelector('[role=dialog]')).toBeNull();
-    expect(page.querySelector('[role=alert]')?.textContent).toContain('The amount changed.');
+    expect(page.querySelector('[role=alert]')?.textContent).toContain(
+      'The pending amount of this seller changed',
+    );
     expect(rows(page).length).toBe(1);
   });
 
   it.each([
-    new ApiError(400, 'INVALID_REQUEST', 'Invalid transfer reference.'),
-    new ApiError(409, 'PAYOUT_REFERENCE_TAKEN', 'Invalid transfer reference.'),
-  ])('keeps the dialog open when the API rejects the reference ($code)', async (apiError) => {
+    {
+      apiError: new ApiError(400, 'INVALID_REQUEST', 'The transfer reference is required'),
+      text: 'The transfer reference is required',
+    },
+    {
+      apiError: new ApiError(409, 'PAYOUT_REFERENCE_TAKEN', 'raw'),
+      text: 'Another payout already has this transfer reference',
+    },
+  ])('keeps the dialog open when the API rejects the reference ($text)', async (refusal) => {
     stub.pendingRows = [pending(1)];
-    stub.markError = apiError;
+    stub.markError = refusal.apiError;
     const page = await openAs();
 
     button(page, 'Mark as paid').click();
@@ -227,9 +235,7 @@ describe('Seller payouts page', () => {
     button(page, 'Confirm payout').click();
     await settle();
 
-    expect(page.querySelector('[role=dialog] .error')?.textContent).toContain(
-      'Invalid transfer reference.',
-    );
+    expect(page.querySelector('[role=dialog] .error')?.textContent).toContain(refusal.text);
   });
 
   it('shows the history newest first and pages through it', async () => {

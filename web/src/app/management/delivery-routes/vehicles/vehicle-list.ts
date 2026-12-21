@@ -5,6 +5,7 @@ import { VEHICLES, vehicleForm, vehicleTypeLabel } from '../../master-data/kinds
 import { MasterDataForm } from '../../master-data/master-data-form';
 import { MasterDataService, MasterRecord } from '../../master-data/master-data.service';
 import { DeliveryRoutesService, VEHICLE_STATUS_LABELS, Vehicle } from '../delivery-routes.service';
+import { StackedTable } from '../../stacked-table/stacked-table';
 
 /**
  * The fleet as a simple list: each vehicle is available for routes or not
@@ -13,7 +14,7 @@ import { DeliveryRoutesService, VEHICLE_STATUS_LABELS, Vehicle } from '../delive
  */
 @Component({
   selector: 'app-vehicle-list',
-  imports: [MasterDataForm],
+  imports: [MasterDataForm, StackedTable],
   templateUrl: './vehicle-list.html',
   styleUrl: '../delivery-routes.css',
 })

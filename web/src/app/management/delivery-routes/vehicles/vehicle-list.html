@@ -24,7 +24,7 @@
   @if (vehicles.length === 0) {
     <p class="hint">There are no vehicles.</p>
   } @else {
-    <table class="data-table stacked">
+    <table appStacked class="data-table">
       <thead>
         <tr>
           <th scope="col">Plate</th>
@@ -40,11 +40,11 @@
       <tbody>
         @for (vehicle of vehicles; track vehicle.id) {
           <tr>
-            <td data-label="Plate">{{ vehicle.plate_number }}</td>
-            <td data-label="Type">{{ typeLabel(vehicle.type) }}</td>
-            <td data-label="Base">{{ baseName(vehicle) }}</td>
-            <td data-label="Maximum load">{{ vehicle.max_load_kg }} kg</td>
-            <td data-label="Status">
+            <td>{{ vehicle.plate_number }}</td>
+            <td>{{ typeLabel(vehicle.type) }}</td>
+            <td>{{ baseName(vehicle) }}</td>
+            <td>{{ vehicle.max_load_kg }} kg</td>
+            <td>
               <span
                 class="badge"
                 [class.delivered]="vehicle.status === 'active'"

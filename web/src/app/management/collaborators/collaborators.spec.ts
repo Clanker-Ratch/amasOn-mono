@@ -223,7 +223,9 @@ describe('Collaborators page', () => {
     button(page.querySelector('section.pending tbody tr')!, 'Approve').click();
     await settle();
 
-    expect(page.querySelector('[role="alert"]')?.textContent).toContain('already decided');
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain(
+      'not in a status that allows this action',
+    );
     expect(rows(page, 'pending')).toHaveLength(2);
   });
 });

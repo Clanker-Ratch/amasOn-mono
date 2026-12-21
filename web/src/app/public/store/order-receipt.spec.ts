@@ -164,7 +164,7 @@ describe('StoreOrderReceipt', () => {
     );
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(page.textContent).toContain('Order not found');
+    expect(page.textContent).toContain('It does not exist');
     expect(service.paymentLink).not.toHaveBeenCalled();
   });
 });

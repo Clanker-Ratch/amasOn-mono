@@ -173,7 +173,7 @@ export interface StatusChange {
 
 export class ShipmentNotFoundError extends Error {
   constructor() {
-    super('This shipment does not exist.');
+    super($localize`This shipment does not exist.`);
     this.name = 'ShipmentNotFoundError';
   }
 }
@@ -184,7 +184,7 @@ export class ShipmentNotFoundError extends Error {
  */
 export class CustomersNotAllowedError extends Error {
   constructor() {
-    super('You cannot see the customer list.');
+    super($localize`You cannot see the customer list.`);
     this.name = 'CustomersNotAllowedError';
   }
 }
