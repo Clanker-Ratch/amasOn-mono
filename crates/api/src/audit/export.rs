@@ -1,5 +1,5 @@
 //! `GET /api/v1/audit-log/export`: every entry that matches the filters, as a
-//! CSV or a PDF file, so a head of department can keep or hand over the log.
+//! CSV or a PDF file, so the administrator can keep or hand over the log.
 
 use axum::{
     body::Body,
@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{Criteria, Entry, Reader, db_error, reader, search};
+use crate::documents::csv_text;
 use crate::pdf::{A4, BOLD, Page, REGULAR, document, fit};
 use crate::{AppState, auth::EmployeeAccess, error::AppError, tables::sql};
 
@@ -23,6 +24,7 @@ const MAX_ENTRIES: u32 = 5_000;
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 enum Format {
+    Csv,
     Pdf,
 }
 
@@ -64,6 +66,7 @@ pub(super) async fn export(
 
     let now = Utc::now();
     let (file, mime, extension) = match filters.format {
+        Format::Csv => (csv(&entries), "text/csv; charset=utf-8", "csv"),
         Format::Pdf => (
             pdf(&entries, &criteria, &reader, now),
             "application/pdf",
@@ -109,6 +112,29 @@ pub(super) async fn export(
         .header("x-content-type-options", "nosniff")
         .body(Body::from(file))
         .map_err(|_| AppError::Internal("Audit export response could not be built".into()))
+}
+
+/// The columns of the page, for Spanish-locale spreadsheets (`;` separator,
+/// with a BOM so they read it as UTF-8), like the billing CSV.
+const CSV_HEADER: &str = "id;date;user_id;user_email;action;entity;record_id;process";
+
+fn csv(entries: &[Entry]) -> Vec<u8> {
+    let mut file = format!("\u{feff}{CSV_HEADER}\r\n");
+    for entry in entries {
+        let cells = [
+            entry.id.to_string(),
+            to_madrid_string(&entry.occurred_at),
+            entry.user_id.to_string(),
+            csv_text(&entry.user_email),
+            csv_text(&entry.action),
+            csv_text(&entry.entity),
+            entry.entity_id.map(|id| id.to_string()).unwrap_or_default(),
+            entry.process.as_deref().map(csv_text).unwrap_or_default(),
+        ];
+        file.push_str(&cells.join(";"));
+        file.push_str("\r\n");
+    }
+    file.into_bytes()
 }
 
 const LEFT: f32 = 40.0;
@@ -294,6 +320,30 @@ mod tests {
         assert!(bytes.starts_with(b"%PDF-"));
         assert!(bytes.windows(8).any(|w| w == b"/Count 3"));
         assert!(bytes.windows(11).any(|w| w == b"Page 3 of 3"));
+    }
+
+    #[test]
+    fn the_csv_has_one_row_per_entry_and_no_formulas() {
+        let mut process = entry(7, "=cmd@amason.com");
+        process.entity_id = None;
+        process.process = Some("Send; parcel".into());
+        let file = String::from_utf8(csv(&[entry(8, "ana@amason.com"), process])).unwrap();
+        let lines: Vec<&str> = file.split("\r\n").collect();
+        assert_eq!(lines[0], format!("\u{feff}{CSV_HEADER}"));
+        assert_eq!(
+            lines[1],
+            "8;2026-12-16T12:25:03+01:00;3;ana@amason.com;download;document;41;"
+        );
+        assert_eq!(
+            lines[2],
+            "7;2026-12-16T12:25:03+01:00;3;'=cmd@amason.com;download;document;;\"Send; parcel\""
+        );
+        assert_eq!(lines[3], "");
+    }
+
+    #[test]
+    fn an_empty_csv_is_only_the_header() {
+        assert_eq!(csv(&[]), format!("\u{feff}{CSV_HEADER}\r\n").into_bytes());
     }
 
     #[test]

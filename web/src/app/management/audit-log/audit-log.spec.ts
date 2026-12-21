@@ -249,11 +249,11 @@ describe('Audit log page', () => {
     rows(page)[1].querySelector<HTMLButtonElement>('button.link')!.click();
     await settle();
 
-    page.querySelector<HTMLButtonElement>('button[data-format=pdf]')!.click();
+    expect(page.querySelector('button[data-format=pdf]')?.textContent).toContain('Export PDF');
+    page.querySelector<HTMLButtonElement>('button[data-format=csv]')!.click();
 
     await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
-    expect(stub.exports).toEqual([['pdf', expect.objectContaining({ user: 2 })]]);
-    expect(page.querySelector('button[data-format=csv]')).toBeNull();
+    expect(stub.exports).toEqual([['csv', expect.objectContaining({ user: 2 })]]);
     expect(stub.exports[0][1]).not.toHaveProperty('limit');
     await vi.waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:test'));
     vi.unstubAllGlobals();

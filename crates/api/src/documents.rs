@@ -639,7 +639,7 @@ fn record_id(value: u64) -> Result<i32, AppError> {
 
 /// One CSV cell for Spanish-locale spreadsheets (`;` separator). Text that
 /// starts like a formula is neutralized, so opening the file runs nothing.
-fn csv_text(value: &str) -> String {
+pub(crate) fn csv_text(value: &str) -> String {
     let mut escaped = String::new();
     if value.trim_start().starts_with(['=', '+', '-', '@']) {
         escaped.push('\'');

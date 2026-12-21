@@ -1,7 +1,8 @@
 use auth_service::{
     authorization::{Profile, employee_grant, profile},
     sessions::{
-        LOCK_MINUTES, REFRESH_PATH, SessionError, Tokens, issue_access, no_store, refresh_cookie,
+        LOCK_MINUTES, LoginRequest, REFRESH_PATH, SessionError, Tokens, issue_access, log_in,
+        no_store, refresh_cookie,
     },
 };
 use axum::{
@@ -28,6 +29,7 @@ use crate::{
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/auth/login", post(login))
         .route(REFRESH_PATH, post(refresh))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/password", post(change_password))
@@ -110,6 +112,52 @@ impl FromRequestParts<AppState> for AuthAccount {
             Err(AppError::Unauthenticated)
         }
     }
+}
+
+/// Logs in and writes the login to the audit log, which records everyone
+/// except customers (PO, 2026-12-21).
+async fn login(
+    State(state): State<AppState>,
+    request: Result<Json<LoginRequest>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let (user_id, account, response) = log_in(&state.database, &state.jwt, request).await?;
+    if audited(&state, user_id, account).await? {
+        let failed = |_| AppError::Internal("Login audit failed".into());
+        let mut tx = state.database.begin().await.map_err(failed)?;
+        crate::audit::record_auth(
+            &state,
+            &mut tx,
+            user_id,
+            "login",
+            "user",
+            user_id,
+            (None, None),
+        )
+        .await?;
+        tx.commit().await.map_err(failed)?;
+    }
+    Ok(response)
+}
+
+/// Whether the account's activity goes to the audit log: employees, the
+/// administrator and collaborators. A customer account that holds a driver,
+/// pickup point or seller service is a collaborator too.
+async fn audited(state: &AppState, user_id: i32, account: AccountKind) -> Result<bool, AppError> {
+    if account != AccountKind::Customer {
+        return Ok(true);
+    }
+    let lookup_failed = |_| AppError::Internal("Account services lookup failed".into());
+    let services = if state.auth_only {
+        auth_projection::get(&state.database, user_id)
+            .await
+            .map_err(lookup_failed)?
+            .services()
+    } else {
+        account_services(&state.database, user_id)
+            .await
+            .map_err(lookup_failed)?
+    };
+    Ok(!services.is_empty())
 }
 
 async fn refresh(
