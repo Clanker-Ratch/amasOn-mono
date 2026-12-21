@@ -25,7 +25,7 @@ amaSón is a single web application. It works in any modern browser on a compute
 ### Log in
 
 1. Open the address of the environment.
-2. Type your corporate email and your password, and press **Log in**.
+2. Type your user name (the part of your address before the `@`, for example `ana`) and your password, and press **Log in**. Customers type their email instead.
 3. You land on the **Home** page. The menu on the left lists the sections you can open. If one part of Home cannot be loaded (for example the invoices), the page still shows the rest and names the part that failed above the summaries.
 
 If the email or the password is wrong, the page says so. After several failed attempts the account is locked for a while: wait and try again, or ask the administrator.

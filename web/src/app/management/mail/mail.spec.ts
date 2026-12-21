@@ -298,6 +298,26 @@ describe('Mail pages', () => {
     await harness.fixture.whenStable();
   }
 
+  it('deletes a message from the own mailbox only, after confirming', async () => {
+    let page = await openAs('sales@amason.com', '/app/mail/1');
+    const button = (text: string) =>
+      Array.from(page.querySelectorAll<HTMLButtonElement>('.message-actions button')).find(
+        (candidate) => candidate.textContent!.trim() === text,
+      )!;
+
+    button('Delete').click();
+    await harness.fixture.whenStable();
+    expect(page.textContent).toContain('for good?');
+    button('Yes, delete').click();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/mail'));
+    page = await settle();
+    expect(page.textContent).not.toContain('Welcome to internal mail');
+
+    // A colleague who got the same message keeps it.
+    page = await openAs('logistics@amason.com', '/app/mail');
+    expect(inboxLink(page, 'Welcome')).toBeTruthy();
+  });
+
   it("does not open another person's message", async () => {
     const page = await openAs('sales@amason.com', '/app/mail/2');
 

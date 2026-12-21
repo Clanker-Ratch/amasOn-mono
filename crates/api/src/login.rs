@@ -142,7 +142,11 @@ async fn login(
 /// Whether the account's activity goes to the audit log: employees, the
 /// administrator and collaborators. A customer account that holds a driver,
 /// pickup point or seller service is a collaborator too.
-async fn audited(state: &AppState, user_id: i32, account: AccountKind) -> Result<bool, AppError> {
+pub(crate) async fn audited(
+    state: &AppState,
+    user_id: i32,
+    account: AccountKind,
+) -> Result<bool, AppError> {
     if account != AccountKind::Customer {
         return Ok(true);
     }

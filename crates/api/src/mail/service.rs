@@ -58,6 +58,14 @@ impl MailService {
         self
     }
 
+    /// The address of an employee's mailbox on the server, or `None` when the
+    /// environment has no mail server or the account is outside the company
+    /// domain. It does not create the mailbox.
+    pub fn mailbox_address(&self, email: &str) -> Option<String> {
+        let (_, addresses) = self.mailboxes.as_ref()?;
+        addresses.mailbox(email)
+    }
+
     /// The mail server and the caller's mailbox on it, which is created the
     /// first time it is needed.
     async fn mailbox_of(
@@ -273,6 +281,36 @@ impl MailService {
         let mut message = message;
         message.summary.read = Some(read);
         Ok(message)
+    }
+
+    /// Deletes a message from the caller's own mailbox, inbox or Sent, for
+    /// good. An id of another mailbox is not found there, so it gets 404 like
+    /// a message that never existed. The deletion is audited with what the
+    /// message was, without its body.
+    pub async fn delete(&self, user: &CurrentUser, id: u64) -> Result<(), AppError> {
+        let message = self.fetch(user, id).await?;
+        let (mailboxes, _, mailbox) = self.mailbox_of(user).await?;
+        if !mailboxes.delete(&mailbox, id).await.map_err(server_error)? {
+            return Err(AppError::NotFound("message"));
+        }
+        let audit_id =
+            i64::try_from(id).map_err(|_| AppError::Internal("Invalid message id".into()))?;
+        let mut tx = self.database.begin().await.map_err(audit_error)?;
+        audit::record(
+            &mut tx,
+            user.id,
+            "delete",
+            "message",
+            audit_id,
+            Some(serde_json::json!({
+                "from": message.summary.from,
+                "to": message.summary.to,
+                "subject": message.summary.subject,
+            })),
+            None,
+        )
+        .await?;
+        tx.commit().await.map_err(audit_error)
     }
 
     /// The message as the API shows it: employees with their address in the

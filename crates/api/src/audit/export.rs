@@ -12,7 +12,7 @@ use domain::time::to_madrid_string;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Criteria, Entry, Reader, db_error, reader, search};
+use super::{Criteria, Entry, Outcome, Reader, db_error, reader, search};
 use crate::documents::csv_text;
 use crate::pdf::{A4, BOLD, Page, REGULAR, document, fit};
 use crate::{AppState, auth::EmployeeAccess, error::AppError, tables::sql};
@@ -35,6 +35,7 @@ pub(super) struct ExportFilters {
     user: Option<i32>,
     entity: Option<String>,
     action: Option<String>,
+    result: Option<Outcome>,
     from: Option<String>,
     before: Option<String>,
 }
@@ -49,6 +50,7 @@ pub(super) async fn export(
         filters.user,
         filters.entity,
         filters.action,
+        filters.result,
         filters.from.as_deref(),
         filters.before.as_deref(),
     )?;
@@ -88,6 +90,7 @@ pub(super) async fn export(
                 "user": criteria.user,
                 "entity": criteria.entity,
                 "action": criteria.action,
+                "result": criteria.result.map(Outcome::as_str),
                 "from": criteria.from.as_ref().map(to_madrid_string),
                 "before": criteria.before.as_ref().map(to_madrid_string),
             },
@@ -166,6 +169,9 @@ fn pdf(entries: &[Entry], criteria: &Criteria, reader: &Reader, now: DateTime<Ut
     }
     if let Some(action) = &criteria.action {
         filters.push(format!("action {action}"));
+    }
+    if let Some(result) = criteria.result {
+        filters.push(format!("result {}", result.as_str()));
     }
     if let Some(from) = &criteria.from {
         filters.push(format!("from {}", local(from)));
@@ -314,7 +320,8 @@ mod tests {
 
     #[test]
     fn spreads_the_pdf_over_numbered_pages() {
-        let criteria = Criteria::new(Some(3), Some("document".into()), None, None, None).unwrap();
+        let criteria =
+            Criteria::new(Some(3), Some("document".into()), None, None, None, None).unwrap();
         let entries: Vec<Entry> = (0..120).map(|id| entry(id, "ana@amason.com")).collect();
         let bytes = pdf(&entries, &criteria, &reader(), Utc::now());
         assert!(bytes.starts_with(b"%PDF-"));
@@ -348,7 +355,7 @@ mod tests {
 
     #[test]
     fn an_empty_export_is_one_page() {
-        let criteria = Criteria::new(None, None, None, None, None).unwrap();
+        let criteria = Criteria::new(None, None, None, None, None, None).unwrap();
         let bytes = pdf(&[], &criteria, &reader(), Utc::now());
         assert!(bytes.windows(8).any(|w| w == b"/Count 1"));
     }

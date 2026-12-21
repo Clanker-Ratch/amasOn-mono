@@ -20,7 +20,9 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/api/v1/messages/{id}",
-            get(handlers::get_one).patch(handlers::update),
+            get(handlers::get_one)
+                .patch(handlers::update)
+                .delete(handlers::delete),
         )
         .route(
             "/api/v1/messages/{id}/attachments/{attachment_id}",

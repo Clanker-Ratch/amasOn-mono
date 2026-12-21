@@ -47,6 +47,22 @@
         }
       </section>
     }
+    <div class="message-actions">
+      @if (confirmingDelete()) {
+        <span>Delete this message from your mailbox for good?</span>
+        <button type="button" class="danger" [disabled]="deleting()" (click)="delete(message)">
+          {{ deleting() ? 'Deleting…' : 'Yes, delete' }}
+        </button>
+        <button type="button" class="secondary" (click)="confirmingDelete.set(false)">
+          Cancel
+        </button>
+      } @else {
+        <button type="button" class="secondary" (click)="confirmingDelete.set(true)">Delete</button>
+      }
+    </div>
+    @if (deleteError(); as error) {
+      <p class="error" role="alert">{{ error }}</p>
+    }
   </article>
 } @else {
   <p class="hint">Loading message…</p>

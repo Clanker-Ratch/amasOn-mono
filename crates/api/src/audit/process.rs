@@ -103,7 +103,7 @@ pub(crate) async fn capture_failures(
 
 /// The part of the application a path belongs to: `/api/v1/shipments/4` is
 /// `shipments`.
-fn block_of(path: &str) -> String {
+pub(super) fn block_of(path: &str) -> String {
     let rest = path
         .strip_prefix("/api/v1/")
         .unwrap_or(path.trim_start_matches('/'));

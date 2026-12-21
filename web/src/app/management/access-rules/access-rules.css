@@ -1,0 +1,34 @@
+.rules-picker {
+  margin-bottom: 1rem;
+}
+
+.holder-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+
+.holder-facts dt {
+  font-weight: 600;
+}
+
+.holder-facts dd {
+  margin: 0;
+}
+
+.rules-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.rules-list th,
+.rules-list td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+/* Paths are long: let them wrap on a phone instead of widening the page. */
+.rules-list td:first-child {
+  overflow-wrap: anywhere;
+}

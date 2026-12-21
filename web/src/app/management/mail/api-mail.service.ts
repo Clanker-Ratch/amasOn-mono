@@ -46,6 +46,15 @@ export class ApiMailService extends MailService {
     await apiCall(this.http.patch(`${MESSAGES_URL}/${id}`, { read: true }));
   }
 
+  async delete(id: number): Promise<void> {
+    try {
+      await apiCall(this.http.delete(`${MESSAGES_URL}/${id}`));
+    } catch (error) {
+      if (hasStatus(error, 404)) throw new MessageNotFoundError();
+      throw error;
+    }
+  }
+
   async send({ to, subject, body, attachments = [] }: NewMessage): Promise<void> {
     const message = { to, subject, body };
     if (attachments.length === 0) {

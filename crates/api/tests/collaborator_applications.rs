@@ -89,7 +89,7 @@ async fn customers_apply_and_logistics_decides() {
            CONSTRAINT dev_fk_logistics_application_reviewed_by FOREIGN KEY (reviewed_by) REFERENCES dev_app_user (id),
            CONSTRAINT dev_logistics_application_chk1 CHECK (status = 'pending' = (reviewed_by is null) and status = 'pending' = (reviewed_at is null)),
            CONSTRAINT dev_logistics_application_chk2 CHECK (status not in ('rejected','revoked') or reason is not null));
-         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(150) NOT NULL,
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT, code VARCHAR(32) UNIQUE, name VARCHAR(150) NOT NULL,
            type ENUM('own','external') NOT NULL, tax_id VARCHAR(15), address VARCHAR(200) NOT NULL,
            postal_code CHAR(5) NOT NULL, city VARCHAR(80) NOT NULL, latitude DECIMAL(9,6) NOT NULL,
            longitude DECIMAL(9,6) NOT NULL, commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0.00,
@@ -243,6 +243,11 @@ async fn customers_apply_and_logistics_decides() {
             false
         )
     );
+    let point_code: String = sqlx::query_scalar("SELECT code FROM dev_pickup_point")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(point_code.starts_with("P-"));
     let hours: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_pickup_point_hours")
         .fetch_one(&pool)
         .await
@@ -518,9 +523,11 @@ async fn customers_apply_and_logistics_decides() {
     .await;
     assert_eq!(body, json!([]));
 
-    // Every decision is in the audit log, and only the decisions.
+    // Every decision is in the audit log, and of the changes only the
+    // decisions; refused requests are there as `denied` (#556).
     let audit: Vec<(i32, String, i64, String)> = sqlx::query_as(
-        "SELECT user_id, entity, entity_id, JSON_VALUE(data_after, '$.status') FROM dev_audit_log ORDER BY id",
+        "SELECT user_id, entity, entity_id, JSON_VALUE(data_after, '$.status') FROM dev_audit_log
+         WHERE action <> 'denied' ORDER BY id",
     )
     .fetch_all(&pool)
     .await
