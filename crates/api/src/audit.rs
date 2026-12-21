@@ -13,6 +13,7 @@ use crate::{AppState, auth::EmployeeAccess, error::AppError, tables::sql};
 
 mod export;
 pub(crate) mod process;
+pub(crate) mod session;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()

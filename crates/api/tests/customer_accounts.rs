@@ -417,7 +417,7 @@ async fn customers_register_log_in_and_stay_out_of_employee_routes() {
     )
     .await;
     assert_eq!(changed.status(), StatusCode::NO_CONTENT);
-    let audited: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_audit_log WHERE user_id = ?")
+    let audited: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_audit_log WHERE user_id = ? AND entity = 'user' AND action = 'update'")
         .bind(partner_id)
         .fetch_one(&pool)
         .await

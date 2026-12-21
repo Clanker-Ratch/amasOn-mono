@@ -35,11 +35,15 @@ pub use state::AppState;
 
 /// Builds the router with every module's routes. Each feature module adds
 /// its routes here, so it can be added or removed on its own.
-fn auth_routes() -> Router<AppState> {
+fn auth_routes(state: &AppState) -> Router<AppState> {
     login::routes()
         .merge(auth_service::sessions::routes())
         .merge(registration::routes())
         .merge(users::routes())
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            audit::session::audit_sessions,
+        ))
 }
 
 pub async fn await_auth_projection(database: &sqlx::MySqlPool) -> Result<(), &'static str> {
@@ -60,13 +64,13 @@ pub async fn await_auth_projection(database: &sqlx::MySqlPool) -> Result<(), &'s
 
 pub fn auth_app(mut state: AppState) -> Router {
     state.auth_only = true;
-    auth_routes().with_state(state)
+    auth_routes(&state).with_state(state)
 }
 
 pub fn app(state: AppState) -> Router {
     Router::new()
         .merge(tracking::routes())
-        .merge(auth_routes())
+        .merge(auth_routes(&state))
         .merge(mail::routes())
         .merge(marketplace::routes())
         .merge(marketplace_supervision::routes())

@@ -137,7 +137,9 @@ impl MailService {
                 message: "the message could not be sent",
             }
         })?;
-        self.get(user, id).await
+        let sent = self.fetch(user, id).await?;
+        self.audit(user, "create", id).await?;
+        Ok(sent)
     }
 
     /// Sends a mail the system writes, such as the invoice of a manual order
@@ -213,7 +215,31 @@ impl MailService {
         Ok(summaries)
     }
 
+    /// Opening a message is written to the audit log: it is the receiving
+    /// side of the mail the log shows (COM-01).
     pub async fn get(&self, user: &CurrentUser, id: u64) -> Result<Message, AppError> {
+        let message = self.fetch(user, id).await?;
+        self.audit(user, "read", id).await?;
+        Ok(message)
+    }
+
+    async fn audit(&self, user: &CurrentUser, action: &str, id: u64) -> Result<(), AppError> {
+        let id = i64::try_from(id).map_err(|_| AppError::Internal("Invalid message id".into()))?;
+        let mut tx = self.database.begin().await.map_err(audit_error)?;
+        audit::record(
+            &mut tx,
+            user.id,
+            action,
+            "message",
+            id,
+            None,
+            Some(serde_json::json!({"mail": if action == "create" { "sent" } else { "opened" }})),
+        )
+        .await?;
+        tx.commit().await.map_err(audit_error)
+    }
+
+    async fn fetch(&self, user: &CurrentUser, id: u64) -> Result<Message, AppError> {
         let (mailboxes, addresses, mailbox) = self.mailbox_of(user).await?;
         match mailboxes.get(&mailbox, id).await.map_err(server_error)? {
             Some(message) => self.view(addresses, &message).await,
@@ -322,7 +348,7 @@ fn server_error(error: mail_service::MailboxError) -> AppError {
 }
 
 fn audit_error(_: sqlx::Error) -> AppError {
-    AppError::Internal("Attachment download could not be audited".into())
+    AppError::Internal("The mail action could not be audited".into())
 }
 
 /// Checks one file to attach and returns it with its clean name and type.
