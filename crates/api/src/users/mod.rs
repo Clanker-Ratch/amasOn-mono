@@ -33,6 +33,10 @@ pub(crate) fn routes() -> Router<AppState> {
             "/api/v1/users/{id}/roles/{role_id}",
             axum::routing::put(assign_role).delete(revoke_role),
         )
+        .route(
+            "/api/v1/users/{id}/mail-password",
+            axum::routing::put(reset_mail_password),
+        )
         .route("/api/v1/roles", get(list_roles))
         .route("/api/v1/departments", get(list_departments))
 }
@@ -375,6 +379,67 @@ async fn deactivate_user(
         state.events.dispatch(event);
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// What a standard mail client needs, with the password shown only here.
+#[derive(Serialize)]
+struct MailClientAccess {
+    mailbox: String,
+    password: String,
+    host: String,
+    /// Implicit TLS on both ports; SMTP also takes STARTTLS on 587.
+    imap_port: u16,
+    smtp_port: u16,
+}
+
+/// `PUT /api/v1/users/{id}/mail-password`: the administrator gives an
+/// employee a new password for a standard mail client (IMAP and SMTP).
+/// Any earlier one stops working; the web mail is not affected.
+async fn reset_mail_password(
+    State(state): State<AppState>,
+    caller: EmployeeAccess,
+    Path(id): Path<i32>,
+) -> Result<Json<MailClientAccess>, AppError> {
+    let mut tx = state.database.begin().await.map_err(repo::db_error)?;
+    let actor = Manager::lock(&mut tx, caller.user_id).await?;
+    // Mailbox credentials are the administrator's alone, not a head's.
+    if actor.department.is_some() {
+        return Err(AppError::Forbidden);
+    }
+    let email: Option<String> = sqlx::query_scalar(&crate::tables::sql(
+        "SELECT email FROM {prefix}app_user
+         WHERE id = ? AND active = 1 AND type IN ('employee', 'admin')",
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(repo::db_error)?;
+    let Some(email) = email else {
+        return Err(AppError::Unprocessable {
+            code: "NO_MAILBOX",
+            message: "Only an active employee or administrator has a mailbox".into(),
+        });
+    };
+    let (mailbox, access) = state.mail.client_password(&email).await?;
+    // The password never reaches the log.
+    crate::audit::record_auth(
+        &state,
+        &mut tx,
+        actor.id,
+        "update",
+        "mail_client_password",
+        id,
+        (None, Some(json!({ "mailbox": mailbox }))),
+    )
+    .await?;
+    tx.commit().await.map_err(repo::db_error)?;
+    Ok(Json(MailClientAccess {
+        mailbox,
+        password: access.password,
+        host: access.host,
+        imap_port: 993,
+        smtp_port: 465,
+    }))
 }
 
 async fn assign_role(

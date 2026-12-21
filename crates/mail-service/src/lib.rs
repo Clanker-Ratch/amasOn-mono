@@ -16,8 +16,9 @@ pub use inbound::{
     mailbox_for, mailbox_for_with, poll_once, poll_once_with, spawn_poller,
 };
 pub use mailbox::{
-    Addresses, MailboxConfig, MailboxError, MailboxFuture, Mailboxes, MemoryMailboxes, NewMail,
-    SENT_FOLDER, StalwartMailboxes, StoredMail, Verdict, mailbox_password, read_mail,
+    Addresses, ClientAccess, MailboxConfig, MailboxError, MailboxFuture, Mailboxes,
+    MemoryMailboxes, NewMail, SENT_FOLDER, StalwartMailboxes, StoredMail, Verdict,
+    mailbox_password, read_mail,
 };
 pub use transport::{
     MailFile, MailTransport, OutgoingMail, RecordingTransport, SmtpConfig, SmtpTransport,

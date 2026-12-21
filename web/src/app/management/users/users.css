@@ -78,3 +78,19 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+.mail-access dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+
+.mail-access dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The password is copied by hand: keep it on one line where it fits. */
+.mail-access .secret {
+  user-select: all;
+}

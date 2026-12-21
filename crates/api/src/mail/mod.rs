@@ -13,9 +13,9 @@ mod service;
 
 pub use external::is_collaborator;
 pub use mail_service::{
-    Addresses, MailFile, MailTransport, MailboxConfig, MailboxError, MailboxFuture, Mailboxes,
-    MemoryMailboxes, NewMail, OutgoingMail, RecordingTransport, SmtpConfig, SmtpTransport,
-    StalwartMailboxes, StoredMail, TransportError, Verdict,
+    Addresses, ClientAccess, MailFile, MailTransport, MailboxConfig, MailboxError, MailboxFuture,
+    Mailboxes, MemoryMailboxes, NewMail, OutgoingMail, RecordingTransport, SmtpConfig,
+    SmtpTransport, StalwartMailboxes, StoredMail, TransportError, Verdict,
 };
 pub use routes::routes;
 pub use service::MailService;

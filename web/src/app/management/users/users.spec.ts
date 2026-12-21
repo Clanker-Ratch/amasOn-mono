@@ -8,6 +8,7 @@ import { AuthService } from '../../auth/auth.service';
 import { SessionUser } from '../../auth/session-user';
 import {
   Department,
+  MailClientAccess,
   NewUser,
   Role,
   User,
@@ -83,6 +84,17 @@ class StubUsers extends UsersService {
   }
   async revokeRole(userId: number, roleId: number): Promise<void> {
     this.roleChanges.push(`-${userId}/${roleId}`);
+  }
+  readonly mailPasswords: number[] = [];
+  async mailClientPassword(userId: number): Promise<MailClientAccess> {
+    this.mailPasswords.push(userId);
+    return {
+      mailbox: `user${userId}@amas0n.me`,
+      password: `app_secret_${this.mailPasswords.length}`,
+      host: 'mail.amas0n.me',
+      imap_port: 993,
+      smtp_port: 465,
+    };
   }
 }
 
@@ -415,6 +427,36 @@ describe('Users page', () => {
       [1, { active: true }],
     ]);
     expect(rows(page)[0].textContent).toContain('Active');
+  });
+
+  it('gives an employee a mail client password and shows it once', async () => {
+    stub.rows = [
+      sample(1),
+      sample(2, { active: false }),
+      sample(3, { type: 'customer', department_id: null }),
+    ];
+    const page = await openAs(ADMIN);
+
+    expect(button(rows(page)[1], 'Mail password')).toBeUndefined();
+    button(rows(page)[0], 'Mail password').click();
+    await settle();
+
+    expect(stub.mailPasswords).toEqual([1]);
+    const card = page.querySelector('.mail-access')!;
+    expect(card.textContent).toContain('user1@amas0n.me');
+    expect(card.textContent).toContain('app_secret_1');
+    expect(card.textContent).toContain('mail.amas0n.me');
+    expect(card.textContent).toContain('993');
+    button(card, 'Close').click();
+    await settle();
+    expect(page.querySelector('.mail-access')).toBeNull();
+  });
+
+  it('does not offer mail passwords to a head of department', async () => {
+    stub.rows = [sample(1)];
+    const page = await openAs(HEAD);
+
+    expect(button(rows(page)[0], 'Mail password')).toBeUndefined();
   });
 
   it('offers only the roles of the user department and shared ones', async () => {

@@ -110,3 +110,44 @@ async fn employees_write_to_each_other_through_their_own_mailboxes() {
     assert!(!boxes.set_seen(&ana, sent, true).await.unwrap());
     assert!(boxes.get(&ana, received.id).await.unwrap().is_none());
 }
+
+#[tokio::test]
+#[ignore = "requires a disposable Stalwart server (see docs/development.md)"]
+async fn a_client_password_opens_imap_until_it_is_replaced() {
+    use mail_service::{ImapConfig, ImapInbox, Inbox};
+
+    let config = config();
+    let host = config.host.clone();
+    let port = config.imap_port;
+    let domain = config.addresses.public_domain.clone();
+    let boxes = StalwartMailboxes::new(config);
+    let run = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let eva = format!("eva{run}@{domain}");
+    boxes.ensure(&eva).await.unwrap();
+
+    // What a standard client does: log in over IMAP with the password.
+    let login = |password: String| {
+        ImapInbox::new(ImapConfig {
+            host: host.clone(),
+            port,
+            username: eva.clone(),
+            password,
+            internal_domain: "amason.com".to_owned(),
+            public_domain: Some(domain.clone()),
+            verifier: "mail.invalid".to_owned(),
+        })
+    };
+    let first = boxes.client_password(&eva).await.unwrap();
+    assert!(login(first.password.clone()).fetch_unread().await.is_ok());
+
+    let second = boxes.client_password(&eva).await.unwrap();
+    assert_ne!(first.password, second.password);
+    assert!(login(second.password).fetch_unread().await.is_ok());
+    assert!(
+        login(first.password).fetch_unread().await.is_err(),
+        "the old password stops working"
+    );
+}

@@ -79,7 +79,14 @@ External mail goes out from your own company address: the name of your amaSón a
 
 **Mail from outside.** Anyone can write to any employee at `<name>@amas0n.me`, using the name of their amaSón account. The message appears in that person's inbox within seconds. Mail to an address that does not belong to an active employee is not delivered. A message that the mail server could not verify still arrives, so be careful with messages that ask for money or passwords, even if they seem to come from a colleague.
 
-> Messages are kept in memory for now: they are lost when the server restarts.
+**Use a mail program (Thunderbird, Outlook, a phone).** Your mailbox is on the company mail server, so any standard mail program can read it over IMAP and send over SMTP. Ask the administrator for a mail password: they give you the settings below, and the password is shown only once. A new password replaces the old one; the mail in the web is not affected. In Thunderbird, choose **Account settings > Add mail account**, type your name, the user name and the password, press **Configure manually** and enter:
+
+| | Server | Port | Security | Authentication |
+| --- | --- | --- | --- | --- |
+| Incoming (IMAP) | `mail.amas0n.me` | 993 | SSL/TLS | Normal password |
+| Outgoing (SMTP) | `mail.amas0n.me` | 465 | SSL/TLS | Normal password |
+
+The user name is your full address on the mail server (`<name>@amas0n.me`, or `<name>@dev.amas0n.me` in the test environment). Nobody can open another person's mailbox with their own password.
 
 ### Documents
 
@@ -207,6 +214,8 @@ Open **Users** to create and edit accounts. Press **New user** and choose the ty
 - **Company driver**: create an employee in the logistics department and tick a role that holds the driver permission (`routes.drive`). At the next login they open **Today's route**.
 - **Collaborator**: the form also asks whether it is a person or a company, the tax ID and the legal name (empty means the user's name). The collaborator record is created with the account, so it appears in the collaborators lists.
 - **Admin** and **Customer**: only the basic details and a password.
+
+**Mail password.** Next to an active employee or administrator, **Mail password** creates the password of their mail program (see [Mail](#mail)) and shows it with the server settings, once. Pressing it again replaces the password. Only the administrator sees this button, and each use is in the audit log without the password.
 
 ## 8. Not available yet
 

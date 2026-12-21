@@ -11,7 +11,7 @@
 //! time it is needed, with the environment's own account, which may only
 //! create and read accounts (ADR 0011).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
@@ -101,7 +101,33 @@ pub trait Mailboxes: Send + Sync + 'static {
     fn get(&self, mailbox: &str, id: u64) -> MailboxFuture<'_, Option<StoredMail>>;
     /// Marks a message of the inbox read or unread. `false` if there is none.
     fn set_seen(&self, mailbox: &str, id: u64, seen: bool) -> MailboxFuture<'_, bool>;
+    /// Gives the mailbox a new password for standard mail clients (IMAP and
+    /// SMTP) and returns it. Any earlier one stops working. The API
+    /// keeps its own login, so the employee's web mail is not affected.
+    /// The mailbox must exist (`ensure`).
+    fn client_password(&self, mailbox: &str) -> MailboxFuture<'_, ClientAccess>;
 }
+
+/// How a standard mail client reaches a mailbox. The password is shown once
+/// and never stored by the API.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ClientAccess {
+    /// The server's host name for IMAP and SMTP.
+    pub host: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for ClientAccess {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientAccess")
+            .field("host", &self.host)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the server calls the password of a standard client, so it is told
+/// apart from anything else in the account.
+const CLIENT_PASSWORD_DESCRIPTION: &str = "Mail client";
 
 /// How the employees' addresses on the server relate to those in the
 /// database: `ana@amason.com` is `ana@amas0n.me`.
@@ -382,14 +408,26 @@ impl StalwartMailboxes {
         .map_err(|error| MailboxError(error.0))
     }
 
-    /// One JMAP request to the server's management objects.
+    /// One JMAP request to the server's management objects, as the
+    /// environment's own account.
     async fn jmap(&self, calls: Value) -> Result<Vec<Value>, MailboxError> {
+        self.jmap_as(&self.config.account, &self.config.account_password, calls)
+            .await
+    }
+
+    /// One JMAP request as the given account.
+    async fn jmap_as(
+        &self,
+        user: &str,
+        password: &str,
+        calls: Value,
+    ) -> Result<Vec<Value>, MailboxError> {
         let fail =
             |error: &dyn std::fmt::Display| MailboxError(format!("mail server API: {error}"));
         let response = self
             .http
             .post(format!("{}/jmap/", self.config.admin_url))
-            .basic_auth(&self.config.account, Some(&self.config.account_password))
+            .basic_auth(user, Some(password))
             .json(&json!({
                 "using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
                 "methodCalls": calls,
@@ -683,6 +721,44 @@ impl Mailboxes for StalwartMailboxes {
             Ok(updates.iter().any(|fetch| fetch.uid == Some(uid)))
         })
     }
+
+    fn client_password(&self, mailbox: &str) -> MailboxFuture<'_, ClientAccess> {
+        let mailbox = mailbox.to_lowercase();
+        Box::pin(async move {
+            // The account replaces its own app passwords: the environment's
+            // account may only create and read accounts (render-plan.py).
+            let results = self
+                .jmap_as(
+                    &mailbox,
+                    &self.password(&mailbox),
+                    json!([
+                        ["x:AppPassword/query", {}, "0"],
+                        ["x:AppPassword/set", {
+                            "#destroy": {"resultOf": "0", "name": "x:AppPassword/query", "path": "/ids"},
+                        }, "1"],
+                        ["x:AppPassword/set", {
+                            "create": {"new": {"description": CLIENT_PASSWORD_DESCRIPTION}},
+                        }, "2"],
+                    ]),
+                )
+                .await?;
+            let password = results
+                .get(2)
+                .and_then(|result| result["created"]["new"]["secret"].as_str())
+                .filter(|secret| !secret.is_empty())
+                .ok_or_else(|| {
+                    let reason = results
+                        .get(2)
+                        .map(|result| result["notCreated"]["new"]["type"].to_string())
+                        .unwrap_or_default();
+                    MailboxError(format!("client password not created: {reason}"))
+                })?;
+            Ok(ClientAccess {
+                host: self.config.host.clone(),
+                password: password.to_owned(),
+            })
+        })
+    }
 }
 
 /// Mailboxes in memory, for the tests of the API. Sending delivers to the
@@ -701,6 +777,8 @@ struct MemoryState {
     next_uid: u32,
     /// Messages that went to addresses outside the server.
     outside: Vec<(String, NewMail)>,
+    /// The current client password of each mailbox.
+    client_passwords: HashMap<String, String>,
 }
 
 impl MemoryMailboxes {
@@ -718,6 +796,14 @@ impl MemoryMailboxes {
     /// What left the server, with the address it went to.
     pub fn outside(&self) -> Vec<(String, NewMail)> {
         self.lock().outside.clone()
+    }
+
+    /// The client password a mailbox has now, if it was ever given one.
+    pub fn client_password_of(&self, mailbox: &str) -> Option<String> {
+        self.lock()
+            .client_passwords
+            .get(&mailbox.to_lowercase())
+            .cloned()
     }
 
     /// Puts a message from outside in a mailbox, as the server would after
@@ -822,6 +908,23 @@ impl Mailboxes for MemoryMailboxes {
             };
             mail.seen = Some(seen);
             Ok(true)
+        })
+    }
+
+    fn client_password(&self, mailbox: &str) -> MailboxFuture<'_, ClientAccess> {
+        let mailbox = mailbox.to_lowercase();
+        Box::pin(async move {
+            let mut state = self.lock();
+            if !state.created.contains(&mailbox) {
+                return Err(MailboxError("no such mailbox".to_owned()));
+            }
+            state.next_uid += 1;
+            let password = format!("app_memory_{}", state.next_uid);
+            state.client_passwords.insert(mailbox, password.clone());
+            Ok(ClientAccess {
+                host: "localhost".to_owned(),
+                password,
+            })
         })
     }
 }
