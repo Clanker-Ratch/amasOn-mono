@@ -40,7 +40,16 @@
         }
         @if (shipment.pickup_point; as point) {
           <dt>Pickup point</dt>
-          <dd>{{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}</dd>
+          <dd>
+            @if (point.code) {
+              {{ point.code }} ·
+            }
+            {{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}
+          </dd>
+          @if (shipment.point_number) {
+            <dt>Number at the point</dt>
+            <dd>{{ shipment.point_number }}</dd>
+          }
         }
         <dt>Weight and size</dt>
         <dd>

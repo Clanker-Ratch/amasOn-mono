@@ -8,7 +8,7 @@ jetstream = ["dep:async-nats", "dep:futures-util", "dep:serde_json"]
 jwt = ["dep:jsonwebtoken"]
 
 [dependencies]
-async-nats = { version = "0.46", optional = true }
+async-nats = { version = "0.53", optional = true }
 futures-util = { version = "0.3", optional = true }
 serde_json = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"] }

@@ -99,6 +99,8 @@ export interface Vehicle {
   readonly id: number;
   readonly plate_number: string;
   readonly type: string;
+  /** The base it belongs to; null on a vehicle saved before bases existed. */
+  readonly warehouse_id: number | null;
   readonly max_load_kg: number;
   /** Only `active` vehicles are available for routes. */
   readonly status: VehicleStatus;

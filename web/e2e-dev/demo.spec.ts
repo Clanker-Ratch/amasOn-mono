@@ -2,7 +2,18 @@ import { expect, test } from '@playwright/test';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { API, Employee, adminLogin, audit, bearer, employee, ftp, imap, retire } from './support';
+import {
+  API,
+  Employee,
+  adminLogin,
+  audit,
+  bearer,
+  employee,
+  ftp,
+  imap,
+  login,
+  retire,
+} from './support';
 
 // The demo script of the final presentation on dev (#265, #47), block by
 // block, with what each block shows working. Refusals are in
@@ -52,6 +63,19 @@ test('block 2: the administrator creates a custom role and two users', async ({ 
     headers: bearer(adminToken),
   });
   expect(assigned.ok(), await assigned.text()).toBeTruthy();
+  // A role change ends the person's sessions, so User1 logs in again like in
+  // the web. The cutoff has one-second precision: a token from the same
+  // second is still refused, hence the retry until a fresh one is accepted.
+  await expect
+    .poll(
+      async () => {
+        user1.token = await login(request, user1.email, user1.password);
+        const inbox = await request.get(`${API}/messages`, { headers: bearer(user1.token) });
+        return inbox.status();
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(200);
 
   // A failed login on purpose is in the log right away.
   const failed = await request.post(`${API}/auth/login`, {

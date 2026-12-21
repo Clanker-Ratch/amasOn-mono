@@ -1,13 +1,13 @@
 <div class="page-header">
   <h1>Vehicles</h1>
-  @if (canManage() && !editing()) {
+  @if (canManage() && bases() && !editing()) {
     <button type="button" (click)="openNew()">New vehicle</button>
   }
 </div>
 
 @if (editing(); as editing) {
   <app-master-data-form
-    [kind]="kind"
+    [kind]="form()"
     [record]="editing.record"
     (saved)="onSaved($event)"
     (cancelled)="close()"
@@ -24,11 +24,12 @@
   @if (vehicles.length === 0) {
     <p class="hint">There are no vehicles.</p>
   } @else {
-    <table class="data-table">
+    <table class="data-table stacked">
       <thead>
         <tr>
           <th scope="col">Plate</th>
           <th scope="col">Type</th>
+          <th scope="col">Base</th>
           <th scope="col">Maximum load</th>
           <th scope="col">Status</th>
           @if (canManage()) {
@@ -39,10 +40,11 @@
       <tbody>
         @for (vehicle of vehicles; track vehicle.id) {
           <tr>
-            <td>{{ vehicle.plate_number }}</td>
-            <td>{{ vehicle.type }}</td>
-            <td>{{ vehicle.max_load_kg }} kg</td>
-            <td>
+            <td data-label="Plate">{{ vehicle.plate_number }}</td>
+            <td data-label="Type">{{ typeLabel(vehicle.type) }}</td>
+            <td data-label="Base">{{ baseName(vehicle) }}</td>
+            <td data-label="Maximum load">{{ vehicle.max_load_kg }} kg</td>
+            <td data-label="Status">
               <span
                 class="badge"
                 [class.delivered]="vehicle.status === 'active'"
@@ -61,7 +63,9 @@
                     Mark available
                   </button>
                 }
-                <button type="button" class="secondary" (click)="openEdit(vehicle)">Edit</button>
+                @if (bases()) {
+                  <button type="button" class="secondary" (click)="openEdit(vehicle)">Edit</button>
+                }
               </td>
             }
           </tr>

@@ -147,10 +147,18 @@ export const CUSTOMERS: MasterDataKind = {
 };
 
 const VEHICLE_TYPES: readonly Option[] = [
-  { value: 'motorbike', label: 'Motorbike' },
-  { value: 'van', label: 'Van' },
-  { value: 'truck', label: 'Truck' },
+  { value: 'van', label: $localize`Van` },
+  { value: 'minivan', label: $localize`Minivan` },
+  { value: 'motorbike', label: $localize`Motorbike` },
+  { value: 'truck', label: $localize`Truck` },
 ];
+
+/** The types a vehicle can be given; the others stay on the vehicles that have them (#555). */
+const OFFERED_VEHICLE_TYPES: readonly string[] = ['van', 'minivan'];
+
+export function vehicleTypeLabel(type: string): string {
+  return VEHICLE_TYPES.find((option) => option.value === type)?.label ?? type;
+}
 
 /**
  * A vehicle is a plate with its load and volume, available or not
@@ -167,6 +175,7 @@ export const VEHICLES: MasterDataKind = {
   fields: [
     { key: 'plate_number', label: 'Plate', input: 'text', required: true, maxlength: 10 },
     { key: 'type', label: 'Type', input: 'select', required: true, options: VEHICLE_TYPES },
+    { key: 'warehouse_id', label: 'Base', input: 'select', required: true, numeric: true },
     { key: 'make_model', label: 'Make and model', input: 'text', maxlength: 80 },
     {
       key: 'max_load_kg',
@@ -192,6 +201,64 @@ export const VEHICLES: MasterDataKind = {
   inactiveLabel: 'Retired',
 };
 
+/**
+ * The vehicle form for one vehicle, or for a new one: it offers the active
+ * bases, and keeps the type and the base the vehicle already has.
+ */
+export function vehicleForm(
+  bases: readonly MasterRecord[],
+  vehicle: MasterRecord | null,
+): MasterDataKind {
+  const offered = bases.filter((base) => base.active || base.id === vehicle?.['warehouse_id']);
+  const options: Readonly<Record<string, readonly Option[]>> = {
+    type: VEHICLE_TYPES.filter(
+      ({ value }) => OFFERED_VEHICLE_TYPES.includes(value) || value === vehicle?.['type'],
+    ),
+    warehouse_id: [
+      // Nothing is chosen for the user: the empty option does not pass `required`.
+      { value: '', label: offered.length ? 'Choose a base' : 'Create a base first' },
+      ...offered.map((base) => ({ value: String(base.id), label: String(base['name']) })),
+    ],
+  };
+  return {
+    ...VEHICLES,
+    fields: VEHICLES.fields.map((field) =>
+      options[field.key] ? { ...field, options: options[field.key] } : field,
+    ),
+  };
+}
+
+/** The bases (warehouses) the vehicles belong to (#555). */
+export const BASES: MasterDataKind = {
+  resource: 'warehouses',
+  title: 'Bases',
+  singular: 'base',
+  permission: 'fleet.manage',
+  searchLabel: 'Name',
+  columns: [
+    { label: 'Name', value: text('name') },
+    { label: 'Address', value: text('address') },
+    { label: 'Postal code', value: text('postal_code') },
+    { label: 'City', value: text('city') },
+  ],
+  fields: [
+    { key: 'name', label: 'Name', input: 'text', required: true, maxlength: 150 },
+    { key: 'address', label: 'Address', input: 'text', required: true, maxlength: 200 },
+    {
+      key: 'postal_code',
+      label: 'Postal code',
+      input: 'text',
+      required: true,
+      maxlength: 5,
+      placeholder: '28001',
+    },
+    { key: 'city', label: 'City', input: 'text', required: true, maxlength: 80 },
+    ...coordinates(false),
+  ],
+  deactivateLabel: 'Remove',
+  inactiveLabel: 'Removed',
+};
+
 export const PICKUP_POINTS: MasterDataKind = {
   resource: 'pickup-points',
   title: 'Pickup points',
@@ -199,6 +266,7 @@ export const PICKUP_POINTS: MasterDataKind = {
   permission: 'settings.manage',
   searchLabel: 'Name',
   columns: [
+    { label: 'Code', value: text('code') },
     { label: 'Name', value: text('name') },
     { label: 'Type', value: labelled(PICKUP_TYPES, 'type') },
     { label: 'Address', value: text('address') },

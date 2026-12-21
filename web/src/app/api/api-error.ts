@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Observable, firstValueFrom } from 'rxjs';
+import { API_ERROR_MESSAGES } from './api-error-messages';
 
 /**
  * An error the API answered with its common body, `{"code", "message"}`
@@ -32,9 +33,12 @@ export function toApiError(error: unknown): unknown {
   return error;
 }
 
-/** The API's own message when there is one, so the user sees why it failed. */
+/**
+ * Why the API refused the request, in the user's language when its code has a
+ * translation, so the user sees why it failed.
+ */
 export function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.message : fallback;
+  return error instanceof ApiError ? (API_ERROR_MESSAGES[error.code] ?? error.message) : fallback;
 }
 
 /** Runs one request and turns its failure into an `ApiError` when it can. */
