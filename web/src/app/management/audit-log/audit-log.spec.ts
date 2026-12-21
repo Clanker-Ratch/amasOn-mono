@@ -13,6 +13,7 @@ import {
   AuditFilters,
   AuditLogService,
 } from './audit-log.service';
+import { AUDIT_REFRESH_MS } from './audit-log';
 import { DashboardService } from '../home/dashboard.service';
 import { FakeDashboardService } from '../home/fake-dashboard.service';
 import { AlertsService } from '../alerts/alerts.service';
@@ -169,6 +170,54 @@ describe('Audit log page', () => {
 
     expect(stub.requests.at(-1)?.action).toBeUndefined();
     expect(select.value).toBe('');
+  });
+
+  it('marks a denied access as an error and filters by result', async () => {
+    stub.all = [
+      {
+        ...entry(1),
+        action: 'denied',
+        entity: 'audit-log',
+        entity_id: null,
+        process: 'GET /api/v1/audit-log',
+      },
+    ];
+    const page = await open();
+    expect(rows(page)[0].querySelector('.badge.failed')?.textContent?.trim()).toBe('denied');
+    expect(rows(page)[0].textContent).toContain('GET /api/v1/audit-log');
+
+    const result = page.querySelector<HTMLSelectElement>('select[name=result]')!;
+    result.value = 'error';
+    result.dispatchEvent(new Event('change'));
+    const action = page.querySelector<HTMLSelectElement>('select[name=action]')!;
+    action.value = 'denied';
+    action.dispatchEvent(new Event('change'));
+    page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    await settle();
+    expect(stub.requests.at(-1)).toMatchObject({ result: 'error', action: 'denied' });
+
+    page.querySelector<HTMLButtonElement>('button[data-format=csv]')!.click();
+    await vi.waitFor(() => expect(stub.exports.length).toBe(1));
+    expect(stub.exports[0][1]).toMatchObject({ result: 'error', action: 'denied' });
+  });
+
+  it('shows new activity on its own', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const page = await open();
+      expect(rows(page).length).toBe(0);
+      const calls = stub.requests.length;
+
+      stub.all = [entry(1)];
+      await vi.advanceTimersByTimeAsync(AUDIT_REFRESH_MS);
+      await harness.fixture.whenStable();
+
+      expect(stub.requests.length).toBe(calls + 1);
+      expect(stub.requests.at(-1)?.offset).toBe(0);
+      expect(rows(page).length).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says so when nothing matches', async () => {

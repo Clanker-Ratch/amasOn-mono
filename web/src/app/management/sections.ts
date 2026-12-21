@@ -141,6 +141,14 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./users/users').then((m) => m.Users),
   },
   {
+    // Who can do what in files and mail, per role or person (#558).
+    path: 'access-rules',
+    label: 'Access rules',
+    area: 'administration',
+    access: { admin: true },
+    loadComponent: () => import('./access-rules/access-rules').then((m) => m.AccessRulesPage),
+  },
+  {
     // Only the administrator reads the log (PO decision, AUD-05).
     path: 'audit-log',
     label: 'Log',

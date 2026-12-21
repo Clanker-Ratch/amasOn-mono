@@ -1,7 +1,7 @@
 use api::{
     AppState, app,
     credentials::authenticate_employee,
-    jwt::{Jwt, Purpose},
+    jwt::{AccountKind, Jwt, Purpose},
 };
 use axum::{
     body::{Body, to_bytes},
@@ -488,6 +488,8 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
         );
     }
 
+    check_denied_requests(&state).await;
+
     sqlx::query("ALTER TABLE dev_audit_log ADD CONSTRAINT reject_audit_updates CHECK (action <> 'rollback')")
         .execute(&pool).await.unwrap();
     sqlx::query(
@@ -679,6 +681,126 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
     let current = body(call(&state, 1, Method::GET, &path, None).await).await;
     assert_eq!(current["name"], "Edited");
     assert_eq!(current["active"], true);
+}
+
+/// Every 403 is in the log as `denied`, with the block and the request, and
+/// the administrator filters the list and the export by result (#556).
+async fn check_denied_requests(state: &AppState) {
+    // The worker already tried the log and its export above.
+    let denied = call(
+        state,
+        99,
+        Method::GET,
+        "/api/v1/audit-log?user=2&entity=audit-log&result=error",
+        None,
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::OK);
+    let denied = body(denied).await;
+    let denied: Vec<(&str, &str, Option<i64>)> = denied
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["action"].as_str().unwrap(),
+                entry["process"].as_str().unwrap(),
+                entry["entity_id"].as_i64(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        denied,
+        [
+            ("denied", "GET /api/v1/audit-log/export", None),
+            ("denied", "GET /api/v1/audit-log", None),
+        ]
+    );
+
+    // Errors are refused requests, wrong passwords and failed procedures;
+    // everything else is a success.
+    let errors = body(
+        call(
+            state,
+            99,
+            Method::GET,
+            "/api/v1/audit-log?user=2&result=error&limit=100",
+            None,
+        )
+        .await,
+    )
+    .await;
+    let errors = errors.as_array().unwrap();
+    assert!(errors.len() >= 2);
+    assert!(errors.iter().all(|entry| entry["action"] == "denied"));
+    let successes = body(
+        call(
+            state,
+            99,
+            Method::GET,
+            "/api/v1/audit-log?user=2&result=success&limit=100",
+            None,
+        )
+        .await,
+    )
+    .await;
+    let successes = successes.as_array().unwrap();
+    assert!(successes.iter().any(|entry| entry["action"] == "started"));
+    assert!(successes.iter().all(|entry| {
+        !["denied", "login_failed", "failed"].contains(&entry["action"].as_str().unwrap())
+    }));
+
+    // The export holds exactly the filtered rows.
+    let csv = call(
+        state,
+        99,
+        Method::GET,
+        "/api/v1/audit-log/export?format=csv&user=2&entity=audit-log&result=error",
+        None,
+    )
+    .await;
+    assert_eq!(csv.status(), StatusCode::OK);
+    let csv =
+        String::from_utf8(to_bytes(csv.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
+    let rows: Vec<&str> = csv.lines().skip(1).collect();
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .all(|row| row.contains(";denied;audit-log;;GET /api/v1/audit-log"))
+    );
+    assert_eq!(
+        call(
+            state,
+            99,
+            Method::GET,
+            "/api/v1/audit-log?result=maybe",
+            None
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // A customer's refused request is not recorded (AUD-03).
+    let token = state
+        .jwt
+        .issue_for(77, Purpose::Access, AccountKind::Customer)
+        .unwrap();
+    let refused = app(state.clone())
+        .oneshot(
+            Request::get("/api/v1/audit-log")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let customer: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_audit_log WHERE user_id = 77")
+        .fetch_one(&state.database)
+        .await
+        .unwrap();
+    assert_eq!(customer, 0);
 }
 
 async fn call(

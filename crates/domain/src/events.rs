@@ -57,7 +57,9 @@ pub enum DomainEvent {
         user_id: i32,
         action: String,
         entity: String,
-        entity_id: i32,
+        /// Empty when the entry is about a request, not a record, such as a
+        /// denied access (#556).
+        entity_id: Option<i32>,
         before: Option<String>,
         after: Option<String>,
     },

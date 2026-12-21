@@ -105,6 +105,9 @@ pub trait Mailboxes: Send + Sync + 'static {
     fn get(&self, mailbox: &str, id: u64) -> MailboxFuture<'_, Option<StoredMail>>;
     /// Marks a message of the inbox read or unread. `false` if there is none.
     fn set_seen(&self, mailbox: &str, id: u64, seen: bool) -> MailboxFuture<'_, bool>;
+    /// Deletes a message of the inbox or Sent for good. `false` if there is
+    /// none, so another mailbox's id never deletes anything.
+    fn delete(&self, mailbox: &str, id: u64) -> MailboxFuture<'_, bool>;
 }
 
 /// How the employees' addresses on the server relate to those in the
@@ -838,6 +841,39 @@ impl Mailboxes for StalwartMailboxes {
             Ok(updates.iter().any(|fetch| fetch.uid == Some(uid)))
         })
     }
+
+    fn delete(&self, mailbox: &str, id: u64) -> MailboxFuture<'_, bool> {
+        let mailbox = mailbox.to_lowercase();
+        Box::pin(async move {
+            let Some((folder, uid)) = split_id(id) else {
+                return Ok(false);
+            };
+            let fail = |error: async_imap::error::Error| MailboxError(format!("IMAP: {error}"));
+            let mut session = self.open(&mailbox).await?;
+            session.select(folder_name(folder)).await.map_err(fail)?;
+            let marked: Vec<_> = session
+                .uid_store(uid.to_string(), "+FLAGS (\\Deleted)")
+                .await
+                .map_err(fail)?
+                .try_collect()
+                .await
+                .map_err(fail)?;
+            let found = marked.iter().any(|fetch| fetch.uid == Some(uid));
+            if found {
+                // UID EXPUNGE removes only this message, not others a mail
+                // client may have marked deleted and not expunged yet.
+                let _: Vec<_> = session
+                    .uid_expunge(uid.to_string())
+                    .await
+                    .map_err(fail)?
+                    .try_collect()
+                    .await
+                    .map_err(fail)?;
+            }
+            let _ = session.logout().await;
+            Ok(found)
+        })
+    }
 }
 
 /// Mailboxes in memory, for the tests of the API. Sending delivers to the
@@ -1002,6 +1038,18 @@ impl Mailboxes for MemoryMailboxes {
             };
             mail.seen = Some(seen);
             Ok(true)
+        })
+    }
+
+    fn delete(&self, mailbox: &str, id: u64) -> MailboxFuture<'_, bool> {
+        let mailbox = mailbox.to_lowercase();
+        Box::pin(async move {
+            let mut state = self.lock();
+            let before = state.mail.len();
+            state
+                .mail
+                .retain(|(owner, mail)| !(*owner == mailbox && mail.id == id));
+            Ok(state.mail.len() < before)
         })
     }
 }

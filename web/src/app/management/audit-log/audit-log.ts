@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { errorMessage } from '../../api/api-error';
 import { formatSentAt } from '../mail/mail.service';
 import {
@@ -8,6 +8,9 @@ import {
   AuditEntry,
   AuditExportFormat,
   AuditLogService,
+  AuditResult,
+  DENIED_ACTION,
+  ERROR_ACTIONS,
   PROCESS_ACTIONS,
   RECORD_ACTIONS,
   startOfDay,
@@ -18,6 +21,9 @@ interface UserFilter {
   readonly id: number;
   readonly email: string;
 }
+
+/** How often the first page is loaded again, so new activity shows up on its own. */
+export const AUDIT_REFRESH_MS = 15_000;
 
 /**
  * The log the administrator supervises the company with (AUD-02, AUD-04):
@@ -42,15 +48,40 @@ export class AuditLog {
   protected readonly user = signal<UserFilter | null>(null);
   protected readonly entity = signal('');
   protected readonly action = signal<AuditAction | ''>('');
+  protected readonly result = signal<AuditResult | ''>('');
   protected readonly from = signal('');
   protected readonly to = signal('');
   protected readonly formatDate = formatSentAt;
   protected readonly exportFormats: readonly AuditExportFormat[] = ['csv', 'pdf'];
   protected readonly recordActions = RECORD_ACTIONS;
   protected readonly processActions = PROCESS_ACTIONS;
+  protected readonly deniedAction = DENIED_ACTION;
+  protected readonly isError = (action: AuditAction): boolean => ERROR_ACTIONS.includes(action);
 
   constructor() {
     void this.search();
+    const timer = setInterval(() => void this.refresh(), AUDIT_REFRESH_MS);
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
+
+  /**
+   * Loads the first page again in place, without the loading message. It
+   * waits while the person reads further pages, exports or the tab is hidden,
+   * so the list does not jump under them.
+   */
+  protected async refresh(): Promise<void> {
+    const entries = this.entries();
+    if (
+      document.hidden ||
+      entries === null ||
+      entries.length > AUDIT_PAGE_SIZE ||
+      this.loadingMore() ||
+      this.exporting() !== null ||
+      !this.validDates()
+    ) {
+      return;
+    }
+    await this.load(0);
   }
 
   /** Loads the first page again with the current filters. */
@@ -81,6 +112,7 @@ export class AuditLog {
     this.user.set(null);
     this.entity.set('');
     this.action.set('');
+    this.result.set('');
     this.from.set('');
     this.to.set('');
     void this.search();
@@ -122,6 +154,7 @@ export class AuditLog {
       user: this.user()?.id,
       entity: this.entity().trim() || undefined,
       action: this.action() || undefined,
+      result: this.result() || undefined,
       from: this.from() ? startOfDay(this.from()) : undefined,
       // The end date is inclusive in the form and exclusive in the API.
       before: this.to() ? startOfDay(this.to(), 1) : undefined,
@@ -137,6 +170,8 @@ export class AuditLog {
       });
       this.entries.set([...(offset ? (this.entries() ?? []) : []), ...page]);
       this.hasMore.set(page.length === AUDIT_PAGE_SIZE);
+      // A refresh that works clears the error of one that did not.
+      if (!offset) this.error.set(null);
     } catch (error) {
       this.error.set(errorMessage(error, 'Could not load the audit log. Try again.'));
       if (!offset) this.entries.set([]);

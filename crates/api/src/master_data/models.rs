@@ -94,14 +94,6 @@ impl MasterData for Customer {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum VehicleType {
-    Motorbike,
-    Van,
-    Truck,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 enum VehicleStatus {
     Active,
     BrokenDown,
@@ -114,7 +106,8 @@ enum VehicleStatus {
 pub(super) struct Vehicle {
     plate_number: String,
     #[serde(rename = "type")]
-    kind: VehicleType,
+    kind: String,
+    warehouse_id: Option<i32>,
     make_model: Option<String>,
     max_load_kg: f64,
     max_volume_m3: Option<f64>,
@@ -137,6 +130,7 @@ impl MasterData for Vehicle {
     const COLUMNS: &'static [&'static str] = &[
         "plate_number",
         "type",
+        "warehouse_id",
         "model_id",
         "max_load_kg",
         "max_volume_m3",
@@ -166,6 +160,21 @@ impl MasterData for Vehicle {
     }
 
     fn validate(&mut self) -> Result<(), AppError> {
+        if !matches!(
+            self.kind.as_str(),
+            "motorbike" | "van" | "truck" | "minivan"
+        ) {
+            return Err(AppError::Unprocessable {
+                code: "INVALID_VEHICLE_TYPE",
+                message: "Choose a valid vehicle type".into(),
+            });
+        }
+        if !self.warehouse_id.is_some_and(|id| id > 0) {
+            return Err(AppError::Unprocessable {
+                code: "VEHICLE_BASE_REQUIRED",
+                message: "Choose a base for the vehicle".into(),
+            });
+        }
         self.plate_number = self.plate_number.trim().to_ascii_uppercase();
         if let Some(name) = &mut self.make_model {
             *name = name.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -197,6 +206,7 @@ enum PickupType {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PickupPoint {
+    code: Option<String>,
     name: String,
     #[serde(rename = "type")]
     kind: PickupType,
@@ -220,6 +230,7 @@ impl MasterData for PickupPoint {
     const ADMIN_CONTROLS_AVAILABILITY: bool = true;
     const CREATED_BY: bool = true;
     const COLUMNS: &'static [&'static str] = &[
+        "code",
         "name",
         "type",
         "tax_id",
@@ -238,6 +249,9 @@ impl MasterData for PickupPoint {
     const OPENING_HOURS: bool = true;
 
     fn validate(&mut self) -> Result<(), AppError> {
+        if let Some(code) = &mut self.code {
+            *code = super::validate_code(code)?;
+        }
         trim(&mut self.name);
         trim(&mut self.address);
         trim(&mut self.city);
@@ -259,6 +273,52 @@ impl MasterData for PickupPoint {
             || !decimal(self.commission_pct, 100.0)
         {
             return Err(invalid("Invalid pickup point details"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Warehouse {
+    name: String,
+    address: String,
+    postal_code: String,
+    city: String,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+}
+
+impl MasterData for Warehouse {
+    const TABLE: &'static str = "warehouse";
+    const ENTITY: &'static str = "warehouse";
+    const PERMISSION: &'static str = "fleet.manage";
+    const SEARCH: &'static str = "name";
+    const DATE_STAMP: bool = false;
+    const COLUMNS: &'static [&'static str] = &[
+        "name",
+        "address",
+        "postal_code",
+        "city",
+        "latitude",
+        "longitude",
+    ];
+
+    fn validate(&mut self) -> Result<(), AppError> {
+        trim(&mut self.name);
+        trim(&mut self.address);
+        trim(&mut self.city);
+        if !text(&self.name, 150)
+            || !text(&self.address, 200)
+            || !text(&self.city, 80)
+            || !postcode(&self.postal_code)
+            || self.latitude.is_some() != self.longitude.is_some()
+            || !coordinates(self.latitude, self.longitude)
+        {
+            return Err(AppError::Unprocessable {
+                code: "INVALID_WAREHOUSE",
+                message: "Enter a valid base name, address, postal code and coordinates".into(),
+            });
         }
         Ok(())
     }
