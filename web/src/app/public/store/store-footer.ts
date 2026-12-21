@@ -8,7 +8,7 @@ import { BrandLogo } from '../../brand/brand-logo';
   imports: [RouterLink, BrandLogo],
   template: `
     <footer class="store-footer">
-      <app-brand-logo brand="store" [showLabel]="false" />
+      <app-brand-logo />
       <p class="hint" i18n>Products from local sellers, delivered by amaSón.</p>
       <div class="links">
         <a class="button secondary" routerLink="/store/catalogue" i18n>All products</a>
