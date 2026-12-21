@@ -148,6 +148,14 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./roles/roles').then((m) => m.Roles),
   },
   {
+    // Who can do what in files and mail, per role or person (#558).
+    path: 'access-rules',
+    label: 'Access rules',
+    area: 'administration',
+    access: { admin: true },
+    loadComponent: () => import('./access-rules/access-rules').then((m) => m.AccessRulesPage),
+  },
+  {
     // Outside addresses mail may be exchanged with (#552): the administrator
     // decides for the whole company.
     path: 'mail-allowlist',
