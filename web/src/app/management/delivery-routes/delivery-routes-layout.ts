@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../auth/auth.service';
 
-/** The three pages of the logistics manager's routes (RUT-04), as tabs. */
+/** The pages of the logistics manager's routes (RUT-04), as tabs. */
 @Component({
   selector: 'app-delivery-routes-layout',
   imports: [RouterLink, RouterLinkActive, RouterOutlet],
@@ -12,8 +12,9 @@ import { AuthService } from '../../auth/auth.service';
         >Today's routes</a
       >
       <a routerLink="scan" routerLinkActive="active">Warehouse scan</a>
-      @if (canSeeVehicles) {
+      @if (canManageFleet) {
         <a routerLink="vehicles" routerLinkActive="active">Vehicles</a>
+        <a routerLink="bases" routerLinkActive="active">Bases</a>
       }
     </nav>
     <router-outlet />
@@ -21,5 +22,5 @@ import { AuthService } from '../../auth/auth.service';
   styleUrl: './delivery-routes.css',
 })
 export class DeliveryRoutesLayout {
-  protected readonly canSeeVehicles = inject(AuthService).hasPermission('fleet.manage');
+  protected readonly canManageFleet = inject(AuthService).hasPermission('fleet.manage');
 }

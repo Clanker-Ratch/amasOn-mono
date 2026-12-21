@@ -84,7 +84,14 @@ describe('formatPrice', () => {
 });
 
 describe('isAwaitingDropOff', () => {
-  const point = { id: 1, name: 'Kiosk', address: 'Calle 1', postal_code: '29005', city: 'Málaga' };
+  const point = {
+    code: 'P-1',
+    id: 1,
+    name: 'Kiosk',
+    address: 'Calle 1',
+    postal_code: '29005',
+    city: 'Málaga',
+  };
 
   it('is true for a paid shipment with a pickup point', () => {
     expect(isAwaitingDropOff({ status: 'paid', pickup_point: point })).toBe(true);

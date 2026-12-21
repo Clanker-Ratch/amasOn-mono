@@ -413,6 +413,19 @@
     "6724330375603507199": "Revisa el DNI o NIE: la letra no coincide.",
     "8369661536122966049": "Firma de quien recibe",
     "1481656967827214315": "Recuadro de firma",
-    "104655041061376308": " Borrar firma "
+    "104655041061376308": " Borrar firma ",
+    "2546208835088989607": "La base todavía tiene vehículos activos",
+    "8213492061305754189": "Ya existe un registro con el mismo identificador",
+    "6303464190854150920": "Ya existe una base con ese nombre",
+    "9009303633022629793": "Elige una base existente y activa para el vehículo",
+    "6032680664110338108": "Elige un tipo de vehículo válido",
+    "1396106415638830112": "Escribe un nombre, una dirección, un código postal y unas coordenadas válidos para la base",
+    "2685706254365921802": "Elige una base para el vehículo",
+    "4930130711243225694": "El vehículo todavía tiene rutas abiertas",
+    "5736267228159813572": "El vehículo todavía tiene envíos pendientes",
+    "807917342625805360": "Furgoneta",
+    "3763253313212325479": "Monovolumen",
+    "4393467569180359751": "Motocicleta",
+    "2592758405172798709": "Camión"
   }
 }

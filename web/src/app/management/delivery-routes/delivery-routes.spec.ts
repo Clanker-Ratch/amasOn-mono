@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { ApiError } from '../../api/api-error';
 import { routes } from '../../app.routes';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
@@ -8,16 +9,28 @@ import { DeliveryRoutesService } from './delivery-routes.service';
 import { FakeDeliveryRoutesService } from './fake-delivery-routes.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
-import { MasterDataResource, MasterDataService } from '../master-data/master-data.service';
+import {
+  MasterDataResource,
+  MasterDataService,
+  MasterRecord,
+} from '../master-data/master-data.service';
 
 /** Writes down the vehicles created and edited from Routes › Vehicles. */
 class StubMasterData extends MasterDataService {
   readonly calls: { method: string; resource: MasterDataResource; id?: number; body: unknown }[] =
     [];
-  async list() {
-    return [];
+  /** Refuses the next save, as the API does. */
+  failure: ApiError | null = null;
+  async list(resource: MasterDataResource): Promise<MasterRecord[]> {
+    return resource === 'warehouses'
+      ? [
+          { id: 1, active: true, name: 'Sevilla Este' },
+          { id: 2, active: false, name: 'Old base' },
+        ]
+      : [];
   }
   async create(resource: MasterDataResource, body: Record<string, unknown>) {
+    if (this.failure) throw this.failure;
     this.calls.push({ method: 'create', resource, body });
     return { id: 50, active: true, ...body };
   }
@@ -222,7 +235,8 @@ describe('Routes section', () => {
       await harness.fixture.whenStable();
 
       type(page, 'plate_number', '9999-ZZZ');
-      type(page, 'type', 'van');
+      type(page, 'type', 'minivan');
+      type(page, 'warehouse_id', '1');
       type(page, 'max_load_kg', '800.5');
       button(page, 'Save')!.click();
 
@@ -236,7 +250,8 @@ describe('Routes section', () => {
             mileage: 0,
             status: 'active',
             plate_number: '9999-ZZZ',
-            type: 'van',
+            type: 'minivan',
+            warehouse_id: 1,
             make_model: null,
             max_load_kg: 800.5,
             max_volume_m3: null,
@@ -265,8 +280,96 @@ describe('Routes section', () => {
         expect.objectContaining({ method: 'update', resource: 'vehicles', id: 1 }),
       );
       expect(stub.calls[0].body).toEqual(
-        expect.objectContaining({ plate_number: '1234-ABC', max_load_kg: 1000 }),
+        expect.objectContaining({ plate_number: '1234-ABC', max_load_kg: 1000, warehouse_id: 1 }),
       );
+    });
+
+    const options = (page: HTMLElement, name: string) =>
+      Array.from(page.querySelectorAll(`[name="${name}"] option`)).map((option) =>
+        option.textContent!.trim(),
+      );
+
+    async function edit(page: HTMLElement, plate: string): Promise<void> {
+      const row = Array.from(
+        page.querySelectorAll<HTMLTableRowElement>('.data-table tbody tr'),
+      ).find((tr) => tr.textContent!.includes(plate))!;
+      Array.from(row.querySelectorAll('button'))
+        .find((candidate) => candidate.textContent!.trim() === 'Edit')!
+        .click();
+      await harness.fixture.whenStable();
+    }
+
+    it('shows the base and the type of each vehicle', async () => {
+      const page = await openAs('logistics@amason.com', '/app/routes/vehicles');
+
+      const cells = Array.from(page.querySelectorAll('.data-table tbody tr')).map((row) =>
+        Array.from(row.querySelectorAll('td'))
+          .slice(0, 3)
+          .map((cell) => cell.textContent!.trim()),
+      );
+      expect(cells).toContainEqual(['1234-ABC', 'Van', 'Sevilla Este']);
+      expect(cells).toContainEqual(['9012-GHI', 'Motorbike', 'Sevilla Este']);
+      expect(cells).toContainEqual(['3456-JKL', 'Van', 'Old base']);
+    });
+
+    it('offers vans and minivans and the active bases, with no base chosen', async () => {
+      const page = await openAs('logistics@amason.com', '/app/routes/vehicles');
+      await press(page, 'New vehicle');
+
+      expect(options(page, 'type')).toEqual(['Van', 'Minivan']);
+      expect(options(page, 'warehouse_id')).toEqual(['Choose a base', 'Sevilla Este']);
+      const base = page.querySelector<HTMLSelectElement>('[name="warehouse_id"]')!;
+      expect(base.value).toBe('');
+      expect(base.required).toBe(true);
+    });
+
+    it('keeps the type and the base an older vehicle already has', async () => {
+      const page = await openAs('logistics@amason.com', '/app/routes/vehicles');
+
+      await edit(page, '9012-GHI');
+      expect(options(page, 'type')).toContain('Motorbike');
+      expect(page.querySelector<HTMLSelectElement>('[name="type"]')!.value).toBe('motorbike');
+
+      await press(page, 'Cancel');
+      await edit(page, '3456-JKL');
+      expect(page.querySelector<HTMLSelectElement>('[name="warehouse_id"]')!.value).toBe('2');
+    });
+  });
+
+  describe('bases', () => {
+    it('creates a base and shows why the API refuses one', async () => {
+      const page = await openAs('logistics@amason.com', '/app/routes/bases');
+      const stub = TestBed.inject(MasterDataService) as StubMasterData;
+      expect(page.textContent).toContain('Sevilla Este');
+      await press(page, 'New base');
+      type(page, 'name', 'Málaga Puerto');
+      type(page, 'address', 'Muelle 1');
+      type(page, 'postal_code', '29001');
+      type(page, 'city', 'Málaga');
+
+      stub.failure = new ApiError(409, 'DUPLICATE_WAREHOUSE_NAME', 'raw message');
+      await press(page, 'Save');
+      await vi.waitFor(() =>
+        expect(text(page, '[role=alert]')).toBe('A base with that name already exists'),
+      );
+
+      stub.failure = null;
+      await press(page, 'Save');
+      await vi.waitFor(() => expect(text(page, '[role=status]')).toBe('The base was created.'));
+      expect(stub.calls).toEqual([
+        {
+          method: 'create',
+          resource: 'warehouses',
+          body: {
+            name: 'Málaga Puerto',
+            address: 'Muelle 1',
+            postal_code: '29001',
+            city: 'Málaga',
+            latitude: null,
+            longitude: null,
+          },
+        },
+      ]);
     });
   });
 });
