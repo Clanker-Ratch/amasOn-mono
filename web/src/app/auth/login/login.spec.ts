@@ -139,7 +139,7 @@ describe('Login', () => {
     await submit(fixture, element);
 
     expect(element.querySelector('[role="alert"]')?.textContent).toContain(
-      'Wrong email or password',
+      'Wrong user name, email or password',
     );
     expect(navigate).not.toHaveBeenCalled();
   });

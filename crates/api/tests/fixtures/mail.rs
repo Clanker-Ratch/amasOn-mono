@@ -94,6 +94,24 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
         let body: Value = serde_json::from_slice(&body).unwrap();
         tokens.insert(email, body["access_token"].as_str().unwrap().to_owned());
     }
+    // #551: staff also log in with the user name of their address.
+    let response = router
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/auth/login")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"email": "Sales", "password": "correct password"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status(),
+        StatusCode::OK,
+        "the user name of sales@amason.com"
+    );
     let fixture = MailFixture {
         router,
         tokens,
