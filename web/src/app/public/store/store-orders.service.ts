@@ -15,6 +15,26 @@ export abstract class StoreOrdersService {
 
   /** Refreshes the order and its payment status using the customer's session. */
   abstract receipt(orderId: number): Promise<OrderReceipt>;
+
+  /** The customer's own address, which the order ships to. */
+  abstract address(): Promise<CustomerAddress>;
+
+  /** Saves the customer's address and answers it as stored. */
+  abstract saveAddress(address: NewAddress): Promise<CustomerAddress>;
+}
+
+export interface NewAddress {
+  readonly address: string;
+  readonly postal_code: string;
+  readonly city: string;
+}
+
+export interface CustomerAddress {
+  readonly address: string | null;
+  readonly postal_code: string | null;
+  readonly city: string | null;
+  /** Whether an order can ship to it. */
+  readonly complete: boolean;
 }
 
 export interface OrderLineRequest {

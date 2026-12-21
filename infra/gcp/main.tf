@@ -3,7 +3,7 @@
 locals {
   # Secrets each VM reads. setup.sh creates them and asks for the values in
   # Cloud Shell, so they never pass through Terraform or GitHub.
-  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password", "cloudflare-token", "resend-api-key"]
+  secret_names = ["database-url", "jwt-secret", "duckdns-token", "simulator-token", "ftp-password", "mail-address", "mail-password", "cloudflare-token", "resend-api-key", "redsys-signing-key"]
 
   # One entry per (environment, secret), the shape for_each needs.
   vm_secrets = {
@@ -161,6 +161,8 @@ resource "google_compute_instance" "vm" {
     amason-mail-domains         = join(" ", [for env, domain in var.mail_domains : "${env}=${domain}" if domain != ""])
     amason-mail-hostname        = var.mail_hostname
     amason-mail-internal-domain = var.mail_internal_domain
+    # Redsys test terminal: "<merchant code> <terminal>". Its key is a secret.
+    amason-redsys-terminal = lookup(var.redsys_terminals, each.key, "")
     user-data = templatefile("${path.module}/cloud-init.yaml", {
       environment       = each.key
       image_prefix      = var.image_prefix

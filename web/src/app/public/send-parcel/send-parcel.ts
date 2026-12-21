@@ -1,3 +1,4 @@
+import { StoreHeader } from '../store/store-header';
 import { Component, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -14,7 +15,7 @@ import { PrepaidParcel, PrepaidShipmentsService, Quote } from './prepaid-shipmen
  */
 @Component({
   selector: 'app-send-parcel',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, StoreHeader],
   templateUrl: './send-parcel.html',
   styleUrl: './send-parcel.css',
   host: { class: 'brand-store' },

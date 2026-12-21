@@ -207,6 +207,7 @@ pub(super) async fn create(
         lines,
         tax_rate: None,
         notes: input.notes,
+        received: None,
     };
     let totals = sheet
         .totals()

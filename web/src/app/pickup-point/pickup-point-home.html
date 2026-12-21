@@ -101,7 +101,10 @@
       <strong>{{ parcel.recipient_name }}</strong>
     </p>
     <p class="hint">{{ parcel.tracking_code }}</p>
-    <button type="button" [disabled]="busy()" (click)="handover()" i18n>Confirm handover</button>
+    <app-receipt-form (changed)="receipt.set($event)" />
+    <button type="button" [disabled]="busy() || !receipt()" (click)="handover()" i18n>
+      Confirm handover
+    </button>
   }
   <button type="button" class="secondary" [disabled]="busy()" (click)="handing.set(null)" i18n>
     Cancel

@@ -1,11 +1,11 @@
 <main class="page">
   <app-store-header />
-  <p><a routerLink="/store/catalogue" i18n>← Keep shopping</a></p>
+  <p><a class="button secondary back" routerLink="/store/catalogue" i18n>← Keep shopping</a></p>
 
   <h1 i18n>Cart</h1>
   @if (cart.lines().length === 0) {
     <p class="hint" i18n>Your cart is empty.</p>
-    <p><a routerLink="/store/catalogue" i18n>See the catalogue</a></p>
+    <p><a class="button" routerLink="/store/catalogue" i18n>See the catalogue</a></p>
   } @else {
     <table class="lines">
       <thead>
@@ -30,14 +30,13 @@
                 min="1"
                 [max]="maxQuantity"
                 [value]="line.quantity"
-                [disabled]="busy()"
                 [attr.aria-label]="quantityOf(line.product.name)"
                 (change)="change(line, $any($event.target).value)"
               />
             </td>
             <td>{{ formatPrice(priceWithVat(line.product) * line.quantity) }}</td>
             <td>
-              <button type="button" [disabled]="busy()" (click)="cart.remove(line.product.id)" i18n>
+              <button type="button" class="secondary" (click)="cart.remove(line.product.id)" i18n>
                 Remove
               </button>
             </td>
@@ -48,6 +47,30 @@
     <p class="total" i18n>Total {{ formatPrice(cart.total()) }}</p>
     <p class="hint" i18n>VAT included. Shipping is added when you place the order.</p>
 
+    @if (isCustomer() && needsAddress()) {
+      <fieldset class="card address" [formGroup]="address">
+        <legend i18n>Where we send your order</legend>
+        <label>
+          <span i18n>Address</span>
+          <input type="text" formControlName="address" autocomplete="street-address" />
+        </label>
+        <div class="fields">
+          <label>
+            <span i18n>Postal code</span>
+            <input
+              type="text"
+              formControlName="postal_code"
+              inputmode="numeric"
+              autocomplete="postal-code"
+            />
+          </label>
+          <label>
+            <span i18n>City</span>
+            <input type="text" formControlName="city" autocomplete="address-level2" />
+          </label>
+        </div>
+      </fieldset>
+    }
     @if (error(); as error) {
       <p class="error" role="alert">{{ error }}</p>
     }
