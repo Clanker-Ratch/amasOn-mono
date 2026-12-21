@@ -70,7 +70,7 @@ async fn proposes_reorders_and_confirms_routes() {
            source ENUM('automatic','manual','rescue') NOT NULL DEFAULT 'manual',status ENUM('proposed','confirmed','cancelled'));
          INSERT INTO dev_vehicle_assignment SELECT id,id,id,UTC_DATE() + INTERVAL 0 DAY,'manual','confirmed' FROM dev_vehicle;
          CREATE TABLE dev_route (id INT AUTO_INCREMENT PRIMARY KEY,assignment_id INT,status ENUM('proposed','confirmed','in_progress','closed') NOT NULL DEFAULT 'proposed',
-           confirmed_by INT,confirmed_at DATETIME);
+           confirmed_by INT,confirmed_at DATETIME,code VARCHAR(32),UNIQUE KEY dev_uq_route_code (code));
          CREATE TABLE dev_route_stop (id INT AUTO_INCREMENT PRIMARY KEY,route_id INT,stop_order SMALLINT,
            type ENUM('delivery','pickup','pickup_point'),shipment_id INT,pickup_point_id INT,
            status ENUM('pending','done','cancelled','failed','reassigned'),estimated_time DATETIME,UNIQUE KEY (route_id,stop_order));
@@ -127,6 +127,8 @@ async fn proposes_reorders_and_confirms_routes() {
     assert_eq!(routes.len(), 2, "the van without parcels gets no route");
     let van1 = &routes[0];
     assert_eq!(van1["status"], "proposed");
+    assert!(van1["code"].as_str().unwrap().starts_with("R-"));
+    assert_ne!(van1["code"], routes[1]["code"]);
     assert_eq!(van1["vehicle"]["plate_number"], "1111AAA");
     assert_eq!(van1["driver"]["name"], "Ana Driver");
     assert_eq!(stop_ids(van1), vec![102, 103, 101]);
@@ -193,6 +195,29 @@ async fn proposes_reorders_and_confirms_routes() {
     let id = van1["id"].as_i64().unwrap();
     let route_url = format!("/api/v1/routes/{id}");
     let stop = |index: usize| van1["stops"][index]["id"].as_i64().unwrap();
+    let (status, body) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &route_url,
+        Some(json!({"code":again[1]["code"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "DUPLICATE_ROUTE_CODE");
+    let (status, body) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &route_url,
+        Some(json!({"code":"new-route"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["code"], "NEW-ROUTE");
+
     let (status, body) = call(
         &api,
         &state,

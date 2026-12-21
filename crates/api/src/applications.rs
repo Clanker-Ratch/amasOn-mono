@@ -525,10 +525,11 @@ async fn insert_pickup_point(
     point: &ValidPickupPoint,
 ) -> Result<(), AppError> {
     let id = sqlx::query(&sql("INSERT INTO {prefix}pickup_point
-           (name, type, address, postal_code, city, latitude, longitude, collaborator_id, active,
+           (name, type, code, address, postal_code, city, latitude, longitude, collaborator_id, active,
             created_by)
-         SELECT COALESCE(trade_name, legal_name), 'external', ?, ?, ?, ?, ?, id, 0, ?
+         SELECT COALESCE(trade_name, legal_name), 'external', ?, ?, ?, ?, ?, ?, id, 0, ?
          FROM {prefix}collaborator WHERE id = ?"))
+    .bind(crate::master_data::generate_code("P"))
     .bind(&point.address)
     .bind(&point.postal_code)
     .bind(&point.city)
