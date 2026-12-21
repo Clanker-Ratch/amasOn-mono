@@ -23,6 +23,7 @@ use crate::{
     tables::sql,
 };
 
+mod customer_list;
 mod daily_assignment;
 mod driver_route;
 mod pickup_point;
@@ -80,6 +81,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(public_tracking::routes())
         .merge(returns::routes())
         .merge(prepaid::routes())
+        .merge(customer_list::routes())
         .merge(driver_route::routes())
         .merge(pickup_point::routes())
         .merge(pickup_reception::routes())

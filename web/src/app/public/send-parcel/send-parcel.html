@@ -1,40 +1,40 @@
 <main class="page">
   <app-store-header />
-  <h1>Send a parcel</h1>
+  <h1 i18n>Send a parcel</h1>
   @if (!isCustomer()) {
-    <p class="card" role="alert">
+    <p class="card" role="alert" i18n>
       Sending a parcel needs a customer account. Log in with your customer account to go on.
     </p>
   } @else {
-    <p class="hint">
+    <p class="hint" i18n>
       Tell us about the parcel, pay for it and take it to the pickup point you choose.
     </p>
 
     <form class="card" [formGroup]="parcel" (ngSubmit)="calculate()">
       <fieldset>
-        <legend>1. Parcel</legend>
+        <legend i18n>1. Parcel</legend>
         <div class="fields">
           <label>
-            Type
+            <ng-container i18n>Type</ng-container>
             <select formControlName="type">
-              <option value="parcel">Parcel</option>
-              <option value="letter">Letter</option>
+              <option value="parcel" i18n>Parcel</option>
+              <option value="letter" i18n>Letter</option>
             </select>
           </label>
           <label>
-            Weight (kg)
+            <ng-container i18n>Weight (kg)</ng-container>
             <input type="number" formControlName="weight_kg" min="0" step="0.1" />
           </label>
           <label>
-            Length (cm)
+            <ng-container i18n>Length (cm)</ng-container>
             <input type="number" formControlName="length_cm" min="1" step="1" />
           </label>
           <label>
-            Width (cm)
+            <ng-container i18n>Width (cm)</ng-container>
             <input type="number" formControlName="width_cm" min="1" step="1" />
           </label>
           <label>
-            Height (cm)
+            <ng-container i18n>Height (cm)</ng-container>
             <input type="number" formControlName="height_cm" min="1" step="1" />
           </label>
         </div>
@@ -46,7 +46,11 @@
       } @else {
         <div class="actions">
           <button type="submit" [disabled]="busy()">
-            {{ busy() ? 'Calculating…' : 'Calculate price' }}
+            @if (busy()) {
+              <ng-container i18n>Calculating…</ng-container>
+            } @else {
+              <ng-container i18n>Calculate price</ng-container>
+            }
           </button>
         </div>
       }
@@ -55,54 +59,54 @@
     @if (quote(); as quote) {
       <form class="details" [formGroup]="details" (ngSubmit)="pay()">
         <fieldset class="card">
-          <legend>2. Sender</legend>
+          <legend i18n>2. Sender</legend>
           <label>
-            Name
+            <ng-container i18n>Name</ng-container>
             <input type="text" formControlName="sender_name" autocomplete="name" />
           </label>
           <label>
-            Address
+            <ng-container i18n>Address</ng-container>
             <input type="text" formControlName="sender_address" autocomplete="street-address" />
           </label>
         </fieldset>
 
         <fieldset class="card">
-          <legend>3. Recipient</legend>
+          <legend i18n>3. Recipient</legend>
           <div class="fields">
             <label>
-              Name
+              <ng-container i18n>Name</ng-container>
               <input type="text" formControlName="recipient_name" />
             </label>
             <label>
-              Phone (optional)
+              <ng-container i18n>Phone (optional)</ng-container>
               <input type="tel" formControlName="recipient_phone" />
             </label>
             <label>
-              Email (optional)
+              <ng-container i18n>Email (optional)</ng-container>
               <input type="email" formControlName="recipient_email" />
             </label>
           </div>
           <label>
-            Address
+            <ng-container i18n>Address</ng-container>
             <input type="text" formControlName="recipient_address" />
           </label>
           <div class="fields">
             <label>
-              Postal code
+              <ng-container i18n>Postal code</ng-container>
               <input type="text" formControlName="recipient_postal_code" inputmode="numeric" />
             </label>
             <label>
-              City
+              <ng-container i18n>City</ng-container>
               <input type="text" formControlName="recipient_city" />
             </label>
           </div>
         </fieldset>
 
         <fieldset class="card">
-          <legend>4. Pickup point where you drop the parcel</legend>
+          <legend i18n>4. Pickup point where you drop the parcel</legend>
           @if (points(); as points) {
             @if (points.length === 0) {
-              <p class="hint">There are no pickup points open yet.</p>
+              <p class="hint" i18n>There are no pickup points open yet.</p>
             }
             <div class="points">
               @for (point of points; track point.id) {
@@ -111,21 +115,23 @@
                   <span>
                     <strong>{{ point.name }}</strong>
                     {{ point.address }}, {{ point.postal_code }} {{ point.city }}
-                    <span class="hint">{{
-                      point.opening_hours ?? 'Opening hours not available'
-                    }}</span>
+                    <span class="hint">{{ point.opening_hours ?? noHours }}</span>
                   </span>
                 </label>
               }
             </div>
           } @else if (!error()) {
-            <p class="hint">Loading the pickup points…</p>
+            <p class="hint" i18n>Loading the pickup points…</p>
           }
         </fieldset>
 
         <div class="actions">
           <button type="submit" [disabled]="busy()">
-            {{ busy() ? 'Preparing the payment…' : 'Pay ' + formatPrice(quote.price_cents) }}
+            @if (busy()) {
+              <ng-container i18n>Preparing the payment…</ng-container>
+            } @else {
+              <ng-container i18n>Pay {{ formatPrice(quote.price_cents) }}</ng-container>
+            }
           </button>
         </div>
       </form>

@@ -1,42 +1,48 @@
 <main class="page">
   <app-store-header class="no-print" />
-  <h1>Receipt</h1>
+  <h1 i18n>Receipt</h1>
   @if (error(); as error) {
     <p class="error" role="alert">{{ error }}</p>
   } @else if (receipt(); as receipt) {
-    <article class="card receipt" aria-label="Receipt">
-      <img [src]="qr()" [alt]="'QR code ' + receipt.drop_off_code" width="180" height="180" />
+    <article class="card receipt" aria-label="Receipt" i18n-aria-label>
+      <img
+        [src]="qr()"
+        alt="QR code {{ receipt.drop_off_code }}"
+        i18n-alt
+        width="180"
+        height="180"
+      />
       <div>
-        <p class="hint">Show this code at the pickup point when you drop the parcel.</p>
+        <p class="hint" i18n>Show this code at the pickup point when you drop the parcel.</p>
         <p class="tracking-code">{{ receipt.drop_off_code }}</p>
         <dl class="facts">
-          <dt>Tracking code</dt>
+          <dt i18n>Tracking code</dt>
           <dd>{{ receipt.tracking_code }}</dd>
-          <dt>Paid</dt>
+          <dt i18n>Paid</dt>
           <dd>{{ formatPrice(receipt.amount_cents) }}</dd>
-          <dt>Pickup point</dt>
+          <dt i18n>Pickup point</dt>
           <dd>
             {{ receipt.pickup_point.name }}, {{ receipt.pickup_point.address }},
             {{ receipt.pickup_point.postal_code }} {{ receipt.pickup_point.city }}
           </dd>
-          <dt>Destination</dt>
+          <dt i18n>Destination</dt>
           <dd>{{ receipt.recipient_city }}</dd>
         </dl>
-        <p class="hint">Follow the parcel with its tracking code.</p>
+        <p class="hint" i18n>Follow the parcel with its tracking code.</p>
       </div>
     </article>
     <div class="actions no-print">
-      <button type="button" (click)="print()">Print receipt</button>
+      <button type="button" (click)="print()" i18n>Print receipt</button>
     </div>
   } @else {
     <section class="card" role="status">
-      <h2>Waiting for the payment</h2>
-      <p>
+      <h2 i18n>Waiting for the payment</h2>
+      <p i18n>
         Shipment {{ code() }} is registered. The receipt appears here once Redsys confirms the
         payment.
       </p>
       @if (paymentUrl) {
-        <a class="button" [href]="paymentUrl" target="_blank" rel="noopener noreferrer">
+        <a class="button" [href]="paymentUrl" target="_blank" rel="noopener noreferrer" i18n>
           Pay with Redsys
         </a>
       }

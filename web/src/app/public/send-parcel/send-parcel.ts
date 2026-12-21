@@ -55,6 +55,7 @@ export class SendParcel {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly formatPrice = formatPrice;
+  protected readonly noHours = $localize`Opening hours not available`;
 
   constructor() {
     // A price only holds for the parcel it was calculated for.
@@ -63,25 +64,25 @@ export class SendParcel {
       .active()
       .then(
         (points) => this.points.set(points),
-        () => this.error.set('Could not load the pickup points. Reload the page.'),
+        () => this.error.set($localize`Could not load the pickup points. Reload the page.`),
       );
   }
 
   protected async calculate(): Promise<void> {
     if (this.parcel.invalid) {
       this.parcel.markAllAsTouched();
-      this.error.set('Enter the weight and the size of the parcel.');
+      this.error.set($localize`Enter the weight and the size of the parcel.`);
       return;
     }
     await this.run(async () => this.quote.set(await this.shipments.quote(this.parcelValue())), {
-      NO_APPLICABLE_RATE: 'We do not take a parcel of this weight and size. Check them.',
+      NO_APPLICABLE_RATE: $localize`We do not take a parcel of this weight and size. Check them.`,
     });
   }
 
   protected async pay(): Promise<void> {
     if (this.details.invalid) {
       this.details.markAllAsTouched();
-      this.error.set('Fill in the fields marked in red and pick a pickup point.');
+      this.error.set($localize`Fill in the fields marked in red and pick a pickup point.`);
       return;
     }
     const details = this.details.getRawValue();
@@ -118,7 +119,7 @@ export class SendParcel {
       await work();
     } catch (error) {
       const known = error instanceof ApiError ? messages[error.code] : undefined;
-      this.error.set(known ?? errorMessage(error, 'Something went wrong. Try again.'));
+      this.error.set(known ?? errorMessage(error, $localize`Something went wrong. Try again.`));
     } finally {
       this.busy.set(false);
     }

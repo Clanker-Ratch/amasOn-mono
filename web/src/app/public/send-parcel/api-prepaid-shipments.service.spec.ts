@@ -106,6 +106,16 @@ describe('ApiPrepaidShipmentsService', () => {
     expect(await receipt).toEqual(RECEIPT);
   });
 
+  it('reads the shipments of the customer', async () => {
+    const mine = service.mine();
+
+    const request = http.expectOne('/api/v1/account/shipments');
+    expect(request.request.method).toBe('GET');
+    request.flush([]);
+
+    expect(await mine).toEqual([]);
+  });
+
   it('resolves to null while the payment is pending', async () => {
     const receipt = service.receipt('AMS-000123');
 
