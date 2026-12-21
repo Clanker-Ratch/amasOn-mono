@@ -274,7 +274,11 @@ async fn check_login_and_refresh(state: &AppState, email: &str) {
     assert!(logins >= 2);
     // A wrong password on a known account is recorded; an unknown email is not.
     assert!(login_access(state, email, "wrong password").await.is_none());
-    assert!(login_access(state, "nobody@amason.test", "wrong password").await.is_none());
+    assert!(
+        login_access(state, "nobody@amason.test", "wrong password")
+            .await
+            .is_none()
+    );
     let failures: Vec<i32> = sqlx::query_scalar(
         "SELECT user_id FROM dev_audit_log WHERE action = 'login_failed' AND entity = 'user'",
     )
