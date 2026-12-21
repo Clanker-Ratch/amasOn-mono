@@ -46,6 +46,32 @@ Each run registers a new customer (`e2e.<time>@example.com`) and cancels the par
 | The pickup point hands a parcel over to the customer | CI (`shipments`, `pickup_point_hands_over_its_parcels`) | Passes |
 | A manual order (phone) creates its shipment and emails the invoice | Manual on dev | Passes: order `M-E0EA49DE71424082`, invoice F26-0001 emailed |
 
+## Demo script of the presentation
+
+`web/e2e-dev/demo.spec.ts` follows the demo script of the final presentation (#47) block by block, in the same *Dev E2E* workflow, with two employees, a role, a base, a vehicle and a shared drive of its own that it removes at the end. Block 1 (data model) is a diagram and block 6 (incidents) is optional, so they have no check.
+
+| Block | What is checked |
+|---|---|
+| 2. Users and roles | The administrator creates a custom role, two employees, and gives the role to one; a failed login is in the log right away |
+| 3. CRUD | A base and a minivan of that base; an invalid vehicle type gives `INVALID_VEHICLE_TYPE`; deleting a base with an active vehicle gives `BASE_HAS_VEHICLES`; once the vehicle is decommissioned the base goes. Order origin, destination and counters get their check with #554 |
+| 4. FTP | Over FTPS the editor creates a folder, uploads and renames their file, the viewer downloads it with the same content, and the upload is in the log |
+| 5. Mail | A message with an attachment reaches the other employee, who opens it with the attachment and deletes it; the mailbox opens over IMAP with the login password; an outside address not on the allowlist is refused |
+| 7. Logs | Filtering by person and result separates the failed login from the successes; the CSV and PDF exports of the filter download |
+
+## What must be refused
+
+`web/e2e-dev/refusals.spec.ts` runs in the same *Dev E2E* workflow. Each run creates two employees (a viewer and an editor of a new shared drive), tries what they must not do, checks the refusal and, where the API can tell who it was, the `denied` entry in the audit log, and removes them at the end. It uses `curl` for FTPS and IMAP, so it needs no extra library.
+
+| Refusal | How it is tried | Expected |
+|---|---|---|
+| An employee reads or exports the audit log | `GET /audit-log` and `/audit-log/export?format=csv` | 403, and two `denied` entries with the method and path |
+| A read-only employee deletes someone else's file | `DELETE /documents/{id}` | 403, the file stays, and a `denied` entry |
+| Anonymous FTP, and FTP without TLS | `curl ftp://` | Login refused |
+| A read-only employee uploads or deletes over FTPS | `curl --upload-file` and `DELE` | 550 to the client, the file stays |
+| An editor deletes another person's file over FTPS | `DELE` | 550, and `denied` entries of `document` for both |
+| An employee opens another employee's message | `GET` and `DELETE /messages/{id}` | 404 |
+| An employee logs in to another employee's mailbox | `curl imaps://` with their own password | Login refused, while the owner's password works |
+
 ## Other findings of the run
 
 - A customer who registers has no address and cannot buy until it is filled in (`422 ADDRESS_REQUIRED`): covered by #516.
