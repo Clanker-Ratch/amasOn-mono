@@ -41,8 +41,9 @@ resource "google_compute_firewall" "web" {
   }
 }
 
-# Document FTP server (#143, #144): control port and the passive range of
-# infra/deploy/ftp/vsftpd.conf. Logins are forced onto explicit TLS.
+# Documents' FTPS server (#548, #549): control port and the passive range of
+# the "ftp" service in infra/deploy/docker-compose.prod.yml. Logins are forced
+# onto explicit TLS.
 resource "google_compute_firewall" "ftp" {
   name          = "amason-ftp"
   network       = google_compute_network.main.name

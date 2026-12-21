@@ -51,8 +51,8 @@ Serve the documents with an FTPS server written in Rust on
 
 - The FTP server and the API read and write the same file storage (a shared
   volume in the deployment), so the API no longer needs FTP to store files.
-  ADR 0008's FTP backend stays available but is not used by the deployment
-  once #549 replaces vsftpd.
+  ADR 0008's FTP backend stays available but the deployment no longer uses
+  it: #549 replaced vsftpd with this server.
 - libunftp needs rustls 0.23.49, which deprecates the ring provider: the two
   places that build a rustls client configuration allow that deprecation until
   the workspace moves to another provider.

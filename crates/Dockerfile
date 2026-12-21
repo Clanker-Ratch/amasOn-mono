@@ -24,8 +24,4 @@ ENTRYPOINT ["/app"]
 FROM runtime AS auth-service
 ENTRYPOINT ["/app", "--auth-service"]
 
-# The documents' FTPS server (#548, ADR 0012), from the same API binary.
-FROM runtime AS ftp-service
-ENTRYPOINT ["/app", "--ftp-service"]
-
 FROM runtime AS default

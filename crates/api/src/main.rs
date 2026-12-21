@@ -293,8 +293,19 @@ async fn run_ftp(database: MySqlPool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if config.tls.is_none() {
-        println!("FTP_TLS_CERT is not set: the FTP server accepts plain FTP (local use only)");
+    match &config.tls {
+        None => {
+            println!("FTP_TLS_CERT is not set: the FTP server accepts plain FTP (local use only)")
+        }
+        Some((cert, key)) => {
+            // On a new VM the updater copies Caddy's certificate a few minutes
+            // after the first start: wait for it instead of failing in a loop.
+            while !(cert.is_file() && key.is_file()) {
+                println!("Waiting for the FTPS certificate at {}", cert.display());
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+            spawn_certificate_watch(cert.clone());
+        }
     }
     let server = match api::ftp::server(database, storage, &config) {
         Ok(server) => server,
@@ -311,6 +322,23 @@ async fn run_ftp(database: MySqlPool) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// libunftp loads the certificate once. When Caddy renews it (about every 60
+/// days) and the updater copies the new one, the process exits so that
+/// Compose starts it again with the new certificate.
+fn spawn_certificate_watch(cert: std::path::PathBuf) {
+    let modified = |path: &std::path::Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let loaded = modified(&cert);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(300)).await;
+            if modified(&cert) != loaded {
+                println!("FTPS certificate renewed: restarting");
+                std::process::exit(1);
+            }
+        }
+    });
 }
 
 #[cfg(test)]
