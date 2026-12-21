@@ -14,6 +14,12 @@ export abstract class MailService {
 
   abstract markAsRead(id: number): Promise<void>;
 
+  /**
+   * Deletes the message from the user's own mailbox for good; the other
+   * people keep their copies. Rejects with `MessageNotFoundError` as `message`.
+   */
+  abstract delete(id: number): Promise<void>;
+
   /** Sends the message with its `attachments`, if any (COM-09). */
   abstract send(message: NewMessage): Promise<void>;
 

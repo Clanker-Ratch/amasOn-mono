@@ -523,9 +523,11 @@ async fn customers_apply_and_logistics_decides() {
     .await;
     assert_eq!(body, json!([]));
 
-    // Every decision is in the audit log, and only the decisions.
+    // Every decision is in the audit log, and of the changes only the
+    // decisions; refused requests are there as `denied` (#556).
     let audit: Vec<(i32, String, i64, String)> = sqlx::query_as(
-        "SELECT user_id, entity, entity_id, JSON_VALUE(data_after, '$.status') FROM dev_audit_log ORDER BY id",
+        "SELECT user_id, entity, entity_id, JSON_VALUE(data_after, '$.status') FROM dev_audit_log
+         WHERE action <> 'denied' ORDER BY id",
     )
     .fetch_all(&pool)
     .await

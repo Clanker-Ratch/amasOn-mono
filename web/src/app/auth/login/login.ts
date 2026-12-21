@@ -21,7 +21,8 @@ export class Login {
   readonly returnUrl = input<string | undefined>();
 
   protected readonly form = inject(NonNullableFormBuilder).group({
-    email: ['', [Validators.required, Validators.email]],
+    // Staff use their user name (#551), so an address is not required.
+    email: ['', [Validators.required, Validators.maxLength(150)]],
     password: ['', Validators.required],
   });
   protected readonly error = signal<string | null>(null);

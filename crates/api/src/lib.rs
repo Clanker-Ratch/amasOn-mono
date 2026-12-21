@@ -1,5 +1,6 @@
 //! amasOn HTTP and WebSocket API.
 
+mod access_rules;
 pub mod alerts;
 mod applications;
 mod audit;
@@ -64,7 +65,12 @@ pub async fn await_auth_projection(database: &sqlx::MySqlPool) -> Result<(), &'s
 
 pub fn auth_app(mut state: AppState) -> Router {
     state.auth_only = true;
-    auth_routes(&state).with_state(state)
+    auth_routes(&state)
+        .with_state(state.clone())
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            audit::denied::audit_denials,
+        ))
 }
 
 pub fn app(state: AppState) -> Router {
@@ -86,10 +92,15 @@ pub fn app(state: AppState) -> Router {
         .merge(alerts::routes())
         .merge(applications::routes())
         .merge(dashboard::routes())
+        .merge(access_rules::routes())
         .with_state(state.clone())
-        // Outermost, so it sees the final status of every request.
+        // Outermost, so they see the final status of every request.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            audit::process::capture_failures,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             state,
-            audit::process::capture_failures,
+            audit::denied::audit_denials,
         ))
 }

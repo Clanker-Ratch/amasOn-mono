@@ -349,6 +349,7 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     file_permissions_replace_the_folder_grants(&client, &state, &pool, child_id).await;
     people_departments_and_the_company_open_folders_and_files(&client, &state, &pool, child_id)
         .await;
+    access_rules_list_every_grant_with_its_source(&client, &state, &pool).await;
 
     // Delivery notes and invoices: billing.issue, which belongs to department
     // 20, so user 3 (department 10) lacks it although role 11 grants it.
@@ -1195,6 +1196,147 @@ where
     );
     assert!(!ids(&folders(3).await).contains(&inner));
     assert_eq!(download(3).await, StatusCode::NOT_FOUND);
+}
+
+/// #558: the administrator reads the file rules of a role or a person, each
+/// grant with where it comes from, and the person's mailbox.
+async fn access_rules_list_every_grant_with_its_source(
+    client: &Router,
+    state: &AppState,
+    pool: &sqlx::MySqlPool,
+) {
+    sqlx::raw_sql(
+        "UPDATE dev_role SET name = 'Auditors' WHERE id = 13;
+         INSERT INTO dev_folder (id, name, parent_folder_id, owner_id, drive_owner_id, created_at) VALUES
+           (900, 'Rules', NULL, 1, NULL, NOW()), (901, 'Inner', 900, 1, NULL, NOW()),
+           (902, 'Old', 900, 1, NULL, NOW()), (903, 'Drive of 5', NULL, 5, 5, NOW());
+         UPDATE dev_folder SET trashed_at = NOW() WHERE id = 902;
+         INSERT INTO dev_folder_permission VALUES (900, 13, 'view'), (902, 13, 'edit');
+         INSERT INTO dev_folder_grant (folder_id, scope, user_id, department_id, access_level) VALUES
+           (901, 'user', 5, NULL, 'edit'), (901, 'department', NULL, 10, 'view');
+         INSERT INTO dev_document (id, folder_id, name, file_path, mime_type, size_bytes, owner_id, active, created_at, updated_at)
+           VALUES (950, 901, 'plan.pdf', 'x', 'application/pdf', 1, 1, 1, NOW(), NOW());
+         INSERT INTO dev_document_permission VALUES (950, 13, 'edit');
+         INSERT INTO dev_document_grant (document_id, scope, user_id, department_id, access_level)
+           VALUES (950, 'department', NULL, 20, 'view');",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let get = |user, query: &str| {
+        let uri = format!("/api/v1/access-rules?{query}");
+        async move {
+            let response = call(
+                client,
+                state,
+                user,
+                "GET",
+                &uri,
+                "application/json",
+                String::new(),
+            )
+            .await;
+            let status = response.status();
+            let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+            (
+                status,
+                serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null),
+            )
+        }
+    };
+    // Only the fixture's own rows, so earlier checks do not change the result.
+    let mine = |rules: &Value, key: &str| -> Vec<Value> {
+        rules[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|rule| rule["id"].as_i64().unwrap() >= 900)
+            .map(|rule| {
+                json!([
+                    rule["path"],
+                    rule["name"],
+                    rule["access_level"],
+                    rule["via"],
+                    rule["role_name"]
+                ])
+            })
+            .collect()
+    };
+
+    let (status, role) = get(1, "role=13").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(role["holder"]["type"], "role");
+    assert_eq!(role["holder"]["name"], "Auditors");
+    // No mail server in this test: the member has no mailbox to show.
+    assert_eq!(
+        role["holder"]["members"],
+        json!([{"id": 5, "email": "outsider@amason.test", "mailbox": null}])
+    );
+    // A folder in the trash is not listed.
+    assert_eq!(
+        mine(&role, "folders"),
+        [json!(["Rules", null, "view", "role", "Auditors"])]
+    );
+    assert_eq!(
+        mine(&role, "documents"),
+        [json!([
+            "Rules/Inner",
+            "plan.pdf",
+            "edit",
+            "role",
+            "Auditors"
+        ])]
+    );
+
+    let (status, user) = get(1, "user=5").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(user["holder"]["type"], "user");
+    assert_eq!(
+        user["holder"]["roles"],
+        json!([{"id": 13, "name": "Auditors"}])
+    );
+    assert_eq!(
+        user["holder"]["department"],
+        json!({"id": 20, "name": "Accounting"})
+    );
+    assert_eq!(user["holder"]["administrator"], false);
+    // Department 10 is not theirs, so its grant is not listed.
+    assert_eq!(
+        mine(&user, "folders"),
+        [
+            json!(["Drive of 5", null, "owner", "drive", null]),
+            json!(["Rules", null, "view", "role", "Auditors"]),
+            json!(["Rules/Inner", null, "edit", "user", null]),
+        ]
+    );
+    assert_eq!(
+        mine(&user, "documents"),
+        [
+            json!(["Rules/Inner", "plan.pdf", "view", "department", null]),
+            json!(["Rules/Inner", "plan.pdf", "edit", "role", "Auditors"]),
+        ]
+    );
+
+    for (caller, query, expected) in [
+        (3, "user=5", StatusCode::FORBIDDEN),
+        (1, "role=13&user=5", StatusCode::BAD_REQUEST),
+        (1, "", StatusCode::BAD_REQUEST),
+        (1, "role=9999", StatusCode::NOT_FOUND),
+        (1, "user=9999", StatusCode::NOT_FOUND),
+    ] {
+        assert_eq!(get(caller, query).await.0, expected, "{query}");
+    }
+    sqlx::raw_sql(
+        "DELETE FROM dev_document_grant WHERE document_id = 950;
+         DELETE FROM dev_document_permission WHERE document_id = 950;
+         DELETE FROM dev_document WHERE id = 950;
+         DELETE FROM dev_folder_grant WHERE folder_id = 901;
+         DELETE FROM dev_folder WHERE id IN (901, 902, 903);
+         DELETE FROM dev_folder WHERE id = 900;",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 async fn call(

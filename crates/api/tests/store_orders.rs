@@ -217,7 +217,8 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
     .unwrap();
     assert_eq!(history, ["registered"]);
     let audited: Vec<(i32, String)> =
-        sqlx::query_as("SELECT user_id,entity FROM dev_audit_log ORDER BY id")
+        // The employee's refused checkout is in the log as `denied` (#556).
+        sqlx::query_as("SELECT user_id,entity FROM dev_audit_log WHERE action <> 'denied' ORDER BY id")
             .fetch_all(&pool)
             .await
             .unwrap();

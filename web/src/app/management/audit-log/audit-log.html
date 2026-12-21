@@ -1,7 +1,7 @@
 <h1>Audit log</h1>
 <p class="hint">
-  Completed actions, processes started and abandoned, and failed procedures of every block, newest
-  first.
+  Completed actions, processes started and abandoned, failed procedures and denied accesses of every
+  block, newest first. The list updates on its own.
 </p>
 
 <form class="card audit-filters" (submit)="$event.preventDefault(); search()">
@@ -28,7 +28,16 @@
         @for (action of processActions; track action) {
           <option [value]="action">{{ action }}</option>
         }
+        <option [value]="deniedAction">{{ deniedAction }}</option>
       </optgroup>
+    </select>
+  </label>
+  <label>
+    Result
+    <select name="result" [value]="result()" (change)="result.set($any($event.target).value)">
+      <option value="">Any</option>
+      <option value="success">Success</option>
+      <option value="error">Error</option>
     </select>
   </label>
   <label>
@@ -82,7 +91,7 @@
             <th scope="col">Action</th>
             <th scope="col">Block or entity</th>
             <th scope="col">Record</th>
-            <th scope="col">Process</th>
+            <th scope="col">Process or request</th>
           </tr>
         </thead>
         <tbody>
@@ -102,9 +111,7 @@
                 </button>
               </td>
               <td>
-                <span class="badge" [class.failed]="entry.action === 'failed'">{{
-                  entry.action
-                }}</span>
+                <span class="badge" [class.failed]="isError(entry.action)">{{ entry.action }}</span>
               </td>
               <td>{{ entry.entity }}</td>
               <td>{{ entry.entity_id ?? '—' }}</td>
