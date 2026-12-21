@@ -21,6 +21,7 @@ pub mod payments;
 mod pdf;
 mod registration;
 mod routing;
+mod shipment_directory;
 mod shipments;
 mod simulator_routes;
 pub mod state;

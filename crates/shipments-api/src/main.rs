@@ -6,7 +6,7 @@ use domain::{
     jetstream::{Broker, Environment},
     jwt::Jwt,
 };
-use shipments_api::{access, fulfilment, public_routes};
+use shipments_api::{access, directory, fulfilment, public_routes};
 use sqlx::mysql::MySqlPoolOptions;
 use tokio::net::TcpListener;
 
@@ -51,6 +51,9 @@ async fn run() -> Result<(), &'static str> {
         fulfilment::start(database.clone(), broker.clone())
             .await
             .map_err(|_| "Shipment fulfilment requires database migration 0024")?;
+        directory::start(database.clone(), broker.clone())
+            .await
+            .map_err(|_| "Shipment directory requires database migration 0024")?;
         if let Ok(secret) = env::var("JWT_SECRET") {
             let jwt = Jwt::new(secret.as_bytes()).ok_or("JWT_SECRET must be at least 32 bytes")?;
             let revocations = access::start(&database, broker)

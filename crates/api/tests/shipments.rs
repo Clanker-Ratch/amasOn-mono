@@ -8,7 +8,7 @@ use axum::{
     http::{Request, StatusCode},
 };
 use domain::{
-    events::{DomainEvent, EventEnvelope},
+    events::{DomainEvent, EventEnvelope, StoredEvent},
     jwt::{AccessGrant, now},
     revocations::Revocations,
 };
@@ -171,6 +171,52 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(created["history"][0]["status"], "registered");
     assert_eq!(created["recipient_email"], "fixture@amason.test");
     assert_eq!(created["recipient_phone"], "5551234");
+    // The separated service waits for its own directory projection instead of
+    // querying the customer table or silently hiding existing parcels.
+    sqlx::query("CREATE TABLE dev_customer_order (id INT PRIMARY KEY)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../docs/database/0024_add_store_fulfilment.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let standalone =
+        shipments_api::access::routes(pool.clone(), state.jwt.clone(), Revocations::default());
+    let token = issue(1, vec!["shipments.manage".into()]);
+    assert_eq!(
+        call_with(&standalone, Some(token.clone()), "GET", shipments, None)
+            .await
+            .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    for (event_id, name) in [(2, "Amasón Test"), (1, "Stale name")] {
+        shipments_api::directory::apply(
+            &pool,
+            StoredEvent {
+                id: event_id,
+                envelope: EventEnvelope::new(
+                    DomainEvent::CustomerChanged {
+                        customer_id: 7,
+                        user_id: None,
+                        name: name.into(),
+                        active: true,
+                    },
+                    None,
+                    chrono::Utc::now(),
+                ),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let (status, list) = call_with(&standalone, Some(token), "GET", shipments, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list[0]["id"], id);
+    assert_eq!(list[0]["customer"]["name"], "Amasón Test");
+    assert_eq!(list[0]["tracking_code"], code);
     let version: (i32, i32) =
         sqlx::query_as("SELECT row_version,status_sequence FROM dev_v_shipment WHERE id=?")
             .bind(id)

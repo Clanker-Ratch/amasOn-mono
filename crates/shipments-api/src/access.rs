@@ -23,8 +23,8 @@ use serde_json::{Value, json};
 use sqlx::MySqlPool;
 
 #[derive(Clone)]
-struct AccessState {
-    database: MySqlPool,
+pub(super) struct AccessState {
+    pub(super) database: MySqlPool,
     jwt: Jwt,
     revocations: Revocations,
 }
@@ -76,6 +76,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>(
 ) -> Router<S> {
     Router::new()
         .route("/api/v1/rates", get(rates))
+        .route("/api/v1/shipments", get(super::listing::list))
         .with_state(AccessState {
             database,
             jwt,
@@ -95,7 +96,11 @@ async fn rates(
 }
 
 impl AccessState {
-    fn require_employee(&self, headers: &HeaderMap, permission: &str) -> Result<(), AccessError> {
+    pub(super) fn require_employee(
+        &self,
+        headers: &HeaderMap,
+        permission: &str,
+    ) -> Result<(), AccessError> {
         let session = headers
             .get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
@@ -118,10 +123,12 @@ impl AccessState {
     }
 }
 
-enum AccessError {
+pub(super) enum AccessError {
     Unauthenticated,
     Forbidden,
     Internal,
+    InvalidRequest(&'static str),
+    DirectoryUnavailable,
 }
 
 impl IntoResponse for AccessError {
@@ -141,6 +148,12 @@ impl IntoResponse for AccessError {
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "INTERNAL_ERROR",
                 "internal error",
+            ),
+            Self::InvalidRequest(message) => (StatusCode::BAD_REQUEST, "INVALID_REQUEST", message),
+            Self::DirectoryUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "SHIPMENTS_DIRECTORY_NOT_READY",
+                "Shipment names are still synchronising",
             ),
         };
         (

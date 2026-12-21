@@ -416,6 +416,9 @@ fi
 	if [ "$auth_split" != off ]; then
 		echo "AUTH_JETSTREAM_REGISTRATION=true"
 	fi
+	if [ "$shipments_split" != off ]; then
+		echo "SHIPMENTS_DIRECTORY_BRIDGE=true"
+	fi
 	if [ "$store_deferred_checkout" = on ]; then
 		echo "STORE_DEFERRED_CHECKOUT=true"
 	fi

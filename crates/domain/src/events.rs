@@ -98,6 +98,28 @@ pub enum DomainEvent {
         user_id: i32,
         customer_id: Option<i32>,
     },
+    #[serde(rename = "customer.changed")]
+    CustomerChanged {
+        customer_id: i32,
+        user_id: Option<i32>,
+        name: String,
+        active: bool,
+    },
+    #[serde(rename = "user.profile_changed")]
+    UserProfileChanged {
+        user_id: i32,
+        name: String,
+        email: String,
+        active: bool,
+    },
+    #[serde(rename = "collaborator.logistics_changed")]
+    CollaboratorLogisticsChanged {
+        collaborator_id: i32,
+        user_id: Option<i32>,
+        active: bool,
+        driver: bool,
+        pickup_point: bool,
+    },
 
     /// An account was deactivated and its issued access tokens must be rejected.
     #[serde(rename = "user.disabled")]

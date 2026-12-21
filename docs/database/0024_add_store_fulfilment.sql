@@ -23,3 +23,31 @@ CREATE TABLE IF NOT EXISTS dev_shipment_fulfilment (
   CHECK (shipment_id IS NULL OR order_snapshot IS NULL),
   CHECK (NOT cancelled OR (shipment_id IS NULL AND order_snapshot IS NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Service-owned read models of the minimum information used by logistics.
+CREATE TABLE IF NOT EXISTS dev_shipment_customer (
+  customer_id INT NOT NULL PRIMARY KEY,
+  user_id INT NULL,
+  name VARCHAR(150) NOT NULL,
+  active BOOLEAN NOT NULL,
+  event_id BIGINT UNSIGNED NOT NULL,
+  INDEX (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dev_shipment_user (
+  user_id INT NOT NULL PRIMARY KEY,
+  name VARCHAR(201) NOT NULL,
+  email VARCHAR(150) NOT NULL,
+  active BOOLEAN NOT NULL,
+  event_id BIGINT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dev_shipment_collaborator (
+  collaborator_id INT NOT NULL PRIMARY KEY,
+  user_id INT NULL,
+  active BOOLEAN NOT NULL,
+  driver BOOLEAN NOT NULL,
+  pickup_point BOOLEAN NOT NULL,
+  event_id BIGINT UNSIGNED NOT NULL,
+  INDEX (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

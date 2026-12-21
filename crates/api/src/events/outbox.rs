@@ -30,6 +30,7 @@ pub struct JetStreamConfig {
     url: String,
     environment: Environment,
     registration: bool,
+    shipment_directory: bool,
 }
 
 impl JetStreamConfig {
@@ -52,10 +53,16 @@ impl JetStreamConfig {
             Ok("false" | "") | Err(env::VarError::NotPresent) => false,
             _ => return Err("AUTH_JETSTREAM_REGISTRATION must be true or false"),
         };
+        let shipment_directory = match env::var("SHIPMENTS_DIRECTORY_BRIDGE").as_deref() {
+            Ok("true") => true,
+            Ok("false" | "") | Err(env::VarError::NotPresent) => false,
+            _ => return Err("SHIPMENTS_DIRECTORY_BRIDGE must be true or false"),
+        };
         Ok(Some(Self {
             url,
             environment,
             registration,
+            shipment_directory,
         }))
     }
 
@@ -147,6 +154,13 @@ impl JetStreamConfig {
                 }
                 tokio::time::sleep(POLL).await;
             };
+
+            if self.shipment_directory && mode != ServiceMode::Authentication {
+                tokio::spawn(crate::shipment_directory::publish_changes(
+                    database.clone(),
+                    events.clone(),
+                ));
+            }
 
             for kind in [
                 "shipment.cancelled",

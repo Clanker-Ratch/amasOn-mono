@@ -427,6 +427,9 @@ Every event has this shape, with the date format above:
 | `customer.provision_finished` | `user_id`, nullable `customer_id` | management | authentication records the outcome and activates a successful account |
 | `user.audit_recorded` | actor, action, entity, entity ID and before/after fields | authentication | management writes the audit entry |
 | `auth.customer_access_changed` | `user_id`, customer, driver, pickup-point and seller access flags | business services (API bridge until split) | authentication updates its local access projection |
+| `customer.changed` | `customer_id`, optional `user_id`, name, active | management (monolith bridge during extraction) | shipments directory |
+| `user.profile_changed` | `user_id`, display name, email, active | authentication (monolith bridge during extraction) | shipments directory |
+| `collaborator.logistics_changed` | `collaborator_id`, optional `user_id`, active, driver, pickup-point flags | public-api (monolith bridge during extraction) | shipments directory |
 | `shipment.registered` | `shipment_id`, `tracking_code`, optional `order_id` for deferred store fulfilment | shipments (ENV-01) | event log, store tracking association |
 | `shipment.status_changed` | `shipment_id`, `from`, `to` (values of the shipment `status` column)                                 | shipments (ENV-02)              | event log, logistics panel (`/ws/tracking`)                                 |
 | `shipment.cancelled`      | `shipment_id`, `during_delivery`                                                                     | shipments (ENV-02)              | event log, routes (remove the stop), driver PWA (`/ws/driver`, APP-04), alerts (NOT-01) |
