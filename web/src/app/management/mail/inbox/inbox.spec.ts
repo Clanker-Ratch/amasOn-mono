@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { MailService, MessageSummary } from '../mail.service';
-import { INBOX_REFRESH_MS, Inbox } from './inbox';
+import { LiveNotifications, NotificationType } from '../../notifications/live-notifications';
+import { Inbox } from './inbox';
 
 function summary(id: number, subject: string): MessageSummary {
   return {
@@ -13,17 +14,34 @@ function summary(id: number, subject: string): MessageSummary {
   } as MessageSummary;
 }
 
-describe('Inbox auto-refresh', () => {
+/** Stand-in for the notifications socket: the test says when mail arrives. */
+class FakeLiveNotifications {
+  readonly watchers = new Set<{ types: readonly NotificationType[]; refresh: () => void }>();
+
+  watch(types: readonly NotificationType[], refresh: () => void): () => void {
+    const watcher = { types, refresh };
+    this.watchers.add(watcher);
+    return () => this.watchers.delete(watcher);
+  }
+
+  push(type: NotificationType): void {
+    for (const watcher of this.watchers) if (watcher.types.includes(type)) watcher.refresh();
+  }
+}
+
+describe('Inbox live refresh', () => {
   let calls: number;
   let next: () => Promise<MessageSummary[]>;
+  let live: FakeLiveNotifications;
 
   beforeEach(() => {
-    vi.useFakeTimers();
     calls = 0;
     next = async () => [summary(1, 'First')];
+    live = new FakeLiveNotifications();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
+        { provide: LiveNotifications, useValue: live },
         {
           provide: MailService,
           useValue: {
@@ -37,22 +55,29 @@ describe('Inbox auto-refresh', () => {
     });
   });
 
-  afterEach(() => vi.useRealTimers());
-
-  async function tick(ms: number) {
-    await vi.advanceTimersByTimeAsync(ms);
-    TestBed.inject(MailService);
+  async function render() {
+    const fixture = TestBed.createComponent(Inbox);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
   }
 
-  it('shows new messages after each interval', async () => {
-    const fixture = TestBed.createComponent(Inbox);
-    await tick(0);
-    fixture.detectChanges();
+  it('shows a new message as soon as the API says it arrived', async () => {
+    const fixture = await render();
     next = async () => [summary(2, 'Second'), summary(1, 'First')];
-    await tick(INBOX_REFRESH_MS);
+
+    live.push('mail.received');
+    await fixture.whenStable();
     fixture.detectChanges();
+
     expect(calls).toBe(2);
     expect(fixture.nativeElement.textContent).toContain('Second');
+  });
+
+  it('does not reload for other notifications', async () => {
+    await render();
+    live.push('alert.created');
+    expect(calls).toBe(1);
   });
 
   it('marks external mail and only warns about unverified identities', async () => {
@@ -62,9 +87,7 @@ describe('Inbox auto-refresh', () => {
       { ...summary(3, 'Unknown external sender'), inbound_origin: 'unverified' },
       { ...summary(4, 'Unverified colleague address'), inbound_origin: 'unverified_identity' },
     ];
-    const fixture = TestBed.createComponent(Inbox);
-    await tick(0);
-    fixture.detectChanges();
+    const fixture = await render();
     const messages = Array.from(fixture.nativeElement.querySelectorAll('li')) as HTMLElement[];
     expect(messages.map((row) => row.querySelector('.mail-origin')?.textContent?.trim())).toEqual([
       undefined,
@@ -78,31 +101,22 @@ describe('Inbox auto-refresh', () => {
   });
 
   it('keeps the list when a refresh fails', async () => {
-    const fixture = TestBed.createComponent(Inbox);
-    await tick(0);
+    const fixture = await render();
     next = async () => {
       throw new Error('offline');
     };
-    await tick(INBOX_REFRESH_MS);
+    live.push('mail.received');
+    await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('First');
     expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('skips refreshes while the tab is hidden', async () => {
-    const fixture = TestBed.createComponent(Inbox);
-    await tick(0);
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    await tick(INBOX_REFRESH_MS);
-    expect(calls).toBe(1);
+  it('stops listening once the inbox is left', async () => {
+    const fixture = await render();
     fixture.destroy();
-  });
-
-  it('stops polling once the inbox is left', async () => {
-    const fixture = TestBed.createComponent(Inbox);
-    await tick(0);
-    fixture.destroy();
-    await tick(INBOX_REFRESH_MS * 3);
+    live.push('mail.received');
+    expect(live.watchers.size).toBe(0);
     expect(calls).toBe(1);
   });
 });

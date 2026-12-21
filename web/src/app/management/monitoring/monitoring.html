@@ -1,0 +1,108 @@
+<h1>Monitoring</h1>
+<p class="hint">Health of the services and the events between them. It refreshes on its own.</p>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+}
+
+@if (status(); as status) {
+  <section class="card" aria-label="Problems">
+    @if (status.problems.length === 0) {
+      <p class="ok">Everything is working.</p>
+    } @else {
+      <ul class="problems">
+        @for (problem of status.problems; track problem) {
+          <li>{{ problem }}</li>
+        }
+      </ul>
+    }
+    <p class="hint">
+      Environment {{ status.environment }} · watching since {{ formatDate(status.started_at) }} ·
+      broker
+      @if (!status.broker.configured) {
+        not configured
+      } @else if (status.broker.connected) {
+        connected
+      } @else {
+        disconnected
+      }
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Services</h2>
+    <table class="monitoring-table">
+      <thead>
+        <tr>
+          <th>Service</th>
+          <th>State</th>
+          <th>Since</th>
+          <th>Last check</th>
+          <th>Answer time</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (service of status.services; track service.name) {
+          <tr>
+            <td>{{ service.name }}</td>
+            <td>
+              <span [class]="'health ' + service.health">{{ service.health }}</span>
+              @if (service.reason) {
+                <span class="hint"> ({{ service.reason }})</span>
+              }
+            </td>
+            <td>{{ formatDate(service.since) }}</td>
+            <td>{{ formatDate(service.checked_at) }}</td>
+            <td>{{ service.latency_ms === null ? '—' : service.latency_ms + ' ms' }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="hint">No service is checked in this environment.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Events ({{ status.events.total }})</h2>
+    <table class="monitoring-table">
+      <thead>
+        <tr>
+          <th>Event</th>
+          <th>Count</th>
+          <th>Last one</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (event of status.events.by_type; track event.name) {
+          <tr>
+            <td>{{ event.name }}</td>
+            <td>{{ event.count }}</td>
+            <td>{{ formatDate(event.last_at) }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="3" class="hint">No events since monitoring started.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    @if (status.events.dead_letters.length > 0) {
+      <h3>Failed after every retry</h3>
+      <table class="monitoring-table dead-letters">
+        <tbody>
+          @for (event of status.events.dead_letters; track event.name) {
+            <tr>
+              <td>{{ event.name }}</td>
+              <td>{{ event.count }}</td>
+              <td>{{ formatDate(event.last_at) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  </section>
+} @else if (!error()) {
+  <p class="hint">Loading the status…</p>
+}

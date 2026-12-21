@@ -2,6 +2,7 @@
 
 use api::jwt::Purpose;
 use api::mail::{Delivery, InboundMail, IncomingMail, MailFile, MailSink, RecordingTransport};
+use api::notifications::{Notification, NotificationKind};
 use api::{AppState, app};
 use axum::Router;
 use axum::body::Body;
@@ -10,6 +11,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tower::ServiceExt;
 
@@ -79,6 +81,7 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
     }
     let fixture = MailFixture { router, tokens };
     sends_a_message_to_several_colleagues(fixture.fresh(state).await).await;
+    recipients_are_told_as_soon_as_it_arrives(state, &fixture).await;
     // The first send and list ran without the rollout column. Apply the
     // real migration twice and continue testing with the same AppState.
     for _ in 0..2 {
@@ -565,6 +568,41 @@ async fn sends_a_message_to_several_colleagues(router: MailFixture) {
     }
 }
 
+/// `/ws/notifications` (ADR 0009): each recipient's open web learns of the
+/// message as soon as it is stored; the sender is not told.
+async fn recipients_are_told_as_soon_as_it_arrives(state: &AppState, base: &MailFixture) {
+    clear(state).await;
+    let shared = AppState::new(state.jwt.clone(), state.database.clone());
+    let notifications = shared.events.notifications().clone();
+    let (mut sales, mut logistics, mut accounting) = (
+        notifications.subscribe(10),
+        notifications.subscribe(11),
+        notifications.subscribe(12),
+    );
+    let router = MailFixture {
+        router: app(shared),
+        tokens: base.tokens.clone(),
+    };
+
+    let message = send(&router, SALES, &[LOGISTICS, ACCOUNTING], "Live").await;
+    let expected = Notification {
+        kind: NotificationKind::MailReceived,
+        id: message["id"].as_u64().unwrap(),
+    };
+    for recipient in [&mut logistics, &mut accounting] {
+        let received = tokio::time::timeout(Duration::from_secs(2), recipient.next())
+            .await
+            .expect("the recipient is told");
+        assert_eq!(received, Ok(expected));
+    }
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), sales.next())
+            .await
+            .is_err(),
+        "the sender is not told"
+    );
+}
+
 async fn inbox_and_sent_folders_hold_the_right_messages(router: MailFixture) {
     let first = send(&router, SALES, &[LOGISTICS], "First").await;
     let reply = send(&router, LOGISTICS, &[SALES], "Reply").await;
@@ -893,6 +931,7 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
         internal_domain: "amason.com".to_owned(),
         storage: shared.document_storage.clone(),
     };
+    let mut sales_live = shared.events.notifications().subscribe(10);
     // Two more employees: one whose address is forged, one who really writes.
     let mut tokens = base.tokens.clone();
     for (id, email) in [(15, PURCHASING), (16, SUPPORT)] {
@@ -952,6 +991,18 @@ async fn incoming_mail_reaches_the_mailbox_in_its_plus_part(state: &AppState, ba
     let (_, inbox) = call(&router, Method::GET, "/api/v1/messages", Some(SALES), None).await;
     let inbox = inbox.as_array().unwrap();
     assert_eq!(inbox.len(), 5, "{inbox:?}");
+    // Each delivered message was announced to the mailbox owner, once.
+    let mut announced = Vec::new();
+    while let Ok(Ok(notification)) =
+        tokio::time::timeout(Duration::from_millis(200), sales_live.next()).await
+    {
+        assert_eq!(notification.kind, NotificationKind::MailReceived);
+        announced.push(notification.id);
+    }
+    let mut stored: Vec<u64> = inbox.iter().map(|m| m["id"].as_u64().unwrap()).collect();
+    stored.sort_unstable();
+    announced.sort_unstable();
+    assert_eq!(announced, stored);
     for (from, origin) in [
         (PARTNER, "verified"),
         ("stranger@example.com", "unverified"),

@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Alert, AlertsService } from './alerts.service';
 import { FakeAlertsService } from './fake-alerts.service';
 import { NotificationBell } from './notification-bell';
+import { LiveNotifications, NotificationType } from '../notifications/live-notifications';
 
 function alert(id: number, isRead: boolean): Alert {
   return {
@@ -15,15 +16,34 @@ function alert(id: number, isRead: boolean): Alert {
   };
 }
 
+/** Stand-in for the notifications socket: the test says when an alert is written. */
+class FakeLiveNotifications {
+  private readonly watchers: { types: readonly NotificationType[]; refresh: () => void }[] = [];
+
+  watch(types: readonly NotificationType[], refresh: () => void): () => void {
+    this.watchers.push({ types, refresh });
+    return () => undefined;
+  }
+
+  push(type: NotificationType): void {
+    for (const watcher of this.watchers) if (watcher.types.includes(type)) watcher.refresh();
+  }
+}
+
 describe('NotificationBell', () => {
   let service: FakeAlertsService;
+  let live: FakeLiveNotifications;
 
   async function render() {
     service = new FakeAlertsService();
     service.alerts = [alert(3, false), alert(2, false), alert(1, true)];
+    live = new FakeLiveNotifications();
     await TestBed.configureTestingModule({
       imports: [NotificationBell],
-      providers: [{ provide: AlertsService, useValue: service }],
+      providers: [
+        { provide: AlertsService, useValue: service },
+        { provide: LiveNotifications, useValue: live },
+      ],
     }).compileComponents();
     const fixture = TestBed.createComponent(NotificationBell);
     await fixture.whenStable();
@@ -43,6 +63,17 @@ describe('NotificationBell', () => {
     expect(element.querySelector('.count')!.textContent!.trim()).toBe('2');
     expect(element.querySelector('.bell')!.getAttribute('aria-label')).toBe('Alerts, 2 unread');
     expect(element.querySelector('.panel')).toBeNull();
+  });
+
+  it('counts a new alert as soon as the API writes it, without opening', async () => {
+    const { element, fixture } = await render();
+    service.alerts = [alert(4, false), ...service.alerts];
+
+    live.push('alert.created');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(element.querySelector('.count')!.textContent!.trim()).toBe('3');
   });
 
   it('shows no count when everything is read', async () => {

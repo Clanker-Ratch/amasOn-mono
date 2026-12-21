@@ -5,6 +5,7 @@ use std::{env, io, time::Duration};
 use api::alerts::spawn_alert_writer;
 use api::events::{InMemoryEventLog, JetStreamConfig, ServiceMode, spawn_recorder};
 use api::mail::{ImapConfig, ImapInbox, IncomingMail, SmtpConfig, SmtpTransport, spawn_poller};
+use api::monitoring::MonitoringClient;
 use api::payments::RedsysConfig;
 use api::{
     AppState, app, auth_app, await_auth_projection,
@@ -166,8 +167,19 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let monitoring = match env::var("MONITORING_URL") {
+        Ok(url) if !url.trim().is_empty() => match MonitoringClient::new(&url) {
+            Ok(client) => Some(client),
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::FAILURE;
+            }
+        },
+        _ => None,
+    };
     let state = match AppState::new(jwt, database)
         .with_redsys(redsys)
+        .with_monitoring(monitoring)
         .with_configured_document_storage()
     {
         Ok(state) => state,

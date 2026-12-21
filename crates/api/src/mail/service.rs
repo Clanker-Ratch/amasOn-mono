@@ -15,6 +15,7 @@ use super::repo::{MessageRepo, NewAttachment, Recipient, Sender, StoredAttachmen
 use crate::audit;
 use crate::auth::CurrentUser;
 use crate::error::AppError;
+use crate::notifications::{NotificationKind, Notifications};
 use crate::tables::sql;
 use mail_service::{
     Delivery, InboundMail, MailFile, MailSink, MailTransport, OutgoingMail, SinkFuture,
@@ -27,6 +28,8 @@ pub struct MailService<R> {
     database: MySqlPool,
     /// `None` switches external mail off (no SMTP settings).
     transport: Option<Arc<dyn MailTransport>>,
+    /// Tells each recipient's open web that a message arrived.
+    notifications: Notifications,
 }
 
 /// Where an address leads, from the `app_user` row it belongs to.
@@ -44,6 +47,21 @@ impl<R: MessageRepo> MailService<R> {
             repo,
             database,
             transport: None,
+            notifications: Notifications::new(),
+        }
+    }
+
+    pub fn with_notifications(mut self, notifications: Notifications) -> Self {
+        self.notifications = notifications;
+        self
+    }
+
+    /// Tells every recipient of a stored message. Outside collaborators get
+    /// it too, but only employees can open the socket.
+    fn announce(&self, stored: &StoredMessage) {
+        for recipient in &stored.to {
+            self.notifications
+                .notify(recipient.user_id, NotificationKind::MailReceived, stored.id);
         }
     }
 
@@ -118,7 +136,10 @@ impl<R: MessageRepo> MailService<R> {
         }
         .await;
         match stored {
-            Ok(stored) => Ok(view(&stored, user)),
+            Ok(stored) => {
+                self.announce(&stored);
+                Ok(view(&stored, user))
+            }
             Err(error) => {
                 remove_files(storage, &attachments).await;
                 Err(error)
@@ -279,9 +300,12 @@ impl<R: MessageRepo> MailService<R> {
                 Utc::now(),
             )
             .await;
-        if let Err(error) = stored {
-            remove_files(storage, &attachments).await;
-            return Err(error);
+        match stored {
+            Ok(stored) => self.announce(&stored),
+            Err(error) => {
+                remove_files(storage, &attachments).await;
+                return Err(error);
+            }
         }
         Ok(Delivery::Delivered)
     }

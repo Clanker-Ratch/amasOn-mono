@@ -149,6 +149,14 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./audit-log/audit-log').then((m) => m.AuditLog),
   },
   {
+    // Health of the services and their events (ADR 0009): the administrator.
+    path: 'monitoring',
+    label: 'Monitoring',
+    area: 'administration',
+    access: { admin: true },
+    loadComponent: () => import('./monitoring/monitoring').then((m) => m.Monitoring),
+  },
+  {
     // Master data (WEB-05). Out of the menu (PO): customers are the people
     // who order, and an order picks its customer itself.
     path: 'customers',

@@ -10,12 +10,15 @@ mod dashboard;
 mod documents;
 pub mod error;
 pub mod events;
+mod health;
 pub mod jwt;
 mod login;
 pub mod mail;
 mod marketplace;
 mod marketplace_supervision;
 mod master_data;
+pub mod monitoring;
+pub mod notifications;
 mod orders;
 pub mod payments;
 mod pdf;
@@ -43,6 +46,7 @@ fn auth_routes(state: &AppState) -> Router<AppState> {
         ))
         .merge(registration::routes())
         .merge(users::routes())
+        .merge(health::routes())
 }
 
 pub async fn await_auth_projection(database: &sqlx::MySqlPool) -> Result<(), &'static str> {
@@ -85,6 +89,8 @@ pub fn app(state: AppState) -> Router {
         .merge(alerts::routes())
         .merge(applications::routes())
         .merge(dashboard::routes())
+        .merge(notifications::routes())
+        .merge(monitoring::routes())
         .with_state(state.clone())
         // Outermost, so it sees the final status of every request.
         .layer(axum::middleware::from_fn_with_state(

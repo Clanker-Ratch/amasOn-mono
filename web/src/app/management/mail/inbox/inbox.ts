@@ -1,10 +1,8 @@
 import { Component, DestroyRef, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../../api/api-error';
+import { LiveNotifications } from '../../notifications/live-notifications';
 import { formatSentAt, MailService, MessageSummary } from '../mail.service';
-
-/** How often the open inbox asks the API for new mail (the API reads Gmail every minute). */
-export const INBOX_REFRESH_MS = 45_000;
 
 @Component({
   selector: 'app-inbox',
@@ -28,16 +26,20 @@ export class Inbox {
       (error) => this.error.set(errorMessage(error, 'Could not load your messages. Try again.')),
     );
 
-    const timer = setInterval(() => void this.refresh(), INBOX_REFRESH_MS);
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    // The API says when a message reaches this user (ADR 0009), so the list
+    // is reloaded then instead of every few seconds. Outside the management
+    // layout there is no socket and the list loads once.
+    const live = inject(LiveNotifications, { optional: true });
+    const stop = live?.watch(['mail.received'], () => void this.refresh());
+    inject(DestroyRef).onDestroy(() => stop?.());
   }
 
   /**
-   * Silent refresh: keeps the current list on failure and skips hidden tabs.
-   * The list is keyed by message id, so the DOM, scroll and focus are preserved.
+   * Silent refresh: keeps the current list on failure. The list is keyed by
+   * message id, so the DOM, scroll and focus are preserved.
    */
   private async refresh(): Promise<void> {
-    if (document.visibilityState === 'hidden' || this.messages() === null) return;
+    if (this.messages() === null) return;
     try {
       this.messages.set(await this.mail.inbox());
     } catch {

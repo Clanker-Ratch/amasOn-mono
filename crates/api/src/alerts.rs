@@ -11,12 +11,19 @@ use axum::{
 use chrono::NaiveDateTime;
 use domain::events::{DomainEvent, EventEnvelope, StoredEvent};
 use serde::{Deserialize, Serialize};
-use sqlx::{MySqlExecutor, MySqlPool};
+use sqlx::{MySqlConnection, MySqlPool};
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinHandle;
 
-use crate::{AppState, auth::EmployeeAccess, error::AppError, events::EventBus, tables::sql};
+use crate::{
+    AppState,
+    auth::EmployeeAccess,
+    error::AppError,
+    events::EventBus,
+    notifications::{NotificationKind, Notifications},
+    tables::sql,
+};
 
 /// Newest alerts returned by one list: the bell shows the latest ones and
 /// the unread count covers the rest.
@@ -216,12 +223,17 @@ pub(crate) fn alert_for(event: &DomainEvent) -> Option<NewAlert> {
 /// `EmployeeAccess::allows`, without its administrator shortcut: the
 /// administrator would otherwise get every alert of every area.
 ///
+/// Returns each recipient with the id of their alert, so they can be told
+/// once the caller commits. One row per insert is what gives those ids;
+/// the recipients of an alert are a handful of people.
+///
 /// `created_at` is set with `UTC_TIMESTAMP()`, not left to the column
 /// default, so it is UTC whatever the time zone of the database session.
-async fn write(database: impl MySqlExecutor<'_>, alert: &NewAlert) -> Result<u64, sqlx::Error> {
-    let result = sqlx::query(&sql(
-        "INSERT INTO {prefix}alert (type, entity, entity_id, message, user_id, created_at)
-         SELECT DISTINCT ?, ?, ?, ?, employee.id, UTC_TIMESTAMP()
+async fn write(
+    connection: &mut MySqlConnection,
+    alert: &NewAlert,
+) -> Result<Vec<(i32, u64)>, sqlx::Error> {
+    let recipients: Vec<i32> = sqlx::query_scalar(&sql("SELECT DISTINCT employee.id
          FROM {prefix}app_user AS employee
          JOIN {prefix}user_role AS ur ON ur.user_id = employee.id
          JOIN {prefix}role AS r ON r.id = ur.role_id
@@ -230,20 +242,40 @@ async fn write(database: impl MySqlExecutor<'_>, alert: &NewAlert) -> Result<u64
          WHERE employee.active = 1 AND employee.type IN ('employee', 'admin')
              AND p.code = ?
              AND (r.department_id IS NULL OR r.department_id = employee.department_id)
-             AND (p.department_id IS NULL OR p.department_id = employee.department_id)",
-    ))
-    .bind(alert.kind)
-    .bind(alert.entity)
-    .bind(alert.entity_id)
-    .bind(&alert.message)
+             AND (p.department_id IS NULL OR p.department_id = employee.department_id)
+         ORDER BY employee.id"))
     .bind(alert.permission)
-    .execute(database)
+    .fetch_all(&mut *connection)
     .await?;
-    Ok(result.rows_affected())
+
+    let mut written = Vec::with_capacity(recipients.len());
+    for user_id in recipients {
+        let result = sqlx::query(&sql(
+            "INSERT INTO {prefix}alert (type, entity, entity_id, message, user_id, created_at)
+             VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())",
+        ))
+        .bind(alert.kind)
+        .bind(alert.entity)
+        .bind(alert.entity_id)
+        .bind(&alert.message)
+        .bind(user_id)
+        .execute(&mut *connection)
+        .await?;
+        written.push((user_id, result.last_insert_id()));
+    }
+    Ok(written)
+}
+
+/// Tells each recipient about their new alert. Only after the commit.
+fn announce(notifications: &Notifications, written: &[(i32, u64)]) {
+    for &(user_id, alert_id) in written {
+        notifications.notify(user_id, NotificationKind::AlertCreated, alert_id);
+    }
 }
 
 pub(crate) async fn handle_durable(
     database: &MySqlPool,
+    notifications: &Notifications,
     event: StoredEvent,
 ) -> Result<(), sqlx::Error> {
     let Some(alert) = alert_for(&event.envelope.event) else {
@@ -258,21 +290,27 @@ pub(crate) async fn handle_durable(
     .bind(event.id)
     .execute(&mut *transaction)
     .await?;
-    if receipt.rows_affected() != 0 {
-        write(&mut *transaction, &alert).await?;
-    }
-    transaction.commit().await
+    let written = if receipt.rows_affected() != 0 {
+        write(&mut transaction, &alert).await?
+    } else {
+        Vec::new()
+    };
+    transaction.commit().await?;
+    announce(notifications, &written);
+    Ok(())
 }
 
 /// Creates the alerts of every event published on `bus` until the bus is
-/// dropped. It subscribes before returning, so no event published after the
-/// call is missed. A failed write is reported and the writer carries on.
+/// dropped, and tells their recipients through the bus's notifications. It
+/// subscribes before returning, so no event published after the call is
+/// missed. A failed write is reported and the writer carries on.
 pub fn spawn_alert_writer(bus: &EventBus, database: MySqlPool) -> JoinHandle<()> {
     let mut events = bus.subscribe();
+    let notifications = bus.notifications().clone();
     tokio::spawn(async move {
         loop {
             match events.recv().await {
-                Ok(envelope) => handle(&database, &envelope).await,
+                Ok(envelope) => handle(&database, &notifications, &envelope).await,
                 Err(RecvError::Lagged(missed)) => {
                     eprintln!("the alert writer fell behind and missed {missed} events");
                 }
@@ -282,11 +320,25 @@ pub fn spawn_alert_writer(bus: &EventBus, database: MySqlPool) -> JoinHandle<()>
     })
 }
 
-async fn handle(database: &MySqlPool, envelope: &Arc<EventEnvelope>) {
-    if let Some(alert) = alert_for(&envelope.event)
-        && let Err(error) = write(database, &alert).await
-    {
-        eprintln!("could not create a {} alert: {error}", alert.kind);
+async fn handle(
+    database: &MySqlPool,
+    notifications: &Notifications,
+    envelope: &Arc<EventEnvelope>,
+) {
+    let Some(alert) = alert_for(&envelope.event) else {
+        return;
+    };
+    // One transaction, so the recipients get all of their alerts or none.
+    let written = async {
+        let mut transaction = database.begin().await?;
+        let written = write(&mut transaction, &alert).await?;
+        transaction.commit().await?;
+        Ok::<_, sqlx::Error>(written)
+    }
+    .await;
+    match written {
+        Ok(written) => announce(notifications, &written),
+        Err(error) => eprintln!("could not create a {} alert: {error}", alert.kind),
     }
 }
 

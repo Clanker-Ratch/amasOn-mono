@@ -158,13 +158,15 @@ impl JetStreamConfig {
             {
                 let broker = broker.clone();
                 let database = database.clone();
+                let notifications = events.notifications().clone();
                 tokio::spawn(async move {
                     loop {
                         let outcome = broker
                             .consume("api-alerts", kind, |event| {
                                 let database = database.clone();
+                                let notifications = notifications.clone();
                                 async move {
-                                    alerts::handle_durable(&database, event)
+                                    alerts::handle_durable(&database, &notifications, event)
                                         .await
                                         .map_err(Into::into)
                                 }

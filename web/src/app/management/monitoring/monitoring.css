@@ -1,0 +1,38 @@
+.monitoring-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.monitoring-table th,
+.monitoring-table td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.problems {
+  margin: 0 0 0.5rem;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.ok {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.health {
+  font-weight: 600;
+}
+
+.health.up {
+  color: var(--success);
+}
+
+.health.down {
+  color: var(--danger);
+}
+
+.card + .card {
+  margin-top: 1rem;
+}

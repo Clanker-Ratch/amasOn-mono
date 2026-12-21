@@ -93,7 +93,7 @@ async fn committed_outbox_survives_restart_and_a_repeated_delivery() {
                     if first {
                         return Err("Transient fixture failure".into());
                     }
-                    alerts::handle_durable(&db, event.clone()).await?;
+                    alerts::handle_durable(&db, &Default::default(), event.clone()).await?;
                     let _ = observed.send(event);
                     Ok(())
                 }
@@ -110,6 +110,7 @@ async fn committed_outbox_survives_restart_and_a_repeated_delivery() {
     // Reproduce a repeated delivery after the alert transaction committed.
     alerts::handle_durable(
         &db,
+        &Default::default(),
         StoredEvent {
             id: id as u64,
             envelope,
