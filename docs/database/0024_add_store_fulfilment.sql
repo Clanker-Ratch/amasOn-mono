@@ -1,0 +1,23 @@
+-- Back up the database before applying. The shared service account must access both new tables.
+-- Disable deferred checkout and drain its outstanding orders before rollback.
+
+CREATE TABLE IF NOT EXISTS dev_store_order_checkout (
+  order_id INT NOT NULL PRIMARY KEY,
+  total_cents INT NOT NULL CHECK (total_cents > 0),
+  reserved_stock JSON NOT NULL,
+  expires_at DATETIME NOT NULL,
+  submitted_at DATETIME NULL,
+  released_at DATETIME NULL,
+  INDEX (expires_at, submitted_at, released_at),
+  FOREIGN KEY (order_id) REFERENCES dev_customer_order(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dev_shipment_fulfilment (
+  order_id INT NOT NULL PRIMARY KEY,
+  order_snapshot JSON NULL,
+  paid_cents INT NULL,
+  shipment_id INT NULL,
+  FOREIGN KEY (shipment_id) REFERENCES dev_shipment(id),
+  CHECK (paid_cents IS NULL OR paid_cents > 0),
+  CHECK (shipment_id IS NULL OR order_snapshot IS NULL)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

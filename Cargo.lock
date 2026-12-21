@@ -2851,8 +2851,10 @@ dependencies = [
  "domain",
  "dotenvy",
  "serde",
+ "serde_json",
  "sqlx",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

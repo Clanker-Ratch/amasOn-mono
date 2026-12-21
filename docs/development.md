@@ -82,7 +82,9 @@ table really moves, change its row in a new numbered script and point the job to
 
 ## Independent public tracking
 
-From the repository root, set `DB_TABLE_PREFIX` and `SHIPMENTS_DATABASE_URL` to an isolated shipment database. Run `cargo run -p shipments-api` to serve `GET /api/v1/public/tracking/{code}` on `127.0.0.1:3001`. Set `SHIPMENTS_BIND_ADDR` to use another address. The monolith uses the same public tracking router.
+From the repository root, set `DB_TABLE_PREFIX` and `DATABASE_URL` to an isolated shipment database. `SHIPMENTS_DATABASE_URL` optionally selects a different account. Run `cargo run -p shipments-api` to serve `GET /api/v1/public/tracking/{code}` on `127.0.0.1:3001`. Set `SHIPMENTS_BIND_ADDR` to use another address. The monolith uses the same public tracking router.
+
+For deferred store fulfilment, apply migration 0024 to the disposable database and start the shipment process with `NATS_URL` and `NATS_ENV` matching the API. Enable `STORE_DEFERRED_CHECKOUT=true` in the API only when the checkout client supports a nullable shipment in the response. A stock reservation expires after thirty minutes before presentation to Redsys. Once presented, it is retained until a definitive payment result; a signed decline releases it. Purchase confirmation and shipment registration are independent events.
 
 ## JetStream outbox
 

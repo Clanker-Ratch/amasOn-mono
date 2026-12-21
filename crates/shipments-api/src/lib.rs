@@ -151,3 +151,4 @@ fn public_location(
             .all(|ch| ch.is_alphabetic() || " -'’.".contains(ch)))
     .then(|| city.to_owned())
 }
+pub mod fulfilment;

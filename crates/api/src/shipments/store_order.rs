@@ -6,7 +6,7 @@
 //! Products have a weight but no size, so the rate is the cheapest parcel
 //! rate whose weight limit takes the whole order, and the size stays empty.
 
-use domain::events::DomainEvent;
+use domain::events::{DomainEvent, OrderFulfilment};
 use serde::Serialize;
 use serde_json::json;
 
@@ -52,40 +52,7 @@ pub(crate) async fn register(
     customer_id: i32,
     order_id: i32,
 ) -> Result<OrderShipment, AppError> {
-    let (name, email, phone, address, postal_code, city): CustomerRow = sqlx::query_as(&sql(
-        "SELECT name,email,phone,address,postal_code,city FROM {prefix}customer WHERE id=?",
-    ))
-    .bind(customer_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(database_error)?
-    .ok_or(AppError::NotFound("Customer"))?;
-    let (sender_name, sender_address) = warehouse(tx).await?;
-    let weight_grams = order_weight(tx, order_id).await?;
-    let input = NewShipment {
-        kind: ShipmentType::Parcel,
-        weight_grams,
-        // Unknown: `insert` stores 0 as NULL.
-        length_cm: 0,
-        width_cm: 0,
-        height_cm: 0,
-        customer_id,
-        sender_name,
-        sender_address,
-        recipient_name: name,
-        recipient_phone: phone.filter(|value| !value.trim().is_empty()),
-        recipient_email: email.filter(|value| !value.trim().is_empty()),
-        recipient_address: address.unwrap_or_default(),
-        recipient_postal_code: postal_code.unwrap_or_default(),
-        recipient_city: city.unwrap_or_default(),
-    };
-    input
-        .validate_addresses()
-        .map_err(|_| AppError::Unprocessable {
-            code: "ADDRESS_REQUIRED",
-            message: "Complete your address, postal code and city in your account first".into(),
-        })?;
-    let rate = parcel_rate(tx, weight_grams).await?;
+    let (input, rate) = quote(tx, customer_id, order_id).await?;
     let user = current_user(tx, user_id).await?;
     let (id, tracking_code) = insert(tx, user.id, &input, &rate, None).await?;
     sqlx::query(&sql("UPDATE {prefix}shipment SET order_id=? WHERE id=?"))
@@ -123,8 +90,82 @@ pub(crate) async fn register(
     })
 }
 
+pub(crate) async fn fulfilment_quote(
+    tx: &mut Tx<'_>,
+    customer_id: i32,
+    order_id: i32,
+    order_total: i64,
+) -> Result<OrderFulfilment, AppError> {
+    let (input, rate) = quote(tx, customer_id, order_id).await?;
+    let total_cents = i32::try_from(order_total + with_vat(rate.price_cents))
+        .ok()
+        .filter(|total| *total > 0)
+        .ok_or(AppError::Conflict {
+            code: "ORDER_NOT_PAYABLE",
+            message: "The order has no payable total",
+        })?;
+    Ok(OrderFulfilment {
+        customer_id,
+        sender_name: input.sender_name.trim().to_owned(),
+        sender_address: input.sender_address.trim().to_owned(),
+        recipient_name: input.recipient_name.trim().to_owned(),
+        recipient_email: input.recipient_email,
+        recipient_phone: input.recipient_phone,
+        recipient_address: input.recipient_address.trim().to_owned(),
+        recipient_postal_code: input.recipient_postal_code,
+        recipient_city: input.recipient_city.trim().to_owned(),
+        weight_grams: input.weight_grams,
+        rate_id: rate.id,
+        shipping_cents: rate.price_cents,
+        total_cents,
+    })
+}
+
+async fn quote(
+    tx: &mut Tx<'_>,
+    customer_id: i32,
+    order_id: i32,
+) -> Result<(NewShipment, Rate), AppError> {
+    let (name, email, phone, address, postal_code, city): CustomerRow = sqlx::query_as(&sql(
+        "SELECT name,email,phone,address,postal_code,city FROM {prefix}customer WHERE id=?",
+    ))
+    .bind(customer_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Customer"))?;
+    let (sender_name, sender_address) = warehouse(tx).await?;
+    let weight_grams = order_weight(tx, order_id).await?;
+    let input = NewShipment {
+        kind: ShipmentType::Parcel,
+        weight_grams,
+        // Unknown: `insert` stores 0 as NULL.
+        length_cm: 0,
+        width_cm: 0,
+        height_cm: 0,
+        customer_id,
+        sender_name,
+        sender_address,
+        recipient_name: name,
+        recipient_phone: phone.filter(|value| !value.trim().is_empty()),
+        recipient_email: email.filter(|value| !value.trim().is_empty()),
+        recipient_address: address.unwrap_or_default(),
+        recipient_postal_code: postal_code.unwrap_or_default(),
+        recipient_city: city.unwrap_or_default(),
+    };
+    input
+        .validate_addresses()
+        .map_err(|_| AppError::Unprocessable {
+            code: "ADDRESS_REQUIRED",
+            message: "Complete your address, postal code and city in your account first".into(),
+        })?;
+    let rate = parcel_rate(tx, weight_grams).await?;
+    Ok((input, rate))
+}
+
 pub(crate) fn registered_event(shipment: &OrderShipment) -> DomainEvent {
     DomainEvent::ShipmentRegistered {
+        order_id: None,
         shipment_id: shipment.id as u64,
         tracking_code: shipment.tracking_code.clone(),
     }

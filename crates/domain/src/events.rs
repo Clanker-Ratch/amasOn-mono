@@ -48,6 +48,24 @@ pub struct CustomerProvision {
     pub phone: Option<String>,
 }
 
+/// Order details frozen by checkout before the customer pays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrderFulfilment {
+    pub customer_id: i32,
+    pub sender_name: String,
+    pub sender_address: String,
+    pub recipient_name: String,
+    pub recipient_email: Option<String>,
+    pub recipient_phone: Option<String>,
+    pub recipient_address: String,
+    pub recipient_postal_code: String,
+    pub recipient_city: String,
+    pub weight_grams: i32,
+    pub rate_id: i32,
+    pub shipping_cents: i32,
+    pub total_cents: i32,
+}
+
 /// The event catalog. Ids are the database ids of the records involved.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
@@ -104,17 +122,26 @@ pub enum DomainEvent {
     /// The actor downloaded a document.
     #[serde(rename = "document.downloaded")]
     DocumentDownloaded { document_id: u64 },
+    #[serde(rename = "order.placed")]
+    OrderPlaced {
+        order_id: i32,
+        fulfilment: Box<OrderFulfilment>,
+    },
     /// An authorised store order is ready to be passed to logistics.
     #[serde(rename = "payment.confirmed")]
     PaymentConfirmed {
         order_id: i32,
         payment_id: i32,
         amount_cents: i32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shipment_pending: bool,
     },
     #[serde(rename = "shipment.registered")]
     ShipmentRegistered {
         shipment_id: u64,
         tracking_code: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        order_id: Option<i32>,
     },
     /// `from` and `to` are values of the shipment `status` column in
     /// `docs/data-model.md`, such as `in_warehouse` or `out_for_delivery`.

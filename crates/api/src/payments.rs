@@ -297,8 +297,13 @@ async fn notification(
                     .await?,
             );
         }
-        if let Some(order) = order.filter(|_| notify.collected) {
-            paid_order = store::confirm_order(&mut transaction, order, payment_id, amount).await?;
+        if let Some(order) = order {
+            if notify.collected {
+                paid_order =
+                    store::confirm_order(&mut transaction, order, payment_id, amount).await?;
+            } else {
+                store::decline_order(&mut transaction, order).await?;
+            }
         }
     }
     transaction.commit().await.map_err(database_error)?;

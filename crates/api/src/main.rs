@@ -218,6 +218,14 @@ async fn main() -> ExitCode {
         }
     }
     let mut state = state;
+    let deferred_checkout = match std::env::var("STORE_DEFERRED_CHECKOUT").as_deref() {
+        Ok("true") => true,
+        Ok("false" | "") | Err(std::env::VarError::NotPresent) => false,
+        _ => {
+            eprintln!("STORE_DEFERRED_CHECKOUT must be true or false");
+            return ExitCode::FAILURE;
+        }
+    };
     match JetStreamConfig::from_env(&table_prefix) {
         Ok(Some(config)) => {
             state.events = if config.registration_enabled() {
@@ -225,6 +233,9 @@ async fn main() -> ExitCode {
             } else {
                 state.events.with_outbox()
             };
+            if deferred_checkout {
+                state.events = state.events.with_deferred_checkout();
+            }
             if let Err(message) = config
                 .start_for(state.database.clone(), state.events.clone(), mode)
                 .await
@@ -233,8 +244,8 @@ async fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
-        Ok(None) if mode != ServiceMode::Monolith => {
-            eprintln!("The authentication bridge requires JetStream");
+        Ok(None) if mode != ServiceMode::Monolith || deferred_checkout => {
+            eprintln!("The authentication bridge and deferred checkout require JetStream");
             return ExitCode::FAILURE;
         }
         Ok(None) => {
@@ -245,6 +256,14 @@ async fn main() -> ExitCode {
             eprintln!("{message}");
             return ExitCode::FAILURE;
         }
+    }
+
+    if api::start_stock_reservations(state.database.clone(), deferred_checkout)
+        .await
+        .is_err()
+    {
+        eprintln!("Could not start stock reservations. Check migration 0024");
+        return ExitCode::FAILURE;
     }
 
     match axum::serve(listener, app(state)).await {

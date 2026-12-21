@@ -23,6 +23,7 @@ use sqlx::{MySql, QueryBuilder};
 use crate::{AppState, error::AppError, tables::sql};
 
 mod checkout;
+pub(crate) mod reservations;
 
 /// A search answers with one page: the public web has no pagination yet.
 const SEARCH_LIMIT: i64 = 100;

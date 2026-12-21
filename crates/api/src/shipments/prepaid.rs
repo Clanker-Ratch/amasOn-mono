@@ -237,6 +237,7 @@ async fn prepay(
             &mut *tx,
             Some(&owner.email),
             DomainEvent::ShipmentRegistered {
+                order_id: None,
                 shipment_id: id as u64,
                 tracking_code: tracking_code.clone(),
             },

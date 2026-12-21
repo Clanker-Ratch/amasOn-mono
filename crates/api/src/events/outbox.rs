@@ -348,11 +348,11 @@ async fn relay_for(
     auth_only: bool,
 ) -> Result<(), BrokerError> {
     type Row = (i64, String, String, Option<String>, String);
-    // The monolith owns both sources until public-api is extracted.
+    // The monolith relays public checkout and fulfilment during the service rollout.
     let rows: Vec<Row> = sqlx::query_as(&sql(
         "SELECT id, type, CAST(data AS CHAR), actor, CAST(occurred_at AS CHAR)
          FROM {prefix}event
-         WHERE IF(?, source='auth-service', source IN ('api', 'public-api')) AND published_at IS NULL
+         WHERE IF(?, source='auth-service', source IN ('api', 'public-api', 'shipments-api')) AND published_at IS NULL
          ORDER BY id LIMIT 100",
     ))
     .bind(auth_only)
