@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { apiCall } from '../api/api-error';
+import { Receipt } from '../receipt/receipt';
 
 const ROUTE_URL = '/api/v1/driver/todays-route';
 
@@ -34,9 +35,12 @@ export interface RouteStop {
 
 export type FailureReason = 'absent' | 'wrong_address' | 'refused';
 
-/** How a stop ends. APP-03 will add the customer's signature and ID. */
+/**
+ * How a stop ends. A parcel handed to its customer also carries the
+ * receiver's ID and signature (APP-03).
+ */
 export type StopClosing =
-  | { readonly result: 'done'; readonly qr_code: string | null }
+  | { readonly result: 'done'; readonly qr_code: string | null; readonly receipt?: Receipt }
   | { readonly result: 'failed'; readonly reason: FailureReason };
 
 /** Today's route of the logged-in driver (APP-02). */

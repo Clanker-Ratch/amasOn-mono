@@ -30,8 +30,30 @@ import { LANGUAGES, Language, languageCookie, languageOf, languageUrl } from './
     .languages {
       display: flex;
       justify-content: flex-end;
-      gap: 0.75rem;
+      gap: 0.35rem;
       font-size: 0.9rem;
+    }
+    a,
+    strong {
+      padding: 0.3rem 0.7rem;
+      border: 1px solid var(--brand);
+      border-radius: 999px;
+      line-height: 1.2;
+    }
+    a {
+      color: var(--brand);
+      text-decoration: none;
+    }
+    a:hover {
+      background: var(--brand-light);
+    }
+    a:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+    strong {
+      background: var(--brand);
+      color: #fff;
     }
   `,
 })

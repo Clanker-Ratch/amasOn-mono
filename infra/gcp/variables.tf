@@ -58,6 +58,14 @@ variable "mail_internal_domain" {
   default     = "amason.com"
 }
 
+variable "redsys_terminals" {
+  type        = map(string)
+  description = "Redsys terminal of each environment, as \"<merchant code> <terminal>\". Payments are enabled once amason-<env>-redsys-signing-key also has a value. dev uses the public Redsys test terminal; a missing or empty one leaves payments off."
+  default = {
+    dev = "999008881 1"
+  }
+}
+
 variable "mail_reverse_dns" {
   type        = bool
   description = "Set the reverse DNS (PTR) of the mail server's IP to mail_hostname. Google only accepts it once the domain is verified for the Terraform service account in Search Console (docs/deployment.md)."

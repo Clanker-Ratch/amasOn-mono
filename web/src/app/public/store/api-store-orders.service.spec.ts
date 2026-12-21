@@ -49,4 +49,33 @@ describe('ApiStoreOrdersService', () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).code).toBe('OUT_OF_STOCK');
   });
+
+  it('reads and saves the customer address', async () => {
+    const stored = {
+      address: 'Calle Luna 3',
+      postal_code: '29002',
+      city: 'Málaga',
+      complete: true,
+    };
+    const read = service.address();
+    const get = http.expectOne('/api/v1/account/address');
+    expect(get.request.method).toBe('GET');
+    get.flush({ ...stored, postal_code: null, complete: false });
+    expect((await read).complete).toBe(false);
+
+    const saved = service.saveAddress({
+      address: 'Calle Luna 3',
+      postal_code: '29002',
+      city: 'Málaga',
+    });
+    const put = http.expectOne('/api/v1/account/address');
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body).toEqual({
+      address: 'Calle Luna 3',
+      postal_code: '29002',
+      city: 'Málaga',
+    });
+    put.flush(stored);
+    expect(await saved).toEqual(stored);
+  });
 });

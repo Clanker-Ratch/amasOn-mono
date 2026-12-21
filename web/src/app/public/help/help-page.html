@@ -1,0 +1,77 @@
+<main class="page">
+  <app-store-header />
+  <p><a class="button secondary back" [routerLink]="back()" i18n>← Back</a></p>
+  <h1 i18n>Help</h1>
+
+  <section aria-labelledby="faq-title">
+    <h2 id="faq-title" i18n>Frequently asked questions</h2>
+    @for (item of faq; track item.question) {
+      <details class="card">
+        <summary>{{ item.question }}</summary>
+        <p>{{ item.answer }}</p>
+      </details>
+    }
+  </section>
+
+  <section class="card ticket" aria-labelledby="ticket-title">
+    <h2 id="ticket-title" i18n>Open an incident ticket</h2>
+    @if (!user()) {
+      <p i18n>
+        <a class="button" routerLink="/login" [queryParams]="{ returnUrl: '/help' }">Log in</a> to
+        open a ticket.
+      </p>
+    } @else if (opened(); as number) {
+      <p class="sent" role="status" i18n>
+        Ticket <strong>#{{ number }}</strong> sent. Administration will review it.
+      </p>
+      <button type="button" class="secondary" (click)="another()" i18n>Open another ticket</button>
+    } @else {
+      <form (ngSubmit)="submit()">
+        <label>
+          <span i18n>What happened?</span>
+          <textarea
+            name="message"
+            rows="6"
+            required
+            [maxlength]="maxMessage"
+            [ngModel]="message()"
+            (ngModelChange)="message.set($event)"
+          ></textarea>
+        </label>
+        <label class="attach">
+          <span i18n>Attach files (up to 5, 10 MB each)</span>
+          <input #picker type="file" multiple (change)="addFiles(picker)" />
+        </label>
+        @if (files().length) {
+          <ul class="files">
+            @for (file of files(); track $index) {
+              <li>
+                <span>{{ file.name }} · {{ size(file.size) }}</span>
+                <button
+                  type="button"
+                  class="secondary"
+                  (click)="removeFile($index)"
+                  i18n-aria-label
+                  aria-label="Remove {{ file.name }}"
+                  i18n
+                >
+                  Remove
+                </button>
+              </li>
+            }
+          </ul>
+        }
+        @if (error(); as error) {
+          <p class="error" role="alert">{{ error }}</p>
+        }
+        <button type="submit" [disabled]="busy()">
+          @if (busy()) {
+            <ng-container i18n>Sending…</ng-container>
+          } @else {
+            <ng-container i18n>Send ticket</ng-container>
+          }
+        </button>
+      </form>
+    }
+  </section>
+</main>

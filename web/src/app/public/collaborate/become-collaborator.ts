@@ -1,3 +1,4 @@
+import { StoreHeader } from '../store/store-header';
 import { Component, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiError, errorMessage } from '../../api/api-error';
@@ -53,7 +54,7 @@ const CONFLICTS: Record<string, string> = {
  */
 @Component({
   selector: 'app-become-collaborator',
-  imports: [ReactiveFormsModule, LocationPicker],
+  imports: [ReactiveFormsModule, LocationPicker, StoreHeader],
   templateUrl: './become-collaborator.html',
   styleUrl: './become-collaborator.css',
   host: { class: 'brand-store' },

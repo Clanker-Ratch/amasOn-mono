@@ -3,6 +3,7 @@
   <div class="account">
     <app-language-selector />
     <app-notification-bell />
+    <a class="help" routerLink="/help">Help</a>
     <span>{{ user()?.email }}</span>
     <button i18n type="button" class="secondary" (click)="logout()">Log out</button>
   </div>

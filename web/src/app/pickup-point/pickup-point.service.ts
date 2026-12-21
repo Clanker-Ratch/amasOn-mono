@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { apiCall } from '../api/api-error';
+import { Receipt } from '../receipt/receipt';
 
 const BASE_URL = '/api/v1/pickup-point';
 
@@ -79,8 +80,11 @@ export class PickupPointService {
   }
 
   /** Moves the shipment to `delivered`. The API checks the code is one of the point's. */
-  handover(qrCode: string): Promise<HandedOver> {
-    return apiCall(this.http.post<HandedOver>(`${BASE_URL}/handover`, { qr_code: qrCode }));
+  /** The receiver shows a DNI or NIE and signs (APP-03). */
+  handover(qrCode: string, receipt: Receipt): Promise<HandedOver> {
+    return apiCall(
+      this.http.post<HandedOver>(`${BASE_URL}/handover`, { qr_code: qrCode, receipt }),
+    );
   }
 
   receive(

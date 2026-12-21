@@ -75,3 +75,20 @@
   background: var(--brand-light);
   color: var(--brand-dark);
 }
+
+/* The category of a product, as a pill like the category filters. */
+.product .category {
+  display: inline-block;
+  margin-bottom: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--brand);
+  border-radius: 999px;
+  background: var(--brand-light);
+  color: var(--brand-dark);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.product .category:hover {
+  background: var(--surface);
+}

@@ -5,6 +5,8 @@
 //! administration department (PO decision, 2026-12-16); the administrator
 //! passes as always. A delivery note can name the order it delivers: then it
 //! is also recorded in `delivery_note`, one for each order (PED-01).
+//! A parcel handed over with the receiver's ID and signature gets its own
+//! delivery note too, drawn by the API with the signature on it.
 
 use axum::{
     Json, Router,
@@ -29,6 +31,7 @@ mod grouped;
 mod pdf;
 
 use pdf::Kind;
+pub(crate) use pdf::Received;
 
 /// Permission code, also named in the folder rule of `documents.rs`.
 const ISSUE: &str = "billing.issue";
@@ -203,6 +206,7 @@ pub(crate) async fn write_order_invoice(
             .collect(),
         tax_rate: None,
         notes: invoice.notes,
+        received: None,
     };
     let total_cents = sheet
         .totals()
@@ -225,6 +229,74 @@ pub(crate) async fn store_order_invoice(
     store(state, tx, invoice.documents)
         .await
         .map(|(pdf, _)| pdf)
+}
+
+/// A parcel handed over to its receiver, who gave an ID and signed.
+pub(crate) struct SignedDelivery {
+    pub tracking_code: String,
+    pub date: NaiveDate,
+    pub recipient_name: String,
+    pub address: String,
+    /// The order the parcel belongs to, if any.
+    pub order_number: Option<String>,
+    /// The pickup point that handed it over; none when a driver did.
+    pub pickup_point: Option<String>,
+    pub received: Received,
+}
+
+/// A signed delivery note written in the caller's transaction: its files
+/// still have to be stored with [`store_signed_delivery_note`], which commits.
+pub(crate) struct PendingDeliveryNote(Pending);
+
+/// Writes the delivery note of a handed-over parcel, numbered with its
+/// tracking code. It goes to the same shared folder as the hand-filled ones.
+/// The signature picture is stored with it under `signature_key`. Being the
+/// driver or the pickup point of the parcel is what allows it, so it does not
+/// ask for `billing.issue`.
+pub(crate) async fn write_signed_delivery_note(
+    tx: &mut Tx<'_>,
+    user: i32,
+    delivery: SignedDelivery,
+    signature_key: Uuid,
+) -> Result<PendingDeliveryNote, AppError> {
+    let signature = Bytes::from(delivery.received.signature.bytes.clone());
+    let notes = match (&delivery.order_number, &delivery.pickup_point) {
+        (Some(order), Some(point)) => Some(format!("Order {order}. Handed over at {point}")),
+        (Some(order), None) => Some(format!("Order {order}")),
+        (None, Some(point)) => Some(format!("Handed over at {point}")),
+        (None, None) => None,
+    };
+    let sheet = pdf::Sheet {
+        kind: Kind::DeliveryNote,
+        number: delivery.tracking_code.clone(),
+        date: delivery.date,
+        due_date: None,
+        customer_name: delivery.recipient_name,
+        tax_id: delivery.received.id_number.clone(),
+        address: delivery.address,
+        delivery_address: None,
+        lines: vec![pdf::SheetLine {
+            description: format!("Parcel {}", delivery.tracking_code),
+            quantity: 1,
+            unit_price_cents: None,
+            tax_hundredths: None,
+        }],
+        tax_rate: None,
+        notes,
+        received: Some(delivery.received),
+    };
+    let mut pending = write(tx, user, &sheet, None).await?;
+    pending.extra = Some((signature_key, signature));
+    Ok(PendingDeliveryNote(pending))
+}
+
+/// Stores the files of a signed delivery note and commits. Answers the PDF.
+pub(crate) async fn store_signed_delivery_note(
+    state: &AppState,
+    tx: Tx<'_>,
+    note: PendingDeliveryNote,
+) -> Result<Document, AppError> {
+    store(state, tx, note.0).await.map(|(pdf, _)| pdf)
 }
 
 /// Invoices are numbered by the API, never by hand (PO, December 18, 2026):
@@ -273,6 +345,8 @@ struct Pending {
     csv_key: Uuid,
     pdf_upload: Upload,
     csv_upload: Upload,
+    /// Another file stored with them, such as the picture of a signature.
+    extra: Option<(Uuid, Bytes)>,
 }
 
 /// Writes the document rows and the audit entry in the caller's
@@ -348,6 +422,7 @@ async fn write(
         csv_key,
         pdf_upload,
         csv_upload,
+        extra: None,
     })
 }
 
@@ -365,16 +440,28 @@ async fn store(
         csv_key,
         pdf_upload,
         csv_upload,
+        extra,
     } = pending;
     let storage = &state.document_storage;
+    let extra_key = extra.as_ref().map(|(key, _)| *key);
     let stored = async {
         storage.store(pdf_key, &pdf_upload.file).await?;
-        storage.store(csv_key, &csv_upload.file).await
+        storage.store(csv_key, &csv_upload.file).await?;
+        if let Some((key, file)) = &extra {
+            storage.store(*key, file).await?;
+        }
+        Ok::<_, files_service::StorageError>(())
     }
     .await;
-    if let Err(error) = stored {
+    let remove_all = || async {
         let _ = storage.remove(pdf_key).await;
         let _ = storage.remove(csv_key).await;
+        if let Some(key) = extra_key {
+            let _ = storage.remove(key).await;
+        }
+    };
+    if let Err(error) = stored {
+        remove_all().await;
         return Err(error.into());
     }
     if let Err(error) = tx.commit().await {
@@ -388,8 +475,7 @@ async fn store(
         .fetch_one(&state.database)
         .await;
         if matches!(committed, Ok(false)) {
-            let _ = storage.remove(pdf_key).await;
-            let _ = storage.remove(csv_key).await;
+            remove_all().await;
         }
         if !matches!(committed, Ok(true)) {
             return Err(database_error(error));
@@ -598,6 +684,7 @@ fn validate(form: Form, kind: Kind) -> Result<pdf::Sheet, AppError> {
         lines,
         tax_rate,
         notes,
+        received: None,
     })
 }
 

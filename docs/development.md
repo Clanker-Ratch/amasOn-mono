@@ -45,6 +45,7 @@ with `-- --ignored`:
 | `master_data` | `MASTER_TEST_DATABASE_URL` | `amason_master_test` |
 | `shipments` | `SHIPMENTS_TEST_DATABASE_URL` | `amason_shipments_test` |
 | `documents` | `DOCUMENTS_TEST_DATABASE_URL` | `amason_documents_test` |
+| `help_tickets` | `TICKETS_TEST_DATABASE_URL` | `amason_tickets_test` |
 | `payments` | `PAYMENTS_TEST_DATABASE_URL` | `amason_payments_test` |
 | `prepaid` | `PREPAID_TEST_DATABASE_URL` | `amason_prepaid_test` |
 | `orders` | `ORDERS_TEST_DATABASE_URL` | `amason_orders_test` |

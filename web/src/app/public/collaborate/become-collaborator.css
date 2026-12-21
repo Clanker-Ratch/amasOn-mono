@@ -21,8 +21,16 @@
   cursor: pointer;
 }
 
+/* Hover and the chosen card take the store tint, like the account links. */
+.offer:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-light);
+}
+
 .offer.chosen {
+  border-color: var(--brand);
   outline: 2px solid var(--brand);
+  background: var(--brand-light);
 }
 
 .offer:disabled {

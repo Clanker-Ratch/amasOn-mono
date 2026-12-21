@@ -12,6 +12,19 @@ import { PositionSender, SenderStatus } from './position-sender.service';
 import { OPEN_QR_CAMERA } from './qr-scanner/qr-camera';
 
 const ROUTE_URL = '/api/v1/driver/todays-route';
+const SIGNATURE = 'data:image/jpeg;base64,AAAA';
+
+/** jsdom draws nothing on a canvas. */
+function stubCanvas() {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    fillRect: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    stroke: vi.fn(),
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(SIGNATURE);
+}
 
 function stop(order: number, change: Partial<RouteStop> = {}): RouteStop {
   return {
@@ -66,6 +79,7 @@ describe('DriverHome', () => {
     alerts.blocked.set(new Set());
     sessionStorage.clear();
     localStorage.clear();
+    stubCanvas();
     await TestBed.configureTestingModule({
       imports: [DriverHome],
       providers: [
@@ -111,6 +125,20 @@ describe('DriverHome', () => {
 
   async function press(text: string) {
     button(text)!.click();
+    await settle();
+  }
+
+  /** The receiver types the ID and signs with one stroke. */
+  async function sign(idNumber: string) {
+    const input = notice()!.querySelector('input')!;
+    input.value = idNumber;
+    input.dispatchEvent(new Event('input'));
+    const canvas = notice()!.querySelector('canvas')!;
+    for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+      canvas.dispatchEvent(
+        Object.assign(new MouseEvent(type, { clientX: 5, clientY: 5 }), { pointerId: 1 }),
+      );
+    }
     await settle();
   }
 
@@ -247,9 +275,14 @@ describe('DriverHome', () => {
 
     await press('Scan parcel');
     await scan('AMS-1');
+    await sign('12345678z');
     await press('Confirm delivery');
     const request = http.expectOne(`${ROUTE_URL}/stops/101/close`);
-    expect(request.request.body).toEqual({ result: 'done', qr_code: 'AMS-1' });
+    expect(request.request.body).toEqual({
+      result: 'done',
+      qr_code: 'AMS-1',
+      receipt: { id_number: '12345678Z', signature: SIGNATURE },
+    });
     request.flush({ ...STARTED, stops: [stop(1, { status: 'done' }), stop(2)] });
     await settle();
 
@@ -259,6 +292,36 @@ describe('DriverHome', () => {
     );
     expect(element.querySelector('.stops .badge.delivered')?.textContent).toContain('Delivered');
     expect(element.querySelector('[aria-current="step"]')?.textContent).toContain('Customer 2');
+  });
+
+  it('asks the receiver for a valid DNI or NIE and a signature before delivering', async () => {
+    await render(STARTED);
+    await press('Scan parcel');
+    await scan('AMS-1');
+    expect(notice()?.textContent).toContain("Receiver's DNI or NIE");
+    expect(button('Confirm delivery')!.disabled).toBe(true);
+
+    await sign('12345678A');
+    expect(notice()?.textContent).toContain('the letter does not match');
+    expect(button('Confirm delivery')!.disabled).toBe(true);
+
+    await sign('12345678Z');
+    expect(notice()?.textContent).not.toContain('the letter does not match');
+    expect(button('Confirm delivery')!.disabled).toBe(false);
+    await press('Clear signature');
+    expect(button('Confirm delivery')!.disabled).toBe(true);
+  });
+
+  it('does not ask for a signature when leaving a parcel at a pickup point', async () => {
+    await render({ ...STARTED, stops: [stop(1, { type: 'pickup_point' })] });
+    await press('Scan parcel');
+    await scan('AMS-1');
+    expect(notice()?.querySelector('app-receipt-form')).toBeNull();
+    await press('Confirm drop-off');
+    const request = http.expectOne(`${ROUTE_URL}/stops/101/close`);
+    expect(request.request.body).toEqual({ result: 'done', qr_code: 'AMS-1' });
+    request.flush({ ...STARTED, stops: [stop(1, { type: 'pickup_point', status: 'done' })] });
+    await settle();
   });
 
   it('goes on to the next stop when the current one cannot be completed', async () => {
@@ -298,6 +361,7 @@ describe('DriverHome', () => {
     await render(STARTED);
     await press('Scan parcel');
     await scan('AMS-1');
+    await sign('X1234567L');
     await press('Confirm delivery');
     http
       .expectOne(`${ROUTE_URL}/stops/101/close`)
