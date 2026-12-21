@@ -1,5 +1,5 @@
 //! A failed login and a logout go to the audit log (#540); the successful
-//! login is written by the login route. The logout belongs to the
+//! login is written by the login route. Customers are never recorded (AUD-03). The logout belongs to the
 //! authentication service, which does not touch the audit table (ADR 0009),
 //! so this layer wraps the routes in the API and writes the entry from what
 //! the request and the response say.
@@ -20,7 +20,11 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{AppState, jwt::Purpose, tables::sql};
+use crate::{
+    AppState,
+    jwt::{AccountKind, Purpose},
+    tables::sql,
+};
 
 /// A login request is a short JSON object.
 const MAX_BODY: usize = 4 * 1024;
@@ -43,7 +47,9 @@ pub(crate) async fn audit_sessions(
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "))
             .and_then(|token| state.jwt.verify(token))
-            .filter(|session| session.purpose == Purpose::Access)
+            .filter(|session| {
+                session.purpose == Purpose::Access && session.account != AccountKind::Customer
+            })
             .map(|session| session.user_id);
         let response = next.run(request).await;
         if let Some(user_id) = user {
@@ -75,9 +81,8 @@ pub(crate) async fn audit_sessions(
     if response.status() == StatusCode::UNAUTHORIZED
         && let Some(email) = email
     {
-        let known = sqlx::query_scalar::<_, i32>(&sql(
-            "SELECT id FROM {prefix}app_user WHERE email = ? AND active = 1",
-        ))
+        let known = sqlx::query_scalar::<_, i32>(&sql("SELECT id FROM {prefix}app_user
+             WHERE email = ? AND active = 1 AND type <> 'customer'"))
         .bind(email)
         .fetch_optional(&state.database)
         .await;
