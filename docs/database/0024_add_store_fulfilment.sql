@@ -1,5 +1,31 @@
--- Back up the database before applying. The shared service account must access both new tables.
--- Disable deferred checkout and drain its outstanding orders before rollback.
+-- =====================================================================
+-- amasOn: deferred store fulfilment and the shipments-api read models (#284)
+--
+-- ADR 0009 step 4 moves shipments to shipments-api, which may not join the
+-- tables of other services:
+--
+--   - dev_store_order_checkout (public-api): the frozen total and shipping of
+--     a web order and the finite stock it reserved until Redsys answers.
+--   - dev_shipment_fulfilment (shipments-api): correlates order.placed and
+--     payment.confirmed, which can arrive in any order, so a paid store
+--     order creates exactly one shipment.
+--   - dev_shipment_customer, dev_shipment_user, dev_shipment_collaborator
+--     (shipments-api): the minimal copies of customers, users and
+--     collaborators that shipments and routes show, filled from events.
+--
+-- The old code keeps working: the API only uses these tables when deferred
+-- checkout or the shipments service is turned on (docs/deployment.md).
+--
+-- It can run more than once (IF NOT EXISTS). The shared service account
+-- must be able to use the five tables.
+--
+-- Rollback, after a backup and with deferred checkout turned off and its
+-- outstanding orders paid or released (it loses the data):
+--   DROP TABLE dev_shipment_collaborator, dev_shipment_user,
+--     dev_shipment_customer, dev_shipment_fulfilment, dev_store_order_checkout;
+-- =====================================================================
+
+-- USE your_database;
 
 CREATE TABLE IF NOT EXISTS dev_store_order_checkout (
   order_id INT NOT NULL PRIMARY KEY,
