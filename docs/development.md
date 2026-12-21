@@ -384,6 +384,15 @@ A request the test did not plan for answers 500, so a new API call fails the
 test until it is mocked. The load tests (k6) are in `load/`; see
 [load/README.md](../load/README.md).
 
+The three main flows are also checked against the deployed dev environment,
+with the real API and database, by `web/e2e-dev/` (*Dev E2E* workflow, after
+each dev deploy). What each step checks, and the last results, are in
+[e2e-checklist.md](e2e-checklist.md). From `web/`:
+
+```text
+E2E_ADMIN_EMAIL=... E2E_ADMIN_PASSWORD=... npx playwright test -c playwright.dev.config.ts
+```
+
 ### Test and build
 
 ```text
