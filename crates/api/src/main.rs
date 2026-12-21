@@ -227,12 +227,16 @@ async fn main() -> ExitCode {
             if deferred_checkout {
                 state.events = state.events.with_deferred_checkout();
             }
+            let shipments_bridge = config.shipments_bridge();
             if let Err(message) = config
                 .start_for(state.database.clone(), state.events.clone(), mode)
                 .await
             {
                 eprintln!("{message}");
                 return ExitCode::FAILURE;
+            }
+            if let Some((url, environment)) = shipments_bridge {
+                api::start_signed_delivery_notes(state.clone(), url, environment);
             }
         }
         Ok(None) if mode != ServiceMode::Monolith || deferred_checkout => {

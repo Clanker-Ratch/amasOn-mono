@@ -71,54 +71,7 @@ pub(crate) fn fit(text: &str, size: f32, max: f32) -> String {
     format!("{}…", cut.trim_end())
 }
 
-/// A baseline JPEG picture, checked enough to be embedded in a PDF.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Jpeg {
-    pub(crate) bytes: Vec<u8>,
-    pub(crate) width: u16,
-    pub(crate) height: u16,
-    /// 1 for grey, 3 for colour.
-    components: u8,
-}
-
-impl Jpeg {
-    /// Reads the size from the frame header. `None` if the bytes are not a
-    /// JPEG with one or three components, which is what a browser writes.
-    pub(crate) fn parse(bytes: Vec<u8>) -> Option<Self> {
-        if !bytes.starts_with(&[0xFF, 0xD8]) {
-            return None;
-        }
-        let mut at = 2;
-        while at + 4 <= bytes.len() {
-            if bytes[at] != 0xFF {
-                return None;
-            }
-            let marker = bytes[at + 1];
-            let length = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
-            // Start of frame: baseline, extended or progressive.
-            if matches!(marker, 0xC0..=0xC2) {
-                let frame = bytes.get(at + 4..at + 2 + length)?;
-                let height = u16::from_be_bytes([*frame.get(1)?, *frame.get(2)?]);
-                let width = u16::from_be_bytes([*frame.get(3)?, *frame.get(4)?]);
-                let components = *frame.get(5)?;
-                if width == 0 || height == 0 || !matches!(components, 1 | 3) {
-                    return None;
-                }
-                return Some(Self {
-                    bytes,
-                    width,
-                    height,
-                    components,
-                });
-            }
-            if length < 2 {
-                return None;
-            }
-            at += 2 + length;
-        }
-        None
-    }
-}
+pub(crate) use domain::receipt::Jpeg;
 
 /// The drawing of one page, and the pictures it shows.
 pub(crate) struct Page(pub(crate) Content, Vec<Jpeg>);

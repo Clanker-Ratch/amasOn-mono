@@ -221,6 +221,25 @@ pub enum DomainEvent {
         rescue_vehicle: String,
         stops_moved: u32,
     },
+    /// A receiver signed for a parcel in shipments-api. Management writes
+    /// the signed delivery note into Documents. `signature` is the JPEG as
+    /// the app sends it (`data:image/jpeg;base64,...`), `signed_at` is Madrid
+    /// time and `signature_key` names the stored picture (`delivery.signature_path`).
+    #[serde(rename = "delivery.signed")]
+    DeliverySigned {
+        delivery_id: i32,
+        shipment_id: i32,
+        user_id: i32,
+        tracking_code: String,
+        recipient_name: String,
+        address: String,
+        order_id: Option<i32>,
+        pickup_point: Option<String>,
+        id_number: String,
+        signature: String,
+        signed_at: String,
+        signature_key: String,
+    },
     /// The actor, a driver or a pickup point, handed the shipment over.
     #[serde(rename = "delivery.completed")]
     DeliveryCompleted { shipment_id: u64 },

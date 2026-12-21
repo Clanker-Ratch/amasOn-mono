@@ -3,11 +3,14 @@
 pub mod access;
 mod create;
 mod daily_assignment;
+mod delivery;
 mod detail;
 pub mod directory;
+mod driver_route;
 pub mod fulfilment;
 pub mod label;
 mod listing;
+mod pickup_point;
 mod public_pickup_points;
 pub mod rates;
 mod returns;

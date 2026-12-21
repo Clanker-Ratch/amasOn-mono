@@ -945,6 +945,272 @@ async fn pickup_point_hands_over_its_parcels(api: &Router, state: &AppState) {
 
     pickup_point_collaborator_hands_over(api, state).await;
     driver_collaborator_runs_its_route(api, state).await;
+    standalone_driver_and_pickup_point(state).await;
+}
+
+/// The driver app and the pickup point view served by shipments-api: the
+/// handover is recorded there and management writes the signed delivery
+/// note from `delivery.signed`. Uses its own ids, after everything above.
+async fn standalone_driver_and_pickup_point(state: &AppState) {
+    let pool = &state.database;
+    let standalone =
+        shipments_api::access::routes(pool.clone(), state.jwt.clone(), Revocations::default());
+    let today = domain::time::madrid_date(&chrono::Utc::now()).to_string();
+    sqlx::raw_sql(&format!(
+        "DELETE FROM dev_event;
+         INSERT INTO dev_shipment_user (user_id,name,email,active,event_id) VALUES
+           (4,'Driver','driver@amason.test',1,1),(6,'Point','point@amason.test',1,1),
+           (8,'Shop','shop@amason.test',1,1),(10,'Outside','outside-driver@amason.test',1,1),
+           (11,'No driver','no-driver@amason.test',1,1);
+         INSERT INTO dev_shipment_collaborator (collaborator_id,user_id,active,driver,pickup_point,event_id) VALUES
+           (30,8,1,0,1,1),(40,10,1,1,0,1),(41,11,1,0,0,1);
+         INSERT INTO dev_vehicle_assignment (id,driver_id,vehicle_id,assignment_date) VALUES (1500,10,30,'{today}');
+         INSERT INTO dev_route (id,assignment_id,status) VALUES (1600,1500,'confirmed');
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,sender_name,sender_address,recipient_name,
+             recipient_address,recipient_postal_code,recipient_city,pickup_point_id) VALUES
+           (1701,'R-1701','QR-1701','Sender','Warehouse','Marta','Seventh Street','29001','Málaga',NULL),
+           (1702,'R-1702','QR-1702','Sender','Warehouse','Pablo','Eighth Street','29002','Málaga',900),
+           (1703,'R-1703','QR-1703','Sender','Warehouse','Inés','Ninth Street','29004','Málaga',902);
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
+           (1701,1,'assigned',UTC_TIMESTAMP()),(1702,1,'assigned',UTC_TIMESTAMP()),
+           (1703,1,'at_pickup_point',UTC_TIMESTAMP());
+         INSERT INTO dev_route_stop (id,route_id,stop_order,type,shipment_id,status,estimated_time,pickup_point_id) VALUES
+           (1801,1600,1,'pickup_point',1702,'pending',NULL,900),
+           (1802,1600,2,'delivery',1701,'pending',NULL,NULL);"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    let driver = Some(employee_token(pool, state, 4).await);
+    let collaborator = |user| {
+        Some(
+            state
+                .jwt
+                .issue_for(user, Purpose::Access, AccountKind::Collaborator)
+                .unwrap(),
+        )
+    };
+    let route = "/api/v1/driver/todays-route";
+    let start = format!("{route}/start");
+    let close = |stop: i32| format!("{route}/stops/{stop}/close");
+
+    // Only drivers: an employee without routes.drive and collaborators that
+    // are not drivers get 403.
+    for token in [
+        Some(employee_token(pool, state, 1).await),
+        collaborator(8),
+        collaborator(11),
+    ] {
+        assert_eq!(
+            call_with(&standalone, token, "GET", route, None).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let (status, mine) = call_with(&standalone, driver.clone(), "GET", route, None).await;
+    assert_eq!(status, StatusCode::OK, "{mine}");
+    assert_eq!(mine["id"], 1600);
+    assert_eq!(mine["vehicle"], "1234LMN");
+    assert_eq!(mine["stops"][0]["name"], "Corner shop");
+    assert_eq!(mine["stops"][1]["qr_code"], "QR-1701");
+    let (status, other) = call_with(&standalone, collaborator(10), "GET", route, None).await;
+    assert_eq!(status, StatusCode::OK, "{other}");
+    assert_eq!(other["id"], 620);
+
+    let (status, error) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &start,
+        Some(json!({"scanned":["QR-1701"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["code"], "LOAD_MISMATCH");
+    let (status, started) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &start,
+        Some(json!({"scanned":["QR-1701","QR-1702"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert_eq!(started["status"], "in_progress");
+    assert_eq!(status_of(state, 1701).await, "out_for_delivery");
+
+    let done = |code: &str| Some(json!({"result":"done","qr_code":code}));
+    let (status, error) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &close(1802),
+        done("QR-1701"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["code"], "STOP_NOT_CURRENT");
+    let (status, _) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &close(1801),
+        done("QR-1702"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status_of(state, 1702).await, "at_pickup_point");
+    // A delivery needs a valid DNI or NIE and a signature.
+    let (status, _) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &close(1802),
+        done("QR-1701"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let wrong = json!({"result":"done","qr_code":"QR-1701","receipt":receipt("12345678A")});
+    let (status, error) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &close(1802),
+        Some(wrong),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "INVALID_ID_NUMBER");
+    let signed = json!({"result":"done","qr_code":"QR-1701","receipt":receipt("12345678Z")});
+    let (status, closed) = call_with(
+        &standalone,
+        driver.clone(),
+        "POST",
+        &close(1802),
+        Some(signed.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{closed}");
+    assert_eq!(status_of(state, 1701).await, "delivered");
+    // A retry after a lost answer changes nothing.
+    let (_, again) = call_with(&standalone, driver, "POST", &close(1802), Some(signed)).await;
+    assert_eq!(again, closed);
+
+    // The pickup point hands 1702 over; the collaborator shop hands 1703 over.
+    let handover = "/api/v1/pickup-point/handover";
+    let scan = |code: &str| Some(json!({ "qr_code": code, "receipt": receipt("X1234567L") }));
+    let point = Some(employee_token(pool, state, 6).await);
+    let (status, listed) = call_with(
+        &standalone,
+        point.clone(),
+        "GET",
+        "/api/v1/pickup-point/parcels",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed[0]["id"], 1702);
+    assert_eq!(
+        call_with(
+            &standalone,
+            collaborator(11),
+            "POST",
+            handover,
+            scan("QR-1702")
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, done) = call_with(&standalone, point, "POST", handover, scan("QR-1702")).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(
+        done,
+        json!({"id":1702,"tracking_code":"R-1702","status":"delivered"})
+    );
+    let (status, _) = call_with(
+        &standalone,
+        collaborator(8),
+        "POST",
+        handover,
+        scan("QR-1702"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call_with(
+        &standalone,
+        collaborator(8),
+        "POST",
+        handover,
+        scan("QR-1703"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Each handover staged its audit entry and one delivery.signed event,
+    // which management turns into the signed delivery note, once.
+    let staged: Vec<(String, String)> = sqlx::query_as(
+        "SELECT type,CAST(data AS CHAR) FROM dev_event WHERE source='shipments-api'
+         AND type='delivery.signed' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(staged.len(), 3);
+    for (index, (kind, data)) in staged.iter().enumerate() {
+        let event: DomainEvent = serde_json::from_value(
+            json!({"type":kind,"data":serde_json::from_str::<Value>(data).unwrap()}),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let stored = StoredEvent {
+                id: index as u64 + 1,
+                envelope: EventEnvelope::new(event.clone(), None, chrono::Utc::now()),
+            };
+            api::write_signed_delivery_note(state, stored)
+                .await
+                .unwrap();
+        }
+    }
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_event WHERE type='user.audit_recorded' AND JSON_VALUE(data,'$.entity')='delivery'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(audits, 3);
+    for (shipment, tracking, by) in [
+        (1701, "R-1701", "driver_id=10"),
+        (1702, "R-1702", "pickup_point_id=900"),
+        (1703, "R-1703", "pickup_point_id=902"),
+    ] {
+        assert_signed_note(state, shipment, tracking, by).await;
+    }
+}
+
+/// The `delivery` row and the delivery note written from `delivery.signed`.
+async fn assert_signed_note(state: &AppState, shipment_id: i32, tracking: &str, by: &str) {
+    let pool = &state.database;
+    let (count, matches, path): (i64, i64, String) = sqlx::query_as(&format!(
+        "SELECT COUNT(*),CAST(SUM({by}) AS SIGNED),MAX(signature_path) FROM dev_delivery WHERE shipment_id=?"
+    ))
+    .bind(shipment_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!((count, matches), (1, 1), "delivery of {shipment_id}");
+    let keys: Vec<String> = sqlx::query_scalar(
+        "SELECT d.file_path FROM dev_document d JOIN dev_folder f ON f.id=d.folder_id
+         WHERE f.name='Delivery notes' AND f.parent_folder_id IS NULL AND d.name=? AND d.active=1",
+    )
+    .bind(format!("Delivery note {tracking}.pdf"))
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(keys.len(), 1, "note of {tracking}");
+    let pdf = std::fs::read(documents_dir().join(&keys[0])).unwrap();
+    assert!(pdf.windows(10).any(|w| w == b"/DCTDecode"));
+    let signature = std::fs::read(documents_dir().join(path)).unwrap();
+    assert!(signature.starts_with(&[0xFF, 0xD8]));
 }
 
 /// A collaborator approved as a pickup point (user 8) works at its own points;

@@ -66,6 +66,13 @@ impl JetStreamConfig {
         }))
     }
 
+    /// Where management listens for shipments-api events, when the
+    /// shipments directory bridge is on.
+    pub fn shipments_bridge(&self) -> Option<(String, Environment)> {
+        self.shipment_directory
+            .then(|| (self.url.clone(), self.environment))
+    }
+
     pub fn registration_enabled(&self) -> bool {
         self.registration
     }

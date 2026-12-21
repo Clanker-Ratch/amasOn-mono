@@ -3,9 +3,10 @@
 //! (PO, December 21, 2026). The handover is recorded in `delivery` and the
 //! API draws a delivery note with the signature, kept in Documents.
 
-use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::Utc;
-use serde::Deserialize;
+use domain::events::{DomainEvent, StoredEvent};
+use domain::jetstream::Broker;
+pub(super) use domain::receipt::{CheckedReceipt, Receipt, ReceiptError};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -14,78 +15,19 @@ use crate::{
     AppState, audit,
     documents::billing::{self, PendingDeliveryNote, Received, SignedDelivery},
     error::AppError,
-    pdf::Jpeg,
     tables::sql,
 };
 
-/// What the signature box of the app sends.
-const SIGNATURE_PREFIX: &str = "data:image/jpeg;base64,";
-/// A signature of 600 x 240 pixels is about 15 KB.
-const MAX_SIGNATURE_BYTES: usize = 200 * 1024;
-const ID_LETTERS: &[u8; 23] = b"TRWAGMYFPDXBNJZSQVHLCKE";
-
-/// The receiver's ID and signature, as the app sends them.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Receipt {
-    /// DNI or NIE, such as `12345678Z` or `X1234567L`.
-    pub(super) id_number: String,
-    /// `data:image/jpeg;base64,...`
-    pub(super) signature: String,
-}
-
-/// A receipt whose ID and signature passed the checks.
-pub(super) struct CheckedReceipt {
-    id_number: String,
-    signature: Jpeg,
-}
-
-impl Receipt {
-    pub(super) fn check(&self) -> Result<CheckedReceipt, AppError> {
-        let id_number: String = self
-            .id_number
-            .chars()
-            .filter(|c| !c.is_whitespace() && *c != '-')
-            .collect::<String>()
-            .to_uppercase();
-        if !valid_id_number(&id_number) {
-            return Err(AppError::Unprocessable {
+impl From<ReceiptError> for AppError {
+    fn from(error: ReceiptError) -> Self {
+        match error {
+            ReceiptError::InvalidIdNumber => AppError::Unprocessable {
                 code: "INVALID_ID_NUMBER",
                 message: "The DNI or NIE is not valid".into(),
-            });
+            },
+            ReceiptError::InvalidSignature => AppError::InvalidRequest("Invalid signature".into()),
         }
-        let signature = self
-            .signature
-            .strip_prefix(SIGNATURE_PREFIX)
-            .filter(|data| data.len() <= MAX_SIGNATURE_BYTES * 4 / 3 + 4)
-            .and_then(|data| STANDARD.decode(data).ok())
-            .and_then(Jpeg::parse)
-            .ok_or_else(|| AppError::InvalidRequest("Invalid signature".into()))?;
-        Ok(CheckedReceipt {
-            id_number,
-            signature,
-        })
     }
-}
-
-/// A DNI (eight digits) or NIE (X, Y or Z and seven digits) with the right
-/// control letter, the same rule as the `id_number_valid` column.
-pub(super) fn valid_id_number(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    if bytes.len() != 9 || !bytes[1..8].iter().all(u8::is_ascii_digit) {
-        return false;
-    }
-    let first = match bytes[0] {
-        b'X' => b'0',
-        b'Y' => b'1',
-        b'Z' => b'2',
-        digit if digit.is_ascii_digit() => digit,
-        _ => return false,
-    };
-    let number = std::iter::once(first)
-        .chain(bytes[1..8].iter().copied())
-        .fold(0_u32, |number, digit| number * 10 + u32::from(digit - b'0'));
-    ID_LETTERS[(number % 23) as usize] == bytes[8]
 }
 
 /// Who hands the parcel over.
@@ -204,19 +146,105 @@ pub(super) async fn record(
         received: Received {
             id_number: receipt.id_number,
             signature: receipt.signature,
-            // `2026-12-21T07:51:00+01:00` → `21/12/2026 07:51`.
-            at: format!(
-                "{}/{}/{} {}",
-                &now[8..10],
-                &now[5..7],
-                &now[0..4],
-                &now[11..16]
-            ),
+            at: note_time(&now),
         },
     };
     billing::write_signed_delivery_note(tx, user, delivery, signature_key)
         .await
         .map(Some)
+}
+
+/// `2026-12-21T07:51:00+01:00` → `21/12/2026 07:51`, as the note shows it.
+fn note_time(madrid: &str) -> String {
+    format!(
+        "{}/{}/{} {}",
+        &madrid[8..10],
+        &madrid[5..7],
+        &madrid[0..4],
+        &madrid[11..16]
+    )
+}
+
+/// Writes the signed delivery note of a parcel that shipments-api handed
+/// over (`delivery.signed`). A redelivered event finds the note written and
+/// does nothing.
+pub async fn handle_signed(state: &AppState, event: StoredEvent) -> Result<(), AppError> {
+    let DomainEvent::DeliverySigned {
+        user_id,
+        tracking_code,
+        recipient_name,
+        address,
+        order_id,
+        pickup_point,
+        id_number,
+        signature,
+        signed_at,
+        signature_key,
+        ..
+    } = event.envelope.event
+    else {
+        return Ok(());
+    };
+    let checked = Receipt {
+        id_number,
+        signature,
+    }
+    .check()?;
+    let key = Uuid::parse_str(&signature_key)
+        .map_err(|_| AppError::InvalidRequest("Invalid signature key".into()))?;
+    let date = chrono::DateTime::parse_from_rfc3339(&signed_at)
+        .map_err(|_| AppError::InvalidRequest("Invalid signing time".into()))?
+        .date_naive();
+    let mut tx = state.database.begin().await.map_err(database_error)?;
+    let order_number: Option<String> = match order_id {
+        Some(order) => {
+            sqlx::query_scalar(&sql("SELECT number FROM {prefix}customer_order WHERE id=?"))
+                .bind(order)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(database_error)?
+        }
+        None => None,
+    };
+    let delivery = SignedDelivery {
+        tracking_code,
+        date,
+        recipient_name,
+        address,
+        order_number,
+        pickup_point,
+        received: Received {
+            id_number: checked.id_number,
+            signature: checked.signature,
+            at: note_time(&signed_at),
+        },
+    };
+    match billing::write_signed_delivery_note(&mut tx, user_id, delivery, key).await {
+        Ok(note) => billing::store_signed_delivery_note(state, tx, note)
+            .await
+            .map(|_| ()),
+        Err(AppError::Conflict {
+            code: "DUPLICATE_NUMBER",
+            ..
+        }) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Consumes `delivery.signed` while management still lives in the monolith.
+pub(crate) async fn consume_signed(state: AppState, broker: Broker) {
+    loop {
+        let outcome = broker
+            .consume("management-delivery-notes", "delivery.signed", |event| {
+                let state = state.clone();
+                async move { handle_signed(&state, event).await.map_err(Into::into) }
+            })
+            .await;
+        if outcome.is_err() {
+            eprintln!("The signed delivery note consumer will reconnect");
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
 }
 
 /// Commits, storing the files of the delivery note first when there is one.
@@ -230,78 +258,5 @@ pub(super) async fn store(
             .await
             .map(|_| ()),
         None => tx.commit().await.map_err(database_error),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pdf::tests::tiny_jpeg;
-
-    fn receipt(id_number: &str, signature: String) -> Receipt {
-        Receipt {
-            id_number: id_number.into(),
-            signature,
-        }
-    }
-
-    fn signature() -> String {
-        format!("{SIGNATURE_PREFIX}{}", STANDARD.encode(tiny_jpeg(600, 240)))
-    }
-
-    #[test]
-    fn checks_the_letter_of_a_dni_or_nie() {
-        for id in [
-            "12345678Z",
-            "00000000T",
-            "X1234567L",
-            "Y1234567X",
-            "Z1234567R",
-        ] {
-            assert!(valid_id_number(id), "{id}");
-        }
-        for id in [
-            "12345678A",
-            "1234567Z",
-            "123456789",
-            "W1234567L",
-            "X123456AL",
-            "",
-        ] {
-            assert!(!valid_id_number(id), "{id}");
-        }
-    }
-
-    #[test]
-    fn accepts_an_id_typed_with_spaces_or_in_lower_case() {
-        let checked = receipt(" 12345678-z ", signature()).check().ok().unwrap();
-        assert_eq!(checked.id_number, "12345678Z");
-        assert_eq!(checked.signature.width, 600);
-    }
-
-    #[test]
-    fn rejects_a_wrong_id_or_signature() {
-        assert!(matches!(
-            receipt("12345678A", signature()).check(),
-            Err(AppError::Unprocessable {
-                code: "INVALID_ID_NUMBER",
-                ..
-            })
-        ));
-        let png = format!("data:image/png;base64,{}", STANDARD.encode(b"\x89PNG"));
-        let not_jpeg = format!("{SIGNATURE_PREFIX}{}", STANDARD.encode(b"hello"));
-        let huge = format!("{SIGNATURE_PREFIX}{}", "A".repeat(400 * 1024));
-        for bad in [
-            String::new(),
-            png,
-            not_jpeg,
-            huge,
-            format!("{SIGNATURE_PREFIX}!!"),
-        ] {
-            assert!(matches!(
-                receipt("12345678Z", bad).check(),
-                Err(AppError::InvalidRequest(_))
-            ));
-        }
     }
 }

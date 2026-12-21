@@ -30,7 +30,7 @@ mod driver_route;
 mod pickup_point;
 mod pickup_reception;
 pub(crate) mod prepaid;
-mod receipt;
+pub(crate) mod receipt;
 mod returns;
 mod status;
 pub(crate) mod store_order;

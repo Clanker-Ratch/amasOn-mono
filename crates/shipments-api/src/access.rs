@@ -95,6 +95,26 @@ pub fn routes<S: Clone + Send + Sync + 'static>(
             get(super::returns::waiting_pickups),
         )
         .route("/api/v1/shipments/{id}/label", get(super::label::handler))
+        .route(
+            "/api/v1/driver/todays-route",
+            get(super::driver_route::todays_route),
+        )
+        .route(
+            "/api/v1/driver/todays-route/start",
+            post(super::driver_route::start),
+        )
+        .route(
+            "/api/v1/driver/todays-route/stops/{id}/close",
+            post(super::driver_route::close_stop),
+        )
+        .route(
+            "/api/v1/pickup-point/parcels",
+            get(super::pickup_point::parcels),
+        )
+        .route(
+            "/api/v1/pickup-point/handover",
+            post(super::pickup_point::handover),
+        )
         .route("/api/v1/warehouse/scan", post(super::warehouse::scan))
         .route(
             "/api/v1/warehouse/shipments/{id}/assignment",
@@ -172,6 +192,16 @@ impl AccessState {
             (Some(false), _) => Err(AccessError::Unauthenticated),
             (Some(true), false) => Err(AccessError::Forbidden),
             (Some(true), true) => Ok(session.user_id),
+        }
+    }
+
+    /// The account of a pickup point: an employee or a collaborator. A
+    /// customer gets 403; whether it runs a point is checked by the caller.
+    pub(super) fn point_user(&self, headers: &HeaderMap) -> Result<i32, AccessError> {
+        let session = self.session(headers)?;
+        match session.account {
+            AccountKind::Employee | AccountKind::Collaborator => Ok(session.user_id),
+            AccountKind::Customer => Err(AccessError::Forbidden),
         }
     }
 

@@ -12,6 +12,7 @@ pub mod jetstream;
 pub mod jwt;
 pub mod mail;
 pub mod opening_hours;
+pub mod receipt;
 #[cfg(feature = "jwt")]
 pub mod revocations;
 pub mod routing;
