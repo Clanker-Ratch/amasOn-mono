@@ -8,6 +8,13 @@
   <p class="error" role="alert">{{ error }}</p>
 }
 
+@if (image(); as url) {
+  <section class="card id-image" aria-label="Tax ID card image">
+    <button type="button" class="secondary" (click)="closeImage()">Close image</button>
+    <img [src]="url" alt="Tax ID card image" />
+  </section>
+}
+
 @if (decision(); as decision) {
   <form class="card reason-form" (submit)="$event.preventDefault(); confirm()">
     <label>
@@ -56,6 +63,14 @@
               </td>
               <td>{{ application.requested_at }}</td>
               <td class="actions">
+                <button
+                  type="button"
+                  class="secondary"
+                  [disabled]="busy()"
+                  (click)="viewImage(application.id)"
+                >
+                  View tax ID image
+                </button>
                 <button type="button" [disabled]="busy()" (click)="approve(application.id)">
                   Approve
                 </button>
@@ -95,6 +110,14 @@
                 <td>{{ application.collaborator_name }}</td>
                 <td>{{ application.reviewed_at }}</td>
                 <td class="actions">
+                  <button
+                    type="button"
+                    class="secondary"
+                    [disabled]="busy()"
+                    (click)="viewImage(application.id)"
+                  >
+                    View tax ID image
+                  </button>
                   <button
                     type="button"
                     class="secondary"

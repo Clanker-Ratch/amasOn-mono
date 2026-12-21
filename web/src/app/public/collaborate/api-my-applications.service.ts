@@ -28,8 +28,12 @@ export class ApiMyApplicationsService extends MyApplicationsService {
     };
   }
 
-  apply(request: ApplicationRequest): Promise<MyApplication> {
-    return apiCall(this.http.post<MyApplication>(BASE, request));
+  apply(request: ApplicationRequest, idImage?: File): Promise<MyApplication> {
+    if (!idImage) return apiCall(this.http.post<MyApplication>(BASE, request));
+    const form = new FormData();
+    form.append('application', JSON.stringify(request));
+    form.append('id_image', idImage);
+    return apiCall(this.http.post<MyApplication>(BASE, form));
   }
 
   details(): Promise<CollaboratorDetails> {

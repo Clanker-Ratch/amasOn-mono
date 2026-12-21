@@ -7,6 +7,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use files_service::DocumentStorage;
 use serde_json::{Value, json};
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tower::ServiceExt;
@@ -64,6 +65,23 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     } else {
         state.with_document_root(root.clone())
     };
+    // Private objects have no document row. Both disk and FTPS can still determine
+    // the actual file size and read it within the usual storage limit.
+    let private = Uuid::new_v4();
+    state
+        .document_storage
+        .store(private, b"private fixture")
+        .await
+        .unwrap();
+    assert_eq!(
+        state.document_storage.read_private(private).await.unwrap(),
+        b"private fixture"
+    );
+    state.document_storage.remove(private).await.unwrap();
+    assert_eq!(
+        state.document_storage.read_private(private).await,
+        Err(files_service::StorageError::NotFound)
+    );
     let client = app(state.clone());
 
     let request = json!({"name":"Invoices", "department_id":20,"editor_role_id":10});

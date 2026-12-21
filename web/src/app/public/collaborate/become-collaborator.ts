@@ -76,6 +76,7 @@ export class BecomeCollaborator {
   /** The saved details of a customer who is already a collaborator. */
   protected readonly saved = signal<CollaboratorDetails | null>(null);
   protected readonly confirmed = signal(false);
+  protected readonly idImage = signal<File | null>(null);
 
   protected readonly needsDetails = computed(
     () => this.applicationList()?.hasCollaborator === false,
@@ -127,12 +128,35 @@ export class BecomeCollaborator {
     if (this.applicationList()?.hasCollaborator) void this.loadSaved();
   }
 
+  protected chooseImage(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    if (
+      file &&
+      (file.size > 10 * 1024 * 1024 || (file.type && !/^image\/(jpeg|png|webp)$/.test(file.type)))
+    ) {
+      input.value = '';
+      this.idImage.set(null);
+      this.error.set(
+        $localize`:@@collaboratorImageInvalid:Choose a JPEG, PNG or WebP image up to 10 MiB.`,
+      );
+      return;
+    }
+    this.idImage.set(file);
+    this.error.set(null);
+  }
+
   protected async submit(): Promise<void> {
     const service = this.offer();
     if (service === null || this.applicationList() === null || this.busy()) return;
     if (this.needsDetails() && this.details.invalid) {
       this.details.markAllAsTouched();
       this.error.set($localize`Fill in the fields marked in red.`);
+      return;
+    }
+    const idImage = this.idImage();
+    if (this.needsDetails() && idImage === null) {
+      this.error.set($localize`:@@collaboratorImageRequired:Attach an image of your tax ID card.`);
       return;
     }
     if (service === 'pickup_point' && (this.location.invalid || this.position() === null)) {
@@ -152,11 +176,14 @@ export class BecomeCollaborator {
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.applications.apply({
+      const request = {
         service,
         ...(this.needsDetails() ? { collaborator: this.detailsValue() } : {}),
         ...(service === 'pickup_point' ? { pickup_point: this.locationValue() } : {}),
-      });
+      };
+      if (this.needsDetails() && idImage) await this.applications.apply(request, idImage);
+      else await this.applications.apply(request);
+      this.idImage.set(null);
       this.sent.set(SENT_LABELS[service]);
       this.offer.set(null);
       await this.load();
