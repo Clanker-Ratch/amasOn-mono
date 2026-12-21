@@ -6,7 +6,7 @@ use domain::{
     jetstream::{Broker, Environment},
     jwt::Jwt,
 };
-use shipments_api::{access, directory, fulfilment, public_routes};
+use shipments_api::{access, directory, fulfilment, public_routes, tracking};
 use sqlx::mysql::MySqlPoolOptions;
 use tokio::net::TcpListener;
 
@@ -56,10 +56,15 @@ async fn run() -> Result<(), &'static str> {
             .map_err(|_| "Shipment directory requires database migration 0025")?;
         if let Ok(secret) = env::var("JWT_SECRET") {
             let jwt = Jwt::new(secret.as_bytes()).ok_or("JWT_SECRET must be at least 32 bytes")?;
-            let revocations = access::start(&database, broker)
+            let revocations = access::start(&database, broker.clone())
                 .await
                 .map_err(|_| "Could not initialise shipment permission revocations")?;
-            routes = routes.merge(access::routes(database.clone(), jwt, revocations));
+            let sockets =
+                tracking::TrackingState::new(database.clone(), jwt.clone(), revocations.clone());
+            tracking::start(sockets.clone(), broker);
+            routes = routes
+                .merge(access::routes(database.clone(), jwt, revocations))
+                .merge(tracking::routes(sockets));
         }
     }
     let addr = env::var("SHIPMENTS_BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:3001".into());

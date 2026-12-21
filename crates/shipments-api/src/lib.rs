@@ -5,7 +5,9 @@ mod create;
 mod daily_assignment;
 mod delivery;
 mod detail;
+pub mod deviation;
 pub mod directory;
+pub mod driver_alerts;
 mod driver_route;
 pub mod fulfilment;
 pub mod label;
@@ -19,6 +21,7 @@ pub mod route_read;
 mod route_write;
 mod service_events;
 mod status;
+pub mod tracking;
 pub mod warehouse;
 
 use axum::{
