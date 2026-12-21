@@ -3,6 +3,7 @@
 pub mod assignment;
 pub mod daily_assignment;
 pub mod deviation;
+pub mod documents;
 pub mod events;
 pub mod geo;
 pub mod http;

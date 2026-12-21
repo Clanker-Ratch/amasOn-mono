@@ -11,7 +11,7 @@ use axum::{
     routing::{get, post, put},
 };
 use chrono::{DateTime, NaiveDateTime, Utc};
-use domain::events::DomainEvent;
+use domain::{documents::AccessLevel as Grant, events::DomainEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{MySql, Transaction};
@@ -32,10 +32,10 @@ use permissions::DOCUMENT_VISIBLE;
 use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql};
 
 type Tx<'a> = Transaction<'a, MySql>;
-type DocumentRow = (i32, i32, String, String, i64, String, String, String);
+type DocumentRow = (i32, i32, String, String, i64, i32, String, String, String);
 
 const DOCUMENT_COLUMNS: &str = "d.id, d.folder_id, d.name, d.mime_type, d.size_bytes,
-    (SELECT u.email FROM {prefix}app_user u WHERE u.id = d.owner_id),
+    d.owner_id, (SELECT u.email FROM {prefix}app_user u WHERE u.id = d.owner_id),
     DATE_FORMAT(d.created_at, '%Y-%m-%d %H:%i:%s'), d.file_path";
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -52,7 +52,7 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route(
             "/api/v1/documents/{id}",
-            axum::routing::delete(delete_document),
+            axum::routing::delete(delete_document).patch(organization::rename_document),
         )
         .route("/api/v1/documents/{id}/download", get(download))
         .merge(organization::routes())
@@ -88,22 +88,6 @@ struct NewFolder {
     editor_role_id: Option<i32>,
 }
 
-#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum Grant {
-    View,
-    Edit,
-}
-
-impl Grant {
-    fn value(self) -> &'static str {
-        match self {
-            Self::View => "view",
-            Self::Edit => "edit",
-        }
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FolderPermission {
@@ -117,13 +101,15 @@ pub(crate) struct Document {
     pub(crate) name: String,
     mime_type: String,
     size: i64,
+    #[serde(skip)]
+    owner_id: i32,
     owner: String,
     #[serde(with = "domain::time::madrid")]
     created_at: DateTime<Utc>,
 }
 
 fn document(row: DocumentRow) -> Result<(Document, String), AppError> {
-    let (id, folder_id, name, mime_type, size, owner, created_at, key) = row;
+    let (id, folder_id, name, mime_type, size, owner_id, owner, created_at, key) = row;
     let created_at = NaiveDateTime::parse_from_str(&created_at, "%Y-%m-%d %H:%M:%S")
         .map_err(|_| AppError::Internal("Invalid document timestamp in the database".into()))?
         .and_utc();
@@ -134,6 +120,7 @@ fn document(row: DocumentRow) -> Result<(Document, String), AppError> {
             name,
             mime_type,
             size,
+            owner_id,
             owner,
             created_at,
         },
@@ -159,7 +146,7 @@ async fn list_folders(
     let mut folders: Vec<Folder> = access
         .folders
         .iter()
-        .filter(|(id, _)| access.level(**id) > 0)
+        .filter(|(id, _)| access.level(**id).is_some())
         .map(|(&id, info)| folder_view(&access, id, info, &owners))
         .collect();
     folders.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
@@ -186,7 +173,7 @@ fn folder_view(
         id,
         parent_id: info.parent,
         name: info.name.clone(),
-        can_edit: access.level(id) >= access::EDIT,
+        can_edit: access.level(id).is_some_and(Grant::can_write),
         drive,
         owner,
     }
@@ -266,7 +253,7 @@ async fn set_permission(
     let Json(input) = body.map_err(|_| invalid("Invalid permission request"))?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let department = lock_folder(&mut tx, id).await?;
-    require_folder_manager(&mut tx, caller.user_id, department).await?;
+    require_role_grant_manager(&mut tx, caller.user_id, id, department).await?;
     check_role(&mut tx, role_id, department).await?;
     save_permission(&mut tx, caller.user_id, id, role_id, input.access_level).await?;
     tx.commit().await.map_err(database_error)?;
@@ -465,7 +452,7 @@ async fn delete_document(
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let (document, _) = load_document(&mut tx, id).await?;
     lock_folder(&mut tx, document.folder_id).await?;
-    require_folder(&mut tx, caller.user_id, document.folder_id, true).await?;
+    permissions::require_change(&mut tx, caller.user_id, &document).await?;
     // To the trash: it is gone for good after `TRASH_DAYS` (#427).
     sqlx::query(&sql(
         "UPDATE {prefix}document SET trashed_at=UTC_TIMESTAMP(), trashed_by=?, updated_at=UTC_TIMESTAMP()
@@ -501,14 +488,14 @@ async fn lock_folder(tx: &mut Tx<'_>, id: i32) -> Result<Option<i32>, AppError> 
     .ok_or(AppError::NotFound("Folder"))
 }
 
-async fn folder_level(tx: &mut Tx<'_>, user: i32, id: i32) -> Result<i32, AppError> {
+async fn folder_level(tx: &mut Tx<'_>, user: i32, id: i32) -> Result<Option<Grant>, AppError> {
     Ok(access::load(tx, user).await?.level(id))
 }
 
 async fn require_folder(tx: &mut Tx<'_>, user: i32, id: i32, edit: bool) -> Result<(), AppError> {
     match folder_level(tx, user, id).await? {
-        0 => Err(AppError::NotFound("Folder")),
-        access::VIEW if edit => Err(AppError::Forbidden),
+        None => Err(AppError::NotFound("Folder")),
+        Some(level) if edit && !level.can_write() => Err(AppError::Forbidden),
         _ => Ok(()),
     }
 }
@@ -544,6 +531,30 @@ async fn require_folder_manager(
     } else {
         Err(AppError::Forbidden)
     }
+}
+
+/// The legacy role-grant endpoints cannot be used to open a private drive.
+/// Its owner (or an owner-level grantee) controls permissions there. Shared
+/// drives retain administrator and department-head access to this endpoint.
+async fn require_role_grant_manager(
+    tx: &mut Tx<'_>,
+    user: i32,
+    folder: i32,
+    department: Option<i32>,
+) -> Result<(), AppError> {
+    let access = access::load(tx, user).await?;
+    if access
+        .folders
+        .get(&access.root(folder))
+        .is_some_and(|root| root.drive_owner.is_some())
+    {
+        return match access.level(folder) {
+            Some(Grant::Owner) => Ok(()),
+            Some(_) => Err(AppError::Forbidden),
+            None => Err(AppError::NotFound("Folder")),
+        };
+    }
+    require_folder_manager(tx, user, department).await
 }
 
 async fn check_role(tx: &mut Tx<'_>, role: i32, department: Option<i32>) -> Result<(), AppError> {
