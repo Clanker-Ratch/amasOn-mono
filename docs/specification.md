@@ -196,7 +196,7 @@ Without an account a visitor can only browse the store and track a shipment with
 4. **At the point** (pickup point view): the point checks weight and volume and puts the label on.
 5. **Delivery** (Logistics and driver): the parcel enters the routes like any other shipment and is followed with its tracking code.
 
-**Number per pickup point (#534, pending PO approval).** Besides its tracking code, a shipment handed to a pickup point has a `point_number`: 1, 2, 3... at each point, independent between points, given when the customer prepays and returned by `POST /shipments/prepaid` and by the shipment detail. The tracking code stays the global public code. Shipments without a pickup point have no number.
+**Number per pickup point (#534, pending PO approval).** Besides its tracking code, a shipment handed to a pickup point has a `point_number`: 1, 2, 3... at each point, independent between points, given when the customer prepays and returned by `POST /shipments/prepaid`. The tracking code stays the global public code. Shipments without a pickup point have no number.
 
 If the weight or the volume at the point does not match the quote, the real price is calculated, and the shipment goes on only if the customer agrees to it (PO, December 16, 2026).
 
