@@ -144,12 +144,13 @@ def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
             # DMARC and TLS reports stay in this mailbox, readable over IMAP.
             "aliases": {"0": {"name": "postmaster", "domainId": f"#dom-{env}", "enable": True}},
             "roles": {"@type": "User"},
-            # The API creates each employee's mailbox with this account. It can
-            # create, find and read accounts and nothing more: the server
+            # The API creates each employee's mailbox with this account and
+            # gives it the employee's login password hash (#551). It can create,
+            # find, read and update accounts and nothing more: the server
             # refuses to let it grant roles or permissions (Stalwart 1.3.1).
             "permissions": {"@type": "Merge", "enabledPermissions": {
                 "sysAccountCreate": True, "sysAccountQuery": True, "sysAccountGet": True,
-                "sysDomainQuery": True, "sysDomainGet": True,
+                "sysAccountUpdate": True, "sysDomainQuery": True, "sysDomainGet": True,
             }},
         }
     entries.append(upsert("Account", ["name"], accounts))

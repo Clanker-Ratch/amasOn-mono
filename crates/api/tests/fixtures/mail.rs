@@ -7,7 +7,7 @@
 use api::jwt::Purpose;
 use api::mail::{
     Addresses, MailFile, MailboxError, MailboxFuture, Mailboxes, MemoryMailboxes, NewMail,
-    StoredMail, Verdict,
+    StoredMail, Synced, Verdict, sync_accounts,
 };
 use api::{AppState, app};
 use axum::Router;
@@ -113,6 +113,86 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
     external_mail_goes_only_to_active_collaborators(state, &fixture).await;
     mail_from_outside_says_who_vouches_for_it(state, &fixture).await;
     attachments_reach_only_the_people_of_their_message(state, &fixture).await;
+    mailboxes_take_the_login_password(state, password_hash).await;
+}
+
+/// #551: an employee opens their mailbox from a mail client with the address
+/// and password of the web, and loses it when they may no longer log in.
+async fn mailboxes_take_the_login_password(state: &AppState, password_hash: &str) {
+    let execute = |query: &'static str| async move {
+        sqlx::query(query).execute(&state.database).await.unwrap();
+    };
+    execute(
+        "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at) VALUES
+         (70, 'former@amason.com', '$argon2id$v=19$m=19456,t=2,p=1$b2xk$b2xk', 'employee', 0, UTC_TIMESTAMP()),
+         (71, 'legacy@amason.com', '$2b$12$notargon', 'employee', 1, UTC_TIMESTAMP()),
+         (72, 'boss@amason.com', '$argon2id$v=19$m=19456,t=2,p=1$Ym9zcw$Ym9zcw', 'admin', 1, UTC_TIMESTAMP())",
+    )
+    .await;
+    let boxes = MemoryMailboxes::default();
+    let mut synced = Synced::new();
+
+    sync_accounts(&state.database, &boxes, &addresses(), &mut synced)
+        .await
+        .unwrap();
+    assert_eq!(
+        boxes.password_of(&mailbox(SALES)).as_deref(),
+        Some(password_hash)
+    );
+    assert_eq!(
+        boxes.password_of(&mailbox("boss@amason.com")).as_deref(),
+        Some("$argon2id$v=19$m=19456,t=2,p=1$Ym9zcw$Ym9zcw"),
+        "administrators have a mailbox too"
+    );
+    for (who, why) in [
+        ("former@amason.com", "a deactivated employee"),
+        ("legacy@amason.com", "a hash the web does not accept"),
+    ] {
+        assert!(!boxes.created().contains(&mailbox(who)), "{why}");
+    }
+    assert!(
+        boxes
+            .created()
+            .iter()
+            .all(|created| created.ends_with(DOMAIN)),
+        "collaborators get no mailbox"
+    );
+
+    // A new password, a deactivation and a new address reach the server on
+    // the next pass.
+    execute("UPDATE dev_app_user SET password_hash = '$argon2id$v=19$m=19456,t=2,p=1$bmV3$bmV3' WHERE id = 10").await;
+    execute("UPDATE dev_app_user SET active = 0 WHERE id = 11").await;
+    execute("UPDATE dev_app_user SET email = 'accounts@amason.com' WHERE id = 12").await;
+    sync_accounts(&state.database, &boxes, &addresses(), &mut synced)
+        .await
+        .unwrap();
+    assert_eq!(
+        boxes.password_of(&mailbox(SALES)).as_deref(),
+        Some("$argon2id$v=19$m=19456,t=2,p=1$bmV3$bmV3")
+    );
+    assert_eq!(boxes.password_of(&mailbox(LOGISTICS)), None);
+    assert!(
+        boxes.created().contains(&mailbox(LOGISTICS)),
+        "the mail stays"
+    );
+    assert_eq!(boxes.password_of(&mailbox(ACCOUNTING)), None);
+    assert_eq!(
+        boxes
+            .password_of(&mailbox("accounts@amason.com"))
+            .as_deref(),
+        Some(password_hash)
+    );
+
+    // Nothing changed: the server is not asked again.
+    let before = synced.clone();
+    sync_accounts(&state.database, &boxes, &addresses(), &mut synced)
+        .await
+        .unwrap();
+    assert_eq!(synced, before);
+
+    execute("UPDATE dev_app_user SET active = 1 WHERE id = 11").await;
+    execute("UPDATE dev_app_user SET email = 'accounting@amason.com' WHERE id = 12").await;
+    execute("DELETE FROM dev_app_user WHERE id IN (70, 71, 72)").await;
 }
 
 /// The id of the newest message in a user's inbox.
@@ -554,6 +634,9 @@ struct FailingMailboxes;
 
 impl Mailboxes for FailingMailboxes {
     fn ensure(&self, _: &str) -> MailboxFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn set_password(&self, _: &str, _: Option<String>) -> MailboxFuture<'_, ()> {
         Box::pin(async { Ok(()) })
     }
     fn send(&self, _: &str, _: NewMail) -> MailboxFuture<'_, u64> {

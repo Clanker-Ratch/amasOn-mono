@@ -158,10 +158,10 @@ the host VM opens the mail ports; the other one reaches the server over the VPC.
   of its account in the database (for example `logistica@`). The API creates the
   mailbox the first time it is used, through the server's HTTPS API, with the
   environment's own account (`amason@amas0n.me`, `amason-dev@dev.amas0n.me`),
-  which may only create, find and read accounts. Employees never log in to the
-  server: the API logs in for them with a password derived from
-  `MAIL_ACCOUNT_KEY`, which `update-gcp.sh` derives from the environment's JWT
-  secret, so dev cannot log in to prod's mailboxes. Mail to an address without a
+  which may create, find, read and update accounts. The mailbox's password is
+  the employee's login password: the API copies its Argon2id hash every 30
+  seconds, and opens the mailbox with an app password of its own that it keeps
+  in memory (#551). Employees use any mail client with IMAP 993 and SMTP 465. Mail to an address without a
   mailbox is refused (no catch-all). No message is kept in the database: the
   inbox, Sent, the read state (`\Seen`) and the files are on the server.
 - **Reading is immediate.** The API reads the mailbox over IMAP on every request,

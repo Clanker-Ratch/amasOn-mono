@@ -21,7 +21,6 @@ fn config() -> MailboxConfig {
         admin_url: var("MAIL_TEST_ADMIN_URL"),
         account: format!("{}@{domain}", var("MAIL_TEST_ACCOUNT")),
         account_password: var("MAIL_TEST_ACCOUNT_PASSWORD"),
-        account_key: "test key of this environment".to_owned(),
         addresses: Addresses {
             internal_domain: "amason.com".to_owned(),
             public_domain: domain,
@@ -109,4 +108,67 @@ async fn employees_write_to_each_other_through_their_own_mailboxes() {
     // Sent has nothing to read, and a mailbox never opens another's messages.
     assert!(!boxes.set_seen(&ana, sent, true).await.unwrap());
     assert!(boxes.get(&ana, received.id).await.unwrap().is_none());
+}
+
+/// #551: the employee opens their mailbox from a mail client with their login
+/// password, of which the server only gets the hash, while the API keeps
+/// opening it with the environment's account.
+#[tokio::test]
+#[ignore = "requires a disposable Stalwart server (see docs/development.md)"]
+async fn the_login_password_opens_the_mailbox_from_a_client() {
+    use mail_service::{ImapConfig, ImapInbox, Inbox};
+
+    // Argon2id of "Client-Pass-2026" with the API's parameters.
+    const HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$3mwOr/ozpH2fNAhrLD5cYw$4U40Xbjqf0C8p8LsWsgZ+awGl/3QUhwXgxinOK18r3E";
+    let config = config();
+    let host = config.host.clone();
+    let port = config.imap_port;
+    let domain = config.addresses.public_domain.clone();
+    let boxes = StalwartMailboxes::new(config);
+    let run = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let eva = format!("eva{run}@{domain}");
+    // What a standard client does: log in over IMAP with the address and password.
+    let login = |password: &str| {
+        ImapInbox::new(ImapConfig {
+            host: host.clone(),
+            port,
+            username: eva.clone(),
+            password: password.to_owned(),
+            internal_domain: "amason.com".to_owned(),
+            public_domain: Some(domain.clone()),
+            verifier: "mail.invalid".to_owned(),
+        })
+    };
+
+    // A mailbox the API created on its own has a password nobody knows.
+    boxes.ensure(&eva).await.unwrap();
+    assert!(login("").fetch_unread().await.is_err());
+
+    boxes
+        .set_password(&eva, Some(HASH.to_owned()))
+        .await
+        .unwrap();
+    assert!(login("Client-Pass-2026").fetch_unread().await.is_ok());
+    assert!(login("wrong password").fetch_unread().await.is_err());
+    // The API gets its own password the first time it opens the mailbox, and
+    // the employee's keeps working.
+    assert!(boxes.list(&eva, Folder::Inbox).await.unwrap().is_empty());
+    assert!(login("Client-Pass-2026").fetch_unread().await.is_ok());
+
+    boxes.set_password(&eva, None).await.unwrap();
+    assert!(
+        login("Client-Pass-2026").fetch_unread().await.is_err(),
+        "a deactivated employee loses the client"
+    );
+    assert!(
+        boxes.list(&eva, Folder::Inbox).await.is_ok(),
+        "the API still opens it"
+    );
+
+    // Without a mailbox, taking the password away creates nothing.
+    let nobody = format!("nobody{run}@{domain}");
+    boxes.set_password(&nobody, None).await.unwrap();
 }
