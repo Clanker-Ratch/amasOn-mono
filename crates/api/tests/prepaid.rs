@@ -48,8 +48,9 @@ async fn setup() -> MySqlPool {
            customer_id INT NOT NULL,rate_id INT NOT NULL,sender_name VARCHAR(150),sender_address VARCHAR(200),
            recipient_name VARCHAR(150),recipient_phone VARCHAR(20),recipient_email VARCHAR(150),recipient_address VARCHAR(200),
            recipient_postal_code CHAR(5),recipient_city VARCHAR(80),weight_g INT,length_cm SMALLINT,width_cm SMALLINT,
-           height_cm SMALLINT,amount_cents INT,original_shipment_id INT NULL,pickup_point_id INT NULL,created_by INT NULL,
-           created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0);
+           height_cm SMALLINT,amount_cents INT,original_shipment_id INT NULL,pickup_point_id INT NULL,point_number INT NULL,created_by INT NULL,
+           created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0,
+           UNIQUE KEY uq_shipment_point_number (pickup_point_id,point_number));
          CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
            status ENUM('registered','paid','in_warehouse','assigned','out_for_delivery','at_pickup_point','delivered','cancelled','incident') NOT NULL,
            user_id INT NULL,latitude DECIMAL(9,6),longitude DECIMAL(9,6),comment VARCHAR(255),changed_at DATETIME,
@@ -58,9 +59,10 @@ async fn setup() -> MySqlPool {
            LEFT JOIN dev_shipment_status_history h ON h.shipment_id=s.id AND h.sequence=(
              SELECT MAX(x.sequence) FROM dev_shipment_status_history x WHERE x.shipment_id=s.id);
          CREATE TABLE dev_pickup_point (id INT PRIMARY KEY,name VARCHAR(150),address VARCHAR(200),postal_code CHAR(5),
-           city VARCHAR(80),active TINYINT(1));
-         INSERT INTO dev_pickup_point VALUES (1,'Kiosk Centro','Calle Larios 1','29001','Málaga',1),
-           (2,'Closed point','Calle Cerrada 2','29002','Málaga',0);
+           city VARCHAR(80),active TINYINT(1),last_shipment_number INT NOT NULL DEFAULT 0);
+         INSERT INTO dev_pickup_point VALUES (1,'Kiosk Centro','Calle Larios 1','29001','Málaga',1,0),
+           (2,'Closed point','Calle Cerrada 2','29002','Málaga',0,0),
+           (3,'Kiosk Puerto','Calle Puerto 3','29003','Málaga',1,0);
          CREATE TABLE dev_payment (id INT PRIMARY KEY AUTO_INCREMENT,invoice_id INT NULL,shipment_id INT NULL,amount_cents INT NOT NULL,
            method ENUM('cash','card','redsys','bank_transfer') NOT NULL,installment_number TINYINT NOT NULL DEFAULT 1,
            status ENUM('pending','collected','failed','refunded') NOT NULL DEFAULT 'pending',redsys_reference VARCHAR(40) UNIQUE,
@@ -392,6 +394,54 @@ async fn a_customer_quotes_prepays_and_gets_a_receipt() {
 
 /// Creates a prepaid shipment of the given declared weight at point 1 and
 /// pays it, as the customer does before going to the point.
+#[tokio::test]
+#[ignore = "requires an empty disposable MariaDB database named amason_prepaid_test"]
+async fn shipments_are_numbered_per_pickup_point() {
+    let pool = setup().await;
+    let jwt = Jwt::new(&[1; 32]).unwrap();
+    let ana = jwt
+        .issue_for(1, Purpose::Access, AccountKind::Customer)
+        .unwrap();
+    let config = RedsysConfig::new(
+        "999123456",
+        "1",
+        &STANDARD.encode(KEY),
+        "https://example.test",
+    )
+    .unwrap();
+    let api = app(AppState::new(jwt.clone(), pool.clone()).with_redsys(Some(config)));
+
+    // Each point counts on its own: 1, 2 at the first, 1 at the second, then 3.
+    let mut numbers = Vec::new();
+    for point in [1, 1, 3, 1] {
+        let (status, body) = call(&api, Some(&ana), "POST", PREPAID, Some(request(point))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["pickup_point_id"], point);
+        numbers.push(body["point_number"].as_i64().unwrap());
+    }
+    assert_eq!(numbers, [1, 2, 1, 3]);
+
+    // The pair is unique in the database and the counters follow the numbers.
+    let stored: Vec<(i32, i32)> = sqlx::query_as(
+        "SELECT pickup_point_id,point_number FROM dev_shipment ORDER BY pickup_point_id,point_number",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, [(1, 1), (1, 2), (1, 3), (3, 1)]);
+    let counters: Vec<(i32, i32)> =
+        sqlx::query_as("SELECT id,last_shipment_number FROM dev_pickup_point ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(counters, [(1, 3), (2, 0), (3, 1)]);
+
+    // A refused prepayment (closed point) does not use a number.
+    let (status, _) = call(&api, Some(&ana), "POST", PREPAID, Some(request(2))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(count(&pool, "dev_shipment").await, 4);
+}
+
 async fn paid_parcel(
     api: &Router,
     pool: &MySqlPool,
