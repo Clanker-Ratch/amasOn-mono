@@ -1716,11 +1716,11 @@ dependencies = [
  "percent-encoding",
  "quoted_printable",
  "rustls",
+ "rustls-native-certs 0.8.5",
  "socket2",
  "tokio",
  "tokio-rustls",
  "url",
- "webpki-roots 1.0.12",
 ]
 
 [[package]]
@@ -1788,14 +1788,20 @@ name = "mail-service"
 version = "0.1.0"
 dependencies = [
  "async-imap",
+ "base64 0.22.1",
  "domain",
  "futures-util",
+ "hmac",
  "lettre",
  "mail-parser",
+ "reqwest",
  "rustls",
  "rustls-native-certs 0.8.5",
+ "serde_json",
+ "sha2",
  "tokio",
  "tokio-rustls",
+ "uuid",
 ]
 
 [[package]]

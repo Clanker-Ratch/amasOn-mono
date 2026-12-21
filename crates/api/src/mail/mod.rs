@@ -2,24 +2,20 @@
 //! from outside (COM-04).
 //!
 //! Layers as in the specification: `routes` declares the endpoints,
-//! `handlers` maps HTTP to the service, `service` holds the rules and `repo`
-//! is the only part that stores messages.
+//! `handlers` maps HTTP to the service and `service` holds the rules. The
+//! messages are only in each employee's mailbox on the mail server
+//! (`mail_service::Mailboxes`), never in the database.
 
 mod external;
 mod handlers;
-mod repo;
 mod routes;
 mod service;
 
 pub use external::is_collaborator;
 pub use mail_service::{
-    Delivery, ImapConfig, ImapInbox, InboundMail, Inbox, InboxError, MailFile, MailSink,
-    MailTransport, OutgoingMail, PollReport, RecordingTransport, SmtpConfig, SmtpTransport,
-    TransportError, mailbox_for, poll_once, spawn_poller,
-};
-pub use repo::{
-    InMemoryMessages, MariaDbMessages, MessageRepo, NewAttachment, Recipient, StoredAttachment,
-    StoredMessage,
+    Addresses, MailFile, MailTransport, MailboxConfig, MailboxError, MailboxFuture, Mailboxes,
+    MemoryMailboxes, NewMail, OutgoingMail, RecordingTransport, SmtpConfig, SmtpTransport,
+    StalwartMailboxes, StoredMail, TransportError, Verdict,
 };
 pub use routes::routes;
-pub use service::{IncomingMail, MailService};
+pub use service::MailService;

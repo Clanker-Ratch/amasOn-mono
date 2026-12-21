@@ -410,6 +410,8 @@ The name and description of a [`product`](#product) in each language of the publ
 
 ### `message`
 
+**Not used by the API** since December 21, 2026 (PO, issue 533): every employee's mail is kept in their own mailbox on the mail server ([ADR 0011](adr/0011-own-mail-server.md)), never in the database. This table, [`v_message`](#v_message), [`message_recipient`](#message_recipient) and [`message_attachment`](#message_attachment) keep only the messages written before then, which are not migrated. Dropping them is for the database team.
+
 A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Script `0015_add_inbound_mail_origin.sql` records the IMAP verdict independently of sender attribution. A null value means there is no recorded verdict. Older messages with only a sender address are shown as external with unknown verification. The existing [`v_message`](#v_message) type still describes collaborator mail.
 
 | Key | Column | Type | Required | Default | References |
@@ -442,6 +444,8 @@ A view with every column of [`message`](#message) plus its type: `external` if i
 
 ### `message_recipient`
 
+Not used by the API (see [`message`](#message)).
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
@@ -457,6 +461,8 @@ A view with every column of [`message`](#message) plus its type: `external` if i
 - Index `fk_message_recipient_user_id` (`user_id`).
 
 ### `message_attachment`
+
+Not used by the API (see [`message`](#message)).
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|

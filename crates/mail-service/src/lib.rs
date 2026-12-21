@@ -7,12 +7,17 @@
 
 mod imap;
 mod inbound;
+mod mailbox;
 mod transport;
 
 pub use imap::ImapInbox;
 pub use inbound::{
     Delivery, ImapConfig, InboundMail, Inbox, InboxError, MailSink, PollReport, SinkFuture,
     mailbox_for, mailbox_for_with, poll_once, poll_once_with, spawn_poller,
+};
+pub use mailbox::{
+    Addresses, MailboxConfig, MailboxError, MailboxFuture, Mailboxes, MemoryMailboxes, NewMail,
+    SENT_FOLDER, StalwartMailboxes, StoredMail, Verdict, mailbox_password, read_mail,
 };
 pub use transport::{
     MailFile, MailTransport, OutgoingMail, RecordingTransport, SmtpConfig, SmtpTransport,
