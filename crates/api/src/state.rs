@@ -59,6 +59,12 @@ impl AppState {
         self
     }
 
+    /// Opens the mail server's allowlist check (#552) to whoever knows `secret`.
+    pub fn with_mail_hook_secret(mut self, secret: String) -> Self {
+        self.mail = Arc::new(self.mail.as_ref().clone().with_hook_secret(secret));
+        self
+    }
+
     /// Turns the employees' mailboxes on, on the mail server or a fake.
     pub fn with_mailboxes(mut self, mailboxes: Arc<dyn Mailboxes>, addresses: Addresses) -> Self {
         self.mail = Arc::new(

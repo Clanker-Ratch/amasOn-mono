@@ -132,6 +132,7 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
     external_mail_goes_only_to_active_collaborators(state, &fixture).await;
     mail_from_outside_says_who_vouches_for_it(state, &fixture).await;
     attachments_reach_only_the_people_of_their_message(state, &fixture).await;
+    the_allowlist_opens_outside_mail(state, &fixture).await;
     mailboxes_take_the_login_password(state, password_hash).await;
 }
 
@@ -759,7 +760,7 @@ const PARTNER: &str = "partner@example.com";
 const FORMER_PARTNER: &str = "former@example.com";
 
 /// COM-02 and COM-03: collaborators get the message from the server,
-/// anyone else outside is a 409.
+/// anyone else outside off the allowlist is a 422.
 async fn external_mail_goes_only_to_active_collaborators(state: &AppState, base: &MailFixture) {
     for (id, email, active) in [(13, PARTNER, 1), (14, FORMER_PARTNER, 0)] {
         sqlx::query(
@@ -800,8 +801,8 @@ async fn external_mail_goes_only_to_active_collaborators(state: &AppState, base:
 
     for rejected in [FORMER_PARTNER, "stranger@example.com"] {
         let (status, error) = post(json!([rejected])).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{rejected}");
-        assert_eq!(error["code"], "RECIPIENT_NOT_COLLABORATOR");
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{rejected}");
+        assert_eq!(error["code"], "RECIPIENT_NOT_ALLOWED");
     }
     assert_eq!(router.boxes.outside().len(), 1);
 
@@ -824,8 +825,8 @@ async fn external_mail_goes_only_to_active_collaborators(state: &AppState, base:
     assert_eq!(error["code"], "MAIL_SEND_FAILED");
 }
 
-/// COM-04 and COM-06: anyone outside may write to an employee, and the web
-/// learns whether the server could vouch for the sender.
+/// COM-04 and COM-06: the web learns whether the server could vouch for the
+/// sender of what reached the mailbox (the allowlist is the server's check).
 async fn mail_from_outside_says_who_vouches_for_it(state: &AppState, base: &MailFixture) {
     // Runs after the COM-03 check, which registered PARTNER and FORMER_PARTNER.
     for (id, email) in [(15, PURCHASING), (16, SUPPORT)] {
@@ -925,8 +926,8 @@ async fn mail_from_outside_says_who_vouches_for_it(state: &AppState, base: &Mail
         Some(json!({ "to": ["stranger@example.com"], "subject": "Re: Re: Offer", "body": "Hi" })),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(error["code"], "RECIPIENT_NOT_COLLABORATOR");
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "RECIPIENT_NOT_ALLOWED");
     assert!(router.boxes.outside().is_empty());
 }
 
@@ -1085,4 +1086,292 @@ async fn attachments_reach_only_the_people_of_their_message(state: &AppState, ba
         2,
         "refused mail is not sent"
     );
+}
+
+const ADMIN: &str = "director@amason.com";
+const CUSTOMER: &str = "client@example.org";
+const HOOK_SECRET: &str = "a-test-hook-secret-of-at-least-32-chars";
+
+/// Asks the hook about one recipient, as the mail server does.
+async fn hook(
+    router: &MailFixture,
+    secret: Option<&str>,
+    login: Option<&str>,
+    from: &str,
+    to: &str,
+) -> (StatusCode, Value) {
+    use base64::Engine;
+    let mut context = json!({"stage": "rcpt"});
+    if let Some(login) = login {
+        context["sasl"] = json!({ "login": login });
+    }
+    let body = json!({
+        "context": context,
+        "envelope": {"from": {"address": from}, "to": [{"address": to}]}
+    });
+    let mut request =
+        Request::post("/api/v1/internal/mail-hook").header("content-type", "application/json");
+    if let Some(secret) = secret {
+        let basic = base64::engine::general_purpose::STANDARD.encode(format!("stalwart:{secret}"));
+        request = request.header("authorization", format!("Basic {basic}"));
+    }
+    let response = router
+        .router
+        .clone()
+        .oneshot(request.body(Body::from(body.to_string())).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, json)
+}
+
+/// #552: the administrator's allowlist decides which outside addresses mail
+/// goes to and comes from, on the web and on the mail server.
+async fn the_allowlist_opens_outside_mail(state: &AppState, base: &MailFixture) {
+    for (id, email, kind) in [(18, ADMIN, "admin"), (19, CUSTOMER, "customer")] {
+        sqlx::query(
+            "INSERT INTO dev_app_user (id, email, password_hash, type, active, updated_at)
+                     VALUES (?, ?, '', ?, 1, UTC_TIMESTAMP())",
+        )
+        .bind(id)
+        .bind(email)
+        .bind(kind)
+        .execute(&state.database)
+        .await
+        .unwrap();
+    }
+    let mut router = base.fresh(state);
+    router
+        .tokens
+        .insert(ADMIN, state.jwt.issue(18, Purpose::Access).unwrap());
+    let list = "/api/v1/mail/allowlist";
+    let add = |entry: &str| {
+        call(
+            &router,
+            Method::POST,
+            list,
+            Some(ADMIN),
+            Some(json!({ "entry": entry })),
+        )
+    };
+
+    // Only the administrator manages it, and only with outside entries.
+    let (status, _) = call(&router, Method::GET, list, Some(SALES), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for (entry, code) in [
+        ("not a domain", "INVALID_ALLOWLIST_ENTRY"),
+        ("a@b@c.com", "INVALID_ALLOWLIST_ENTRY"),
+        ("localhost", "INVALID_ALLOWLIST_ENTRY"),
+        ("amason.com", "OWN_DOMAIN"),
+        (&format!("x@{DOMAIN}") as &str, "OWN_DOMAIN"),
+    ] {
+        let (status, error) = add(entry).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{entry}");
+        assert_eq!(error["code"], code, "{entry}");
+    }
+    let (status, saved) = add(" @Allowed.Example ").await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(saved, json!({"entry": "allowed.example", "kind": "domain"}));
+    let (status, error) = add("allowed.example").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "ALREADY_ALLOWED");
+    let (status, _) = add("one@other.example").await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, entries) = call(&router, Method::GET, list, Some(ADMIN), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        entries,
+        json!([
+            {"entry": "allowed.example", "kind": "domain"},
+            {"entry": "one@other.example", "kind": "address"}
+        ])
+    );
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM dev_audit_log WHERE user_id = 18 AND entity = 'mail_allowlist' AND action = 'create'",
+    )
+    .fetch_one(&state.database)
+    .await
+    .unwrap();
+    assert_eq!(logged, 2);
+
+    // The web: a listed domain, a listed address and a customer may be
+    // written to; anyone else is refused and the refusal is audited.
+    let send = |to: &str| {
+        call(
+            &router,
+            Method::POST,
+            "/api/v1/messages",
+            Some(SALES),
+            Some(json!({ "to": [to], "subject": "Offer", "body": "Hello" })),
+        )
+    };
+    for allowed in ["Ana@allowed.example", "one@other.example", CUSTOMER] {
+        let (status, sent) = send(allowed).await;
+        assert_eq!(status, StatusCode::CREATED, "{allowed}: {sent}");
+    }
+    let (status, error) = send("two@other.example").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "RECIPIENT_NOT_ALLOWED");
+    let denied: String = sqlx::query_scalar(
+        "SELECT data_after FROM dev_audit_log WHERE user_id = 10 AND action = 'denied' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&state.database)
+    .await
+    .unwrap();
+    let denied: Value = serde_json::from_str(&denied).unwrap();
+    assert_eq!(denied["channel"], "web");
+    assert_eq!(denied["to"], "two@other.example");
+    assert_eq!(router.boxes.outside().len(), 3);
+
+    // The mail server: without the secret the check does not exist, and it
+    // only answers whoever knows it.
+    let (status, _) = hook(
+        &router,
+        Some(HOOK_SECRET),
+        None,
+        "a@b.example",
+        &mailbox(SALES),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let hooked = MailFixture {
+        router: app(AppState::new(state.jwt.clone(), state.database.clone())
+            .with_mailboxes(router.boxes.clone(), addresses())
+            .with_mail_hook_secret(HOOK_SECRET.to_owned())),
+        tokens: router.tokens.clone(),
+        boxes: router.boxes.clone(),
+    };
+    let (status, _) = hook(&hooked, None, None, "a@b.example", &mailbox(SALES)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = hook(&hooked, Some("wrong"), None, "a@b.example", &mailbox(SALES)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let sales = mailbox(SALES);
+    let app_account = format!("amason-dev@{DOMAIN}");
+    let cases: [(Option<&str>, &str, &str, &str, &str); 10] = [
+        // From a mail client: an employee writing outside.
+        (
+            Some(&sales),
+            &sales,
+            "stranger@nowhere.example",
+            "reject",
+            "not listed",
+        ),
+        (
+            Some(&sales),
+            &sales,
+            "b@allowed.example",
+            "accept",
+            "listed domain",
+        ),
+        (Some(&sales), &sales, CUSTOMER, "accept", "customer account"),
+        (
+            Some(&sales),
+            &sales,
+            &mailbox(LOGISTICS),
+            "accept",
+            "a colleague",
+        ),
+        // The application's own account sends system mail to anyone.
+        (
+            Some(&app_account),
+            &app_account,
+            "stranger@nowhere.example",
+            "accept",
+            "system mail",
+        ),
+        // From the Internet to an employee.
+        (
+            None,
+            "stranger@nowhere.example",
+            &sales,
+            "reject",
+            "unknown sender",
+        ),
+        (
+            None,
+            "one@other.example",
+            &sales,
+            "accept",
+            "listed address",
+        ),
+        (None, "", &sales, "accept", "a bounce"),
+        (
+            None,
+            &mailbox(LOGISTICS),
+            &sales,
+            "reject",
+            "our domain without logging in",
+        ),
+        (
+            None,
+            "stranger@nowhere.example",
+            &format!("postmaster@{DOMAIN}"),
+            "accept",
+            "no employee",
+        ),
+    ];
+    for (login, from, to, action, why) in cases {
+        let (status, answer) = hook(&hooked, Some(HOOK_SECRET), login, from, to).await;
+        assert_eq!(status, StatusCode::OK, "{why}");
+        assert_eq!(answer["action"], action, "{why}: {answer}");
+        if action == "reject" {
+            assert_eq!(answer["response"]["status"], 550, "{why}");
+        }
+    }
+    let refused: Vec<String> = sqlx::query_scalar(
+        "SELECT data_after FROM dev_audit_log WHERE action = 'denied' AND user_id = 10 ORDER BY id DESC LIMIT 3",
+    )
+    .fetch_all(&state.database)
+    .await
+    .unwrap();
+    let channels: Vec<Value> = refused
+        .iter()
+        .map(|row| serde_json::from_str::<Value>(row).unwrap()["channel"].clone())
+        .collect();
+    assert_eq!(
+        channels,
+        [json!("incoming"), json!("incoming"), json!("client")]
+    );
+
+    // Removing an entry closes it again, on the web and on the server.
+    let (status, _) = call(
+        &router,
+        Method::DELETE,
+        &format!("{list}/allowed.example"),
+        Some(ADMIN),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(
+        &router,
+        Method::DELETE,
+        &format!("{list}/allowed.example"),
+        Some(ADMIN),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = send("ana@allowed.example").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, answer) = hook(
+        &hooked,
+        Some(HOOK_SECRET),
+        None,
+        "b@allowed.example",
+        &sales,
+    )
+    .await;
+    assert_eq!(answer["action"], "reject");
+
+    for query in [
+        "DELETE FROM dev_setting WHERE setting_key LIKE 'mail.allow:%'",
+        "DELETE FROM dev_audit_log WHERE action = 'denied' OR entity = 'mail_allowlist'",
+        "DELETE FROM dev_app_user WHERE id IN (18, 19)",
+    ] {
+        sqlx::query(query).execute(&state.database).await.unwrap();
+    }
 }

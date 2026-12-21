@@ -129,6 +129,13 @@ mailbox_password() {
 	printf 'mailbox:%s' "$1" | openssl dgst -sha256 -hmac "$resend_api_key" -binary |
 		base64 | tr -d '/+=\n' | cut -c1-32
 }
+# What the mail server signs its allowlist check with (#552), made the same
+# way from the environment's name: the server knows every environment's and
+# each API only its own.
+mail_hook_secret() {
+	printf 'mail-hook:%s' "$1" | openssl dgst -sha256 -hmac "$resend_api_key" -binary |
+		base64 | tr -d '/+=\n' | cut -c1-40
+}
 if [ -n "$MAIL_DOMAIN" ] && [ -n "$resend_api_key" ]; then
 	if [ "$MAIL_SERVER_ENV" = "$AMASON_ENV" ]; then
 		own_mail=true
@@ -384,6 +391,7 @@ fi
 			echo "MAIL_ADMIN_URL=https://$mail_hostname"
 		fi
 		echo "MAIL_SUBMISSION_PORT=587"
+		echo "MAIL_HOOK_SECRET=$(mail_hook_secret "$AMASON_ENV")"
 	elif [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
 		# Gmail needs the app password and the full address as user name.
 		echo "MAIL_SMTP_HOST=smtp.gmail.com"
@@ -463,8 +471,13 @@ apply_mail_plan() {
 		passwords="$passwords\"$env\":\"$(mailbox_password "$name")\","
 	done
 	passwords="${passwords%,}}"
+	hook_secrets={
+	for pair in $MAIL_DOMAINS; do
+		hook_secrets="$hook_secrets\"${pair%%=*}\":\"$(mail_hook_secret "${pair%%=*}")\","
+	done
+	hook_secrets="${hook_secrets%,}}"
 	# shellcheck disable=SC2086 # one argument per environment
-	MAIL_PASSWORDS=$passwords python3 mail/render-plan.py "$zone" "$mail_hostname" $MAIL_DOMAINS > mail/plan.ndjson || { rm -f mail/plan.ndjson; return 1; }
+	MAIL_PASSWORDS=$passwords MAIL_HOOK_SECRETS=$hook_secrets python3 mail/render-plan.py "$zone" "$mail_hostname" $MAIL_DOMAINS > mail/plan.ndjson || { rm -f mail/plan.ndjson; return 1; }
 	# The CLI container runs as another user and must read it.
 	chmod 644 mail/plan.ndjson
 	status=0
@@ -532,6 +545,15 @@ if $own_mail && [ "$(cat mail-plan-hash 2> /dev/null)" != "$(mail_plan_hash)" ] 
 	run_mail_plan
 fi
 compose up -d --remove-orphans
+# Caddy reads its Caddyfile only when it starts, and Compose does not recreate
+# a container whose mounted file changed (a single-file bind mount may even
+# keep the old copy). Recreate Caddy when the file differs from the one it
+# was started with, so a new header or host reaches the server.
+caddyfile_hash=$(sha256sum < Caddyfile | cut -d' ' -f1)
+if [ "$(cat caddyfile-hash 2> /dev/null)" != "$caddyfile_hash" ]; then
+	compose up -d --force-recreate caddy
+	printf '%s\n' "$caddyfile_hash" > caddyfile-hash
+fi
 if $own_mail; then
 	# Compose recreates a container whose image or environment changed, but a
 	# container it stopped by hand can be started again as it was. Make sure the

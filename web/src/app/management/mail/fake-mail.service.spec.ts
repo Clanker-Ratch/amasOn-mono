@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeMailService } from './fake-mail.service';
-import { MessageNotFoundError, RecipientNotCollaboratorError } from './mail.service';
+import { MessageNotFoundError, RecipientNotAllowedError } from './mail.service';
 
 describe('FakeMailService', () => {
   let auth: AuthService;
@@ -58,13 +58,13 @@ describe('FakeMailService', () => {
     expect(await mail.findColleagues('  ')).toEqual([]);
   });
 
-  it('sends external email only to registered collaborators', async () => {
+  it('sends external email only to allowed addresses', async () => {
     await auth.login('sales@amason.com', 'secret');
     const email = { subject: 'Your order', body: 'It leaves today.' };
 
     await expect(
       mail.sendExternal({ ...email, to: ['orders@ferreteria-lopez.es', 'someone@example.com'] }),
-    ).rejects.toEqual(new RecipientNotCollaboratorError(['someone@example.com']));
+    ).rejects.toEqual(new RecipientNotAllowedError(['someone@example.com']));
 
     await mail.sendExternal({ ...email, to: ['orders@ferreteria-lopez.es'] });
     await auth.login('administration@amason.com', 'secret');

@@ -13,7 +13,7 @@ import {
   MessageSummary,
   nameMatches,
   NewMessage,
-  RecipientNotCollaboratorError,
+  RecipientNotAllowedError,
   searchWords,
 } from './mail.service';
 
@@ -46,7 +46,7 @@ interface StoredAttachment extends Attachment {
 
 const STORAGE_KEY = 'amason.fake-mail';
 
-/** Sample accounts registered as collaborators: the only external recipients. */
+/** Sample outside addresses that are allowed: the only external recipients. */
 export const SAMPLE_COLLABORATORS: readonly string[] = [
   'driver@transportes-ruiz.es',
   'orders@ferreteria-lopez.es',
@@ -122,7 +122,7 @@ export class FakeMailService extends MailService {
     const refused = message.to.filter(
       (address) => !SAMPLE_COLLABORATORS.includes(address.trim().toLowerCase()),
     );
-    if (refused.length > 0) throw new RecipientNotCollaboratorError(refused);
+    if (refused.length > 0) throw new RecipientNotAllowedError(refused);
     // Nothing leaves the browser: the API sends it over SMTP (Mailpit in development).
     await this.store(message);
   }
