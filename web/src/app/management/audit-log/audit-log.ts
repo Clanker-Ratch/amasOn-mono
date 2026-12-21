@@ -45,7 +45,7 @@ export class AuditLog {
   protected readonly from = signal('');
   protected readonly to = signal('');
   protected readonly formatDate = formatSentAt;
-  protected readonly exportFormats: readonly AuditExportFormat[] = ['pdf'];
+  protected readonly exportFormats: readonly AuditExportFormat[] = ['pdf', 'csv'];
   protected readonly recordActions = RECORD_ACTIONS;
   protected readonly processActions = PROCESS_ACTIONS;
 

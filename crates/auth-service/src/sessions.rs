@@ -12,6 +12,8 @@ use domain::{
 use serde::{Deserialize, Serialize};
 use sqlx::MySqlPool;
 
+use domain::tables::sql;
+
 use crate::{authorization::employee_grant, credentials::authenticate_account};
 
 pub const LOCK_MINUTES: u16 = 15;
@@ -116,11 +118,25 @@ async fn login(
         return Err(SessionError::InvalidRequest);
     }
 
-    let (user_id, account) =
+    let Some((user_id, account)) =
         authenticate_account(&state.database, email, request.password, LOCK_MINUTES)
             .await
             .map_err(|_| SessionError::Internal("Account authentication failed"))?
-            .ok_or(SessionError::Unauthenticated)?;
+    else {
+        // A wrong password of a known account is written to the log; an
+        // unknown email has no user to attach the entry to.
+        if let Ok(Some(id)) = sqlx::query_scalar::<_, i32>(&sql(
+            "SELECT id FROM {prefix}app_user WHERE email = ? AND active = 1",
+        ))
+        .bind(email)
+        .fetch_optional(&state.database)
+        .await
+        {
+            audit_session(&state.database, id, "login_failed", "login_failed").await;
+        }
+        return Err(SessionError::Unauthenticated);
+    };
+    audit_session(&state.database, user_id, "login", "login").await;
 
     let access_token = issue_access(&state.database, &state.jwt, user_id, account).await?;
     let refresh_token = state
@@ -154,6 +170,28 @@ async fn login(
         .into_response())
 }
 
+/// Writes the start, the failure or the end of a session in the audit log
+/// (action `login`, `login_failed`, or `update` for a logout, with the event in
+/// `data_after`). The enum of `action` has no logout value, and a script to
+/// add one would have to run before this code. A failure to write is logged
+/// and never blocks the login.
+async fn audit_session(database: &MySqlPool, user_id: i32, action: &str, event: &str) {
+    let data = format!("{{\"event\":\"{event}\"}}");
+    let written = sqlx::query(&sql(
+        "INSERT INTO {prefix}audit_log (user_id, action, entity, entity_id, data_before, data_after, occurred_at)
+         VALUES (?, ?, 'session', ?, NULL, ?, UTC_TIMESTAMP(3))",
+    ))
+    .bind(user_id)
+    .bind(action)
+    .bind(user_id)
+    .bind(data)
+    .execute(database)
+    .await;
+    if let Err(error) = written {
+        eprintln!("session audit not written: {error}");
+    }
+}
+
 pub async fn issue_access(
     database: &MySqlPool,
     jwt: &Jwt,
@@ -174,7 +212,22 @@ pub async fn issue_access(
 }
 
 /// Deletes the refresh cookie. The access token expires on its own.
-async fn logout() -> Result<Response, SessionError> {
+async fn logout(
+    State(state): State<SessionState>,
+    request: HeaderMap,
+) -> Result<Response, SessionError> {
+    // The web sends its access token, which tells whose session ends. A call
+    // without a valid token still clears the cookie but leaves no entry.
+    let user = request
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .and_then(|token| state.jwt.verify(token))
+        .filter(|session| session.purpose == Purpose::Access)
+        .map(|session| session.user_id);
+    if let Some(user_id) = user {
+        audit_session(&state.database, user_id, "update", "logout").await;
+    }
     let mut headers = no_store();
     headers.insert(
         header::SET_COOKIE,

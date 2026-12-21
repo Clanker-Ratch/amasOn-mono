@@ -18,7 +18,7 @@ export abstract class AuditLogService {
   abstract export(format: AuditExportFormat, filters: AuditCriteria): Promise<Blob>;
 }
 
-export type AuditExportFormat = 'pdf';
+export type AuditExportFormat = 'pdf' | 'csv';
 
 /** Completed actions on a record. */
 export const RECORD_ACTIONS = [

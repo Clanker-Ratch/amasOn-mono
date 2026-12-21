@@ -253,7 +253,7 @@ describe('Audit log page', () => {
 
     await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
     expect(stub.exports).toEqual([['pdf', expect.objectContaining({ user: 2 })]]);
-    expect(page.querySelector('button[data-format=csv]')).toBeNull();
+    expect(page.querySelector('button[data-format=csv]')).not.toBeNull();
     expect(stub.exports[0][1]).not.toHaveProperty('limit');
     await vi.waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:test'));
     vi.unstubAllGlobals();

@@ -24,6 +24,7 @@ const MAX_ENTRIES: u32 = 5_000;
 #[serde(rename_all = "lowercase")]
 enum Format {
     Pdf,
+    Csv,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +70,7 @@ pub(super) async fn export(
             "application/pdf",
             "pdf",
         ),
+        Format::Csv => (csv(&entries).into_bytes(), "text/csv; charset=utf-8", "csv"),
     };
 
     // Taking the log out of the app is itself recorded.
@@ -109,6 +111,36 @@ pub(super) async fn export(
         .header("x-content-type-options", "nosniff")
         .body(Body::from(file))
         .map_err(|_| AppError::Internal("Audit export response could not be built".into()))
+}
+
+/// One header line and one line per entry, with the same filters as the PDF.
+/// It starts with a byte order mark so a spreadsheet reads the accents.
+fn csv(entries: &[Entry]) -> String {
+    let mut text = String::from("\u{feff}date_madrid,user,action,entity,record,process\r\n");
+    for entry in entries {
+        let cells = [
+            local(&entry.occurred_at),
+            entry.user_email.clone(),
+            entry.action.clone(),
+            entry.entity.clone(),
+            entry.entity_id.map(|id| id.to_string()).unwrap_or_default(),
+            entry.process.clone().unwrap_or_default(),
+        ];
+        let line: Vec<String> = cells.iter().map(|cell| csv_cell(cell)).collect();
+        text.push_str(&line.join(","));
+        text.push_str("\r\n");
+    }
+    text
+}
+
+/// Quotes a value, and keeps a spreadsheet from running it as a formula.
+fn csv_cell(value: &str) -> String {
+    let guarded = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{value}")
+    } else {
+        value.to_owned()
+    };
+    format!("\"{}\"", guarded.replace('"', "\"\""))
 }
 
 const LEFT: f32 = 40.0;
@@ -294,6 +326,20 @@ mod tests {
         assert!(bytes.starts_with(b"%PDF-"));
         assert!(bytes.windows(8).any(|w| w == b"/Count 3"));
         assert!(bytes.windows(11).any(|w| w == b"Page 3 of 3"));
+    }
+
+    #[test]
+    fn the_csv_has_a_header_and_guards_formulas() {
+        let mut formula = entry(2, "=cmd@amason.com");
+        formula.entity_id = None;
+        let text = csv(&[entry(1, "ana@amason.com"), formula]);
+        let lines: Vec<&str> = text.trim_start_matches('\u{feff}').lines().collect();
+        assert_eq!(lines[0], "date_madrid,user,action,entity,record,process");
+        assert_eq!(
+            lines[1],
+            r#""2026-12-16 12:25:03","ana@amason.com","download","document","41","""#
+        );
+        assert!(lines[2].contains(r#""'=cmd@amason.com""#));
     }
 
     #[test]

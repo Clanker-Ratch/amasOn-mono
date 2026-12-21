@@ -9,7 +9,7 @@ The cohesion review of December 17 compared this document with [ADR 0009](adr/00
 - **Architecture:** the December 18 delivery runs on the current API. The split into services of ADR 0009 is the target architecture, built after the delivery (see [Overall architecture](#overall-architecture)).
 - **Repository:** the tree lists the crates and modules that exist today.
 - **Data model:** the collaborator and marketplace tables are in the database, not a proposal. The tables and columns from the first model that are out of scope stay in the database but the product does not use them.
-- **API:** the route table lists every route the API serves, and the audit log export is PDF only, as built.
+- **API:** the route table lists every route the API serves, and the audit log exports to PDF or CSV (#540).
 - **Permissions:** `shipments.manage` also guards the rates, the warehouse scan and the routes. `suppliers.manage` and `items.manage` are out of scope, and their routes go away ([#365](https://github.com/Clanker-Ratch/amasOn-mono/issues/365)).
 - **Audit:** the API already lets only the administrator read the log; the web still shows the section to heads of department ([#366](https://github.com/Clanker-Ratch/amasOn-mono/issues/366)).
 - **Quality:** two integration test files do not run in CI, and deploys do not wait for CI ([#367](https://github.com/Clanker-Ratch/amasOn-mono/issues/367)).
@@ -118,7 +118,7 @@ Runs the company. The administrator sees and can do everything (see [Security, p
 | Delivery notes and invoices | New delivery note and invoice (PDF and CSV), listed in Documents |
 | Orders | Place a manual order for a customer who calls or writes (PED-03): choose the customer and the products, and send it. The latest orders are listed below |
 | Orders report | History of orders with their amounts, filtered by customer and by order date, with the totals (cancelled and returned orders are listed but not added), and export of the result to CSV (INF-04, a *could* item that the PO is asked to approve in this PR) |
-| Log (administrator only) | Completed actions, processes started and abandoned, failed procedures, filters by person, block and date, export to PDF. It records everyone except customers |
+| Log (administrator only) | Logins, failed logins (of known accounts) and logouts, mail sent and opened, completed actions, processes started and abandoned, failed procedures, filters by person, block and date, export to PDF or CSV. It records everyone except customers |
 
 **Manual orders (PED-03).** A customer calls or writes to ask for products, and an employee with `orders.manage` (administration) places the order for them. Sending it does everything in one step (PO, December 17, 2026):
 
@@ -247,7 +247,7 @@ amason/
 │   │       ├── events/     # in-process event bus and event recorder
 │   │       ├── auth/       # user, customer and permission extractors (login.rs, jwt.rs, credentials.rs, registration.rs beside it)
 │   │       ├── users/      # users and roles
-│   │       ├── audit.rs, audit/ # audit log, process entries and PDF export
+│   │       ├── audit.rs, audit/ # audit log, process entries and PDF and CSV export
 │   │       ├── alerts.rs   # role alerts written from domain events
 │   │       ├── dashboard.rs # daily dashboard of the management web
 │   │       ├── mail/       # internal and external mail, attachments
@@ -350,7 +350,8 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /auth/register | A customer creates their account and customer record, to buy and send parcels | public |
 | GET /auth/me · POST /auth/password                                                                                        | The logged-in user with their permissions; change their own password       | employee                    |
 | GET/POST/PATCH /users, /roles, /permissions · GET /departments                                                            | Manual management of users and permissions                                 | admin or head of department |
-| GET /audit-log?user=&entity=&from=&before= · GET /audit-log/export?format=pdf | Log; the same filters exported as one PDF file (up to 5,000 entries) | administrator |
+| GET /audit-log?user=&entity=&from=&before= · GET /audit-log/export?format=pdf|csv | Log; the same filters exported as one PDF or CSV file (up to 5,000 entries) | administrator |
+| *Written by the API itself* | `login` and `login_failed` (entity `session`), a logout as `update` on entity `session` with `{"event":"logout"}` in `data_after` (the `action` enum has no logout value), mail as `create` (sent) and `read` (opened) on entity `message`. A wrong password for an unknown email has no user and is not written | administrator reads it |
 | POST /audit-log/processes | The web reports a process started, abandoned or failed (`outcome`, `block`, `process`, `detail`), written to the log | employee |
 | GET/POST /messages (JSON or multipart) · GET /messages/{id} · GET /messages/{id}/attachments/{attachment_id}            | Inbox and sending of internal and external mail, with attachments          | employee                    |
 | GET/POST /folders · DELETE /folders/{id} · PATCH /folders/{id}/move · PUT /folders/{id}/permissions/{role_id} · GET /folders/{id}/documents              | Folder management and the documents of a folder                                                          | folder edit grants and management rules |
