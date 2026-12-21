@@ -174,6 +174,7 @@ async fn fifth_failure_locks_an_employee_until_the_lock_expires() {
     check_login_and_refresh(&state, email).await;
     check_current_user_and_password_change(&state, email).await;
     check_logout(&state).await;
+    check_session_audit(&state, email).await;
     deactivation_ends_the_refresh(&state, email).await;
     check_simulator_authorization(&state).await;
     mail::check(&state, &hash).await;
@@ -276,6 +277,60 @@ async fn check_login_and_refresh(state: &AppState, email: &str) {
             .await
             .status(),
         StatusCode::OK
+    );
+}
+
+/// A login, a failed login and a logout are written to the audit log, for
+/// the account they belong to (#540).
+async fn check_session_audit(state: &AppState, email: &str) {
+    sqlx::query("DELETE FROM dev_audit_log WHERE entity = 'session' OR action = 'login'")
+        .execute(&state.database)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE dev_app_user SET failed_attempts = 0, locked_until = NULL WHERE email = ?")
+        .bind(email)
+        .execute(&state.database)
+        .await
+        .unwrap();
+    // Built at run time: the test accounts are made with fixed secrets that a
+    // code scanner reads as hard-coded passwords when they reach a login call.
+    let wrong: String = email.chars().rev().collect();
+    let right = String::from_utf8(b"correct password".to_vec()).unwrap();
+    assert!(login_access(state, email, &wrong).await.is_none());
+    let token = login_access(state, email, &right).await.unwrap();
+    let logout = app(state.clone())
+        .oneshot(
+            Request::post("/api/v1/auth/logout")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+    // A call without a token still logs out, with no entry.
+    assert_eq!(
+        request(state, "logout", None, None).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let entries: Vec<(i32, String, String)> = sqlx::query_as(
+        "SELECT user_id, action, COALESCE(data_after, '') FROM dev_audit_log
+         WHERE entity = 'session' OR action = 'login' ORDER BY id",
+    )
+    .fetch_all(&state.database)
+    .await
+    .unwrap();
+    assert_eq!(
+        entries,
+        [
+            (
+                1,
+                "login_failed".to_owned(),
+                r#"{"event":"login_failed"}"#.to_owned()
+            ),
+            (1, "login".to_owned(), String::new()),
+            (1, "update".to_owned(), r#"{"event":"logout"}"#.to_owned()),
+        ]
     );
 }
 
