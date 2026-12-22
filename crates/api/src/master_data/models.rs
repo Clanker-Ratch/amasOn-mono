@@ -35,6 +35,10 @@ pub(super) struct Customer {
     billing_mode: BillingMode,
     billing_day: Option<u8>,
     max_installments: u8,
+    /// Administration lets this company send parcels through the API and pay
+    /// them by invoice (issue 602).
+    #[serde(default)]
+    billing_approved: bool,
 }
 
 impl MasterData for Customer {
@@ -62,12 +66,16 @@ impl MasterData for Customer {
         "billing_mode",
         "billing_day",
         "max_installments",
+        "billing_approved",
     ];
+    const BOOLEAN_FIELDS: &'static [&'static str] = &["billing_approved"];
     const READ_ONLY: &'static [&'static str] = &["province"];
 
     fn validate(&mut self) -> Result<(), AppError> {
         self.tax_id = self.tax_id.trim().to_ascii_uppercase();
         trim(&mut self.name);
+        // Only companies are approved: one that becomes an individual loses it.
+        self.billing_approved &= matches!(self.kind, CustomerType::Company);
         let valid_day = match self.billing_mode {
             BillingMode::Immediate => self.billing_day.is_none(),
             BillingMode::FixedDate => self.billing_day.is_some_and(|day| (1..=31).contains(&day)),

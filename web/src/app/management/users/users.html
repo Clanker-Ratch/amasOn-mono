@@ -16,6 +16,9 @@
       </button>
     }
   </nav>
+  @if (group() === 'customers') {
+    <p><a routerLink="/app/customers">Approve companies to send through the API</a></p>
+  }
 } @else {
   <p class="hint">
     The employees of your department: create and edit them, activate or deactivate their account and

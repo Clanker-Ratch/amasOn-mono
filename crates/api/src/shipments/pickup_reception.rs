@@ -63,7 +63,7 @@ type ParcelRow = (
     String,
     i32,
     String,
-    String,
+    Option<String>,
     String,
 );
 
@@ -95,7 +95,7 @@ async fn receive(
     // two receptions of the same parcel from both succeeding. An order's parcel
     // goes to its destination point by route: it is not dropped off there.
     let id: i32 = sqlx::query_scalar(&sql(&format!(
-        "SELECT id FROM {{prefix}}shipment WHERE qr_code=? AND order_id IS NULL AND pickup_point_id IN ({OWN_POINTS}) FOR UPDATE",
+        "SELECT id FROM {{prefix}}shipment WHERE qr_code=? AND drop_off_pickup_point_id IN ({OWN_POINTS}) FOR UPDATE",
     )))
     .bind(code)
     .bind(user_id)
@@ -121,7 +121,7 @@ async fn receive(
                 s.recipient_postal_code,s.recipient_city,s.amount_cents,CAST(r.type AS CHAR),pp.name,s.qr_code
          FROM {prefix}v_shipment s
          JOIN {prefix}rate r ON r.id=s.rate_id
-         JOIN {prefix}pickup_point pp ON pp.id=s.pickup_point_id
+         LEFT JOIN {prefix}pickup_point pp ON pp.id=s.pickup_point_id
          WHERE s.id=?",
     ))
     .bind(id)
@@ -222,7 +222,7 @@ async fn receive(
         "INSERT INTO {prefix}shipment_reception
            (shipment_id,pickup_point_id,received_by,received_at,measured_weight_g,measured_length_cm,
             measured_width_cm,measured_height_cm,recalculated_amount_cents,customer_decision,decided_at)
-         SELECT ?,pickup_point_id,?,UTC_TIMESTAMP(),?,?,?,?,?,?,IF(? IS NULL,NULL,UTC_TIMESTAMP()) FROM {prefix}shipment WHERE id=?",
+         SELECT ?,drop_off_pickup_point_id,?,UTC_TIMESTAMP(),?,?,?,?,?,?,IF(? IS NULL,NULL,UTC_TIMESTAMP()) FROM {prefix}shipment WHERE id=?",
     ))
     .bind(id)
     .bind(user_id)

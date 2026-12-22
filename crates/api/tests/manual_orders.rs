@@ -75,7 +75,8 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
          CREATE TABLE dev_warehouse (id INT PRIMARY KEY,name VARCHAR(150),address VARCHAR(200),postal_code CHAR(5),
            city VARCHAR(80),active TINYINT(1));
          INSERT INTO dev_warehouse VALUES (2,'amaSon Malaga','Avenida Velazquez 100','29004','Malaga',1);
-         CREATE TABLE dev_shipment (id INT PRIMARY KEY AUTO_INCREMENT,tracking_code VARCHAR(20) UNIQUE,qr_code VARCHAR(64) UNIQUE,
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY AUTO_INCREMENT,collect_at_sender TINYINT(1) NOT NULL DEFAULT 0,drop_off_pickup_point_id INT NULL,sender_postal_code CHAR(5),sender_city VARCHAR(80),sender_latitude DECIMAL(9,6),sender_longitude DECIMAL(9,6),
+           tracking_code VARCHAR(20) UNIQUE,qr_code VARCHAR(64) UNIQUE,
            customer_id INT NOT NULL,order_id INT NULL,rate_id INT NOT NULL,sender_name VARCHAR(150),sender_address VARCHAR(200),
            recipient_name VARCHAR(150),recipient_phone VARCHAR(20),recipient_email VARCHAR(150),recipient_address VARCHAR(200),
            recipient_postal_code CHAR(5),recipient_city VARCHAR(80),weight_g INT,length_cm SMALLINT,width_cm SMALLINT,
