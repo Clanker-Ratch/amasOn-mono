@@ -1,6 +1,6 @@
 <header class="page-header">
   <h1>Sellers</h1>
-  <button type="button" (click)="opening.set(!opening())">
+  <button type="button" (click)="toggle()">
     {{ opening() ? 'Cancel' : 'New negotiation' }}
   </button>
 </header>
@@ -14,16 +14,17 @@
     <h2>New negotiation</h2>
     <p class="hint">amaSón's first proposal to the seller.</p>
     <label>
-      Seller number
-      <input
+      Seller
+      <select
         name="collaborator_id"
-        type="number"
-        min="1"
-        step="1"
         required
-        [value]="collaborator()"
-        (input)="collaborator.set($any($event.target).value)"
-      />
+        (change)="collaborator.set($any($event.target).value)"
+      >
+        <option value="">{{ sellers() ? 'Choose a seller' : 'Loading the sellers…' }}</option>
+        @for (seller of sellers(); track seller.id) {
+          <option [value]="seller.id">{{ seller.name }} ({{ seller.tax_id }})</option>
+        }
+      </select>
     </label>
     <app-terms-form />
     @if (openError(); as error) {
