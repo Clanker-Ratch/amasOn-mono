@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { AuthService } from '../../auth/auth.service';
+import { PickupPointsService } from '../../public/pickup-points/pickup-points.service';
 import {
   AWAITING_DROP_OFF,
   Customer,
@@ -73,8 +74,7 @@ function sample(
   recipient_city: string,
   history: Shipment['history'],
   prepaid: {
-    pickup_point: ShipmentPickupPoint;
-    point_number: number;
+    drop_off_point: ShipmentPickupPoint;
     payment: ShipmentPayment;
   } | null = null,
 ): Shipment {
@@ -95,15 +95,19 @@ function sample(
     width_cm: 20,
     height_cm: 10,
     sender_name: customer.name,
-    sender_address: 'Calle Larga 12, Sevilla',
+    sender_address: 'Calle Larga 12',
+    sender_postal_code: '41001',
+    sender_city: 'Sevilla',
     recipient_name,
     recipient_phone: '600 000 000',
     recipient_email: null,
     recipient_address: 'Avenida de Andalucía 5',
     recipient_postal_code: '41001',
     recipient_city,
-    pickup_point: prepaid?.pickup_point ?? null,
-    point_number: prepaid?.point_number ?? null,
+    collect_at_sender: false,
+    drop_off_point: prepaid?.drop_off_point ?? null,
+    pickup_point: null,
+    point_number: null,
     payment:
       prepaid?.payment ??
       (paid ? { status: 'collected', method: 'card', paid_at: paid.changed_at } : null),
@@ -150,8 +154,7 @@ const SAMPLE_SHIPMENTS: readonly Shipment[] = [
       step('paid', '2026-12-15T10:03:00+01:00', 'customer@example.com', 'Online'),
     ],
     {
-      pickup_point: PICKUP_POINT,
-      point_number: 1,
+      drop_off_point: PICKUP_POINT,
       payment: { status: 'collected', method: 'redsys', paid_at: '2026-12-15T10:03:00+01:00' },
     },
   ),
@@ -163,8 +166,7 @@ const SAMPLE_SHIPMENTS: readonly Shipment[] = [
     'Málaga',
     [step('registered', '2026-12-16T17:20:00+01:00', 'customer@example.com', 'Online')],
     {
-      pickup_point: PICKUP_POINT,
-      point_number: 2,
+      drop_off_point: PICKUP_POINT,
       payment: { status: 'pending', method: 'redsys', paid_at: null },
     },
   ),
@@ -187,6 +189,7 @@ function step(
 @Injectable()
 export class FakeShipmentsService extends ShipmentsService {
   private readonly auth = inject(AuthService);
+  private readonly points = inject(PickupPointsService);
 
   async rates(): Promise<Rate[]> {
     return [...RATES];
@@ -238,7 +241,12 @@ export class FakeShipmentsService extends ShipmentsService {
     const id = Math.max(0, ...shipments.map((other) => other.id)) + 1;
     const tracking_code = `AMS-${100000 + id}`;
     const now = new Date().toISOString();
-    const { customer_id: _customer, ...fields } = shipment;
+    const { customer_id: _customer, drop_off_point_id, delivery_point_id, ...fields } = shipment;
+    const points = await this.points.active();
+    const point = (id: number | null): ShipmentPickupPoint | null => {
+      const found = points.find((candidate) => candidate.id === id);
+      return found ? { ...found, code: `P-${found.id}` } : null;
+    };
     const created: Shipment = {
       ...fields,
       id,
@@ -247,7 +255,8 @@ export class FakeShipmentsService extends ShipmentsService {
       customer,
       rate: chosen,
       amount_cents: chosen.price_cents,
-      pickup_point: null,
+      drop_off_point: point(drop_off_point_id),
+      pickup_point: point(delivery_point_id),
       point_number: null,
       payment: null,
       status: 'registered',

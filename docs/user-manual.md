@@ -130,8 +130,10 @@ Open **Shipments** in the menu. The table lists every shipment with its tracking
 
 1. Press **New shipment**.
 2. Pick the customer company, the type (parcel or letter), the weight and the size.
-3. Fill in the sender and the recipient, and save.
-4. The shipment page opens with its tracking code. Press **Print label** and then **Print**, and stick the label on the parcel. The QR code on the label is the one the driver scans.
+3. Fill in the sender, and choose if we collect the parcel at the sender's address or the sender drops it at a pickup point.
+4. Fill in the recipient, and choose if we deliver the parcel to an address or to a pickup point. It cannot be the point where the parcel is dropped off.
+5. Press **Register shipment**.
+6. The shipment page opens with its tracking code. Press **Print label** and then **Print**, and stick the label on the parcel. The QR code on the label is the one the driver scans.
 
 **See a shipment.** Press its tracking code in the table. The page shows its data and its status history: each change, when, who made it and where.
 

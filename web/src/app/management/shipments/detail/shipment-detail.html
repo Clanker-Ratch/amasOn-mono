@@ -38,9 +38,22 @@
             }
           </dd>
         }
-        @if (shipment.pickup_point; as point) {
-          <dt>Pickup point</dt>
+        @if (shipment.collect_at_sender) {
+          <dt>Collection</dt>
+          <dd>At the sender's address</dd>
+        } @else if (shipment.drop_off_point; as point) {
+          <dt>Drop-off point</dt>
           <dd>
+            @if (point.code) {
+              {{ point.code }} ·
+            }
+            {{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}
+          </dd>
+        }
+        <dt>Delivery</dt>
+        @if (shipment.pickup_point; as point) {
+          <dd>
+            At the pickup point
             @if (point.code) {
               {{ point.code }} ·
             }
@@ -50,6 +63,8 @@
             <dt>Number at the point</dt>
             <dd>{{ shipment.point_number }}</dd>
           }
+        } @else {
+          <dd>At the recipient's address</dd>
         }
         <dt>Weight and size</dt>
         <dd>
@@ -57,7 +72,14 @@
           {{ shipment.width_cm }} × {{ shipment.height_cm }} cm
         </dd>
         <dt>Sender</dt>
-        <dd>{{ shipment.sender_name }}, {{ shipment.sender_address }}</dd>
+        @if (shipment.sender_city) {
+          <dd>
+            {{ shipment.sender_name }}, {{ shipment.sender_address }},
+            {{ shipment.sender_postal_code }} {{ shipment.sender_city }}
+          </dd>
+        } @else {
+          <dd>{{ shipment.sender_name }}, {{ shipment.sender_address }}</dd>
+        }
         <dt>Recipient</dt>
         <dd>
           {{ shipment.recipient_name }}, {{ shipment.recipient_address }},
