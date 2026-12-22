@@ -92,9 +92,14 @@ test.describe('session', () => {
     await expect(page.getByText('W-0123456789ABCDEF')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Download invoice F26-0001' })).toBeVisible();
     await page.setViewportSize({ width: 320, height: 900 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      320,
+    );
     await page.setViewportSize({ width: 1024, height: 900 });
-    await page.screenshot({ path: process.env['SHOT'] ?? 'test-results/account.png', fullPage: true });
+    await page.screenshot({
+      path: process.env['SHOT'] ?? 'test-results/account.png',
+      fullPage: true,
+    });
 
     await page.getByRole('button', { name: 'Log out' }).click();
     await expect(page).toHaveURL(/\/login/);
