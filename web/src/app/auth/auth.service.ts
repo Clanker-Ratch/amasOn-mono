@@ -20,6 +20,9 @@ export abstract class AuthService {
 
   abstract logout(): Promise<void>;
 
+  /** Rejects with an `ApiError` (`WRONG_PASSWORD`, `WEAK_PASSWORD`) the page shows. */
+  abstract changePassword(current: string, next: string): Promise<void>;
+
   hasPermission(permission: string): boolean {
     const user = this.user();
     return !!user && (user.type === 'admin' || user.permissions.includes(permission));

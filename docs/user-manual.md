@@ -36,6 +36,10 @@ Your session stays open for the working day (8 hours). After that, or if the adm
 
 Press **Log out** at the top right of any page. On a shared computer, always log out before you leave.
 
+### Change your password
+
+Press **Change password** (at the top of the management web, in **My account**, in **Today's route**, on the pickup point page or in the seller panel tabs). Write the current password and the new one, of at least 10 characters, twice.
+
 ### Install the app
 
 On a phone, open the address in the browser and choose **Add to Home screen** (Android: browser menu; iPhone: Safari's share button). On a computer, use the install icon in the address bar. The installed app opens the same pages as the browser.

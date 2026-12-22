@@ -46,6 +46,7 @@ describe('Account', () => {
       '/store/cart',
       '/pickup-points',
       '/help',
+      '/password',
       '/collaborate',
     ]);
   });
@@ -58,7 +59,7 @@ describe('Account', () => {
     expect(page.classList.contains('brand-store')).toBe(true);
     expect(page.querySelector('h1')?.textContent).toBe('My account');
     expect(page.querySelector('.account-banner strong')?.textContent).toBe('a@b.test');
-    expect(page.querySelectorAll('.account-actions .action-link')).toHaveLength(6);
+    expect(page.querySelectorAll('.account-actions .action-link')).toHaveLength(7);
     for (const section of ['orders', 'shipments', 'invoices', 'details']) {
       expect(page.querySelector(`app-my-${section}`)).not.toBeNull();
     }

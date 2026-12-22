@@ -36,6 +36,7 @@ import { MyShipments } from './my-shipments';
         <a class="action-link" routerLink="/store/cart"><span i18n>My cart</span></a>
         <a class="action-link" routerLink="/pickup-points"><span i18n>Find a pickup point</span></a>
         <a class="action-link" routerLink="/help"><span i18n>Help</span></a>
+        <a class="action-link" routerLink="/password"><span i18n>Change password</span></a>
         <a class="action-link collaborator" routerLink="/collaborate">
           <span>
             <span i18n="@@accountCollaborate">Become a collaborator</span>
