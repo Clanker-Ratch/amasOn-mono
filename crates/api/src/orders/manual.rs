@@ -4,8 +4,9 @@
 //!
 //! - the order and its lines, numbered `M-` and 16 random characters;
 //! - its shipment from the warehouse to the customer's address, as a store
-//!   order's, and the order goes straight to `in_logistics`: the customer
-//!   pays the invoice by their billing mode, not through Redsys;
+//!   order's, and the order goes straight to `in_logistics` with the shipment
+//!   already `paid`: the customer pays the invoice by their billing mode, not
+//!   through Redsys;
 //! - the invoice, with the next number of the invoice series (`F26-0000`…)
 //!   and shipping as one more line, in
 //!   the "Invoices" folder of Documents. Placing the order is enough to issue
@@ -229,16 +230,21 @@ pub(super) async fn place(
         .map_err(database_error)?;
     // Staged in the same transaction as the order, as the store checkout does,
     // so the event is only sent if the order is saved.
-    let event = state
-        .events
-        .stage(
-            &mut *tx,
-            Some(&sender),
-            store_order::registered_event(&shipment),
-        )
-        .await?;
+    let mut events = vec![
+        state
+            .events
+            .stage(
+                &mut *tx,
+                Some(&sender),
+                store_order::registered_event(&shipment),
+            )
+            .await?,
+    ];
+    events.extend(store_order::release_invoiced(&mut tx, &state.events, user, &shipment).await?);
     let document = billing::store_order_invoice(&state, tx, invoice).await?;
-    state.events.dispatch(event);
+    for event in events {
+        state.events.dispatch(event);
+    }
 
     let invoice_emailed = match email.filter(|email| !email.trim().is_empty()) {
         Some(to) => state

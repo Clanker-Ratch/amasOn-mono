@@ -258,7 +258,7 @@ async fn notification(
         None
     };
     let mut paid_shipment = None;
-    let mut paid_order = None;
+    let mut paid_order = Vec::new();
     let (amount, status, shipment): (i32, String, Option<i32>) = sqlx::query_as(&sql(
         "SELECT amount_cents, status, shipment_id FROM {prefix}payment
          WHERE id = ? FOR UPDATE",
@@ -298,14 +298,16 @@ async fn notification(
             );
         }
         if let Some(order) = order.filter(|_| notify.collected) {
-            paid_order = store::confirm_order(&mut transaction, order, payment_id, amount).await?;
+            paid_order =
+                store::confirm_order(&mut transaction, &state.events, order, payment_id, amount)
+                    .await?;
         }
     }
     transaction.commit().await.map_err(database_error)?;
     if let Some(event) = paid_shipment {
         state.events.dispatch(event);
     }
-    if let Some(event) = paid_order {
+    for event in paid_order {
         state.events.dispatch(event);
     }
     Ok(StatusCode::OK)

@@ -107,6 +107,19 @@ describe('Routes section', () => {
       expect(window.document.activeElement).toBe(page.querySelector('.scan-form input'));
     });
 
+    it('receives a paid parcel and then proposes its vehicle', async () => {
+      const page = await openAs('logistics@amason.com', '/app/routes/scan');
+
+      await scan(page, 'AMS-100106');
+
+      expect(text(page, '.scan-result [role=status]')).toBe('Received in the warehouse.');
+      expect(text(page, '.scan-result .badge')).toBe('In the warehouse');
+      expect(text(page, '.proposed-vehicle')).toBe('1234-ABC');
+
+      await scan(page, 'AMS-100106');
+      await vi.waitFor(() => expect(page.querySelector('.scan-result [role=status]')).toBeNull());
+    });
+
     it('lets the operator put the parcel in another vehicle', async () => {
       const service = TestBed.inject(DeliveryRoutesService);
       const assign = vi.spyOn(service, 'assign');

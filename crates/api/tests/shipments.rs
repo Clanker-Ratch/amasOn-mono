@@ -67,6 +67,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
          CREATE TABLE dev_customer_order (id INT PRIMARY KEY,number VARCHAR(20),status VARCHAR(20),origin_pickup_point_id INT,destination_pickup_point_id INT,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0);
+         INSERT INTO dev_customer_order (id,number,status) VALUES (77,'W-77','in_logistics');
          CREATE VIEW dev_v_pickup_point_counters AS SELECT p.id AS pickup_point_id,
            (SELECT COUNT(*) FROM dev_shipment s WHERE s.pickup_point_id=p.id) AS shipments,
            (SELECT COUNT(*) FROM dev_customer_order o WHERE o.destination_pickup_point_id=p.id AND o.status IN ('delivered','received')) AS orders_delivered,
@@ -126,6 +127,11 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(created["rate"]["id"], 1);
     assert_eq!(created["customer"]["name"], "Amasón Test");
     assert_eq!(created["history"][0]["status"], "registered");
+    assert_eq!(
+        created["next_statuses"],
+        json!(["paid", "cancelled", "incident"])
+    );
+    assert_eq!(created["order_id"], Value::Null);
     assert_eq!(created["recipient_email"], "fixture@amason.test");
     assert_eq!(created["recipient_phone"], "5551234");
     let version: (i32, i32) =
@@ -188,6 +194,18 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
             .unwrap();
     assert_eq!(count, 2);
 
+    // The shipment of an order tells the order's status, so the web knows it is paid.
+    let ordered = second["id"].as_i64().unwrap();
+    sqlx::query("UPDATE dev_shipment SET order_id=77 WHERE id=?")
+        .bind(ordered)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let path = format!("{shipments}/{ordered}");
+    let (_, of_order) = call(&api, &state, Some(1), "GET", &path, None).await;
+    assert_eq!(of_order["order_id"], 77);
+    assert_eq!(of_order["order_status"], "in_logistics");
+
     let status_path = format!("{shipments}/{id}/status");
     let (status, error) = call(
         &api,
@@ -226,6 +244,10 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(changed["history"][1]["location"], "36.720000, -4.420000");
     assert_eq!(changed["history"][1]["changed_by"], "logistics@amason.test");
     assert_eq!(changed["history"][1]["comment"], "Paid");
+    assert_eq!(
+        changed["next_statuses"],
+        json!(["in_warehouse", "cancelled", "incident"])
+    );
     let (_, same) = call(
         &api,
         &state,
@@ -255,6 +277,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     .await;
     assert_eq!(status, StatusCode::OK, "{cancelled}");
     assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(cancelled["next_statuses"], json!([]));
     assert_eq!(cancelled["history"].as_array().unwrap().len(), 3);
     let sequence: Vec<i32> = sqlx::query_scalar(
         "SELECT sequence FROM dev_shipment_status_history WHERE shipment_id=? ORDER BY sequence",
@@ -417,8 +440,8 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
 }
 
 /// Prepaid shipments (ENV-06): 910 is paid and waits for the drop-off at its
-/// pickup point, 911 is still waiting for the payment and 912 is paid but has
-/// no pickup point. Uses its own ids, apart from the shipments above.
+/// pickup point, 911 is still waiting for the payment, 912 is paid but has no
+/// pickup point and 913 goes to that point as its order's destination. Uses its own ids, apart from the shipments above.
 async fn lists_prepaid_shipments_awaiting_drop_off(api: &Router, state: &AppState) {
     sqlx::raw_sql(
         "INSERT INTO dev_pickup_point VALUES (910,'Málaga','Kiosk Centro','Calle Larios 1','29005','952000910','P-910');
@@ -426,11 +449,14 @@ async fn lists_prepaid_shipments_awaiting_drop_off(api: &Router, state: &AppStat
              pickup_point_id,point_number,created_at) VALUES
            (910,'P-910','QR-910',7,1,'Marta','Málaga',910,1,'2026-12-15 09:00:00'),
            (911,'P-911','QR-911',7,1,'Pedro','Málaga',910,2,'2026-12-15 10:00:00'),
-           (912,'P-912','QR-912',7,1,'Rosa','Málaga',NULL,NULL,'2026-12-15 11:00:00');
+           (912,'P-912','QR-912',7,1,'Rosa','Málaga',NULL,NULL,'2026-12-15 11:00:00'),
+           (913,'P-913','QR-913',7,1,'Luis','Málaga',910,3,'2026-12-15 12:00:00');
+         UPDATE dev_shipment SET order_id=77 WHERE id=913;
          INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
            (910,1,'registered','2026-12-15 09:00:00'),(910,2,'paid','2026-12-15 09:03:00'),
            (911,1,'registered','2026-12-15 10:00:00'),
-           (912,1,'registered','2026-12-15 11:00:00'),(912,2,'paid','2026-12-15 11:01:00');
+           (912,1,'registered','2026-12-15 11:00:00'),(912,2,'paid','2026-12-15 11:01:00'),
+           (913,1,'paid','2026-12-15 12:00:00');
          INSERT INTO dev_payment (shipment_id,amount_cents,method,status,paid_at) VALUES
            (910,290,'redsys','collected','2026-12-15 09:03:00'),(910,290,'redsys','failed',NULL),
            (911,290,'redsys','pending',NULL);",
@@ -455,7 +481,7 @@ async fn lists_prepaid_shipments_awaiting_drop_off(api: &Router, state: &AppStat
     assert_eq!(awaiting[0]["status"], "paid");
     let (status, paid) = call(api, state, Some(1), "GET", &list("paid"), None).await;
     assert_eq!(status, StatusCode::OK, "{paid}");
-    assert_eq!(paid.as_array().unwrap().len(), 2);
+    assert_eq!(paid.as_array().unwrap().len(), 3);
     let (status, _) = call(api, state, Some(1), "GET", &list("lost"), None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 

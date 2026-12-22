@@ -83,7 +83,7 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
            created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0,
            FOREIGN KEY (order_id,customer_id) REFERENCES dev_customer_order(id,customer_id));
          CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
-           status VARCHAR(20) NOT NULL,user_id INT NULL,changed_at DATETIME,UNIQUE KEY (shipment_id,sequence));
+           status VARCHAR(20) NOT NULL,user_id INT NULL,latitude DECIMAL(9,6),longitude DECIMAL(9,6),comment VARCHAR(255),changed_at DATETIME,UNIQUE KEY (shipment_id,sequence));
          CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,created_at DATETIME,drive_owner_id INT,trashed_at DATETIME,trashed_by INT,
            UNIQUE(parent_folder_id,name));
          CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,trashed_at DATETIME,trashed_by INT,
@@ -150,15 +150,13 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
     let order_id = placed["order"]["id"].as_i64().unwrap();
     let shipment: (i64, String, String) = sqlx::query_as(
         "SELECT s.order_id, s.recipient_address, h.status FROM dev_shipment s
-         JOIN dev_shipment_status_history h ON h.shipment_id = s.id",
+         JOIN dev_shipment_status_history h ON h.shipment_id = s.id
+         ORDER BY h.sequence DESC LIMIT 1",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(
-        shipment,
-        (order_id, "Calle Mayor 1".into(), "registered".into())
-    );
+    assert_eq!(shipment, (order_id, "Calle Mayor 1".into(), "paid".into()));
     let folder: String = sqlx::query_scalar(
         "SELECT f.name FROM dev_document d JOIN dev_folder f ON f.id = d.folder_id WHERE d.id = ?",
     )

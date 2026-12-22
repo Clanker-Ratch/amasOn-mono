@@ -6,15 +6,16 @@
 //! Products have a weight but no size, so the rate is the cheapest parcel
 //! rate whose weight limit takes the whole order, and the size stays empty.
 
-use domain::events::DomainEvent;
+use domain::events::{DomainEvent, EventEnvelope};
 use serde::Serialize;
 use serde_json::json;
 
 use super::{
-    NewShipment, RATE_COLUMNS, Rate, RateRow, ShipmentType, Tx, current_user, database_error,
-    insert,
+    NewShipment, RATE_COLUMNS, Rate, RateRow, ShipmentStatus, ShipmentType, Tx, current_user,
+    database_error, insert,
+    status::{StatusUpdate, move_to},
 };
-use crate::{audit, error::AppError, tables::sql};
+use crate::{audit, error::AppError, events::EventBus, tables::sql};
 
 /// Shipping is charged with the general VAT rate, 21%, in hundredths of a
 /// percent (PO, December 18, 2026). The rate's price is without VAT.
@@ -244,6 +245,26 @@ pub(crate) fn registered_event(shipment: &OrderShipment) -> DomainEvent {
         shipment_id: shipment.id as u64,
         tracking_code: shipment.tracking_code.clone(),
     }
+}
+
+/// Moves the shipment of a manual order to `paid`. The customer pays the
+/// invoice later, by their billing mode, so no payment will release it.
+/// The caller dispatches the events after commit.
+pub(crate) async fn release_invoiced(
+    tx: &mut Tx<'_>,
+    events: &EventBus,
+    user_id: i32,
+    shipment: &OrderShipment,
+) -> Result<Vec<EventEnvelope>, AppError> {
+    let user = current_user(tx, user_id).await?;
+    move_to(
+        tx,
+        events,
+        &user,
+        shipment.id,
+        &StatusUpdate::to_with_comment(ShipmentStatus::Paid, "Billed by invoice"),
+    )
+    .await
 }
 
 async fn pickup_point(

@@ -276,9 +276,15 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
                    (3,10,'W-RETRY','web','registered',120),(4,10,'MANUAL','phone','registered',120),
                    (5,10,'W-DEFERRED','web','registered',900);
          CREATE VIEW dev_v_customer_order AS SELECT id,customer_id,number,total_cents,channel,status FROM dev_customer_order;
-         CREATE TABLE dev_shipment (id INT PRIMARY KEY, order_id INT, original_shipment_id INT, amount_cents INT, tracking_code VARCHAR(40));
-         INSERT INTO dev_shipment VALUES (1,1,NULL,290,'AMS-FIRST'),(2,2,NULL,290,'AMS-CANCEL'),
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY, order_id INT, original_shipment_id INT, amount_cents INT, tracking_code VARCHAR(40),
+            updated_at DATETIME);
+         INSERT INTO dev_shipment (id,order_id,original_shipment_id,amount_cents,tracking_code) VALUES (1,1,NULL,290,'AMS-FIRST'),(2,2,NULL,290,'AMS-CANCEL'),
             (3,1,1,500,'AMS-RETURN'),(4,3,NULL,290,'AMS-RETRY');
+         CREATE TABLE dev_shipment_status_history (shipment_id INT, sequence INT, status VARCHAR(20), user_id INT,
+            changed_at DATETIME, UNIQUE KEY (shipment_id,sequence));
+         CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT, action VARCHAR(20), entity VARCHAR(50),
+            entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3));
+         INSERT INTO dev_shipment_status_history SELECT id,1,'registered',4,UTC_TIMESTAMP() FROM dev_shipment;
          CREATE TABLE dev_event (id INT PRIMARY KEY AUTO_INCREMENT, type VARCHAR(64), data JSON,
              actor VARCHAR(150), occurred_at DATETIME(3), source VARCHAR(40), published_at DATETIME(3));",
     )
@@ -367,6 +373,10 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
     assert_eq!(paid["payment_status"], "collected");
     assert_eq!(paid["payment_matches_total"], true);
     assert_eq!(paid["order"]["status"], "in_logistics");
+    // The repeated notification moves the order's shipment to `paid` once, and
+    // leaves its return alone.
+    assert_eq!(shipment_history(pool, 1).await, ["registered", "paid"]);
+    assert_eq!(shipment_history(pool, 3).await, ["registered"]);
     let events: Vec<String> = sqlx::query_scalar(
         "SELECT CAST(data AS CHAR) FROM dev_event
          WHERE type='payment.confirmed' AND source='public-api' AND published_at IS NULL",
@@ -422,6 +432,7 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
         (order_status.as_str(), payment_status.as_str()),
         ("cancelled", "collected")
     );
+    assert_eq!(shipment_history(pool, 2).await, ["registered"]);
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_event")
         .fetch_one(pool)
         .await
@@ -548,4 +559,14 @@ async fn payment_link(response: Response) -> String {
     let body = to_bytes(response.into_body(), 4096).await.unwrap();
     let data: Value = serde_json::from_slice(&body).unwrap();
     data["url"].as_str().unwrap().into()
+}
+
+async fn shipment_history(pool: &MySqlPool, id: i32) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT status FROM dev_shipment_status_history WHERE shipment_id=? ORDER BY sequence",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    .unwrap()
 }
