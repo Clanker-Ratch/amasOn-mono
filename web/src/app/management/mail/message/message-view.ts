@@ -10,6 +10,7 @@ import {
   Message,
   MessageNotFoundError,
 } from '../mail.service';
+import { repliesOutside } from '../reply';
 
 @Component({
   selector: 'app-message-view',
@@ -33,6 +34,7 @@ export class MessageView implements OnInit {
   protected readonly deleteError = signal<string | null>(null);
   protected readonly formatSentAt = formatSentAt;
   protected readonly formatSize = formatSize;
+  protected readonly repliesOutside = repliesOutside;
 
   async ngOnInit(): Promise<void> {
     try {

@@ -88,6 +88,11 @@ export class ApiDocumentsService extends DocumentsService {
     await withDocument(apiCall(this.http.post(url, null)));
   }
 
+  async rename(kind: 'folder' | 'document', id: number, name: string): Promise<void> {
+    const url = `${API_URL}/${kind === 'folder' ? 'folders' : 'documents'}/${id}`;
+    await withPermission(apiCall(this.http.patch(url, { name })));
+  }
+
   async moveDocument(documentId: number, folderId: number): Promise<void> {
     const body = { folder_id: folderId };
     await withPermission(apiCall(this.http.patch(`${API_URL}/documents/${documentId}/move`, body)));

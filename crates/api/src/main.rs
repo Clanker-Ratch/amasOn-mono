@@ -4,6 +4,7 @@ use std::{env, io, time::Duration};
 
 use api::alerts::spawn_alert_writer;
 use api::events::{InMemoryEventLog, JetStreamConfig, ServiceMode, spawn_recorder};
+use api::geocoding::{Nominatim, spawn_geocoder};
 use api::mail::{
     MailboxConfig, Mailboxes, SmtpConfig, SmtpTransport, StalwartMailboxes, spawn_account_sync,
 };
@@ -277,6 +278,20 @@ async fn main() -> ExitCode {
             eprintln!("{message}");
             return ExitCode::FAILURE;
         }
+    }
+
+    // Without a server, shipments are saved with no coordinates.
+    match env::var("NOMINATIM_URL") {
+        Ok(url) if !url.is_empty() => match Nominatim::new(&url) {
+            Ok(nominatim) => {
+                spawn_geocoder(&state.events, state.database.clone(), Arc::new(nominatim));
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::FAILURE;
+            }
+        },
+        _ => println!("NOMINATIM_URL is not set: addresses are not geocoded"),
     }
 
     match axum::serve(listener, app(state)).await {

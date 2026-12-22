@@ -68,6 +68,45 @@ describe('Mail pages', () => {
     expect(inboxLink(page, 'Welcome').classList).not.toContain('unread');
   });
 
+  async function reply(from: string): Promise<HTMLElement> {
+    vi.spyOn(TestBed.inject(MailService), 'message').mockResolvedValue({
+      id: 1,
+      from,
+      to: ['sales@amason.com'],
+      subject: 'Stock',
+      body: 'How many are left?',
+      attachments: [],
+      sent_at: '2026-12-17T10:00:00Z',
+      read: true,
+    });
+    const page = await openAs('sales@amason.com', '/app/mail/1');
+    const link = [...page.querySelectorAll('a')].find((a) => a.textContent!.trim() === 'Reply')!;
+    link.click();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toContain('reply=1'));
+    await settle();
+    await vi.waitFor(() =>
+      expect(harness.routeNativeElement!.querySelector('textarea')!.value).toContain('> How'),
+    );
+    return harness.routeNativeElement!;
+  }
+
+  it.each([
+    ['logistics@amason.com', '/app/mail/new?reply=1', 'send'],
+    ['shop@customer.test', '/app/mail/new-external?reply=1', 'sendExternal'],
+  ] as const)('replies to %s with the quoted message', async (from, url, method) => {
+    const send = vi.spyOn(TestBed.inject(MailService), method).mockResolvedValue();
+    const page = await reply(from);
+    expect(TestBed.inject(Router).url).toBe(url);
+    expect(page.querySelector<HTMLInputElement>('input[formControlName="subject"]')!.value).toBe(
+      'Re: Stock',
+    );
+
+    page.querySelector('form')!.dispatchEvent(new Event('submit'));
+
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0][0]).toMatchObject({ to: [from], subject: 'Re: Stock' });
+  });
+
   it('keeps the external and unverified labels on the message detail', async () => {
     vi.spyOn(TestBed.inject(MailService), 'message').mockResolvedValue({
       id: 1,

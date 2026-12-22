@@ -57,6 +57,12 @@
           Cancel
         </button>
       } @else {
+        <a
+          class="button"
+          [routerLink]="repliesOutside(message) ? '/app/mail/new-external' : '/app/mail/new'"
+          [queryParams]="{ reply: message.id }"
+          >Reply</a
+        >
         <button type="button" class="secondary" (click)="confirmingDelete.set(true)">Delete</button>
       }
     </div>

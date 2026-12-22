@@ -36,6 +36,10 @@ Your session stays open for the working day (8 hours). After that, or if the adm
 
 Press **Log out** at the top right of any page. On a shared computer, always log out before you leave.
 
+### Change your password
+
+Press **Change password** (at the top of the management web, in **My account**, in **Today's route**, on the pickup point page or in the seller panel tabs). Write the current password and the new one, of at least 10 characters, twice.
+
 ### Install the app
 
 On a phone, open the address in the browser and choose **Add to Home screen** (Android: browser menu; iPhone: Safari's share button). On a computer, use the install icon in the address bar. The installed app opens the same pages as the browser.
@@ -59,7 +63,7 @@ The administrator passes every permission check, so they see every section. The 
 
 ### Mail
 
-Open **Mail** in the menu. The inbox lists your messages, newest first. Unread messages are in bold and carry a **New** badge. Open a message to read it: you see who sent it, who received it, when, and the text.
+Open **Mail** in the menu. The inbox lists your messages, newest first. Unread messages are in bold and carry a **New** badge. Open a message to read it: you see who sent it, who received it, when, and the text. Press **Reply** to answer: the recipient, the subject and the quoted message are already written, and outside addresses follow the same allowlist as any other email.
 
 **Write to a colleague (internal mail)**
 
@@ -107,6 +111,8 @@ The same folders are on the FTP server, with the same permissions as in the web:
 3. Logon type **Normal**, your user name (the part of your email before the `@`) and your password of the web.
 
 You see your private drive, the shared drives and a **Shared with me** folder. You can download from any of them, and upload, create folders, rename and delete where you can edit. Deleted files go to the trash. Files over 10 MiB are refused, and every action is recorded in the audit log.
+
+To change the name of a file or of the open folder, choose **Rename** in its menu (**⋮**). It is offered where you can edit; a private drive itself keeps its name.
 
 ## 3. Logistics: shipments and the live map
 
@@ -169,6 +175,8 @@ Open **Delivery notes and invoices**. Only the administration department and the
 
 The PDF downloads to your computer and is saved in **Documents**, in the **Invoices** or **Delivery notes** folder. Heads of department can read those folders, but only administration creates the documents. If you need the file again, press **Download again** or open the folder in Documents.
 
+For a delivery note, write the tax ID and leave the field: if that customer has orders without a delivery note, **Order it delivers** lets you choose one.
+
 ### Sellers
 
 Open **Sellers** to negotiate the sales agreements of the marketplace sellers. The list starts with the pending negotiations; change **Status** to see the agreed, suspended, rejected or terminated ones, or all of them. **In force** says whether the seller can sell today.
@@ -223,6 +231,15 @@ Sign in with the account of the pickup point. Open **Handover** to scan the parc
 These pages need no account.
 
 - **Pickup points** (`/pickup-points`): a map with every pickup point and its opening hours, to collect a parcel. For now it shows sample points.
+
+### My account
+
+Log in with your customer account to see **My account** (`/account`):
+
+- **My orders**: every order with its date, total and state. Web orders have a **Receipt**, and **Track** follows the parcel.
+- **My shipments**: the parcels you sent.
+- **My invoices**: download the PDF of your invoices. Phone and email orders are billed this way. An invoice written by hand by the office does not appear here: ask for it.
+- **My details**: change your name, phone and delivery address. To change the email or the tax ID, contact amaSón.
 
 ### Become a collaborator
 
