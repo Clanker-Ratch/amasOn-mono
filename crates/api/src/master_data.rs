@@ -490,7 +490,7 @@ fn select<M: MasterData>() -> String {
         .chain(
             M::READ_ONLY
                 .iter()
-                .map(|field| format!("'{field}',{field}")),
+                .map(|field| format!("'{field}',{}", M::read(field))),
         )
         .collect();
     if M::OPENING_HOURS {

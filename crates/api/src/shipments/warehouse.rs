@@ -183,6 +183,9 @@ async fn assign(
 
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, access.employee.user_id).await?;
+    // Match the order-first locking of status changes. Existing parcels can
+    // first advance an order to shipped when they are assigned in the warehouse.
+    crate::orders::lock_shipment_order(&mut tx, id).await?;
     // Locked first, so that two operators cannot fill the same last space.
     sqlx::query_scalar::<_, i32>(&sql(
         "SELECT id FROM {prefix}shipment WHERE id=? FOR UPDATE",

@@ -66,7 +66,11 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
            active_key TINYINT AS (IF(status IN ('pending','collected'),1,NULL)) VIRTUAL);
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
-         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,number VARCHAR(20));
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,number VARCHAR(20),status VARCHAR(20),origin_pickup_point_id INT,destination_pickup_point_id INT,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0);
+         CREATE VIEW dev_v_pickup_point_counters AS SELECT p.id AS pickup_point_id,
+           (SELECT COUNT(*) FROM dev_shipment s WHERE s.pickup_point_id=p.id) AS shipments,
+           (SELECT COUNT(*) FROM dev_customer_order o WHERE o.destination_pickup_point_id=p.id AND o.status IN ('delivered','received')) AS orders_delivered,
+           (SELECT COUNT(*) FROM dev_customer_order o WHERE o.origin_pickup_point_id=p.id AND o.status IN ('shipped','out_for_delivery','delivered','received')) AS orders_picked_up FROM dev_pickup_point p;
          CREATE TABLE dev_delivery (id INT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL UNIQUE,driver_id INT,pickup_point_id INT,
            receiver_name VARCHAR(150) NOT NULL,receiver_id_number VARCHAR(9) NOT NULL,signature_path VARCHAR(255) NOT NULL,pin_verified TINYINT(1),
            CHECK (driver_id IS NULL <> (pickup_point_id IS NULL)));
@@ -264,10 +268,36 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     let tracked_id = second["id"].as_i64().unwrap();
     let tracking_code = second["tracking_code"].as_str().unwrap();
     let tracked_status = format!("{shipments}/{tracked_id}/status");
+    sqlx::raw_sql(
+        "INSERT INTO dev_pickup_point VALUES (1100,'Malaga','Origin','Origin Street','29001',NULL,'P-1100'),(1101,'Malaga','Destination','Destination Street','29001',NULL,'P-1101');
+         INSERT INTO dev_customer_order(id,number,status,origin_pickup_point_id,destination_pickup_point_id) VALUES (90,'ORDER-90','in_logistics',1100,1101)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE dev_shipment SET order_id=90,pickup_point_id=1101 WHERE id=?")
+        .bind(tracked_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     for next in ["paid", "in_warehouse", "assigned", "out_for_delivery"] {
         let (status,response) = call(&api,&state,Some(1),"PATCH",&tracked_status,
             Some(json!({"status":next,"comment":"Private phone 555555555","latitude":36.72,"longitude":-4.42}))).await;
         assert_eq!(status, StatusCode::OK, "{response}");
+        // The origin counts the order as soon as its parcel is in the warehouse.
+        let (order_status, picked_up): (String, i64) = sqlx::query_as(
+            "SELECT o.status,c.orders_picked_up FROM dev_customer_order o
+             JOIN dev_v_pickup_point_counters c ON c.pickup_point_id=o.origin_pickup_point_id WHERE o.id=90",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let expected = match next {
+            "paid" => ("in_logistics", 0),
+            "out_for_delivery" => ("out_for_delivery", 1),
+            _ => ("shipped", 1),
+        };
+        assert_eq!((order_status.as_str(), picked_up), expected, "{next}");
     }
     sqlx::query("INSERT INTO dev_route_stop (id,shipment_id,estimated_time,status) VALUES (9,?,'2026-12-16 17:00:00','pending')")
         .bind(tracked_id)
@@ -347,6 +377,14 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{details}");
+    let order_status: String =
+        sqlx::query_scalar("SELECT status FROM dev_customer_order WHERE id=90")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(order_status, "delivered");
+    let counters:(i64,i64)=sqlx::query_as("SELECT shipments,orders_delivered FROM dev_v_pickup_point_counters WHERE pickup_point_id=1101").fetch_one(&pool).await.unwrap();
+    assert_eq!(counters, (1, 1));
     let returns = format!("{shipments}/{second_id}/return");
     let (status, returned) =
         call(&api, &state, Some(1), "POST", &returns, Some(input.clone())).await;

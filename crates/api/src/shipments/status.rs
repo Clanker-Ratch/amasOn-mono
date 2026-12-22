@@ -154,6 +154,18 @@ pub(super) async fn move_to(
     id: i32,
     update: &StatusUpdate,
 ) -> Result<Vec<EventEnvelope>, AppError> {
+    let order = if matches!(
+        update.status,
+        ShipmentStatus::InWarehouse
+            | ShipmentStatus::Assigned
+            | ShipmentStatus::OutForDelivery
+            | ShipmentStatus::AtPickupPoint
+            | ShipmentStatus::Delivered
+    ) {
+        crate::orders::lock_shipment_order(tx, id).await?
+    } else {
+        None
+    };
     // The shipment row serializes all writers before they choose the next sequence.
     let _: i32 = sqlx::query_scalar(&sql(
         "SELECT id FROM {prefix}shipment WHERE id=? FOR UPDATE",
@@ -190,6 +202,9 @@ pub(super) async fn move_to(
         VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP())"))
         .bind(id).bind(next_sequence).bind(update.status.value()).bind(caller.id).bind(update.latitude).bind(update.longitude).bind(update.comment())
         .execute(&mut **tx).await.map_err(database_error)?;
+    if let Some((order_id, previous)) = order {
+        crate::orders::update_shipment_progress(tx, order_id, previous, caller.id).await?;
+    }
     audit::record(
         tx,
         caller.id,

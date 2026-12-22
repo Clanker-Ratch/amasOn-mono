@@ -26,6 +26,18 @@ describe('ApiOrdersService', () => {
     expect(await products).toEqual([]);
   });
 
+  it('patches or clears the two pickup points', async () => {
+    const patched = service.updatePoints(4, 10, null);
+    const request = http.expectOne('/api/v1/orders/4');
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({
+      origin_pickup_point_id: 10,
+      destination_pickup_point_id: null,
+    });
+    request.flush({ id: 4, origin_pickup_point_id: 10, destination_pickup_point_id: null });
+    expect((await patched).destination_pickup_point_id).toBeNull();
+  });
+
   it('places the order', async () => {
     const order = {
       customer_id: 1,

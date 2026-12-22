@@ -504,6 +504,39 @@ async fn audit_system(
     Ok(())
 }
 
+/// Number a shipment within its point while holding the point row lock.
+/// The transaction ties the number to the shipment; simultaneous orders or
+/// prepaid shipments at the same point cannot receive the same number.
+async fn assign_pickup_point(
+    tx: &mut Tx<'_>,
+    shipment_id: i32,
+    point_id: i32,
+) -> Result<i64, AppError> {
+    let changed = sqlx::query(&sql(
+        "UPDATE {prefix}pickup_point SET last_shipment_number=LAST_INSERT_ID(last_shipment_number+1) WHERE id=? AND active=1",
+    )).bind(point_id).execute(&mut **tx).await.map_err(database_error)?;
+    if changed.rows_affected() != 1 {
+        return Err(AppError::Unprocessable {
+            code: "PICKUP_POINT_UNAVAILABLE",
+            message: "The pickup point does not exist or is not active".into(),
+        });
+    }
+    let point_number: i64 = sqlx::query_scalar("SELECT CAST(LAST_INSERT_ID() AS SIGNED)")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(database_error)?;
+    sqlx::query(&sql(
+        "UPDATE {prefix}shipment SET pickup_point_id=?,point_number=? WHERE id=?",
+    ))
+    .bind(point_id)
+    .bind(point_number)
+    .bind(shipment_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    Ok(point_number)
+}
+
 async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
     let row: String = sqlx::query_scalar(&sql(&format!(
         "SELECT JSON_OBJECT({SUMMARY_FIELDS},{DETAIL_FIELDS}) FROM {{prefix}}v_shipment s
