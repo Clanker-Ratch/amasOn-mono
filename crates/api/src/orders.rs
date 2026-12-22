@@ -13,7 +13,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::NaiveDate;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use sqlx::{MySql, QueryBuilder, Transaction};
 use uuid::Uuid;
@@ -86,6 +86,8 @@ struct NewOrder {
     order_date: String,
     channel: Channel,
     notes: Option<String>,
+    origin_pickup_point_id: Option<i32>,
+    destination_pickup_point_id: Option<i32>,
     lines: Vec<NewLine>,
 }
 
@@ -97,7 +99,17 @@ struct Changes {
     order_date: Option<String>,
     channel: Option<Channel>,
     notes: Option<String>,
+    #[serde(default, deserialize_with = "explicit_null")]
+    origin_pickup_point_id: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "explicit_null")]
+    destination_pickup_point_id: Option<Option<i32>>,
     lines: Option<Vec<NewLine>>,
+}
+
+fn explicit_null<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<i32>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -128,6 +140,15 @@ struct Summary {
     total_cents: i64,
     /// The delivery note issued for this order, if any (one at most).
     delivery_note_id: Option<i32>,
+    origin_pickup_point_id: Option<i32>,
+    destination_pickup_point_id: Option<i32>,
+    shipments: Vec<ShipmentRef>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+struct ShipmentRef {
+    tracking_code: String,
+    point_number: Option<i32>,
 }
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -159,17 +180,26 @@ impl Order {
     }
 }
 
-const STATUSES: [&str; 5] = [
+const STATUSES: [&str; 11] = [
     "registered",
     "in_logistics",
     "delivered",
     "cancelled",
     "returned",
+    "in_preparation",
+    "prepared",
+    "shipped",
+    "out_for_delivery",
+    "received",
+    "problem",
 ];
 
 const SUMMARY: &str = "SELECT o.id, o.number, c.id, c.name, DATE_FORMAT(o.order_date,'%Y-%m-%d'),
     CAST(o.channel AS CHAR), CAST(o.status AS CHAR), o.handled_by, o.notes,
-    o.base_cents, o.tax_cents, o.total_cents, d.id
+    o.base_cents, o.tax_cents, o.total_cents, d.id,
+    o.origin_pickup_point_id,o.destination_pickup_point_id,
+    CAST(COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('tracking_code',s.tracking_code,'point_number',s.point_number) ORDER BY s.id)
+      FROM {prefix}shipment s WHERE s.order_id=o.id AND s.original_shipment_id IS NULL), JSON_ARRAY()) AS CHAR)
     FROM {prefix}v_customer_order o
     JOIN {prefix}customer c ON c.id = o.customer_id
     LEFT JOIN {prefix}delivery_note d ON d.order_id = o.id";
@@ -188,9 +218,12 @@ type SummaryRow = (
     i64,
     i64,
     Option<i32>,
+    Option<i32>,
+    Option<i32>,
+    String,
 );
 
-fn summary(row: SummaryRow) -> Summary {
+fn summary(row: SummaryRow) -> Result<Summary, AppError> {
     let (
         id,
         number,
@@ -205,8 +238,11 @@ fn summary(row: SummaryRow) -> Summary {
         tax_cents,
         total_cents,
         delivery_note_id,
+        origin_pickup_point_id,
+        destination_pickup_point_id,
+        shipments,
     ) = row;
-    Summary {
+    Ok(Summary {
         id,
         number,
         customer: CustomerRef {
@@ -222,7 +258,11 @@ fn summary(row: SummaryRow) -> Summary {
         tax_cents,
         total_cents,
         delivery_note_id,
-    }
+        origin_pickup_point_id,
+        destination_pickup_point_id,
+        shipments: serde_json::from_str(&shipments)
+            .map_err(|_| AppError::Internal("Invalid order shipment references".into()))?,
+    })
 }
 
 async fn list(
@@ -270,7 +310,11 @@ async fn list(
         .fetch_all(&state.database)
         .await
         .map_err(database_error)?;
-    Ok(Json(rows.into_iter().map(summary).collect()))
+    Ok(Json(
+        rows.into_iter()
+            .map(summary)
+            .collect::<Result<Vec<_>, _>>()?,
+    ))
 }
 
 async fn get_one(
@@ -311,16 +355,24 @@ async fn create(
             message: "Select an active customer".into(),
         });
     }
+    validate_points(
+        &mut tx,
+        input.origin_pickup_point_id,
+        input.destination_pickup_point_id,
+    )
+    .await?;
     // The employee who takes the order handles it, whatever its channel.
     let result = sqlx::query(&sql("INSERT INTO {prefix}customer_order
-         (number,customer_id,order_date,channel,status,handled_by,notes,created_at,updated_at)
-         VALUES (?,?,?,?,'registered',?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())"))
+         (number,customer_id,order_date,channel,status,handled_by,notes,origin_pickup_point_id,destination_pickup_point_id,created_at,updated_at)
+         VALUES (?,?,?,?,'registered',?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())"))
     .bind(&number)
     .bind(input.customer_id)
     .bind(date.to_string())
     .bind(input.channel.as_str())
     .bind(user)
     .bind(&notes)
+    .bind(input.origin_pickup_point_id)
+    .bind(input.destination_pickup_point_id)
     .execute(&mut *tx)
     .await
     .map_err(write_error)?;
@@ -376,6 +428,36 @@ async fn edit(
     }
     if let Some(notes) = new_notes {
         query.push(",notes=").push_bind(notes);
+    }
+    if changes.origin_pickup_point_id.is_some() || changes.destination_pickup_point_id.is_some() {
+        let origin = changes
+            .origin_pickup_point_id
+            .unwrap_or(before.summary.origin_pickup_point_id);
+        let destination = changes
+            .destination_pickup_point_id
+            .unwrap_or(before.summary.destination_pickup_point_id);
+        validate_points(&mut tx, origin, destination).await?;
+        let old_points = (
+            before.summary.origin_pickup_point_id,
+            before.summary.destination_pickup_point_id,
+        );
+        let new_points = (origin, destination);
+        if old_points != new_points && !before.summary.shipments.is_empty() {
+            crate::shipments::store_order::change_points(
+                &mut tx,
+                user,
+                id,
+                before.summary.customer.id,
+                old_points,
+                new_points,
+            )
+            .await?;
+        }
+        query
+            .push(",origin_pickup_point_id=")
+            .push_bind(origin)
+            .push(",destination_pickup_point_id=")
+            .push_bind(destination);
     }
     query
         .push(" WHERE id=")
@@ -500,9 +582,125 @@ pub(crate) async fn read(tx: &mut Tx<'_>, id: i32) -> Result<Order, AppError> {
     )
     .collect();
     Ok(Order {
-        summary: summary(row),
+        summary: summary(row)?,
         lines,
     })
+}
+
+/// The two optional points must be distinct and active. Lock them in ID
+/// order so a change cannot race with deactivating either point.
+pub(super) async fn validate_points(
+    tx: &mut Tx<'_>,
+    origin: Option<i32>,
+    destination: Option<i32>,
+) -> Result<(), AppError> {
+    if origin.is_some() && origin == destination {
+        return Err(AppError::Unprocessable {
+            code: "ORDER_POINTS_EQUAL",
+            message: "Choose different origin and destination pickup points".into(),
+        });
+    }
+    let mut ids = [origin, destination];
+    ids.sort_unstable();
+    for id in ids.into_iter().flatten() {
+        let active: Option<bool> = sqlx::query_scalar(&sql(
+            "SELECT active FROM {prefix}pickup_point WHERE id=? FOR UPDATE",
+        ))
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(database_error)?;
+        if active != Some(true) {
+            return Err(AppError::Unprocessable {
+                code: "ORDER_POINT_UNAVAILABLE",
+                message: "Choose an existing active pickup point".into(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Acquire the order before its parcel, serializing progress of parcels
+/// belonging to the same order and avoiding opposite lock order on delivery.
+pub(crate) async fn lock_shipment_order(
+    tx: &mut Tx<'_>,
+    shipment_id: i32,
+) -> Result<Option<(i32, String)>, AppError> {
+    let order_id: Option<i32> = sqlx::query_scalar(&sql(
+        "SELECT order_id FROM {prefix}shipment WHERE id=? AND original_shipment_id IS NULL",
+    ))
+    .bind(shipment_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .flatten();
+    let Some(order_id) = order_id else {
+        return Ok(None);
+    };
+    let previous: String = sqlx::query_scalar(&sql(
+        "SELECT CAST(status AS CHAR) FROM {prefix}customer_order WHERE id=? FOR UPDATE",
+    ))
+    .bind(order_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    Ok(Some((order_id, previous)))
+}
+
+/// The order's progress reflects all its original parcels, under the order
+/// lock. Returning parcels never make a delivered order regress.
+pub(crate) async fn update_shipment_progress(
+    tx: &mut Tx<'_>,
+    order_id: i32,
+    previous: String,
+    actor: i32,
+) -> Result<(), AppError> {
+    if matches!(
+        previous.as_str(),
+        "delivered" | "received" | "cancelled" | "returned"
+    ) {
+        return Ok(());
+    }
+    let statuses: Vec<Option<String>> = sqlx::query_scalar(&sql(
+        "SELECT CAST(status AS CHAR) FROM {prefix}v_shipment WHERE order_id=? AND original_shipment_id IS NULL LOCK IN SHARE MODE",
+    )).bind(order_id).fetch_all(&mut **tx).await.map_err(database_error)?;
+    let all = |allowed: &[&str]| {
+        !statuses.is_empty()
+            && statuses
+                .iter()
+                .all(|status| status.as_deref().is_some_and(|s| allowed.contains(&s)))
+    };
+    let next = if all(&["delivered"]) {
+        "delivered"
+    } else if all(&["out_for_delivery", "at_pickup_point", "delivered"]) {
+        "out_for_delivery"
+    } else if all(&[
+        "in_warehouse",
+        "assigned",
+        "out_for_delivery",
+        "at_pickup_point",
+        "delivered",
+    ]) {
+        // The parcels have left the origin, so its point has handed them over.
+        "shipped"
+    } else {
+        return Ok(());
+    };
+    if previous != next {
+        sqlx::query(&sql("UPDATE {prefix}customer_order SET status=?,updated_at=UTC_TIMESTAMP(),row_version=row_version+1 WHERE id=?"))
+            .bind(next).bind(order_id).execute(&mut **tx).await.map_err(database_error)?;
+        audit::record(
+            tx,
+            actor,
+            "update",
+            ENTITY,
+            order_id,
+            Some(json!({"status":previous})),
+            Some(json!({"status":next})),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// Each line keeps the price and VAT the product has today, so a later
@@ -705,6 +903,9 @@ mod tests {
             tax_cents: 0,
             total_cents: 0,
             delivery_note_id: None,
+            origin_pickup_point_id: None,
+            destination_pickup_point_id: None,
+            shipments: Vec::new(),
         };
         assert!(ensure_editable(&order).is_ok());
         order.delivery_note_id = Some(4);

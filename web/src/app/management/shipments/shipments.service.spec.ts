@@ -7,6 +7,7 @@ import { FakeShipmentsService } from './fake-shipments.service';
 import {
   formatPrice,
   isAwaitingDropOff,
+  manualStatuses,
   NewShipment,
   Rate,
   rateFor,
@@ -82,6 +83,48 @@ describe('rateFor', () => {
 describe('formatPrice', () => {
   it('shows cents as euros', () => {
     expect(formatPrice(490)).toBe('€4.90');
+  });
+});
+
+describe('manualStatuses', () => {
+  const next_statuses = ['paid', 'cancelled', 'incident'] as const;
+
+  it('offers what the API allows, without the statuses the routes set', () => {
+    expect(
+      manualStatuses({ next_statuses, order_id: null, order_status: null, payment: null }),
+    ).toEqual(['paid', 'incident', 'cancelled']);
+    expect(
+      manualStatuses({
+        next_statuses: ['assigned', 'cancelled'],
+        order_id: null,
+        order_status: null,
+        payment: null,
+      }),
+    ).toEqual(['cancelled']);
+  });
+
+  it('leaves the payment of an order or a prepaid shipment to Redsys', () => {
+    const payment = { status: 'pending', method: 'redsys', paid_at: null } as const;
+
+    const order = { next_statuses, order_id: 3, payment: null };
+    expect(manualStatuses({ ...order, order_status: 'registered' })).not.toContain('paid');
+    expect(manualStatuses({ ...order, order_status: 'cancelled' })).not.toContain('paid');
+    expect(
+      manualStatuses({ next_statuses, order_id: null, order_status: null, payment }),
+    ).not.toContain('paid');
+  });
+});
+
+describe('manualStatuses of an order already in logistics', () => {
+  it('lets a shipment left in registered be marked as paid', () => {
+    expect(
+      manualStatuses({
+        next_statuses: ['paid', 'cancelled', 'incident'],
+        order_id: 3,
+        order_status: 'in_logistics',
+        payment: null,
+      }),
+    ).toContain('paid');
   });
 });
 

@@ -13,6 +13,46 @@
     <a class="button" routerLink="label">Print label</a>
   </header>
 
+  @if (actions().length) {
+    <section class="card status-actions" aria-label="Change status">
+      @if (confirming(); as status) {
+        <label>
+          {{ status === 'incident' ? 'What happened (optional)' : 'Reason (optional)' }}
+          <input #comment type="text" maxlength="255" [disabled]="busy()" />
+        </label>
+        <div class="buttons">
+          <button type="button" [disabled]="busy()" (click)="change(status, comment.value)">
+            Confirm: {{ actionLabels[status].toLowerCase() }}
+          </button>
+          <button
+            type="button"
+            class="secondary"
+            [disabled]="busy()"
+            (click)="confirming.set(null)"
+          >
+            Back
+          </button>
+        </div>
+      } @else {
+        <div class="buttons">
+          @for (status of actions(); track status) {
+            <button
+              type="button"
+              [class.secondary]="status === 'incident' || status === 'cancelled'"
+              [disabled]="busy()"
+              (click)="choose(status)"
+            >
+              {{ actionLabels[status] }}
+            </button>
+          }
+        </div>
+      }
+      @if (changeError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+    </section>
+  }
+
   <div class="detail-grid">
     <section class="card">
       <h2>Shipment</h2>

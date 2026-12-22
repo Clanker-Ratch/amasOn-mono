@@ -137,6 +137,12 @@ Open **Shipments** in the menu. The table lists every shipment with its tracking
 
 **See a shipment.** Press its tracking code in the table. The page shows its data and its status history: each change, when, who made it and where.
 
+**Change the status of a shipment.** The buttons above the data only offer the changes possible now:
+
+- **Mark as paid**, for a shipment registered by hand. Prepaid shipments and store orders are marked as paid when their payment arrives; the button only appears for an order's shipment if the order is already in logistics.
+- **Receive in the warehouse**, for a paid shipment. Scanning its QR code in **Routes**, **Warehouse scan**, does the same and proposes its vehicle.
+- **Flag an incident** and **Cancel shipment** ask you to confirm, with an optional comment for the history. They cannot be undone: a shipment with an incident can only be cancelled.
+
 > For now this section shows sample shipments: it is not connected to the database yet.
 
 ### Live map

@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import { ApiError } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
 import { PickupPointsService } from '../../public/pickup-points/pickup-points.service';
 import {
@@ -35,6 +36,19 @@ const CUSTOMERS: readonly Customer[] = [
   { id: 2, name: 'Bodegas Jerez' },
   { id: 3, name: 'Librería Central' },
 ];
+
+/** The transitions of the API (`ShipmentStatus::allows`). */
+const NEXT_STATUSES: Readonly<Record<ShipmentStatus, readonly ShipmentStatus[]>> = {
+  registered: ['paid', 'cancelled', 'incident'],
+  paid: ['in_warehouse', 'cancelled', 'incident'],
+  in_warehouse: ['assigned', 'cancelled', 'incident'],
+  assigned: ['out_for_delivery', 'cancelled', 'incident'],
+  out_for_delivery: ['at_pickup_point', 'delivered', 'cancelled', 'incident'],
+  at_pickup_point: ['delivered', 'cancelled', 'incident'],
+  delivered: [],
+  cancelled: [],
+  incident: ['cancelled'],
+};
 
 function rate(
   id: number,
@@ -80,12 +94,16 @@ function sample(
 ): Shipment {
   const tracking_code = `AMS-${100000 + id}`;
   const paid = history.find((change) => change.status === 'paid');
+  const status = history[history.length - 1].status;
   return {
     id,
     tracking_code,
     qr_code: tracking_code,
     customer,
-    status: history[history.length - 1].status,
+    status,
+    next_statuses: NEXT_STATUSES[status],
+    order_id: null,
+    order_status: null,
     created_at: history[0].changed_at,
     rate: RATES[1],
     amount_cents: RATES[1].price_cents,
@@ -259,13 +277,42 @@ export class FakeShipmentsService extends ShipmentsService {
       pickup_point: point(delivery_point_id),
       point_number: null,
       payment: null,
+      order_id: null,
+      order_status: null,
       status: 'registered',
+      next_statuses: NEXT_STATUSES.registered,
       created_at: now,
       history: [step('registered', now, this.auth.user()!.email, 'Central warehouse')],
     };
     shipments.push(created);
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(shipments));
     return created;
+  }
+
+  async changeStatus(id: number, status: ShipmentStatus, comment?: string): Promise<Shipment> {
+    const shipments = load();
+    const index = shipments.findIndex((candidate) => candidate.id === id);
+    if (index < 0) throw new ShipmentNotFoundError();
+    const current = shipments[index];
+    if (!current.next_statuses.includes(status)) {
+      throw new ApiError(409, 'INVALID_SHIPMENT_TRANSITION', 'Shipment cannot move to this status');
+    }
+    const change = step(
+      status,
+      new Date().toISOString(),
+      this.auth.user()!.email,
+      'Central warehouse',
+      comment ?? null,
+    );
+    const changed: Shipment = {
+      ...current,
+      status,
+      next_statuses: NEXT_STATUSES[status],
+      history: [...current.history, change],
+    };
+    shipments[index] = changed;
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(shipments));
+    return changed;
   }
 }
 

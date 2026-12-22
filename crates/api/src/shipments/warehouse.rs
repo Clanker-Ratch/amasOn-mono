@@ -1,7 +1,8 @@
 //! Assignment in the warehouse (RUT-01): scanning a parcel's QR code proposes
 //! the vehicle it goes in, and the operator accepts it or picks another one.
 //! The rules live in `domain::assignment`; this module feeds them from the
-//! database and stores the operator's choice.
+//! database and stores the operator's choice. A `paid` parcel is received in
+//! the warehouse by its first scan.
 
 use std::collections::HashMap;
 
@@ -20,7 +21,7 @@ use domain::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::MySqlConnection;
+use sqlx::{Connection, MySqlConnection};
 
 use super::{
     ManageShipments, ShipmentStatus, current_user,
@@ -54,6 +55,8 @@ struct AssignRequest {
 #[derive(Serialize)]
 struct ScanResult {
     shipment: ScannedShipment,
+    /// Whether this scan received the parcel: it was `paid` until now.
+    received: bool,
     /// What the screen shows in large type. `None` when no vehicle can take the parcel.
     suggested_vehicle: Option<VehicleChoice>,
     /// The other vehicles that can take it, best first, for the operator to pick instead.
@@ -131,9 +134,11 @@ const SHIPMENT_SELECT: &str =
     CAST(s.destination_latitude AS DOUBLE),CAST(s.destination_longitude AS DOUBLE)
     FROM {prefix}v_shipment s";
 
+/// Reading the code of a `paid` parcel means it is in the warehouse, so the
+/// scan receives it first and then proposes its vehicle like for any other.
 async fn scan(
     State(state): State<AppState>,
-    _access: RequirePermission<ManageShipments>,
+    access: RequirePermission<ManageShipments>,
     body: Result<Json<ScanRequest>, JsonRejection>,
 ) -> Result<Json<ScanResult>, AppError> {
     let Json(request) =
@@ -152,7 +157,25 @@ async fn scan(
     .await
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Shipment"))?;
-    let scanned = scanned(row)?;
+    let mut scanned = scanned(row)?;
+    let received = scanned.shipment.status == ShipmentStatus::Paid;
+    if received {
+        let mut tx = connection.begin().await.map_err(database_error)?;
+        let caller = current_user(&mut tx, access.employee.user_id).await?;
+        let events = move_to(
+            &mut tx,
+            &state.events,
+            &caller,
+            scanned.shipment.id,
+            &StatusUpdate::to(ShipmentStatus::InWarehouse),
+        )
+        .await?;
+        tx.commit().await.map_err(database_error)?;
+        for event in events {
+            state.events.dispatch(event);
+        }
+        scanned.shipment.status = ShipmentStatus::InWarehouse;
+    }
     ensure_in_warehouse(scanned.shipment.status)?;
 
     let eligible = eligible_vehicles(&mut connection, scanned.shipment.id).await?;
@@ -164,6 +187,7 @@ async fn scan(
     let suggested_vehicle = ranked.next();
     Ok(Json(ScanResult {
         shipment: scanned.shipment,
+        received,
         suggested_vehicle,
         alternatives: ranked.collect(),
     }))
@@ -183,6 +207,9 @@ async fn assign(
 
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, access.employee.user_id).await?;
+    // Match the order-first locking of status changes. Existing parcels can
+    // first advance an order to shipped when they are assigned in the warehouse.
+    crate::orders::lock_shipment_order(&mut tx, id).await?;
     // Locked first, so that two operators cannot fill the same last space.
     sqlx::query_scalar::<_, i32>(&sql(
         "SELECT id FROM {prefix}shipment WHERE id=? FOR UPDATE",

@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { PickupPointsService } from '../../public/pickup-points/pickup-points.service';
 import { DocumentsService } from '../documents/documents.service';
 import { ReportsService } from '../reports/reports.service';
 import { Orders } from './orders';
@@ -33,6 +34,29 @@ const PLACED: PlacedOrder = {
 describe('Orders', () => {
   let place: ReturnType<typeof vi.fn<(order: ManualOrder) => Promise<PlacedOrder>>>;
   let recent: ReturnType<typeof vi.fn>;
+  let updatePoints: ReturnType<typeof vi.fn>;
+  const points = [
+    {
+      id: 10,
+      name: 'Origin',
+      address: 'Street',
+      postal_code: '29001',
+      city: 'Malaga',
+      latitude: 36.7,
+      longitude: -4.4,
+      opening_hours: null,
+    },
+    {
+      id: 20,
+      name: 'Destination',
+      address: 'Street',
+      postal_code: '28001',
+      city: 'Madrid',
+      latitude: 40.4,
+      longitude: -3.7,
+      opening_hours: null,
+    },
+  ];
 
   async function open() {
     TestBed.configureTestingModule({
@@ -47,10 +71,12 @@ describe('Orders', () => {
               ]),
             products: () => Promise.resolve([MUG]),
             place,
+            updatePoints,
           },
         },
         { provide: ReportsService, useValue: { orders: recent } },
         { provide: DocumentsService, useValue: { download: vi.fn() } },
+        { provide: PickupPointsService, useValue: { active: () => Promise.resolve(points) } },
       ],
     });
     const fixture = TestBed.createComponent(Orders);
@@ -71,6 +97,48 @@ describe('Orders', () => {
   beforeEach(() => {
     place = vi.fn().mockResolvedValue(PLACED);
     recent = vi.fn().mockResolvedValue([PLACED.order]);
+    updatePoints = vi.fn().mockResolvedValue(PLACED.order);
+  });
+
+  it('selects distinct points on creation and changes points of a registered order', async () => {
+    recent.mockResolvedValue([
+      {
+        ...PLACED.order,
+        status: 'registered',
+        origin_pickup_point_id: 10,
+        destination_pickup_point_id: 20,
+      },
+    ]);
+    const fixture = await open();
+    const root: HTMLElement = fixture.nativeElement;
+    await click(fixture, 'Search customers');
+    await click(fixture, 'Choose');
+    await click(fixture, 'Search products');
+    await click(fixture, 'Add');
+    function choose(name: string, value: string) {
+      const select = root.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    }
+    choose('origin_pickup_point_id', '10');
+    choose('destination_pickup_point_id', '10');
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(place).not.toHaveBeenCalled();
+    expect(root.textContent).toContain('Choose different origin and destination');
+    choose('destination_pickup_point_id', '20');
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(place).toHaveBeenCalledWith(
+      expect.objectContaining({ origin_pickup_point_id: 10, destination_pickup_point_id: 20 }),
+    );
+    await click(fixture, 'Edit points');
+    choose('edit_destination', '');
+    await click(fixture, 'Save pickup points');
+    expect(updatePoints).toHaveBeenCalledWith(1, 10, null);
   });
 
   it('places the order of the chosen customer and shows its tracking code', async () => {

@@ -245,7 +245,28 @@ impl MasterData for PickupPoint {
     ];
     /// Set when a collaborator applies with the point (applications.rs); the
     /// web uses it to revoke that collaborator from the point's row.
-    const READ_ONLY: &'static [&'static str] = &["collaborator_id"];
+    const READ_ONLY: &'static [&'static str] = &[
+        "collaborator_id",
+        "shipments",
+        "orders_delivered",
+        "orders_picked_up",
+        "last_shipment_number",
+    ];
+
+    fn read(column: &'static str) -> &'static str {
+        match column {
+            "shipments" => {
+                "(SELECT shipments FROM {prefix}v_pickup_point_counters WHERE pickup_point_id=id)"
+            }
+            "orders_delivered" => {
+                "(SELECT orders_delivered FROM {prefix}v_pickup_point_counters WHERE pickup_point_id=id)"
+            }
+            "orders_picked_up" => {
+                "(SELECT orders_picked_up FROM {prefix}v_pickup_point_counters WHERE pickup_point_id=id)"
+            }
+            _ => column,
+        }
+    }
     const OPENING_HOURS: bool = true;
 
     fn validate(&mut self) -> Result<(), AppError> {

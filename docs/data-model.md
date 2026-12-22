@@ -57,7 +57,7 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`customer`](#customer) | 19 | `app_user` |
 | [`v_customer`](#v_customer) (view) | 20 | `customer` |
 | [`supplier`](#supplier) | 10 | — |
-| [`product`](#product) | 16 | `collaborator`, `supplier` |
+| [`product`](#product) | 19 | `collaborator`, `supplier` |
 | [`product_translation`](#product_translation) | 4 | `product` |
 | [`message`](#message) | 9 | `app_user`, `message` |
 | [`v_message`](#v_message) (view) | 10 | `message` |
@@ -76,9 +76,9 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`pickup_point_hours`](#pickup_point_hours) | 4 | `pickup_point` |
 | [`warehouse`](#warehouse) | 8 | — |
 | [`warehouse_sector`](#warehouse_sector) | 6 | `warehouse` |
-| [`shipment`](#shipment) | 33 | `app_user`, `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `vehicle`, `warehouse_sector` |
+| [`shipment`](#shipment) | 39 | `app_user`, `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `vehicle`, `warehouse_sector` |
 | [`shipment_reception`](#shipment_reception) | 11 | `app_user`, `pickup_point`, `shipment` |
-| [`v_shipment`](#v_shipment) (view) | 36 | `shipment` |
+| [`v_shipment`](#v_shipment) (view) | 43 | `shipment` |
 | [`shipment_status_history`](#shipment_status_history) | 9 | `app_user`, `shipment` |
 | [`payment`](#payment) | 13 | `app_user`, `customer_order`, `invoice`, `shipment` |
 | [`commission`](#commission) | 6 | `pickup_point`, `shipment` |
@@ -386,6 +386,9 @@ A product with `collaborator_id` belongs to a marketplace seller.
 |  | `price_cents` | `INT` | No |  |  |
 |  | `vat_rate` | `DECIMAL(5,2)` | Yes | `21.00` |  |
 |  | `weight_g` | `INT` | No |  |  |
+|  | `length_cm` | `SMALLINT` | No |  |  |
+|  | `width_cm` | `SMALLINT` | No |  |  |
+|  | `height_cm` | `SMALLINT` | No |  |  |
 |  | `stock` | `INT` | No |  |  |
 |  | `min_stock` | `INT` | No |  |  |
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
@@ -403,6 +406,7 @@ A product with `collaborator_id` belongs to a marketplace seller.
 - Check `product_chk3`: `stock is null or stock >= 0`.
 - Check `product_chk4`: `min_stock is null or min_stock >= 0`.
 - Check `product_chk5`: `collaborator_id is null or is_own = 0 and price_cents is not null`.
+- Check `product_dimensions_chk`: each dimension is NULL or strictly positive, added by script 0026.
 
 ### `product_translation`
 
@@ -743,6 +747,8 @@ One row per day and time range. `weekday` goes from 1 (Monday) to 7 (Sunday).
 
 The status is not stored here: it is the last row of [`shipment_status_history`](#shipment_status_history), and [`v_shipment`](#v_shipment) exposes it.
 
+Script `0026_add_shipment_collection_and_product_dimensions.sql` (#587) separates the collection at the sender or drop-off point from the delivery point (`pickup_point_id`). It copies legacy prepaid drop-off points using the reception record or a first Redsys payment. The former reference stays temporarily for compatibility with the deployed API. Issue #588 switches the API to the new fields and coordinates clearing redundant legacy references before release. The new sender location is optional for existing records.
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
@@ -755,6 +761,12 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 | FK | `rate_id` | `INT` | Yes |  | [`rate`](#rate)`.id` |
 |  | `sender_name` | `VARCHAR(150)` | Yes |  |  |
 |  | `sender_address` | `VARCHAR(200)` | Yes |  |  |
+|  | `sender_postal_code` | `CHAR(5)` | No |  |  |
+|  | `sender_city` | `VARCHAR(80)` | No |  |  |
+|  | `sender_latitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `sender_longitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `collect_at_sender` | `TINYINT(1)` | Yes | `0` | Collect from the sender address. |
+| FK | `drop_off_pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id`, the drop-off point. |
 |  | `recipient_name` | `VARCHAR(150)` | Yes |  |  |
 |  | `recipient_email` | `VARCHAR(150)` | No |  |  |
 |  | `recipient_phone` | `VARCHAR(20)` | No |  |  |
@@ -763,7 +775,7 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 |  | `recipient_city` | `VARCHAR(80)` | Yes |  |  |
 |  | `destination_latitude` | `DECIMAL(9,6)` | No |  |  |
 |  | `destination_longitude` | `DECIMAL(9,6)` | No |  |  |
-| FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
+| FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id`, the delivery point after the #588 cutover. |
 |  | `point_number` | `INT` | No |  | 1, 2, 3... at each pickup point; NULL without a point. Script `0024_add_shipment_point_number.sql` |
 | FK | `sector_id` | `INT` | No |  | [`warehouse_sector`](#warehouse_sector)`.id` |
 | FK | `suggested_vehicle_id` | `INT` | No |  | [`vehicle`](#vehicle)`.id` |
@@ -787,6 +799,7 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 - Foreign key `fk_shipment_customer_id`: (`customer_id`) → `customer` (`id`).
 - Foreign key `fk_shipment_order_customer`: (`order_id`, `customer_id`) → `customer_order` (`id`, `customer_id`).
 - Foreign key `fk_shipment_original_customer`: (`original_shipment_id`, `customer_id`) → `shipment` (`id`, `customer_id`).
+- Foreign key `fk_shipment_drop_off_point`: (`drop_off_pickup_point_id`) → `pickup_point` (`id`).
 - Foreign key `fk_shipment_pickup_point_id`: (`pickup_point_id`) → `pickup_point` (`id`), on delete: set null.
 - Foreign key `fk_shipment_rate_id`: (`rate_id`) → `rate` (`id`).
 - Foreign key `fk_shipment_sector_id`: (`sector_id`) → `warehouse_sector` (`id`), on delete: set null.
@@ -795,6 +808,7 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 - Index `fk_shipment_customer_id` (`customer_id`).
 - Index `fk_shipment_order_customer` (`order_id`, `customer_id`).
 - Index `fk_shipment_original_customer` (`original_shipment_id`, `customer_id`).
+- Index `fk_shipment_drop_off_point` (`drop_off_pickup_point_id`).
 - Index `fk_shipment_pickup_point_id` (`pickup_point_id`).
 - Index `fk_shipment_rate_id` (`rate_id`).
 - Index `fk_shipment_sector_id` (`sector_id`).
@@ -803,6 +817,9 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 - Check `shipment_chk2`: `amount_cents >= 0`.
 - Check `shipment_chk3`: `destination_latitude is null = (destination_longitude is null) and (destination_latitude is null or destination_latitude between -90 and 90 and destination_longitude between -180 and 180)`.
 - Check `shipment_chk4`: `recipient_postal_code regexp '^[0-9]{5}$'`.
+- Check `shipment_collection_chk`: `collect_at_sender` is 0 or 1, and collection at the sender excludes a drop-off point.
+- Check `shipment_sender_postcode_chk`: the sender postal code is NULL or has five digits.
+- Check `shipment_sender_coordinates_chk`: sender coordinates are both NULL or both valid and within range.
 
 ### `shipment_reception`
 
@@ -833,7 +850,7 @@ What a pickup point records when it receives a prepaid parcel: the weight and si
 
 ### `v_shipment`
 
-A view with every column of [`shipment`](#shipment) plus its current status, taken from [`shipment_status_history`](#shipment_status_history), and the estimated time of its last stop. Read the status of a shipment from here.
+A view with every column of [`shipment`](#shipment) plus its current status, taken from [`shipment_status_history`](#shipment_status_history), and the estimated time of its last stop. Read the status of a shipment from here. Script 0026 appends `point_number` and the six collection and sender location columns while preserving the previous column order.
 
 | Extra column | Type | Required |
 |---|---|---|

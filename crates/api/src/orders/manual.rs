@@ -4,8 +4,9 @@
 //!
 //! - the order and its lines, numbered `M-` and 16 random characters;
 //! - its shipment from the warehouse to the customer's address, as a store
-//!   order's, and the order goes straight to `in_logistics`: the customer
-//!   pays the invoice by their billing mode, not through Redsys;
+//!   order's, and the order goes straight to `in_logistics` with the shipment
+//!   already `paid`: the customer pays the invoice by their billing mode, not
+//!   through Redsys;
 //! - the invoice, with the next number of the invoice series (`F26-0000`…)
 //!   and shipping as one more line, in
 //!   the "Invoices" folder of Documents. Placing the order is enough to issue
@@ -63,6 +64,8 @@ pub(super) struct NewManualOrder {
     customer_id: i32,
     channel: Channel,
     notes: Option<String>,
+    origin_pickup_point_id: Option<i32>,
+    destination_pickup_point_id: Option<i32>,
     lines: Vec<NewLine>,
 }
 
@@ -125,6 +128,12 @@ pub(super) async fn place(
             message: "Select an active customer".into(),
         });
     }
+    super::validate_points(
+        &mut tx,
+        input.origin_pickup_point_id,
+        input.destination_pickup_point_id,
+    )
+    .await?;
     let (id, number) = insert_numbered(
         &mut tx,
         Numbered {
@@ -136,6 +145,11 @@ pub(super) async fn place(
         },
     )
     .await?;
+    if input.origin_pickup_point_id.is_some() || input.destination_pickup_point_id.is_some() {
+        sqlx::query(&sql("UPDATE {prefix}customer_order SET origin_pickup_point_id=?,destination_pickup_point_id=? WHERE id=?"))
+            .bind(input.origin_pickup_point_id).bind(input.destination_pickup_point_id).bind(id)
+            .execute(&mut *tx).await.map_err(database_error)?;
+    }
     insert_lines(&mut tx, id, &input.lines).await?;
     let shipment = store_order::register(&mut tx, user, input.customer_id, id)
         .await
@@ -216,16 +230,21 @@ pub(super) async fn place(
         .map_err(database_error)?;
     // Staged in the same transaction as the order, as the store checkout does,
     // so the event is only sent if the order is saved.
-    let event = state
-        .events
-        .stage(
-            &mut *tx,
-            Some(&sender),
-            store_order::registered_event(&shipment),
-        )
-        .await?;
+    let mut events = vec![
+        state
+            .events
+            .stage(
+                &mut *tx,
+                Some(&sender),
+                store_order::registered_event(&shipment),
+            )
+            .await?,
+    ];
+    events.extend(store_order::release_invoiced(&mut tx, &state.events, user, &shipment).await?);
     let document = billing::store_order_invoice(&state, tx, invoice).await?;
-    state.events.dispatch(event);
+    for event in events {
+        state.events.dispatch(event);
+    }
 
     let invoice_emailed = match email.filter(|email| !email.trim().is_empty()) {
         Some(to) => state

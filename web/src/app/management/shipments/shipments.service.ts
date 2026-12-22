@@ -51,6 +51,34 @@ export abstract class ShipmentsService {
    * price again; the web only shows them in advance.
    */
   abstract create(shipment: NewShipment): Promise<Shipment>;
+
+  /**
+   * Moves a shipment to another status (`PATCH /shipments/{id}/status`) and
+   * returns it updated. The comment goes to its status history.
+   */
+  abstract changeStatus(id: number, status: ShipmentStatus, comment?: string): Promise<Shipment>;
+}
+
+/** The statuses logistics sets by hand; the scans of the routes set the others. */
+export const MANUAL_STATUSES = ['paid', 'in_warehouse', 'incident', 'cancelled'] as const;
+
+export type ManualStatus = (typeof MANUAL_STATUSES)[number];
+
+/**
+ * The changes the detail page offers: the ones the API allows now. A prepaid
+ * shipment is only `paid` when its payment arrives. The shipment of an order
+ * waits for the order: once the order is in logistics it is paid or invoiced,
+ * and a shipment left behind (from before #590) can be moved by hand.
+ */
+export function manualStatuses(
+  shipment: Pick<Shipment, 'next_statuses' | 'order_id' | 'order_status' | 'payment'>,
+): ManualStatus[] {
+  const awaitsPayment =
+    shipment.payment !== null ||
+    (shipment.order_id !== null && shipment.order_status !== 'in_logistics');
+  return MANUAL_STATUSES.filter(
+    (status) => shipment.next_statuses.includes(status) && !(status === 'paid' && awaitsPayment),
+  );
 }
 
 /**
@@ -136,6 +164,12 @@ export interface Shipment
   readonly qr_code: string;
   readonly rate: Rate;
   readonly amount_cents: number;
+  /** The order it belongs to; null for a shipment of its own. */
+  readonly order_id: number | null;
+  /** Such as `registered` or `in_logistics`; null without an order. */
+  readonly order_status: string | null;
+  /** The statuses the API lets it move to now. */
+  readonly next_statuses: readonly ShipmentStatus[];
   /** Where the sender drops the parcel; null when it is collected or it is not known. */
   readonly drop_off_point: ShipmentPickupPoint | null;
   /** Where the parcel is delivered; null when it goes to the recipient address. */

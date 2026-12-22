@@ -41,10 +41,12 @@ async fn orders_add_up_their_lines_and_get_one_delivery_note() {
          CREATE TABLE dev_product (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(150) NOT NULL, price_cents INT,
            vat_rate DECIMAL(5,2) NOT NULL DEFAULT 21.00, active TINYINT(1) NOT NULL DEFAULT 1);
          INSERT INTO dev_product VALUES (1,'Screws',1000,21.00,1),(2,'Book',500,4.00,1),(3,'No price',NULL,21.00,1),(4,'Retired',100,21.00,0);
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY,name VARCHAR(150),address VARCHAR(200),postal_code CHAR(5),city VARCHAR(80),active TINYINT(1),last_shipment_number INT NOT NULL DEFAULT 0);
+         INSERT INTO dev_pickup_point (id,name,address,postal_code,city,active) VALUES (10,'Origin','Origin Street','29001','Malaga',1),(20,'Destination','Destination Street','28001','Madrid',1),(30,'Inactive','Closed','29002','Malaga',0);
          CREATE TABLE dev_customer_order (id INT PRIMARY KEY AUTO_INCREMENT, number VARCHAR(20) NOT NULL UNIQUE,
            customer_id INT NOT NULL, order_date DATE NOT NULL, channel ENUM('phone','email','web') NOT NULL,
-           status ENUM('registered','in_logistics','delivered','cancelled','returned') NOT NULL DEFAULT 'registered',
-           handled_by INT, notes VARCHAR(500), created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+           status ENUM('registered','in_logistics','delivered','cancelled','returned','in_preparation','prepared','shipped','out_for_delivery','received','problem') NOT NULL DEFAULT 'registered',
+           handled_by INT, notes VARCHAR(500),origin_pickup_point_id INT NULL,destination_pickup_point_id INT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, row_version INT NOT NULL DEFAULT 0,
            FOREIGN KEY (customer_id) REFERENCES dev_customer(id), FOREIGN KEY (handled_by) REFERENCES dev_app_user(id),
            CHECK (channel = 'web' or handled_by is not null));
@@ -52,6 +54,7 @@ async fn orders_add_up_their_lines_and_get_one_delivery_note() {
            quantity INT NOT NULL, unit_price_cents INT NOT NULL, vat_rate DECIMAL(5,2) NOT NULL, agreement_id INT, payout_id INT,
            FOREIGN KEY (order_id) REFERENCES dev_customer_order(id), FOREIGN KEY (product_id) REFERENCES dev_product(id),
            CHECK (quantity > 0), CHECK (unit_price_cents >= 0));
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY AUTO_INCREMENT,order_id INT,tracking_code VARCHAR(20),point_number INT,original_shipment_id INT);
          CREATE TABLE dev_delivery_note (id INT PRIMARY KEY AUTO_INCREMENT, number VARCHAR(20) NOT NULL UNIQUE,
            order_id INT NOT NULL UNIQUE, invoice_id INT, delivery_date DATE, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
            FOREIGN KEY (order_id) REFERENCES dev_customer_order(id));
@@ -86,12 +89,15 @@ async fn orders_add_up_their_lines_and_get_one_delivery_note() {
 
     let order = json!({
         "number": "P-1", "customer_id": 1, "order_date": "2026-12-17", "channel": "phone",
+        "origin_pickup_point_id": 10, "destination_pickup_point_id": 20,
         "lines": [{"product_id": 1, "quantity": 3}, {"product_id": 2, "quantity": 1}]
     });
     let (status, created) = send(2, "POST", "/api/v1/orders".into(), order.clone()).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let id = created["id"].as_i64().unwrap();
     assert_eq!(created["status"], "registered");
+    assert_eq!(created["origin_pickup_point_id"], 10);
+    assert_eq!(created["destination_pickup_point_id"], 20);
     assert_eq!(created["handled_by"], 2);
     assert_eq!(created["customer"]["name"], "Ferreteria Nunez");
     // VAT is rounded once for each rate: 21% of 30.00 and 4% of 5.00.
@@ -153,6 +159,12 @@ async fn orders_add_up_their_lines_and_get_one_delivery_note() {
             "{body}"
         );
     }
+    let mut invalid_points = order.clone();
+    invalid_points["number"] = json!("P-POINTS");
+    invalid_points["destination_pickup_point_id"] = json!(10);
+    let (status, error) = send(2, "POST", "/api/v1/orders".into(), invalid_points).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "ORDER_POINTS_EQUAL");
     // A refused order leaves nothing behind.
     let counts: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM dev_customer_order),(SELECT COUNT(*) FROM dev_order_line)",
@@ -162,11 +174,30 @@ async fn orders_add_up_their_lines_and_get_one_delivery_note() {
     .unwrap();
     assert_eq!(counts, (1, 2));
 
-    let changes =
-        json!({"notes": "Call before delivery", "lines": [{"product_id": 1, "quantity": 2}]});
+    let (status, error) = send(
+        3,
+        "PATCH",
+        path.clone(),
+        json!({"destination_pickup_point_id":10}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "ORDER_POINTS_EQUAL");
+    let (status, error) = send(
+        3,
+        "PATCH",
+        path.clone(),
+        json!({"origin_pickup_point_id":30}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["code"], "ORDER_POINT_UNAVAILABLE");
+    let changes = json!({"notes": "Call before delivery", "lines": [{"product_id": 1, "quantity": 2}],"destination_pickup_point_id":null});
     let (status, edited) = send(3, "PATCH", path.clone(), changes).await;
     assert_eq!(status, StatusCode::OK, "{edited}");
     assert_eq!(edited["notes"], "Call before delivery");
+    assert_eq!(edited["origin_pickup_point_id"], 10);
+    assert_eq!(edited["destination_pickup_point_id"], Value::Null);
     assert_eq!(edited["lines"].as_array().unwrap().len(), 1);
     assert_eq!(edited["total_cents"], 4840);
     assert_eq!(
