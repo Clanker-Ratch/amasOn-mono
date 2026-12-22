@@ -206,13 +206,22 @@ Without an account a visitor can only browse the store and track a shipment with
 
 ### Send a parcel
 
+The way in and the way out of a parcel are chosen apart (#588):
+
+- **In:** the driver collects it at the sender's address (`collect_at_sender`), or the sender leaves it at a drop-off point (`drop_off_point_id`).
+- **Out:** it is delivered to the recipient's address, or to a delivery point (`delivery_point_id`). It is never routed back to its drop-off point.
+
+`POST /shipments`, `POST /shipments/prepaid` and `POST /account/shipments` take these fields, plus `sender_postal_code` and `sender_city`, which are required to collect at home. Asking for collection and a drop-off point at once answers 400, and a point that does not exist or is not active answers 422 `PICKUP_POINT_UNAVAILABLE`. A prepaid shipment needs one of the two ways in. `recipient_address`, `recipient_postal_code` and `recipient_city` are always required; with a delivery point the web sends the point's own.
+
+`GET /shipments/{id}` and the prepaid receipt return `collect_at_sender`, `sender_postal_code`, `sender_city`, `drop_off_point` and `pickup_point`, which is the delivery point (null when there is none). The receipt also returns `sender_address`. A paid parcel waiting for its sender to drop it shows `awaiting_drop_off`; one waiting to be collected shows `paid`.
+
 1. **Parcel details** (Marketplace, logged-in customer): weight, size, origin and destination.
 2. **Quote** (Marketplace): the price is calculated by weight and volume with the rates.
-3. **Prepayment** (Marketplace): the customer pays with Redsys and picks a pickup point, and gets a receipt with the code.
-4. **At the point** (pickup point view): the point checks weight and volume and puts the label on.
+3. **Prepayment** (Marketplace): the customer chooses the way in and out, pays with Redsys, and gets a receipt with the code.
+4. **Into the network:** the drop-off point checks weight and volume and puts the label on, or a driver collects the parcel at home. The warehouse scan receives a collected parcel.
 5. **Delivery** (Logistics and driver): the parcel enters the routes like any other shipment and is followed with its tracking code.
 
-**Number per pickup point (#534, pending PO approval).** Besides its tracking code, a shipment handed to a pickup point has a `point_number`: 1, 2, 3... at each point, independent between points, given when the customer prepays and returned by `POST /shipments/prepaid` and `GET /shipments/{id}`, which also gives the point's `code`. The tracking code stays the global public code. Shipments without a pickup point have no number.
+**Number per pickup point (#534, pending PO approval).** Besides its tracking code, a shipment handed to a pickup point has a `point_number`: 1, 2, 3... at each point, independent between points, given when a delivery point is chosen and returned by `POST /shipments/prepaid` and `GET /shipments/{id}`, which also gives the point's `code`. The tracking code stays the global public code. Shipments without a delivery point have no number.
 
 If the weight or the volume at the point does not match the quote, the real price is calculated, and the shipment goes on only if the customer agrees to it (PO, December 16, 2026).
 
@@ -220,7 +229,7 @@ If the weight or the volume at the point does not match the quote, the real pric
 
 A customer of type `company` registers its shipments through the API with its own account, without the web (#591). [company-shipments-api.md](company-shipments-api.md) has an example.
 
-- **Request:** `POST /account/shipments` takes the parcel, the sender and the recipient of `POST /shipments`, without `customer_id`: the shipment always belongs to the caller, and a request that names a customer gets 400.
+- **Request:** `POST /account/shipments` takes the parcel, the sender, the recipient and the collection and delivery fields of `POST /shipments`, without `customer_id`: the shipment always belongs to the caller, and a request that names a customer gets 400.
 - **Payment:** there is no Redsys payment. The shipment goes from `registered` to `paid` in the same request, with the comment "Billed by invoice" in its status history, and administration invoices it by the customer's billing mode. The API does not issue the invoice.
 - **Answer:** 201 with `tracking_code`, `status` and `amount_cents`, the price of the rate without VAT.
 - **Label:** `GET /account/shipments/{code}/label` returns the label only to the company that owns the shipment; for any other company it answers 404.
@@ -408,7 +417,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /invoices/{id}/payment-link                                                                                         | Payment link of an invoice                                                 | administration              |
 | GET /rates | Rates for the new shipment form | `shipments.manage` |
 | GET/POST /shipments · GET /shipments/{id} · PATCH /shipments/{id}/status · POST /shipments/{id}/cancel · POST /shipments/{id}/return · GET /shipments/{id}/label | Shipment list and lifecycle, and its printable label with the QR code. The detail includes `order_id`, `order_status` and `next_statuses`, the statuses the shipment can move to now | `shipments.manage`; `GET /shipments/{id}` also `shipments.view_delivery` |
-| POST /shipments/prepaid/quote · POST /shipments/prepaid · GET /shipments/prepaid/{code}/receipt | Send a parcel: quote by weight and volume, prepayment with the pickup point, and the receipt (see [Send a parcel](#send-a-parcel)) | customer |
+| POST /shipments/prepaid/quote · POST /shipments/prepaid · GET /shipments/prepaid/{code}/receipt | Send a parcel: quote by weight and volume, prepayment with collection or drop-off and delivery, and the receipt (see [Send a parcel](#send-a-parcel)) | customer |
 | POST /warehouse/scan (QR code) | Returns the shipment and the proposed vehicle. A `paid` parcel moves to `in_warehouse` first, and `received` is then `true` | `shipments.manage` |
 | POST /warehouse/shipments/{id}/assignment (`vehicle_id`) | Accepts the proposed vehicle or another one that can take the parcel, and moves the shipment to `assigned` | `shipments.manage` |
 | GET /routes?date= · POST /routes/propose?date= · PATCH /routes/{id} (confirm or reorder) | The day's routes with their estimated times, proposed by the system and confirmed by the logistics manager | `shipments.manage` |
@@ -420,7 +429,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /pickup-point/receive | Reads `drop_off_code`, weight in grams and dimensions in centimetres. A different price requires the customer's decision. The web includes the accepted total as `accepted_price_cents`; a stale total returns the current quote without receiving or charging the parcel. A successful response includes the printable label and any additional payment link or refund amount. | user of an active pickup point, or a collaborator approved as a pickup point (its own active points) |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | GET /store/products?q=&category= · GET /store/products/{id} · GET /store/featured · GET /store/categories                   | Store catalogue: search by name or description and category (up to 100, by name), one product, the featured products and the categories. Only active products with a price whose seller is active and has an agreement in force; never the stock number or the commission. The database has no category or featured column, so both are settings (PO, December 17): `store.featured_products` lists product ids in display order, and `store.category.<id>` holds `<PREFIX>:<name>`; a product is in the category whose prefix is the part of its reference before the first `-` | public                      |
-| GET /account/shipments | The customer's latest 100 shipments, the newest first: `tracking_code`, `status` (`awaiting_drop_off` for a paid parcel its pickup point has not received), `created_at`, `recipient_name`, `recipient_city` and `prepaid`, which is true when the shipment has a receipt | customer |
+| GET /account/shipments | The customer's latest 100 shipments, the newest first: `tracking_code`, `status` (`awaiting_drop_off` for a paid parcel its drop-off point has not received), `created_at`, `recipient_name`, `recipient_city` and `prepaid`, which is true when the shipment has a receipt | customer |
 | POST /account/shipments · GET /account/shipments/{code}/label | A company registers a shipment for itself from its own systems, and gets its printable label with the QR code (see [Shipments from a company's systems](#shipments-from-a-companys-systems)) | customer of type `company` |
 | GET /account/address · PUT /account/address (`address`, `postal_code`, `city`) | The customer's own address, which a store order ships to, with `complete` when an order can ship to it. The cart asks for it when it is missing or incomplete and saves it before placing the order. PUT checks it like a shipment's recipient (address up to 200 characters, a 5-digit postal code, city up to 80), clears the stored coordinates and writes the change to the audit log | customer |
 | POST /store/orders (`lines`: `product_id`, `quantity`) | Checkout of the store cart, which lives in the browser: creates the web order (number `W-` and 16 random characters, no employee) and its shipment from the first active warehouse to the customer's address, the cheapest parcel rate by the products' weight and no size, both `registered` until paid. Answers the order, the shipment's tracking code and price without VAT, `shipping_cents` (the shipping with 21% VAT, PO, December 18, 2026) and the total with shipping | customer |
@@ -584,6 +593,8 @@ The system proposes and a person confirms. This meets both what logistics asked 
 2.  Discards vehicles whose remaining load or volume cannot take the parcel (a motorbike cannot carry 50 kg).
 3.  Of the rest, picks the one whose existing stops are closest to the destination (distance calculated in the backend).
 4.  The screen shows the proposed vehicle in large type. The operator accepts it or picks another.
+
+**Collections and the second route (#588).** Proposing the routes also adds a `pickup` stop for every `paid` parcel to collect that no stop covers yet. They are shared among the vehicles whose route can still change (none, or only proposed) with the same rules as the warehouse assignment: capacity first, then the closest stops. A collection stop shows the sender's name and address, closes by scanning the parcel's QR code without a signature, and leaves the shipment `paid` until the warehouse scans it. When the last stop of a route is closed the route becomes `closed`, so the same vehicle can get its delivery route that day.
 
 **Route calculation.** For each vehicle, the order of stops is calculated with the nearest-neighbour algorithm followed by a 2-opt improvement, using the OSRM time matrix. With dozens of stops per van and 10 vans, it takes under a second in Rust. If time allows, it can be replaced by a route solver with time windows. The estimated time of each stop = departure + OSRM times + a configurable fixed time per delivery. Once confirmed, the route has fixed stops that the driver cannot skip in the app.
 
