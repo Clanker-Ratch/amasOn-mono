@@ -3,15 +3,15 @@ import { Component, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { BrandLogo } from '../brand/brand-logo';
 import { AuthService } from '../auth/auth.service';
+import { MyDetails } from './my-details';
+import { MyInvoices } from './my-invoices';
+import { MyOrders } from './my-orders';
 import { MyShipments } from './my-shipments';
 
-/**
- * Customer account area (PUB-03). Invoices wait for their API and for the
- * PO's decision on what customers see of billing.
- */
+/** Customer account area (PUB-03). */
 @Component({
   selector: 'app-account',
-  imports: [BrandLogo, RouterLink, LanguageSelector, MyShipments],
+  imports: [BrandLogo, RouterLink, LanguageSelector, MyOrders, MyShipments, MyInvoices, MyDetails],
   template: `
     <main class="account">
       <header class="account-header">
@@ -36,6 +36,7 @@ import { MyShipments } from './my-shipments';
         <a class="action-link" routerLink="/store/cart"><span i18n>My cart</span></a>
         <a class="action-link" routerLink="/pickup-points"><span i18n>Find a pickup point</span></a>
         <a class="action-link" routerLink="/help"><span i18n>Help</span></a>
+        <a class="action-link" routerLink="/password"><span i18n>Change password</span></a>
         <a class="action-link collaborator" routerLink="/collaborate">
           <span>
             <span i18n="@@accountCollaborate">Become a collaborator</span>
@@ -43,9 +44,12 @@ import { MyShipments } from './my-shipments';
           </span>
         </a>
       </nav>
-      <!-- A collaborator can open this page too, but only customers have shipments. -->
+      <!-- A collaborator can open this page too, but only customers have these. -->
       @if (auth.user()?.type === 'customer') {
+        <app-my-orders />
         <app-my-shipments />
+        <app-my-invoices />
+        <app-my-details />
       }
     </main>
   `,

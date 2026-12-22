@@ -15,6 +15,13 @@ export const routes: Routes = [
     loadComponent: () => import('./auth/register/register').then((m) => m.Register),
   },
   {
+    path: 'password',
+    title: $localize`Change password · amaSón`,
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./auth/change-password/change-password').then((m) => m.ChangePassword),
+  },
+  {
     // Customer account area (PUB-03).
     path: 'account',
     title: $localize`My account · amaSón`,

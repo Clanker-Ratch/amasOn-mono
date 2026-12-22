@@ -16,6 +16,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
       <a routerLink="sales" routerLinkActive="active" i18n>Sales</a>
       <a routerLink="payouts" routerLinkActive="active" i18n>Payouts</a>
       <a routerLink="agreement" routerLinkActive="active" i18n>Agreement</a>
+      <a routerLink="/password" i18n>Change password</a>
     </nav>
     <router-outlet />
   `,

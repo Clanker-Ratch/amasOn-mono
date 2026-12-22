@@ -8,7 +8,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { errorMessage, hasStatus } from '../api/api-error';
 import { AuthService } from '../auth/auth.service';
 import {
@@ -79,7 +79,7 @@ interface ScanResult {
  */
 @Component({
   selector: 'app-driver-home',
-  imports: [QrScanner, ReceiptForm],
+  imports: [QrScanner, ReceiptForm, RouterLink],
   providers: [PositionSender, DriverAlerts],
   templateUrl: './driver-home.html',
   styleUrl: './driver-home.css',

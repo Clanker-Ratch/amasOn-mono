@@ -71,6 +71,9 @@ export class FakeAuthService extends AuthService {
     return user;
   }
 
+  // The fake accounts have no password to keep.
+  async changePassword(): Promise<void> {}
+
   async logout(): Promise<void> {
     sessionStorage.removeItem(STORAGE_KEY);
     this.current.set(null);

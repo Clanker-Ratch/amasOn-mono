@@ -36,6 +36,10 @@ Your session stays open for the working day (8 hours). After that, or if the adm
 
 Press **Log out** at the top right of any page. On a shared computer, always log out before you leave.
 
+### Change your password
+
+Press **Change password** (at the top of the management web, in **My account**, in **Today's route**, on the pickup point page or in the seller panel tabs). Write the current password and the new one, of at least 10 characters, twice.
+
 ### Install the app
 
 On a phone, open the address in the browser and choose **Add to Home screen** (Android: browser menu; iPhone: Safari's share button). On a computer, use the install icon in the address bar. The installed app opens the same pages as the browser.
@@ -59,7 +63,7 @@ The administrator passes every permission check, so they see every section. The 
 
 ### Mail
 
-Open **Mail** in the menu. The inbox lists your messages, newest first. Unread messages are in bold and carry a **New** badge. Open a message to read it: you see who sent it, who received it, when, and the text.
+Open **Mail** in the menu. The inbox lists your messages, newest first. Unread messages are in bold and carry a **New** badge. Open a message to read it: you see who sent it, who received it, when, and the text. Press **Reply** to answer: the recipient, the subject and the quoted message are already written, and outside addresses follow the same allowlist as any other email.
 
 **Write to a colleague (internal mail)**
 
@@ -227,6 +231,15 @@ Sign in with the account of the pickup point. Open **Handover** to scan the parc
 These pages need no account.
 
 - **Pickup points** (`/pickup-points`): a map with every pickup point and its opening hours, to collect a parcel. For now it shows sample points.
+
+### My account
+
+Log in with your customer account to see **My account** (`/account`):
+
+- **My orders**: every order with its date, total and state. Web orders have a **Receipt**, and **Track** follows the parcel.
+- **My shipments**: the parcels you sent.
+- **My invoices**: download the PDF of your invoices. Phone and email orders are billed this way. An invoice written by hand by the office does not appear here: ask for it.
+- **My details**: change your name, phone and delivery address. To change the email or the tax ID, contact amaSón.
 
 ### Become a collaborator
 
