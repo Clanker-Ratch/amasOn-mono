@@ -12,7 +12,10 @@
           {{ formatPrice(order.shipping_cents) }} ·
           <strong>Total {{ formatPrice(order.total_cents) }}</strong>
         </p>
-        @for (shipment of order.shipments ?? (order.shipment ? [order.shipment] : []); track shipment.tracking_code) {
+        @for (
+          shipment of order.shipments ?? (order.shipment ? [order.shipment] : []);
+          track shipment.tracking_code
+        ) {
           <p i18n="@@storeOrderTracking">
             Tracking code of the shipment: <strong>{{ shipment.tracking_code }}</strong>
           </p>
