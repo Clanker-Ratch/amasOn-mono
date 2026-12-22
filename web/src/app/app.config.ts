@@ -9,6 +9,8 @@ import {
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
 import { routes } from './app.routes';
+import { AccountService } from './account/account.service';
+import { ApiAccountService } from './account/api-account.service';
 import { apiAuthInterceptor } from './auth/api-auth.interceptor';
 import { ApiAuthService } from './auth/api-auth.service';
 import { AuthService } from './auth/auth.service';
@@ -94,6 +96,7 @@ export const appConfig: ApplicationConfig = {
     // TODO: switch to the API implementation once GET /api/v1/public/pickup-points exists.
     { provide: PickupPointsService, useClass: ApiPickupPointsService },
     { provide: PrepaidShipmentsService, useClass: ApiPrepaidShipmentsService },
+    { provide: AccountService, useClass: ApiAccountService },
     { provide: MyApplicationsService, useClass: ApiMyApplicationsService },
     { provide: SellerProductsService, useClass: ApiSellerProductsService },
     { provide: SellerPanelService, useClass: ApiSellerPanelService },

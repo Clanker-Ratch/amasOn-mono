@@ -62,34 +62,7 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
       <p class="hint" i18n>Loading your shipments…</p>
     }
   `,
-  styles: `
-    h2 {
-      margin: 1.75rem 0 0.75rem;
-      color: var(--brand-dark);
-    }
-    ul {
-      display: grid;
-      gap: 0.75rem;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-    li {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.75rem;
-      margin: 0;
-    }
-    .badge {
-      display: inline-block;
-      margin-left: 0.5rem;
-    }
-    p {
-      margin: 0.35rem 0 0;
-    }
-  `,
+  styleUrl: './account-list.css',
 })
 export class MyShipments {
   protected readonly shipments = signal<CustomerShipment[] | null>(null);
