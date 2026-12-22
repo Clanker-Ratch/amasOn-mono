@@ -2,7 +2,7 @@
 
 How a company customer registers shipments from its own systems. The rules are in [specification.md](specification.md#shipments-from-a-companys-systems).
 
-You need an active customer account of type `company`. The examples use the `dev` address and Bash.
+You need an active customer account of type `company` that amaSón's administration has approved to pay by invoice. Sign up as a company, then ask for the approval. The examples use the `dev` address and Bash.
 
 ## 1. Log in
 
@@ -61,6 +61,6 @@ Errors have the format of [ADR 0004](adr/0004-api-error-format.md).
 |---|---|
 | 400 | A field is missing, unknown or not valid. `customer_id` is not accepted: the shipment is always yours |
 | 401 | The access token is missing or expired |
-| 403 | The account is not an active customer of type `company` |
+| 403 | The account is not an active customer of type `company`, or administration has not approved it |
 | 404 | The label is not of one of your shipments |
 | 422 `NO_APPLICABLE_RATE` | No rate takes a parcel of this weight and size |

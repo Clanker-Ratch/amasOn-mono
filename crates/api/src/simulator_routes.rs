@@ -98,19 +98,20 @@ async fn list(
         let (path_kind, points) = match road {
             Some(path) => ("road", path),
             None => {
-                let stops: Vec<(Option<f64>, Option<f64>)> = sqlx::query_as(&sql(
-                    "SELECT CAST(COALESCE(p.latitude, s.destination_latitude) AS DOUBLE),
-                            CAST(COALESCE(p.longitude, s.destination_longitude) AS DOUBLE)
+                let stops: Vec<(Option<f64>, Option<f64>)> =
+                    sqlx::query_as(&sql("SELECT CAST(IF(t.type='pickup', s.sender_latitude,
+                                COALESCE(p.latitude, s.destination_latitude)) AS DOUBLE),
+                            CAST(IF(t.type='pickup', s.sender_longitude,
+                                COALESCE(p.longitude, s.destination_longitude)) AS DOUBLE)
                      FROM {prefix}route_stop t
                      JOIN {prefix}v_shipment s ON s.id = t.shipment_id
                      LEFT JOIN {prefix}pickup_point p ON p.id = t.pickup_point_id
                      WHERE t.route_id = ? AND t.status IN ('pending', 'done')
-                     ORDER BY t.stop_order",
-                ))
-                .bind(route_id)
-                .fetch_all(&mut *connection)
-                .await
-                .map_err(failed)?;
+                     ORDER BY t.stop_order"))
+                    .bind(route_id)
+                    .fetch_all(&mut *connection)
+                    .await
+                    .map_err(failed)?;
                 let located = stops
                     .into_iter()
                     .filter_map(|(lat, lon)| lat.zip(lon).map(|(lat, lon)| Point { lat, lon }));

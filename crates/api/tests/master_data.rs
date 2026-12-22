@@ -38,7 +38,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
            tax_id VARCHAR(15) NOT NULL UNIQUE,name VARCHAR(150) NOT NULL,email VARCHAR(150),phone VARCHAR(20),address VARCHAR(200),
            postal_code CHAR(5),city VARCHAR(80),latitude DECIMAL(9,6),longitude DECIMAL(9,6),
            billing_mode ENUM('immediate','fixed_date') NOT NULL DEFAULT 'immediate',billing_day TINYINT,
-           max_installments TINYINT NOT NULL DEFAULT 1,user_id INT UNIQUE,active TINYINT(1) NOT NULL DEFAULT 1,
+           max_installments TINYINT NOT NULL DEFAULT 1,billing_approved TINYINT(1) NOT NULL DEFAULT 0,user_id INT UNIQUE,active TINYINT(1) NOT NULL DEFAULT 1,
            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,row_version INT NOT NULL DEFAULT 0);
          CREATE SQL SECURITY INVOKER VIEW dev_v_customer AS SELECT c.*,p.name AS province
@@ -65,7 +65,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
            commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0,user_id INT UNIQUE,collaborator_id INT,active TINYINT(1) NOT NULL DEFAULT 1,
            created_by INT NOT NULL,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,row_version INT NOT NULL DEFAULT 0,last_shipment_number INT NOT NULL DEFAULT 0,
            UNIQUE KEY dev_uq_pickup_point_code (code));
-         CREATE TABLE dev_shipment (id INT PRIMARY KEY,pickup_point_id INT,suggested_vehicle_id INT,status VARCHAR(20));
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY,pickup_point_id INT,suggested_vehicle_id INT,status VARCHAR(20),drop_off_pickup_point_id INT);
          CREATE VIEW dev_v_shipment AS SELECT * FROM dev_shipment;
          CREATE TABLE dev_customer_order (id INT PRIMARY KEY,origin_pickup_point_id INT,destination_pickup_point_id INT,status VARCHAR(20));
          CREATE VIEW dev_v_pickup_point_counters AS SELECT p.id AS pickup_point_id,
@@ -105,6 +105,25 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     );
     let id = created["id"].as_i64().unwrap();
     let path = format!("{customers}/{id}");
+    // A new company is not approved to pay by invoice until administration
+    // does it, and it loses the approval if it becomes an individual.
+    assert_eq!(created["billing_approved"], false);
+    for (user, change, expected) in [
+        (3, json!({"billing_approved":true}), None),
+        (5, json!({"billing_approved":true}), None),
+        (2, json!({"billing_approved":true}), Some(true)),
+        (2, json!({"type":"individual"}), Some(false)),
+        (2, json!({"type":"company"}), Some(false)),
+    ] {
+        let (status, body) = call(&api, &state, user, "PATCH", &path, Some(change)).await;
+        match expected {
+            Some(approved) => {
+                assert_eq!(status, StatusCode::OK, "{body}");
+                assert_eq!(body["billing_approved"], approved);
+            }
+            None => assert_eq!(status, StatusCode::FORBIDDEN),
+        }
+    }
     let (status, updated) = call(
         &api,
         &state,
@@ -431,6 +450,10 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
             .collect::<Vec<_>>(),
         [
             ("customer", "create"),
+            // The three changes of the approval and the edit.
+            ("customer", "update"),
+            ("customer", "update"),
+            ("customer", "update"),
             ("customer", "update"),
             ("customer", "delete"),
             ("vehicle", "create"),
@@ -559,7 +582,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(body["code"], "BASE_HAS_VEHICLES");
     }
-    sqlx::query("INSERT INTO dev_shipment VALUES (1,NULL,?,'assigned')")
+    sqlx::query("INSERT INTO dev_shipment VALUES (1,NULL,?,'assigned',NULL)")
         .bind(vehicle_id)
         .execute(&pool)
         .await
@@ -637,7 +660,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "DUPLICATE_PICKUP_POINT_CODE");
-    sqlx::query("INSERT INTO dev_shipment VALUES (2,?,NULL,'paid')")
+    sqlx::query("INSERT INTO dev_shipment VALUES (2,?,NULL,'paid',NULL)")
         .bind(point_id)
         .execute(&pool)
         .await

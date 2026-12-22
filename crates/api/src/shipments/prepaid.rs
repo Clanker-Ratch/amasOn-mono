@@ -2,10 +2,15 @@
 //! with a pickup point and receipt. Sending a parcel needs a customer
 //! account (PO, December 17); the shipment belongs to that customer.
 //!
+//! The sender chooses how the parcel gets in: collected at their address, or
+//! left at a drop-off point. Where it goes is independent: the recipient's
+//! address, or a delivery point.
+//!
 //! Status flow: `registered` (waiting for the payment) then `paid` once the
 //! Redsys notification confirms it (`payments::notification` calls
-//! [`mark_paid`]). A shipment that is `paid` and has a pickup point is
-//! *awaiting drop-off* until the point receives it (ENV-06).
+//! [`mark_paid`]). A shipment that is `paid` and has a drop-off point is
+//! *awaiting drop-off* until the point receives it (ENV-06); one to be
+//! collected waits for a route to pick it up.
 
 use axum::{
     Json, Router,
@@ -24,7 +29,7 @@ use uuid::Uuid;
 
 use super::{
     NewShipment, RATE_COLUMNS, Rate, RateRow, ShipmentStatus, ShipmentType, Tx, audit_system,
-    current_user, database_error, insert, wire_time,
+    check_points, current_user, database_error, insert, wire_time,
 };
 use crate::{AppState, audit, auth::CustomerAccess, error::AppError, payments, tables::sql};
 
@@ -133,7 +138,12 @@ struct PrepaidRequest {
     recipient_address: String,
     recipient_postal_code: String,
     recipient_city: String,
-    pickup_point_id: i32,
+    #[serde(default)]
+    collect_at_sender: bool,
+    drop_off_point_id: Option<i32>,
+    delivery_point_id: Option<i32>,
+    sender_postal_code: Option<String>,
+    sender_city: Option<String>,
 }
 
 /// Twelve digits, as Redsys accepts for an order number.
@@ -156,6 +166,12 @@ async fn prepay(
         height_cm: request.height_cm,
     };
     parcel.validate()?;
+    // A prepaid parcel has to get in somehow; `validate` rejects both at once.
+    if !request.collect_at_sender && request.drop_off_point_id.is_none() {
+        return Err(AppError::InvalidRequest(
+            "Choose home collection or a drop-off point".into(),
+        ));
+    }
 
     let mut input = NewShipment {
         kind: request.kind,
@@ -172,6 +188,11 @@ async fn prepay(
         recipient_address: request.recipient_address,
         recipient_postal_code: request.recipient_postal_code,
         recipient_city: request.recipient_city,
+        collect_at_sender: request.collect_at_sender,
+        drop_off_point_id: request.drop_off_point_id,
+        delivery_point_id: request.delivery_point_id,
+        sender_postal_code: request.sender_postal_code,
+        sender_city: request.sender_city,
     };
     for contact in [&mut input.recipient_email, &mut input.recipient_phone] {
         *contact = contact
@@ -182,24 +203,15 @@ async fn prepay(
     input.validate()?;
 
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    let point: Option<i32> = sqlx::query_scalar(&sql(
-        "SELECT id FROM {prefix}pickup_point WHERE id=? AND active=1",
-    ))
-    .bind(request.pickup_point_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(database_error)?;
-    if point.is_none() {
-        return Err(AppError::Unprocessable {
-            code: "PICKUP_POINT_UNAVAILABLE",
-            message: "The pickup point does not exist or is not active".into(),
-        });
-    }
+    check_points(&mut tx, &input).await?;
     let rate = applicable_rate(&mut *tx, &parcel).await?;
     let owner = current_user(&mut tx, customer.user_id).await?;
 
     let (id, tracking_code) = insert(&mut tx, owner.id, &input, &rate, None).await?;
-    let point_number = super::assign_pickup_point(&mut tx, id, request.pickup_point_id).await?;
+    let point_number = match input.delivery_point_id {
+        Some(point_id) => Some(super::assign_pickup_point(&mut tx, id, point_id).await?),
+        None => None,
+    };
     sqlx::query(&sql(
         "INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
          VALUES (?,1,'registered',?,UTC_TIMESTAMP())",
@@ -221,7 +233,8 @@ async fn prepay(
         id,
         None,
         Some(json!({"tracking_code":tracking_code,"customer_id":customer.customer_id,"rate_id":rate.id,
-               "pickup_point_id":request.pickup_point_id,"status":"registered","amount_cents":rate.price_cents})),
+               "collect_at_sender":input.collect_at_sender,"drop_off_point_id":input.drop_off_point_id,
+               "delivery_point_id":input.delivery_point_id,"status":"registered","amount_cents":rate.price_cents})),
     )
     .await?;
     let event = state
@@ -242,7 +255,9 @@ async fn prepay(
         Json(json!({
             "tracking_code": tracking_code,
             "amount_cents": rate.price_cents,
-            "pickup_point_id": request.pickup_point_id,
+            "collect_at_sender": input.collect_at_sender,
+            "drop_off_point_id": input.drop_off_point_id,
+            "delivery_point_id": input.delivery_point_id,
             "point_number": point_number,
             "payment_url": checkout_url,
         })),
@@ -345,6 +360,9 @@ pub(crate) fn paid_event(shipment_id: i32) -> DomainEvent {
     }
 }
 
+/// Tracking code, QR code, status, amount, recipient city, payment time,
+/// whether it is collected, sender address, postal code and city, and the
+/// drop-off and delivery points as JSON.
 type ReceiptRow = (
     String,
     String,
@@ -352,22 +370,38 @@ type ReceiptRow = (
     i32,
     String,
     Option<String>,
+    bool,
     String,
-    String,
-    String,
-    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
 );
 
 #[derive(Serialize)]
 struct Receipt {
     tracking_code: String,
-    /// What the customer shows at the pickup point.
+    /// What the customer shows when handing the parcel over.
     drop_off_code: String,
     status: String,
     amount_cents: i32,
     paid_at: String,
     recipient_city: String,
+    collect_at_sender: bool,
+    sender_address: String,
+    sender_postal_code: Option<String>,
+    sender_city: Option<String>,
+    drop_off_point: Value,
+    /// Where it is delivered; null when it goes to the recipient address.
     pickup_point: Value,
+}
+
+/// A point built by `JSON_OBJECT` in the query; null when there is none.
+fn point_value(json: Option<String>) -> Result<Value, AppError> {
+    json.map_or(Ok(Value::Null), |text| {
+        serde_json::from_str(&text)
+            .map_err(|_| AppError::Internal("Invalid stored pickup point".into()))
+    })
 }
 
 async fn receipt(
@@ -385,15 +419,22 @@ async fn receipt(
     {
         return Err(AppError::NotFound("Shipment"));
     }
-    // Only the customer's own prepaid shipments have a pickup point and a payment.
+    // Only the customer's own prepaid shipments have a way in and a payment.
+    // A JSON_OBJECT of a missing row would hold nulls, hence the IF.
     let row = sqlx::query_as::<_, ReceiptRow>(&sql(
         "SELECT s.tracking_code,s.qr_code,CAST(s.status AS CHAR) AS status,s.amount_cents,s.recipient_city,
                 CAST(p.paid_at AS CHAR) AS paid_at,
-                pp.name AS point_name,pp.address AS point_address,pp.postal_code AS point_postal_code,pp.city AS point_city
+                s.collect_at_sender,s.sender_address,s.sender_postal_code,s.sender_city,
+                IF(o.id IS NULL,NULL,JSON_OBJECT('name',o.name,'address',o.address,
+                    'postal_code',o.postal_code,'city',o.city)) AS drop_off_point,
+                IF(d.id IS NULL,NULL,JSON_OBJECT('name',d.name,'address',d.address,
+                    'postal_code',d.postal_code,'city',d.city)) AS delivery_point
          FROM {prefix}v_shipment s
-         JOIN {prefix}pickup_point pp ON pp.id=s.pickup_point_id
+         LEFT JOIN {prefix}pickup_point o ON o.id=s.drop_off_pickup_point_id
+         LEFT JOIN {prefix}pickup_point d ON d.id=s.pickup_point_id
          JOIN {prefix}payment p ON p.shipment_id=s.id AND p.active_key=1
-         WHERE s.tracking_code=? AND s.customer_id=? AND s.status IS NOT NULL",
+         WHERE s.tracking_code=? AND s.customer_id=? AND s.status IS NOT NULL
+           AND (s.collect_at_sender=1 OR s.drop_off_pickup_point_id IS NOT NULL)",
     ))
     .bind(code)
     .bind(customer.customer_id)
@@ -408,10 +449,12 @@ async fn receipt(
         amount_cents,
         recipient_city,
         paid_at,
-        point_name,
-        point_address,
-        point_postal_code,
-        point_city,
+        collect_at_sender,
+        sender_address,
+        sender_postal_code,
+        sender_city,
+        drop_off_point,
+        delivery_point,
     ) = row;
     let status = ShipmentStatus::from_database(status)?;
     let Some(paid_at) = paid_at.filter(|_| status != ShipmentStatus::Registered) else {
@@ -421,7 +464,8 @@ async fn receipt(
         });
     };
     let paid_at = wire_time(&paid_at)?;
-    let shown = if status == ShipmentStatus::Paid {
+    let drop_off_point = point_value(drop_off_point)?;
+    let shown = if status == ShipmentStatus::Paid && !collect_at_sender {
         AWAITING_DROP_OFF.to_owned()
     } else {
         status.value().to_owned()
@@ -435,8 +479,12 @@ async fn receipt(
             amount_cents,
             paid_at,
             recipient_city,
-            pickup_point: json!({"name":point_name,"address":point_address,
-                "postal_code":point_postal_code,"city":point_city}),
+            collect_at_sender,
+            sender_address,
+            sender_postal_code,
+            sender_city,
+            drop_off_point,
+            pickup_point: point_value(delivery_point)?,
         }),
     ))
 }
