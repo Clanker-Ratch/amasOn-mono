@@ -49,6 +49,30 @@ export abstract class ShipmentsService {
    * price again; the web only shows them in advance.
    */
   abstract create(shipment: NewShipment): Promise<Shipment>;
+
+  /**
+   * Moves a shipment to another status (`PATCH /shipments/{id}/status`) and
+   * returns it updated. The comment goes to its status history.
+   */
+  abstract changeStatus(id: number, status: ShipmentStatus, comment?: string): Promise<Shipment>;
+}
+
+/** The statuses logistics sets by hand; the scans of the routes set the others. */
+export const MANUAL_STATUSES = ['paid', 'in_warehouse', 'incident', 'cancelled'] as const;
+
+export type ManualStatus = (typeof MANUAL_STATUSES)[number];
+
+/**
+ * The changes the detail page offers: the ones the API allows now. A store
+ * order or a prepaid shipment is only `paid` when its own payment arrives.
+ */
+export function manualStatuses(
+  shipment: Pick<Shipment, 'next_statuses' | 'order_id' | 'payment'>,
+): ManualStatus[] {
+  const paidOnline = shipment.order_id !== null || shipment.payment !== null;
+  return MANUAL_STATUSES.filter(
+    (status) => shipment.next_statuses.includes(status) && !(status === 'paid' && paidOnline),
+  );
 }
 
 /**
@@ -125,6 +149,10 @@ export interface Shipment
   readonly qr_code: string;
   readonly rate: Rate;
   readonly amount_cents: number;
+  /** The order it belongs to; null for a shipment of its own. */
+  readonly order_id: number | null;
+  /** The statuses the API lets it move to now. */
+  readonly next_statuses: readonly ShipmentStatus[];
   /** Where the customer drops a prepaid shipment; null for the others. */
   readonly pickup_point: ShipmentPickupPoint | null;
   /** 1, 2, 3... inside its pickup point; null without one. */

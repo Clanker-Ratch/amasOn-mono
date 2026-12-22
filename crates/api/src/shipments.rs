@@ -49,7 +49,7 @@ const SUMMARY_FIELDS: &str = "'id',s.id,'tracking_code',s.tracking_code,
     'customer',JSON_OBJECT('id',c.id,'name',c.name),'recipient_name',s.recipient_name,
     'recipient_city',s.recipient_city,'status',s.status,'created_at',s.created_at";
 const DETAIL_FIELDS: &str = "'qr_code',s.qr_code,'type',r.type,'amount_cents',s.amount_cents,
-    'original_shipment_id',s.original_shipment_id,
+    'original_shipment_id',s.original_shipment_id,'order_id',s.order_id,
     'sender_name',s.sender_name,'sender_address',s.sender_address,'recipient_email',s.recipient_email,
     'recipient_phone',s.recipient_phone,'recipient_address',s.recipient_address,
     'recipient_postal_code',s.recipient_postal_code,'weight_grams',s.weight_g,'length_cm',s.length_cm,
@@ -515,6 +515,9 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Shipment"))?;
     let mut detail = decode(&row)?;
+    let status = ShipmentStatus::from_query(detail["status"].as_str().unwrap_or_default())
+        .map_err(|_| AppError::Internal("Invalid stored shipment status".into()))?;
+    detail["next_statuses"] = json!(status.next());
     let rows = sqlx::query_as::<_, HistoryRow>(&sql("SELECT CAST(h.status AS CHAR), CAST(h.changed_at AS CHAR), u.email, h.comment,
         CAST(h.latitude AS DOUBLE), CAST(h.longitude AS DOUBLE)
         FROM {prefix}shipment_status_history h LEFT JOIN {prefix}app_user u ON u.id=h.user_id WHERE h.shipment_id=? ORDER BY h.sequence"))

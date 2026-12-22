@@ -122,6 +122,11 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(created["rate"]["id"], 1);
     assert_eq!(created["customer"]["name"], "Amasón Test");
     assert_eq!(created["history"][0]["status"], "registered");
+    assert_eq!(
+        created["next_statuses"],
+        json!(["paid", "cancelled", "incident"])
+    );
+    assert_eq!(created["order_id"], Value::Null);
     assert_eq!(created["recipient_email"], "fixture@amason.test");
     assert_eq!(created["recipient_phone"], "5551234");
     let version: (i32, i32) =
@@ -222,6 +227,10 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(changed["history"][1]["location"], "36.720000, -4.420000");
     assert_eq!(changed["history"][1]["changed_by"], "logistics@amason.test");
     assert_eq!(changed["history"][1]["comment"], "Paid");
+    assert_eq!(
+        changed["next_statuses"],
+        json!(["in_warehouse", "cancelled", "incident"])
+    );
     let (_, same) = call(
         &api,
         &state,
@@ -251,6 +260,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     .await;
     assert_eq!(status, StatusCode::OK, "{cancelled}");
     assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(cancelled["next_statuses"], json!([]));
     assert_eq!(cancelled["history"].as_array().unwrap().len(), 3);
     let sequence: Vec<i32> = sqlx::query_scalar(
         "SELECT sequence FROM dev_shipment_status_history WHERE shipment_id=? ORDER BY sequence",

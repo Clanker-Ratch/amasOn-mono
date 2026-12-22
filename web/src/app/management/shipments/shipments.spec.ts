@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
+import { ApiError } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeShipmentsService } from './fake-shipments.service';
@@ -176,6 +177,61 @@ describe('Shipment pages', () => {
     expect(history).toEqual(['Registered', 'Paid', 'Out for delivery', 'Incident']);
     expect(page.querySelector('.history')!.textContent).toContain('Nobody at home.');
     expect(page.querySelector('.history')!.textContent).toContain('South district');
+  });
+
+  const buttons = (page: HTMLElement) =>
+    Array.from(page.querySelectorAll<HTMLButtonElement>('.status-actions button'));
+  const labels = (page: HTMLElement) => buttons(page).map((button) => button.textContent!.trim());
+  const press = (page: HTMLElement, label: string) =>
+    buttons(page)
+      .find((button) => button.textContent!.trim() === label)!
+      .click();
+
+  it('marks a manual shipment as paid and receives it in the warehouse', async () => {
+    const page = await openAs('logistics@amason.com', '/app/shipments/4');
+    expect(labels(page)).toEqual(['Mark as paid', 'Flag an incident', 'Cancel shipment']);
+
+    press(page, 'Mark as paid');
+    await vi.waitFor(() => expect(labels(page)[0]).toBe('Receive in the warehouse'));
+    press(page, 'Receive in the warehouse');
+
+    await vi.waitFor(() => expect(labels(page)).toEqual(['Flag an incident', 'Cancel shipment']));
+    expect(page.querySelector('.facts')!.textContent).toContain('In the warehouse');
+  });
+
+  it('asks before flagging an incident and saves what happened', async () => {
+    const page = await openAs('logistics@amason.com', '/app/shipments/2');
+
+    press(page, 'Flag an incident');
+    await vi.waitFor(() => expect(labels(page)).toEqual(['Confirm: flag an incident', 'Back']));
+    page.querySelector<HTMLInputElement>('.status-actions input')!.value = ' Broken box ';
+    press(page, 'Confirm: flag an incident');
+
+    await vi.waitFor(() => expect(labels(page)).toEqual(['Cancel shipment']));
+    expect(page.querySelector('.history li:last-child')!.textContent).toContain('Broken box');
+  });
+
+  it('says why a change was refused', async () => {
+    const page = await openAs('logistics@amason.com', '/app/shipments/2');
+    vi.spyOn(TestBed.inject(ShipmentsService), 'changeStatus').mockRejectedValue(
+      new ApiError(409, 'INVALID_SHIPMENT_TRANSITION', 'Shipment cannot move to this status'),
+    );
+
+    press(page, 'Cancel shipment');
+    await vi.waitFor(() => expect(labels(page)).toContain('Confirm: cancel shipment'));
+    press(page, 'Confirm: cancel shipment');
+
+    await vi.waitFor(() =>
+      expect(page.querySelector('[role=alert]')!.textContent).toContain(
+        'cannot move to this status',
+      ),
+    );
+  });
+
+  it('offers no change once a shipment is delivered', async () => {
+    const page = await openAs('logistics@amason.com', '/app/shipments/1');
+
+    expect(page.querySelector('.status-actions')).toBeNull();
   });
 
   it('prints a label with the QR code of the shipment', async () => {

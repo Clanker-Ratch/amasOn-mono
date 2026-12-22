@@ -62,6 +62,26 @@ impl StatusUpdate {
 }
 
 impl ShipmentStatus {
+    const ALL: [Self; 9] = [
+        Self::Registered,
+        Self::Paid,
+        Self::InWarehouse,
+        Self::Assigned,
+        Self::OutForDelivery,
+        Self::AtPickupPoint,
+        Self::Delivered,
+        Self::Cancelled,
+        Self::Incident,
+    ];
+
+    /// The statuses this one can move to, for the web to offer no others.
+    pub(super) fn next(self) -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|next| self.allows(*next))
+            .collect()
+    }
+
     fn allows(self, next: Self) -> bool {
         use ShipmentStatus::*;
         matches!(

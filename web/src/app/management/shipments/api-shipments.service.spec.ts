@@ -120,4 +120,14 @@ describe('ApiShipmentsService', () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).message).toBe('Invalid recipient phone');
   });
+
+  it('changes the status with its comment', async () => {
+    const changed = shipments.changeStatus(4, 'incident', 'Broken box');
+
+    const request = http.expectOne({ method: 'PATCH', url: '/api/v1/shipments/4/status' });
+    expect(request.request.body).toEqual({ status: 'incident', comment: 'Broken box' });
+    request.flush({ id: 4, status: 'incident' });
+
+    expect(await changed).toMatchObject({ status: 'incident' });
+  });
 });
