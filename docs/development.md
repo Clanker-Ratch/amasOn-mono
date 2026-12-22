@@ -51,6 +51,7 @@ with `-- --ignored`:
 | `orders` | `ORDERS_TEST_DATABASE_URL` | `amason_orders_test` |
 | `store_orders` (store checkout) | `STORE_ORDERS_TEST_DATABASE_URL` | `amason_store_orders_test` |
 | `payouts` | `PAYOUTS_TEST_DATABASE_URL` | `amason_payouts_test` |
+| `geocoding` | `GEOCODING_TEST_DATABASE_URL` | `amason_geocoding_test` |
 
 For example, in PowerShell:
 
@@ -164,6 +165,13 @@ All of them expect `{"token": "..."}` as the first message
 JWT and need the `tracking.positions.send` permission on `/ws/positions`,
 `tracking.view` on `/ws/tracking` or `routes.drive` on `/ws/driver`. The
 simulator JWT is accepted only on `/ws/positions`.
+
+`NOMINATIM_URL` is optional: the geocoding server, such as
+`https://nominatim.openstreetmap.org`. With it, the API looks up the
+recipient's address of each new shipment after saving it, at most one request
+per second, and stores the coordinates. A lookup that fails is logged and not
+retried. Without it, shipments keep no coordinates. `dev` and `prod` set it in
+`infra/deploy/dev.env` and `prod.env`.
 
 ### Employee login
 

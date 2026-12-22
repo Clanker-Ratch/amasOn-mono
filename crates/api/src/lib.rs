@@ -12,6 +12,7 @@ mod documents;
 pub mod error;
 pub mod events;
 pub mod ftp;
+pub mod geocoding;
 pub mod jwt;
 mod login;
 pub mod mail;
