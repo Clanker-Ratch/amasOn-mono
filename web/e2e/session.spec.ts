@@ -39,7 +39,7 @@ test.describe('session', () => {
     await expect(page.getByText(CUSTOMER.email)).toBeVisible();
 
     const actions = page.getByRole('navigation', { name: 'What you can do' });
-    await expect(actions.getByRole('link')).toHaveCount(6);
+    await expect(actions.getByRole('link')).toHaveCount(7);
     for (const width of [320, 1024]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(

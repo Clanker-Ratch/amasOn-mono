@@ -1,5 +1,5 @@
 import { Component, ElementRef, afterRenderEffect, inject, signal, viewChild } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { errorMessage, hasStatus } from '../api/api-error';
 import { AuthService } from '../auth/auth.service';
 import { QrScanner } from '../driver/qr-scanner/qr-scanner';
@@ -21,7 +21,7 @@ interface Result {
  */
 @Component({
   selector: 'app-pickup-point-home',
-  imports: [QrScanner, PickupPointReception, ReceiptForm],
+  imports: [QrScanner, PickupPointReception, ReceiptForm, RouterLink],
   templateUrl: './pickup-point-home.html',
   styleUrl: './pickup-point-home.css',
 })

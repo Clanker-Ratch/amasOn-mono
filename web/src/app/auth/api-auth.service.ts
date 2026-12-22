@@ -65,6 +65,12 @@ export class ApiAuthService extends AuthService {
     }
   }
 
+  async changePassword(current: string, next: string): Promise<void> {
+    await apiCall(
+      this.http.post(`${AUTH_URL}/password`, { current_password: current, new_password: next }),
+    );
+  }
+
   private async loadUser(): Promise<SessionUser> {
     try {
       const user = await firstValueFrom(this.http.get<SessionUser>(`${AUTH_URL}/me`));
