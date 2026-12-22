@@ -11,6 +11,9 @@ export abstract class SellersService {
   /** One agreement with its whole negotiation. */
   abstract agreement(id: number): Promise<AgreementDetail>;
 
+  /** The collaborators a negotiation can be opened with, by name. */
+  abstract sellers(): Promise<SellerOption[]>;
+
   /** Opens a negotiation with amaSón's first proposal. */
   abstract open(collaboratorId: number, terms: Terms): Promise<AgreementDetail>;
 
@@ -57,6 +60,13 @@ export const CLOSING_ACTIONS: Readonly<Record<AgreementStatus, readonly ClosingA
   rejected: [],
   terminated: [],
 };
+
+export interface SellerOption {
+  readonly id: number;
+  /** The trade name, or the legal one. */
+  readonly name: string;
+  readonly tax_id: string;
+}
 
 export interface Terms {
   /** From 0 to 100, at most two decimals. */

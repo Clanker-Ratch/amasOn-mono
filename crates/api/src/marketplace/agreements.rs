@@ -38,6 +38,7 @@ type Tx<'a> = Transaction<'a, MySql>;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/agreements", get(list).post(open))
+        .route("/api/v1/agreements/sellers", get(sellers))
         .route("/api/v1/agreements/{id}", get(show))
         .route("/api/v1/agreements/{id}/proposals", post(propose))
         .route("/api/v1/agreements/{id}/agree", post(agree))
@@ -262,6 +263,35 @@ async fn list(
     .collect::<Result<Vec<_>, _>>()
     .map_err(database_error)?;
     Ok(Json(rows))
+}
+
+/// A collaborator amaSón can open a negotiation with.
+#[derive(Serialize)]
+struct SellerOption {
+    id: i32,
+    /// The trade name, or the legal one: what the store shows.
+    name: String,
+    tax_id: String,
+}
+
+/// Every active collaborator, by name, so that a negotiation is opened by
+/// choosing one instead of typing its number.
+async fn sellers(
+    State(state): State<AppState>,
+    _access: RequirePermission<ManageAgreements>,
+) -> Result<Json<Vec<SellerOption>>, AppError> {
+    let rows: Vec<(i32, String, String)> = sqlx::query_as(&sql(
+        "SELECT id, COALESCE(trade_name, legal_name) AS name, tax_id
+         FROM {prefix}collaborator WHERE active = 1 ORDER BY name, id",
+    ))
+    .fetch_all(&state.database)
+    .await
+    .map_err(database_error)?;
+    let sellers = rows
+        .into_iter()
+        .map(|(id, name, tax_id)| SellerOption { id, name, tax_id })
+        .collect();
+    Ok(Json(sellers))
 }
 
 async fn show(

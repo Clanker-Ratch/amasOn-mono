@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { errorMessage, hasStatus } from '../../../api/api-error';
+import { DocumentsService, DocumentSummary, Folder } from '../../documents/documents.service';
 import { formatSentAt } from '../../mail/mail.service';
 import {
   AgreementDetail,
@@ -40,6 +41,7 @@ const ACTION_LABELS: Readonly<Record<ClosingAction, string>> = {
 })
 export class AgreementDetailPage implements OnInit {
   private readonly service = inject(SellersService);
+  private readonly files = inject(DocumentsService);
   private readonly termsForm = viewChild(TermsForm);
 
   readonly id = input.required({ transform: numberAttribute });
@@ -49,7 +51,12 @@ export class AgreementDetailPage implements OnInit {
   protected readonly actionError = signal<string | null>(null);
   protected readonly saving = signal(false);
   protected readonly proposedBy = signal<Proposer>('collaborator');
+  /** Folders of Documents to look for the signed contract in. */
+  protected readonly folders = signal<Folder[]>([]);
+  /** Files of the chosen folder. */
+  protected readonly documents = signal<DocumentSummary[]>([]);
   protected readonly contract = signal('');
+  private folderId = 0;
   protected readonly action = signal<ClosingAction | null>(null);
   protected readonly reason = signal('');
   protected readonly labels = STATUS_LABELS;
@@ -66,7 +73,10 @@ export class AgreementDetailPage implements OnInit {
 
   ngOnInit(): void {
     this.service.agreement(this.id()).then(
-      (agreement) => this.agreement.set(agreement),
+      (agreement) => {
+        this.agreement.set(agreement);
+        if (agreement.status === 'negotiating') void this.loadFolders();
+      },
       (error) =>
         this.error.set(
           hasStatus(error, 404)
@@ -85,10 +95,26 @@ export class AgreementDetailPage implements OnInit {
     }
   }
 
+  /** Lists the files of a folder; the contract chosen before is dropped. */
+  protected async chooseFolder(value: string): Promise<void> {
+    const folderId = Number(value);
+    this.folderId = folderId;
+    this.contract.set('');
+    this.documents.set([]);
+    if (!folderId) return;
+    try {
+      const documents = await this.files.documents(folderId);
+      // A slower answer for a folder chosen earlier is ignored.
+      if (this.folderId === folderId) this.documents.set(documents);
+    } catch (error) {
+      this.actionError.set(errorMessage(error, 'Could not load the files. Try again.'));
+    }
+  }
+
   protected async agree(): Promise<void> {
     const document = Number(this.contract());
-    if (!Number.isInteger(document) || document < 1) {
-      this.actionError.set('Enter the number of the signed contract in Documents.');
+    if (!document) {
+      this.actionError.set('Choose the signed contract.');
       return;
     }
     await this.run(() => this.service.agree(this.id(), document));
@@ -111,6 +137,14 @@ export class AgreementDetailPage implements OnInit {
     if (await this.run(() => this.service.close(this.id(), action, reason))) {
       this.action.set(null);
       this.reason.set('');
+    }
+  }
+
+  private async loadFolders(): Promise<void> {
+    try {
+      this.folders.set(await this.files.folders());
+    } catch (error) {
+      this.actionError.set(errorMessage(error, 'Could not load the folders. Try again.'));
     }
   }
 
