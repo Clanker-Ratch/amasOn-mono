@@ -65,6 +65,43 @@
       Address
       <input type="text" formControlName="sender_address" />
     </label>
+    <div class="fields">
+      <label>
+        Postal code
+        <input type="text" formControlName="sender_postal_code" inputmode="numeric" />
+      </label>
+      <label>
+        City
+        <input type="text" formControlName="sender_city" />
+      </label>
+    </div>
+  </fieldset>
+
+  <fieldset class="card">
+    <legend>Collection</legend>
+    <div class="choices">
+      <label class="choice">
+        <input type="radio" formControlName="collection" value="address" />
+        Collect it at the sender's address
+      </label>
+      <label class="choice">
+        <input type="radio" formControlName="collection" value="point" />
+        The sender drops it at a pickup point
+      </label>
+    </div>
+    @if (form.controls.collection.value === 'point') {
+      <label>
+        Drop-off point
+        <select formControlName="drop_off_point_id">
+          <option [ngValue]="0" disabled>Pick the point</option>
+          @for (point of points() ?? []; track point.id) {
+            <option [ngValue]="point.id">
+              {{ point.name }}, {{ point.address }}, {{ point.city }}
+            </option>
+          }
+        </select>
+      </label>
+    }
   </fieldset>
 
   <fieldset class="card">
@@ -83,20 +120,48 @@
         <input type="email" formControlName="recipient_email" />
       </label>
     </div>
-    <label>
-      Address
-      <input type="text" formControlName="recipient_address" />
-    </label>
-    <div class="fields">
-      <label>
-        Postal code
-        <input type="text" formControlName="recipient_postal_code" inputmode="numeric" />
+  </fieldset>
+
+  <fieldset class="card">
+    <legend>Delivery</legend>
+    <div class="choices">
+      <label class="choice">
+        <input type="radio" formControlName="delivery" value="address" />
+        Deliver it to an address
       </label>
-      <label>
-        City
-        <input type="text" formControlName="recipient_city" />
+      <label class="choice">
+        <input type="radio" formControlName="delivery" value="point" />
+        Deliver it to a pickup point
       </label>
     </div>
+    @if (form.controls.delivery.value === 'point') {
+      <label>
+        Delivery point
+        <select formControlName="delivery_point_id">
+          <option [ngValue]="0" disabled>Pick the point</option>
+          @for (point of deliveryPoints(points() ?? [], form.controls); track point.id) {
+            <option [ngValue]="point.id">
+              {{ point.name }}, {{ point.address }}, {{ point.city }}
+            </option>
+          }
+        </select>
+      </label>
+    } @else {
+      <label>
+        Address
+        <input type="text" formControlName="recipient_address" />
+      </label>
+      <div class="fields">
+        <label>
+          Postal code
+          <input type="text" formControlName="recipient_postal_code" inputmode="numeric" />
+        </label>
+        <label>
+          City
+          <input type="text" formControlName="recipient_city" />
+        </label>
+      </div>
+    }
   </fieldset>
 
   @if (error(); as error) {

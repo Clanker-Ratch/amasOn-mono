@@ -7,7 +7,7 @@
     </p>
   } @else {
     <p class="hint" i18n>
-      Tell us about the parcel, pay for it and take it to the pickup point you choose.
+      Tell us about the parcel, choose how we collect and deliver it, and pay for it.
     </p>
 
     <form class="card" [formGroup]="parcel" (ngSubmit)="calculate()">
@@ -68,10 +68,45 @@
             <ng-container i18n>Address</ng-container>
             <input type="text" formControlName="sender_address" autocomplete="street-address" />
           </label>
+          <div class="fields">
+            <label>
+              <ng-container i18n>Postal code</ng-container>
+              <input
+                type="text"
+                formControlName="sender_postal_code"
+                inputmode="numeric"
+                autocomplete="postal-code"
+              />
+            </label>
+            <label>
+              <ng-container i18n>City</ng-container>
+              <input type="text" formControlName="sender_city" autocomplete="address-level2" />
+            </label>
+          </div>
         </fieldset>
 
         <fieldset class="card">
-          <legend i18n>3. Recipient</legend>
+          <legend i18n>3. Collection</legend>
+          <div class="choices">
+            <label class="choice">
+              <input type="radio" formControlName="collection" value="address" />
+              <span i18n>Collect it at the sender's address</span>
+            </label>
+            <label class="choice">
+              <input type="radio" formControlName="collection" value="point" />
+              <span i18n>Drop it at a pickup point</span>
+            </label>
+          </div>
+          @if (details.controls.collection.value === 'point') {
+            <ng-container
+              [ngTemplateOutlet]="pointList"
+              [ngTemplateOutletContext]="{ control: 'drop_off_point_id', options: points() }"
+            />
+          }
+        </fieldset>
+
+        <fieldset class="card">
+          <legend i18n>4. Recipient</legend>
           <div class="fields">
             <label>
               <ng-container i18n>Name</ng-container>
@@ -86,44 +121,66 @@
               <input type="email" formControlName="recipient_email" />
             </label>
           </div>
-          <label>
-            <ng-container i18n>Address</ng-container>
-            <input type="text" formControlName="recipient_address" />
-          </label>
-          <div class="fields">
-            <label>
-              <ng-container i18n>Postal code</ng-container>
-              <input type="text" formControlName="recipient_postal_code" inputmode="numeric" />
-            </label>
-            <label>
-              <ng-container i18n>City</ng-container>
-              <input type="text" formControlName="recipient_city" />
-            </label>
-          </div>
         </fieldset>
 
         <fieldset class="card">
-          <legend i18n>4. Pickup point where you drop the parcel</legend>
-          @if (points(); as points) {
-            @if (points.length === 0) {
-              <p class="hint" i18n>There are no pickup points open yet.</p>
-            }
+          <legend i18n>5. Delivery</legend>
+          <div class="choices">
+            <label class="choice">
+              <input type="radio" formControlName="delivery" value="address" />
+              <span i18n>Deliver it to an address</span>
+            </label>
+            <label class="choice">
+              <input type="radio" formControlName="delivery" value="point" />
+              <span i18n>Deliver it to a pickup point</span>
+            </label>
+          </div>
+          @if (details.controls.delivery.value === 'point') {
+            <ng-container
+              [ngTemplateOutlet]="pointList"
+              [ngTemplateOutletContext]="{
+                control: 'delivery_point_id',
+                options: deliveryPoints(points() ?? [], details.controls),
+              }"
+            />
+          } @else {
+            <label>
+              <ng-container i18n>Address</ng-container>
+              <input type="text" formControlName="recipient_address" />
+            </label>
+            <div class="fields">
+              <label>
+                <ng-container i18n>Postal code</ng-container>
+                <input type="text" formControlName="recipient_postal_code" inputmode="numeric" />
+              </label>
+              <label>
+                <ng-container i18n>City</ng-container>
+                <input type="text" formControlName="recipient_city" />
+              </label>
+            </div>
+          }
+        </fieldset>
+
+        <ng-template #pointList let-control="control" let-options="options">
+          @if (points()) {
             <div class="points">
-              @for (point of points; track point.id) {
+              @for (point of options; track point.id) {
                 <label class="point">
-                  <input type="radio" formControlName="pickup_point_id" [value]="point.id" />
+                  <input type="radio" [formControlName]="control" [value]="point.id" />
                   <span>
                     <strong>{{ point.name }}</strong>
                     {{ point.address }}, {{ point.postal_code }} {{ point.city }}
                     <span class="hint">{{ point.opening_hours ?? noHours }}</span>
                   </span>
                 </label>
+              } @empty {
+                <p class="hint" i18n>There are no pickup points open yet.</p>
               }
             </div>
           } @else if (!error()) {
             <p class="hint" i18n>Loading the pickup points…</p>
           }
-        </fieldset>
+        </ng-template>
 
         <div class="actions">
           <button type="submit" [disabled]="busy()">

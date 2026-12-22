@@ -20,7 +20,9 @@ const RECEIPT: Receipt = {
   amount_cents: 650,
   paid_at: '2026-12-17T12:00:00+01:00',
   recipient_city: 'Sevilla',
-  pickup_point: {
+  collect_at_sender: false,
+  pickup_point: null,
+  drop_off_point: {
     name: 'amaSón Málaga Centro',
     address: 'Calle Larios 10',
     postal_code: '29005',
@@ -72,14 +74,18 @@ describe('ApiPrepaidShipmentsService', () => {
     const body = {
       ...PARCEL,
       sender_name: 'Ana',
-      sender_address: 'Calle Mayor 1, Málaga',
+      sender_address: 'Calle Mayor 1',
+      sender_postal_code: '29005',
+      sender_city: 'Málaga',
+      collect_at_sender: false,
+      drop_off_point_id: 1,
+      delivery_point_id: null,
       recipient_name: 'Luis',
       recipient_phone: null,
       recipient_email: null,
       recipient_address: 'Avenida de la Constitución 2',
       recipient_postal_code: '41001',
       recipient_city: 'Sevilla',
-      pickup_point_id: 1,
     };
     const prepayment = service.prepay(body);
 
@@ -89,7 +95,6 @@ describe('ApiPrepaidShipmentsService', () => {
     request.flush({
       tracking_code: 'AMS-000123',
       amount_cents: 650,
-      pickup_point_id: 1,
       payment_url: 'https://example.test/pay',
     });
 
