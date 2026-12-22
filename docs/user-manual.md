@@ -112,6 +112,8 @@ The same folders are on the FTP server, with the same permissions as in the web:
 
 You see your private drive, the shared drives and a **Shared with me** folder. You can download from any of them, and upload, create folders, rename and delete where you can edit. Deleted files go to the trash. Files over 10 MiB are refused, and every action is recorded in the audit log.
 
+To change the name of a file or of the open folder, choose **Rename** in its menu (**⋮**). It is offered where you can edit; a private drive itself keeps its name.
+
 ## 3. Logistics: shipments and the live map
 
 ### Shipments
@@ -172,6 +174,8 @@ Open **Delivery notes and invoices**. Only the administration department and the
 5. Add notes if needed and press **Create invoice PDF** or **Create delivery note PDF**.
 
 The PDF downloads to your computer and is saved in **Documents**, in the **Invoices** or **Delivery notes** folder. Heads of department can read those folders, but only administration creates the documents. If you need the file again, press **Download again** or open the folder in Documents.
+
+For a delivery note, write the tax ID and leave the field: if that customer has orders without a delivery note, **Order it delivers** lets you choose one.
 
 ### Sellers
 

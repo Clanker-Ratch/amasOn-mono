@@ -4,6 +4,37 @@
   <p class="error banner" role="alert">{{ error }}</p>
 }
 
+@if (renaming(); as target) {
+  <div class="backdrop" (click)="closeDialog()"></div>
+  <section
+    #dialog
+    class="card folder-panel dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="rename-title"
+  >
+    <h2 id="rename-title">Rename {{ target.kind === 'folder' ? 'folder' : 'file' }}</h2>
+    <div class="panel-fields">
+      <label>
+        New name
+        <input
+          #newName
+          type="text"
+          [value]="target.name"
+          [attr.maxlength]="target.kind === 'folder' ? 150 : 255"
+          (keydown.enter)="rename(target, newName.value)"
+        />
+      </label>
+    </div>
+    <div class="row-actions">
+      <button type="button" class="secondary" (click)="closeDialog()">Cancel</button>
+      <button type="button" [disabled]="working()" (click)="rename(target, newName.value)">
+        Rename
+      </button>
+    </div>
+  </section>
+}
+
 @if (panel(); as action) {
   <div class="backdrop" (click)="closeDialog()"></div>
   <section
@@ -439,6 +470,15 @@
                       Share
                     </button>
                   }
+                  @if (canTrash(folder)) {
+                    <button
+                      type="button"
+                      role="menuitem"
+                      (click)="openRename({ kind: 'folder', id: folder.id, name: folder.name })"
+                    >
+                      Rename
+                    </button>
+                  }
                   @if (folder.can_edit && folderTargets().length) {
                     <button type="button" role="menuitem" (click)="openPanel('move-folder')">
                       Move folder
@@ -639,6 +679,22 @@
                         <button type="button" role="menuitem" (click)="download(document)">
                           Download
                         </button>
+                        @if (current()?.can_edit) {
+                          <button
+                            type="button"
+                            role="menuitem"
+                            [attr.aria-label]="'Rename ' + document.name"
+                            (click)="
+                              openRename({
+                                kind: 'document',
+                                id: document.id,
+                                name: document.name,
+                              })
+                            "
+                          >
+                            Rename
+                          </button>
+                        }
                         @if (current()?.can_edit && documentTargets().length) {
                           <button
                             type="button"

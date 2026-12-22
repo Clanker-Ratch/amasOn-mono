@@ -137,6 +137,8 @@ export class Documents {
   /** Parent of the folder being created; null for a shared drive. */
   protected readonly newFolderParent = signal<number | null>(null);
   protected readonly working = signal(false);
+  /** The folder or document whose new name is being written, if any. */
+  protected readonly renaming = signal<GrantTarget | null>(null);
   /** The document whose row shows where to move it, if any. */
   protected readonly movingDocument = signal<number | null>(null);
   /** The folder or document whose access is open in the dialog, if any. */
@@ -193,6 +195,7 @@ export class Documents {
       const section = this.section();
       this.documents.set(null);
       this.movingDocument.set(null);
+      this.renaming.set(null);
       this.menu.set(null);
       if (untracked(this.panel) !== 'new-drive') this.panel.set(null);
       untracked(() => this.load(folderId, section));
@@ -256,6 +259,7 @@ export class Documents {
 
   protected closeDialog(): void {
     this.panel.set(null);
+    this.renaming.set(null);
     this.movingDocument.set(null);
   }
 
@@ -469,6 +473,30 @@ export class Documents {
       return `${folder.name} moved to the trash.`;
     }, `Could not move ${folder.name} to the trash. Try again.`);
     if (!this.error()) this.undo.set({ kind: 'folder', id: folder.id, name: folder.name });
+  }
+
+  protected openRename(target: GrantTarget): void {
+    this.menu.set(null);
+    this.error.set(null);
+    this.notice.set(null);
+    this.renaming.set(target);
+  }
+
+  protected async rename(target: GrantTarget, typed: string): Promise<void> {
+    const name = typed.trim();
+    // The limits of the API, to say why before asking it.
+    if (!name || name === '.' || name === '..' || /[/\\]/.test(name)) {
+      this.error.set('Write a name without / or \\.');
+      return;
+    }
+    const folderId = this.currentId();
+    await this.run(async () => {
+      await this.service.rename(target.kind, target.id, name);
+      if (target.kind === 'folder') await this.loadFolders();
+      this.renaming.set(null);
+      return `${target.name} renamed to ${name}.`;
+    }, `Could not rename ${target.name}. Try again.`);
+    if (target.kind === 'document' && folderId !== null) await this.loadDocuments(folderId);
   }
 
   protected async moveFolder(folder: Folder, targetId: string): Promise<void> {
