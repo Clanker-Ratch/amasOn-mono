@@ -745,6 +745,11 @@ async fn ensure_can_deactivate<M: MasterData>(tx: &mut Tx<'_>, id: i32) -> Resul
                 "The pickup point still has pending shipments",
             ),
             (
+                "SELECT id FROM {prefix}v_shipment WHERE drop_off_pickup_point_id=? AND COALESCE(status,'registered') IN ('registered','paid') LIMIT 1 LOCK IN SHARE MODE",
+                "POINT_HAS_SHIPMENTS",
+                "The pickup point still has pending shipments",
+            ),
+            (
                 "SELECT id FROM {prefix}customer_order WHERE ? IN (origin_pickup_point_id,destination_pickup_point_id) AND status NOT IN ('delivered','received','cancelled','returned') LIMIT 1 LOCK IN SHARE MODE",
                 "POINT_HAS_ORDERS",
                 "The pickup point still has pending orders",

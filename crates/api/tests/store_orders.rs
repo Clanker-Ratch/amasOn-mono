@@ -68,7 +68,8 @@ async fn setup() -> MySqlPool {
            city VARCHAR(80),active TINYINT(1));
          INSERT INTO dev_warehouse VALUES (1,'Old warehouse','Calle Vieja 1','29010','Málaga',0),
            (2,'amaSón Málaga','Avenida Velázquez 100','29004','Málaga',1);
-         CREATE TABLE dev_shipment (id INT PRIMARY KEY AUTO_INCREMENT,tracking_code VARCHAR(20) UNIQUE,qr_code VARCHAR(64) UNIQUE,
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY AUTO_INCREMENT,collect_at_sender TINYINT(1) NOT NULL DEFAULT 0,drop_off_pickup_point_id INT NULL,sender_postal_code CHAR(5),sender_city VARCHAR(80),sender_latitude DECIMAL(9,6),sender_longitude DECIMAL(9,6),
+           tracking_code VARCHAR(20) UNIQUE,qr_code VARCHAR(64) UNIQUE,
            customer_id INT NOT NULL,order_id INT NULL,rate_id INT NOT NULL,sender_name VARCHAR(150),sender_address VARCHAR(200),
            recipient_name VARCHAR(150),recipient_phone VARCHAR(20),recipient_email VARCHAR(150),recipient_address VARCHAR(200),
            recipient_postal_code CHAR(5),recipient_city VARCHAR(80),weight_g INT,length_cm SMALLINT,width_cm SMALLINT,

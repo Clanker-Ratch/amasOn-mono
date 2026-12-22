@@ -25,7 +25,7 @@ use super::{
 use crate::{AppState, audit, auth::DriverAccess, error::AppError, tables::sql};
 
 const PENDING: &str = "pending";
-/// A stop where the driver collects a return: the customer still has it.
+/// A stop where the driver collects a parcel or a return at an address.
 const PICKUP: &str = "pickup";
 /// A stop where the driver leaves a parcel at a shop.
 const PICKUP_POINT: &str = "pickup_point";
@@ -97,7 +97,7 @@ async fn todays_route(
     State(state): State<AppState>,
     access: DriverAccess,
 ) -> Result<Json<Option<Route>>, AppError> {
-    find(&state, access.user_id).await.map(Json)
+    find(&state, access.user_id, None).await.map(Json)
 }
 
 #[derive(Deserialize)]
@@ -117,7 +117,7 @@ async fn start(
     let Json(check) =
         body.map_err(|_| AppError::InvalidRequest("Invalid load check request".into()))?;
     let user_id = access.user_id;
-    let route = find(&state, user_id)
+    let route = find(&state, user_id, None)
         .await?
         .ok_or(AppError::NotFound("Route"))?;
 
@@ -127,7 +127,7 @@ async fn start(
     if status == IN_PROGRESS {
         // A retry after a lost answer: the route is already on its way.
         tx.rollback().await.map_err(database_error)?;
-        return reload(&state, user_id).await;
+        return reload(&state, user_id, None).await;
     }
     if status != "confirmed" {
         return Err(AppError::NotFound("Route"));
@@ -173,7 +173,7 @@ async fn start(
     for event in changed {
         state.events.dispatch(event);
     }
-    reload(&state, user_id).await
+    reload(&state, user_id, None).await
 }
 
 /// How a stop ends. A parcel handed to its customer also needs the
@@ -225,9 +225,11 @@ async fn close_stop(
     let Json(closing) =
         body.map_err(|_| AppError::InvalidRequest("Invalid stop closing request".into()))?;
     let user_id = access.user_id;
-    let route = find(&state, user_id)
+    // Looked up by the stop: after the last one the route is already closed,
+    // and both the answer and a retry still have to find it.
+    let route = find(&state, user_id, Some(stop_id))
         .await?
-        .ok_or(AppError::NotFound("Route"))?;
+        .ok_or(AppError::NotFound("Stop"))?;
     let (status, failure) = match &closing {
         StopClosing::Done { .. } => ("done", None),
         StopClosing::Failed { reason } => ("failed", Some(reason.text())),
@@ -245,7 +247,7 @@ async fn close_stop(
     if stop.status == status {
         // A retry after a lost answer: the stop is already closed like this.
         tx.rollback().await.map_err(database_error)?;
-        return reload(&state, user_id).await;
+        return reload(&state, user_id, Some(stop_id)).await;
     }
     let current = stops.iter().find(|stop| stop.status == PENDING);
     if !started || current.is_none_or(|current| current.id != stop_id) {
@@ -306,7 +308,31 @@ async fn close_stop(
         Some(json!({"status":status,"failure_reason":failure})),
     )
     .await?;
-    // A collected return keeps its status until the warehouse receives it.
+    // With nothing left to visit the route is over, and the vehicle can get
+    // the next one of the day.
+    let last = stops
+        .iter()
+        .all(|other| other.id == stop_id || other.status != PENDING);
+    if last {
+        sqlx::query(&sql(
+            "UPDATE {prefix}route SET status='closed',finished_at=UTC_TIMESTAMP() WHERE id=?",
+        ))
+        .bind(route.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        audit::record(
+            &mut tx,
+            user_id,
+            "update",
+            "route",
+            route.id,
+            Some(json!({"status":IN_PROGRESS})),
+            Some(json!({"status":"closed"})),
+        )
+        .await?;
+    }
+    // What is collected keeps its status until the warehouse receives it.
     let delivered = match stop.kind.as_str() {
         _ if failure.is_some() => None,
         PICKUP => None,
@@ -336,7 +362,7 @@ async fn close_stop(
     for event in change {
         state.events.dispatch(event);
     }
-    reload(&state, user_id).await
+    reload(&state, user_id, Some(stop_id)).await
 }
 
 /// Locks the route until the transaction ends and returns its status.
@@ -350,16 +376,25 @@ async fn lock_route(tx: &mut Tx<'_>, route_id: i32) -> Result<String, AppError> 
     .map_err(database_error)
 }
 
-async fn reload(state: &AppState, user_id: i32) -> Result<Json<Route>, AppError> {
-    find(state, user_id)
+async fn reload(
+    state: &AppState,
+    user_id: i32,
+    stop_id: Option<i32>,
+) -> Result<Json<Route>, AppError> {
+    find(state, user_id, stop_id)
         .await?
         .map(Json)
         .ok_or(AppError::NotFound("Route"))
 }
 
 /// The open route of the driver for today. A started one goes first: a driver
-/// can also have a rescue route waiting (FLT-04).
-async fn find(state: &AppState, user_id: i32) -> Result<Option<Route>, AppError> {
+/// can also have a rescue route waiting (FLT-04). With `stop_id` it is the
+/// route of that stop, closed or not.
+async fn find(
+    state: &AppState,
+    user_id: i32,
+    stop_id: Option<i32>,
+) -> Result<Option<Route>, AppError> {
     let today = domain::time::madrid_date(&Utc::now()).to_string();
     let route: Option<(i32, String, String)> = sqlx::query_as(&sql(
         "SELECT route.id,CAST(route.status AS CHAR),vehicle.plate_number
@@ -368,11 +403,15 @@ async fn find(state: &AppState, user_id: i32) -> Result<Option<Route>, AppError>
          JOIN {prefix}driver driver ON driver.id=assignment.driver_id
          JOIN {prefix}vehicle vehicle ON vehicle.id=assignment.vehicle_id
          WHERE driver.user_id=? AND assignment.assignment_date=?
-           AND assignment.status<>'cancelled' AND route.status IN ('confirmed','in_progress')
+           AND assignment.status<>'cancelled' AND IF(? IS NULL,
+             route.status IN ('confirmed','in_progress'),
+             route.id=(SELECT route_id FROM {prefix}route_stop WHERE id=?))
          ORDER BY route.status='in_progress' DESC,route.id LIMIT 1",
     ))
     .bind(user_id)
     .bind(today)
+    .bind(stop_id)
+    .bind(stop_id)
     .fetch_optional(&state.database)
     .await
     .map_err(database_error)?;
@@ -399,9 +438,9 @@ async fn stops(
              ELSE shipment.recipient_name END,
            CASE stop.type WHEN 'pickup_point' THEN point.address WHEN 'pickup' THEN COALESCE(original.recipient_address,shipment.sender_address)
              ELSE shipment.recipient_address END,
-           CASE stop.type WHEN 'pickup_point' THEN point.postal_code WHEN 'pickup' THEN original.recipient_postal_code
+           CASE stop.type WHEN 'pickup_point' THEN point.postal_code WHEN 'pickup' THEN COALESCE(original.recipient_postal_code,shipment.sender_postal_code)
              ELSE shipment.recipient_postal_code END,
-           CASE stop.type WHEN 'pickup_point' THEN point.city WHEN 'pickup' THEN original.recipient_city
+           CASE stop.type WHEN 'pickup_point' THEN point.city WHEN 'pickup' THEN COALESCE(original.recipient_city,shipment.sender_city)
              ELSE shipment.recipient_city END,
            CASE stop.type WHEN 'pickup_point' THEN point.phone WHEN 'pickup' THEN original.recipient_phone
              ELSE shipment.recipient_phone END,

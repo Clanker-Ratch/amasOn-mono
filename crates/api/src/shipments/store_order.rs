@@ -78,6 +78,11 @@ pub(crate) async fn register(
         recipient_address: address.unwrap_or_default(),
         recipient_postal_code: postal_code.unwrap_or_default(),
         recipient_city: city.unwrap_or_default(),
+        collect_at_sender: false,
+        drop_off_point_id: None,
+        delivery_point_id: None,
+        sender_postal_code: None,
+        sender_city: None,
     };
     input
         .validate_addresses()

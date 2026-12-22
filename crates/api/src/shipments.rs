@@ -23,6 +23,7 @@ use crate::{
     tables::sql,
 };
 
+pub(crate) mod collection;
 mod customer_list;
 mod daily_assignment;
 mod driver_route;
@@ -69,13 +70,15 @@ type HistoryRow = (
     Option<f64>,
 );
 type LabelRow = (String, String, String, String, String, String);
-type PickupPointRow = (
-    i32,
+type PickupPointRow = (i32, Option<String>, String, String, String, String);
+/// `collect_at_sender`, sender postal code and city, drop-off point, delivery
+/// point and number at the delivery point.
+type CollectionRow = (
+    bool,
     Option<String>,
-    String,
-    String,
-    String,
-    String,
+    Option<String>,
+    Option<i32>,
+    Option<i32>,
     Option<i32>,
 );
 type PaymentRow = (String, String, Option<String>);
@@ -171,6 +174,24 @@ struct NewShipment {
     recipient_address: String,
     recipient_postal_code: String,
     recipient_city: String,
+    /// The driver collects the parcel at the sender's address.
+    #[serde(default)]
+    collect_at_sender: bool,
+    /// Pickup point where the sender leaves the parcel.
+    #[serde(default)]
+    drop_off_point_id: Option<i32>,
+    /// Pickup point where the recipient collects it; without one it goes to
+    /// the recipient's address.
+    #[serde(default)]
+    delivery_point_id: Option<i32>,
+    #[serde(default)]
+    sender_postal_code: Option<String>,
+    #[serde(default)]
+    sender_city: Option<String>,
+}
+
+fn valid_postal_code(value: &str) -> bool {
+    value.len() == 5 && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 impl NewShipment {
@@ -206,11 +227,19 @@ impl NewShipment {
             || !valid_text(&self.recipient_name, 150)
             || !valid_text(&self.recipient_address, 200)
             || !valid_text(&self.recipient_city, 80)
-            || self.recipient_postal_code.len() != 5
-            || !self
-                .recipient_postal_code
-                .bytes()
-                .all(|byte| byte.is_ascii_digit())
+            || !valid_postal_code(&self.recipient_postal_code)
+            || self
+                .sender_postal_code
+                .as_deref()
+                .is_some_and(|value| !valid_postal_code(value))
+            || self
+                .sender_city
+                .as_deref()
+                .is_some_and(|value| !valid_text(value, 80))
+            // The driver needs to know where to go.
+            || (self.collect_at_sender
+                && (self.sender_postal_code.is_none() || self.sender_city.is_none()))
+            || (self.collect_at_sender && self.drop_off_point_id.is_some())
             || self
                 .recipient_email
                 .as_deref()
@@ -308,8 +337,8 @@ async fn list(
     if limit == 0 || limit > 100 {
         return Err(AppError::InvalidRequest("Invalid shipment limit".into()));
     }
-    // Awaiting drop-off is not a stored status: a prepaid shipment that is
-    // `paid` and has a pickup point waits there until the point receives it
+    // Awaiting drop-off is not a stored status: a shipment that is `paid` and
+    // has a drop-off point waits until that point receives it
     // (ENV-06), the same rule as the prepaid receipt.
     let (status, awaiting_drop_off) = match query.status.as_deref() {
         None => (None, false),
@@ -320,7 +349,7 @@ async fn list(
     let rows: Vec<String> = sqlx::query_scalar(&sql(&format!(
         "SELECT JSON_OBJECT({SUMMARY_FIELDS}) FROM {{prefix}}v_shipment s
         JOIN {{prefix}}customer c ON c.id=s.customer_id WHERE s.status IS NOT NULL AND (? IS NULL OR s.status=?)
-        AND (?=0 OR s.pickup_point_id IS NOT NULL)
+        AND (?=0 OR s.drop_off_pickup_point_id IS NOT NULL)
         ORDER BY s.created_at DESC,s.id DESC LIMIT ? OFFSET ?"
     )))
     .bind(status)
@@ -407,7 +436,11 @@ async fn register(
             message: "No active rate fits this shipment".into(),
         })?;
 
+    check_points(&mut tx, input).await?;
     let (id, tracking_code) = insert(&mut tx, caller.id, input, &rate, original_id).await?;
+    if let Some(point_id) = input.delivery_point_id {
+        set_delivery_point(&mut tx, id, point_id).await?;
+    }
     sqlx::query(
         &sql("INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
                  VALUES (?,1,'registered',?,UTC_TIMESTAMP())"),
@@ -436,6 +469,62 @@ async fn register(
     Ok((StatusCode::CREATED, Json(shipment)))
 }
 
+/// Both pickup points a new shipment names must exist and be active.
+async fn check_points(tx: &mut Tx<'_>, input: &NewShipment) -> Result<(), AppError> {
+    for id in [input.drop_off_point_id, input.delivery_point_id]
+        .into_iter()
+        .flatten()
+    {
+        let point: Option<i32> = sqlx::query_scalar(&sql(
+            "SELECT id FROM {prefix}pickup_point WHERE id=? AND active=1",
+        ))
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(database_error)?;
+        if point.is_none() {
+            return Err(AppError::Unprocessable {
+                code: "PICKUP_POINT_UNAVAILABLE",
+                message: "The pickup point does not exist or is not active".into(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Sends the shipment to a pickup point and gives it the next number of that
+/// point (#534), which it returns.
+async fn set_delivery_point(
+    tx: &mut Tx<'_>,
+    shipment_id: i32,
+    point_id: i32,
+) -> Result<i64, AppError> {
+    // The counter of the point is incremented with LAST_INSERT_ID(expr): the
+    // row lock makes concurrent shipments to one point wait for each other,
+    // so each one reads its own number and none repeats.
+    sqlx::query(&sql(
+        "UPDATE {prefix}pickup_point SET last_shipment_number=LAST_INSERT_ID(last_shipment_number+1) WHERE id=?",
+    ))
+    .bind(point_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    let number: i64 = sqlx::query_scalar("SELECT CAST(LAST_INSERT_ID() AS SIGNED)")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(database_error)?;
+    sqlx::query(&sql(
+        "UPDATE {prefix}shipment SET pickup_point_id=?, point_number=? WHERE id=?",
+    ))
+    .bind(point_id)
+    .bind(number)
+    .bind(shipment_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    Ok(number)
+}
+
 async fn insert(
     tx: &mut Tx<'_>,
     actor: i32,
@@ -449,8 +538,9 @@ async fn insert(
         let result = sqlx::query(&sql("INSERT INTO {prefix}shipment
           (tracking_code,qr_code,customer_id,rate_id,sender_name,sender_address,recipient_name,recipient_phone,recipient_email,
            recipient_address,recipient_postal_code,recipient_city,weight_g,length_cm,width_cm,height_cm,amount_cents,
-           original_shipment_id,created_by,created_at,updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())"))
+           original_shipment_id,created_by,collect_at_sender,drop_off_pickup_point_id,sender_postal_code,sender_city,
+           created_at,updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())"))
             .bind(&code).bind(&code).bind(input.customer_id).bind(rate.id)
             .bind(input.sender_name.trim()).bind(input.sender_address.trim()).bind(input.recipient_name.trim())
             .bind(&input.recipient_phone).bind(&input.recipient_email).bind(input.recipient_address.trim())
@@ -459,6 +549,8 @@ async fn insert(
             .bind(known_size(input.length_cm)).bind(known_size(input.width_cm)).bind(known_size(input.height_cm))
             .bind(rate.price_cents)
             .bind(original_id).bind(actor)
+            .bind(input.collect_at_sender).bind(input.drop_off_point_id)
+            .bind(&input.sender_postal_code).bind(input.sender_city.as_deref().map(str::trim))
             .execute(&mut **tx).await;
         match result {
             Ok(result) => {
@@ -523,22 +615,23 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
         let location = lat.zip(lon).map(|(latitude, longitude)| format!("{latitude:.6}, {longitude:.6}"));
         Ok(json!({"status":status,"changed_at":wire_time(&at)?,"changed_by":user,"comment":comment,"location":location}))
     }).collect::<Result<Vec<_>, AppError>>()?);
-    detail["point_number"] = Value::Null;
-    let point = sqlx::query_as::<_, PickupPointRow>(&sql(
-        "SELECT p.id,p.code,p.name,p.address,p.postal_code,p.city,s.point_number FROM {prefix}shipment s
-         JOIN {prefix}pickup_point p ON p.id=s.pickup_point_id WHERE s.id=?",
-    ))
+    let (collect, postal_code, city, drop_off, delivery, number): CollectionRow = sqlx::query_as(
+        &sql("SELECT collect_at_sender,sender_postal_code,sender_city,
+                    drop_off_pickup_point_id,pickup_point_id,point_number
+             FROM {prefix}shipment WHERE id=?"),
+    )
     .bind(id)
-    .fetch_optional(&mut **tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(database_error)?;
-    detail["pickup_point"] = match point {
-        Some((point_id, code, name, address, postal_code, city, number)) => {
-            detail["point_number"] = json!(number);
-            json!({"id":point_id,"code":code,"name":name,"address":address,"postal_code":postal_code,"city":city})
-        }
-        None => Value::Null,
-    };
+    detail["collect_at_sender"] = json!(collect);
+    detail["sender_postal_code"] = json!(postal_code);
+    detail["sender_city"] = json!(city);
+    detail["point_number"] = json!(number);
+    detail["drop_off_point"] = point(tx, drop_off).await?;
+    detail["delivery_point"] = point(tx, delivery).await?;
+    // The name the delivery point had before the drop-off point existed.
+    detail["pickup_point"] = detail["delivery_point"].clone();
     // The active payment (pending or collected) comes first; without one, the latest.
     let payment = sqlx::query_as::<_, PaymentRow>(&sql(
         "SELECT CAST(status AS CHAR),CAST(method AS CHAR),CAST(paid_at AS CHAR) FROM {prefix}payment
@@ -556,6 +649,23 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
         None => Value::Null,
     };
     Ok(detail)
+}
+
+/// A pickup point of a shipment as the API shows it, or null.
+async fn point(tx: &mut Tx<'_>, id: Option<i32>) -> Result<Value, AppError> {
+    let Some(id) = id else {
+        return Ok(Value::Null);
+    };
+    let row = sqlx::query_as::<_, PickupPointRow>(&sql(
+        "SELECT id,code,name,address,postal_code,city FROM {prefix}pickup_point WHERE id=?",
+    ))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    Ok(row.map_or(Value::Null, |(id, code, name, address, postal_code, city)| {
+        json!({"id":id,"code":code,"name":name,"address":address,"postal_code":postal_code,"city":city})
+    }))
 }
 
 async fn label(

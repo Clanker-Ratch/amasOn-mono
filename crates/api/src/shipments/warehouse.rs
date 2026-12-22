@@ -13,7 +13,7 @@ use axum::{
     },
     routing::post,
 };
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use domain::{
     assignment::{Candidate, Parcel, rank},
     geo::Point,
@@ -94,9 +94,9 @@ struct Scanned {
 
 /// A vehicle that is in service today with an available driver, with the
 /// parcels it already carries.
-struct Eligible {
+pub(super) struct Eligible {
     vehicle: VehicleChoice,
-    candidate: Candidate,
+    pub(super) candidate: Candidate,
 }
 
 type ShipmentRow = (
@@ -155,7 +155,7 @@ async fn scan(
     let scanned = scanned(row)?;
     ensure_in_warehouse(scanned.shipment.status)?;
 
-    let eligible = eligible_vehicles(&mut connection, scanned.shipment.id).await?;
+    let eligible = eligible_vehicles(&mut connection, today(), scanned.shipment.id).await?;
     let candidates: Vec<Candidate> = eligible.iter().map(|e| e.candidate.clone()).collect();
     let mut ranked = rank(&scanned.parcel, &candidates)
         .into_iter()
@@ -203,7 +203,7 @@ async fn assign(
     let scanned = scanned(row)?;
     ensure_in_warehouse(scanned.shipment.status)?;
 
-    let eligible = eligible_vehicles(&mut tx, id).await?;
+    let eligible = eligible_vehicles(&mut tx, today(), id).await?;
     let chosen = eligible
         .iter()
         .find(|e| e.vehicle.id == request.vehicle_id)
@@ -303,17 +303,17 @@ fn point(lat: Option<f64>, lon: Option<f64>) -> Option<Point> {
     })
 }
 
-/// Rule 1: vehicles in service whose driver is available today, each with the
-/// parcels already assigned to it. `except` is the shipment being assigned, so
+/// Rule 1: vehicles in service whose driver is available on `date`, each with
+/// the parcels already assigned to it. `except` is the shipment being assigned, so
 /// a parcel that changes vehicle does not count twice.
-async fn eligible_vehicles(
+pub(super) async fn eligible_vehicles(
     connection: &mut MySqlConnection,
+    date: NaiveDate,
     except: i32,
 ) -> Result<Vec<Eligible>, AppError> {
-    let today = domain::time::madrid_date(&Utc::now());
     // Nobody sets who drives what by hand: the day's pairs are made here,
     // the first time they are needed (#526).
-    assign_free_drivers(connection, today).await?;
+    assign_free_drivers(connection, date).await?;
     let vehicles: Vec<VehicleRow> = sqlx::query_as(&sql(
         "SELECT v.id,v.plate_number,CAST(v.type AS CHAR),CAST(v.max_load_kg AS DOUBLE),CAST(v.max_volume_m3 AS DOUBLE)
          FROM {prefix}vehicle v
@@ -322,7 +322,7 @@ async fn eligible_vehicles(
            WHERE a.vehicle_id=v.id AND a.assignment_date=? AND a.status<>'cancelled' AND d.available=1)
          ORDER BY v.id",
     ))
-    .bind(today.format("%Y-%m-%d").to_string())
+    .bind(date.format("%Y-%m-%d").to_string())
     .fetch_all(&mut *connection)
     .await
     .map_err(database_error)?;
@@ -363,6 +363,10 @@ async fn eligible_vehicles(
             }
         })
         .collect())
+}
+
+fn today() -> NaiveDate {
+    domain::time::madrid_date(&Utc::now())
 }
 
 fn kg_to_g(kg: f64) -> u64 {

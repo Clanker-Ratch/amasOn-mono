@@ -48,7 +48,7 @@ async fn setup() -> MySqlPool {
            customer_id INT NOT NULL,rate_id INT NOT NULL,sender_name VARCHAR(150),sender_address VARCHAR(200),
            recipient_name VARCHAR(150),recipient_phone VARCHAR(20),recipient_email VARCHAR(150),recipient_address VARCHAR(200),
            recipient_postal_code CHAR(5),recipient_city VARCHAR(80),weight_g INT,length_cm SMALLINT,width_cm SMALLINT,
-           height_cm SMALLINT,amount_cents INT,original_shipment_id INT NULL,pickup_point_id INT NULL,point_number INT NULL,created_by INT NULL,
+           height_cm SMALLINT,amount_cents INT,original_shipment_id INT NULL,pickup_point_id INT NULL,point_number INT NULL,collect_at_sender TINYINT(1) NOT NULL DEFAULT 0,drop_off_pickup_point_id INT NULL,sender_postal_code CHAR(5),sender_city VARCHAR(80),sender_latitude DECIMAL(9,6),sender_longitude DECIMAL(9,6),created_by INT NULL,
            created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0,
            UNIQUE KEY uq_shipment_point_number (pickup_point_id,point_number));
          CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
@@ -159,7 +159,7 @@ fn request(point: i32) -> Value {
     json!({"type":"parcel","weight_grams":500,"length_cm":10,"width_cm":20,"height_cm":14,
         "sender_name":"Sender","sender_address":"Origin street 1","recipient_name":"Recipient",
         "recipient_address":"Destination street 2","recipient_postal_code":"29001","recipient_city":"Málaga",
-        "recipient_email":"  recipient@amason.test ","pickup_point_id":point})
+        "recipient_email":"  recipient@amason.test ","drop_off_point_id":point})
 }
 
 async fn count(pool: &MySqlPool, table: &str) -> i64 {
@@ -279,7 +279,8 @@ async fn a_customer_quotes_prepays_and_gets_a_receipt() {
     .unwrap();
     assert_eq!(
         (owner, point, by, recipient_email.as_deref()),
-        (10, Some(1), Some(1), Some("recipient@amason.test"))
+        (10, None, Some(1), Some("recipient@amason.test")),
+        "without a delivery point the parcel goes to the recipient's address"
     );
     let payment: (i32, String) = sqlx::query_as(
         "SELECT amount_cents,CAST(status AS CHAR) FROM dev_payment WHERE redsys_reference=?",
@@ -407,6 +408,7 @@ async fn a_customer_quotes_prepays_and_gets_a_receipt() {
 
     pickup_point_receives_prepaid_parcels(&api, &pool, &jwt, &ana).await;
     shipments_are_numbered_per_pickup_point(&api, &pool, &ana).await;
+    parcels_are_collected_at_home_or_dropped_off(&api, &pool, &jwt, &ana).await;
 }
 
 /// Creates a prepaid shipment of the given declared weight at point 1 and
@@ -416,9 +418,11 @@ async fn a_customer_quotes_prepays_and_gets_a_receipt() {
 /// database, so two of them cannot run in parallel.
 async fn shipments_are_numbered_per_pickup_point(api: &Router, pool: &MySqlPool, ana: &str) {
     let prepay = |point: i32| async move {
-        let (status, body) = call(api, Some(ana), "POST", PREPAID, Some(request(point))).await;
+        let mut body = request(1);
+        body["delivery_point_id"] = json!(point);
+        let (status, body) = call(api, Some(ana), "POST", PREPAID, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        assert_eq!(body["pickup_point_id"], point);
+        assert_eq!(body["delivery_point_id"], point);
         body["point_number"].as_i64().unwrap()
     };
     // Point 3 (added by the reception test) has no numbered shipment: it starts
@@ -448,9 +452,115 @@ async fn shipments_are_numbered_per_pickup_point(api: &Router, pool: &MySqlPool,
 
     // A refused prepayment (closed point) does not use a number.
     let before = count(pool, "dev_shipment").await;
-    let (status, _) = call(api, Some(ana), "POST", PREPAID, Some(request(2))).await;
+    let mut closed = request(1);
+    closed["delivery_point_id"] = json!(2);
+    let (status, _) = call(api, Some(ana), "POST", PREPAID, Some(closed)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(count(pool, "dev_shipment").await, before);
+}
+
+/// #588: the way in (home collection or drop-off point) and the way out
+/// (address or delivery point) are chosen apart.
+async fn parcels_are_collected_at_home_or_dropped_off(
+    api: &Router,
+    pool: &MySqlPool,
+    jwt: &Jwt,
+    ana: &str,
+) {
+    let base = || {
+        let mut body = request(1);
+        body.as_object_mut().unwrap().remove("drop_off_point_id");
+        body
+    };
+    let mut collected = base();
+    collected["collect_at_sender"] = json!(true);
+    collected["sender_postal_code"] = json!("29620");
+    collected["sender_city"] = json!("Torremolinos");
+
+    // One way in, never none or both, and the driver needs the whole address.
+    let mut both = collected.clone();
+    both["drop_off_point_id"] = json!(1);
+    let mut no_city = collected.clone();
+    no_city.as_object_mut().unwrap().remove("sender_city");
+    let mut bad_code = collected.clone();
+    bad_code["sender_postal_code"] = json!("2962");
+    let mut two_names = request(1);
+    two_names["pickup_point_id"] = json!(3);
+    for invalid in [base(), both, no_city, bad_code, two_names] {
+        let (status, body) = call(api, Some(ana), "POST", PREPAID, Some(invalid.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid} {body}");
+    }
+
+    let (status, created) = call(api, Some(ana), "POST", PREPAID, Some(collected)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["collect_at_sender"], true);
+    assert_eq!(created["drop_off_point_id"], Value::Null);
+    assert_eq!(created["point_number"], Value::Null);
+    let code = created["tracking_code"].as_str().unwrap();
+    let reference = reference_of(pool, code).await;
+    assert_eq!(
+        notify(api, &reference, 290, "0000", false).await,
+        StatusCode::OK
+    );
+    // Paid and waiting for the driver, not for the sender.
+    let receipt = format!("{PREPAID}/{code}/receipt");
+    let (status, body) = call(api, Some(ana), "GET", &receipt, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "paid");
+    assert_eq!(body["collect_at_sender"], true);
+    assert_eq!(body["sender_city"], "Torremolinos");
+    assert_eq!(body["drop_off_point"], Value::Null);
+    assert_eq!(body["pickup_point"], Value::Null);
+    let (_, mine) = call(api, Some(ana), "GET", "/api/v1/account/shipments", None).await;
+    assert_eq!(
+        (&mine[0]["status"], &mine[0]["prepaid"]),
+        (&json!("paid"), &json!(true))
+    );
+
+    // Dropped off at point 1 to be collected by the recipient at point 3. The
+    // web still calls the drop-off point by its old name.
+    let mut across = base();
+    across["pickup_point_id"] = json!(1);
+    across["delivery_point_id"] = json!(3);
+    let (status, created) = call(api, Some(ana), "POST", PREPAID, Some(across)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["drop_off_point_id"], 1);
+    let code = created["tracking_code"].as_str().unwrap();
+    let reference = reference_of(pool, code).await;
+    assert_eq!(
+        notify(api, &reference, 290, "0000", false).await,
+        StatusCode::OK
+    );
+    let (_, body) = call(
+        api,
+        Some(ana),
+        "GET",
+        &format!("{PREPAID}/{code}/receipt"),
+        None,
+    )
+    .await;
+    assert_eq!(body["drop_off_point"]["name"], "Kiosk Centro");
+    assert_eq!(body["delivery_point"]["name"], "Other kiosk");
+
+    // The drop-off point receives it; the delivery point does not yet.
+    let measured = json!({"drop_off_code":code,"weight_grams":500,"length_cm":10,"width_cm":20,"height_cm":14});
+    let receive = "/api/v1/pickup-point/receive";
+    let other = jwt.issue(7, Purpose::Access).unwrap();
+    let (status, _) = call(api, Some(&other), "POST", receive, Some(measured.clone())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let point = jwt.issue(6, Purpose::Access).unwrap();
+    let (status, done) = call(api, Some(&point), "POST", receive, Some(measured)).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["label"]["pickup_point"], "Other kiosk");
+    let received_at: i32 = sqlx::query_scalar(
+        "SELECT r.pickup_point_id FROM dev_shipment_reception r
+         JOIN dev_shipment s ON s.id=r.shipment_id WHERE s.tracking_code=?",
+    )
+    .bind(code)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(received_at, 1);
 }
 
 async fn paid_parcel(
@@ -561,7 +671,8 @@ async fn pickup_point_receives_prepaid_parcels(
     assert_eq!(done["extra_payment_cents"], 0);
     assert_eq!(done["payment_url"], Value::Null);
     assert_eq!(done["label"]["recipient_name"], "Recipient");
-    assert_eq!(done["label"]["pickup_point"], "Kiosk Centro");
+    // No delivery point: the label sends the parcel to the recipient's address.
+    assert_eq!(done["label"]["pickup_point"], Value::Null);
     assert_eq!(status_of(pool, &same).await, "in_warehouse");
     let (status, body) = call(
         api,
