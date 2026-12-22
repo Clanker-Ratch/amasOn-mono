@@ -32,7 +32,7 @@ import {
 } from './documents.service';
 import { AuthService } from '../../auth/auth.service';
 import { formatSentAt } from '../mail/mail.service';
-import { ApiError, errorMessage } from '../../api/api-error';
+import { errorMessage } from '../../api/api-error';
 
 /**
  * The document manager (WEB-04), laid out like Google Drive (#427): on the
@@ -50,7 +50,7 @@ import { ApiError, errorMessage } from '../../api/api-error';
   selector: 'app-documents',
   imports: [NgTemplateOutlet],
   templateUrl: './documents.html',
-  styleUrl: './documents.css',
+  styleUrls: ['./documents.css', './documents-phone.css'],
 })
 export class Documents {
   private readonly service = inject(DocumentsService);
@@ -330,7 +330,7 @@ export class Documents {
     } catch (error) {
       this.error.set(
         error instanceof DocumentNotFoundError
-          ? `${item.name} is no longer in the trash.`
+          ? $localize`${item.name}:name: is no longer in the trash.`
           : errorMessage(error, `Could not restore ${item.name}. Try again.`),
       );
     }
@@ -528,11 +528,13 @@ export class Documents {
       try {
         await this.service.upload(folder.id, file);
       } catch (error) {
-        failed.push(error instanceof ApiError ? `${file.name} (${error.message})` : file.name);
+        const reason = errorMessage(error, '');
+        failed.push(reason ? `${file.name} (${reason})` : file.name);
       }
     }
     this.uploading.set(false);
-    if (failed.length) this.error.set(`Could not upload ${failed.join(', ')}. Try again.`);
+    if (failed.length)
+      this.error.set($localize`Could not upload ${failed.join(', ')}:files:. Try again.`);
     const uploaded = files.length - failed.length;
     if (uploaded) this.notice.set(`${uploaded} ${uploaded === 1 ? 'file' : 'files'} uploaded.`);
     await this.loadDocuments(folder.id);
@@ -622,19 +624,21 @@ interface Trashed {
 }
 
 function grantsError(error: unknown, name: string): string {
-  if (error instanceof NoPermissionError) return `You cannot share ${name}.`;
-  if (error instanceof DocumentNotFoundError) return `${name} no longer exists.`;
+  if (error instanceof NoPermissionError) return $localize`You cannot share ${name}:name:.`;
+  if (error instanceof DocumentNotFoundError) return $localize`${name}:name: no longer exists.`;
   return errorMessage(error, `Could not load who can open ${name}. Try again.`);
 }
 
 function folderError(error: unknown, fallback: string): string {
-  if (error instanceof NoPermissionError) return 'You do not have permission to do that here.';
+  if (error instanceof NoPermissionError)
+    return $localize`You do not have permission to do that here.`;
   if (error instanceof DocumentNotFoundError) return error.message;
   return errorMessage(error, fallback);
 }
 
 function deleteError(error: unknown, name: string): string {
-  if (error instanceof NoPermissionError) return 'You cannot delete documents in this folder.';
-  if (error instanceof DocumentNotFoundError) return `${name} no longer exists.`;
+  if (error instanceof NoPermissionError)
+    return $localize`You cannot delete documents in this folder.`;
+  if (error instanceof DocumentNotFoundError) return $localize`${name}:name: no longer exists.`;
   return errorMessage(error, `Could not move ${name} to the trash. Try again.`);
 }

@@ -82,7 +82,7 @@
   <section class="card">
     <h3>Folders</h3>
     @if (rules.folders.length) {
-      <table class="rules-list folders">
+      <table appStacked class="rules-list folders">
         <thead>
           <tr>
             <th scope="col">Folder</th>
@@ -110,7 +110,7 @@
   <section class="card">
     <h3>Files with their own permissions</h3>
     @if (rules.documents.length) {
-      <table class="rules-list documents">
+      <table appStacked class="rules-list documents">
         <thead>
           <tr>
             <th scope="col">File</th>

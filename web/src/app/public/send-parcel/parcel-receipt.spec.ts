@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { AuthService } from '../../auth/auth.service';
 import { ApiError } from '../../api/api-error';
 import { ParcelReceipt, RECEIPT_POLL_MS } from './parcel-receipt';
 import { PrepaidShipmentsService, Receipt } from './prepaid-shipments.service';
@@ -25,7 +26,11 @@ describe('ParcelReceipt', () => {
   function render(receipt: () => Promise<Receipt | null>) {
     const service = { quote: vi.fn(), prepay: vi.fn(), receipt: vi.fn(receipt) };
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: PrepaidShipmentsService, useValue: service }],
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: { user: () => null } },
+        { provide: PrepaidShipmentsService, useValue: service },
+      ],
     });
     const fixture = TestBed.createComponent(ParcelReceipt);
     fixture.componentRef.setInput('code', 'AMS-000123');
@@ -86,7 +91,7 @@ describe('ParcelReceipt', () => {
     fixture.detectChanges();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(page.querySelector('.error')!.textContent).toContain('Shipment not found');
+      expect(page.querySelector('.error')!.textContent).toContain('It does not exist');
     });
   });
 });

@@ -19,6 +19,7 @@ import {
   PickupLocation,
   REASON_MAX,
 } from './collaborator-applications.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** A reject or revoke waiting for its reason. */
 interface PendingDecision {
@@ -35,6 +36,7 @@ interface PendingDecision {
  */
 @Component({
   selector: 'app-collaborators',
+  imports: [StackedTable],
   templateUrl: './collaborators.html',
   styleUrl: './collaborators.css',
 })

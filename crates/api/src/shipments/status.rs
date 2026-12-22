@@ -157,6 +157,7 @@ pub(super) async fn move_to(
     let order = if matches!(
         update.status,
         ShipmentStatus::InWarehouse
+            | ShipmentStatus::Assigned
             | ShipmentStatus::OutForDelivery
             | ShipmentStatus::AtPickupPoint
             | ShipmentStatus::Delivered

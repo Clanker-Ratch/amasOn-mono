@@ -121,7 +121,7 @@ export const VEHICLE_STATUS_LABELS: Readonly<Record<VehicleStatus, string>> = {
 
 export class UnknownQrCodeError extends Error {
   constructor() {
-    super('No shipment has this QR code.');
+    super($localize`No shipment has this QR code.`);
     this.name = 'UnknownQrCodeError';
   }
 }

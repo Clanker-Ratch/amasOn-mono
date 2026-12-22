@@ -89,6 +89,8 @@ h1 {
 fieldset {
   display: grid;
   gap: 0.75rem;
+  /* Browsers keep a fieldset as wide as its content, off a phone's screen. */
+  min-width: 0;
   margin: 0 0 1rem;
   padding: 0;
   border: 0;
@@ -279,14 +281,12 @@ button.secondary:hover,
 }
 
 /*
- * Tables on a phone: each row is a block and each cell says its column, taken
- * from `data-label`, so nothing is cut off. Wider screens keep the table.
+ * Tables on a phone (`appStacked`): each row is a block and each cell says its
+ * column, so nothing is cut off. Wider screens keep the table.
  */
 @media (max-width: 40rem) {
   .stacked,
-  .stacked tbody,
-  .stacked tr,
-  .stacked td {
+  .stacked :is(tbody, tfoot, tr, td, tfoot th) {
     display: block;
   }
 
@@ -305,6 +305,12 @@ button.secondary:hover,
 
   .stacked td {
     overflow-wrap: anywhere;
+  }
+
+  /* Amounts line up on the right in a column; in a block they follow their
+     label, whatever the styles of the page say. */
+  .stacked .amount {
+    text-align: left !important;
   }
 
   .stacked td[data-label]::before {

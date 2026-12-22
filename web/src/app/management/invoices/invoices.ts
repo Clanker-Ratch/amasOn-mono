@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { errorMessage } from '../../api/api-error';
 import { DocumentSummary, DocumentsService } from '../documents/documents.service';
 import { InvoiceRow, InvoiceStatus, InvoicesService, UnbilledNote } from './invoices.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** Today in the browser's time zone, as `YYYY-MM-DD`. */
 function today(): string {
@@ -17,6 +18,7 @@ function today(): string {
  */
 @Component({
   selector: 'app-invoices',
+  imports: [StackedTable],
   templateUrl: './invoices.html',
   styleUrl: './invoices.css',
 })

@@ -41,7 +41,7 @@
   <section class="pending">
     <h2>Pending applications</h2>
     @if (pending().length) {
-      <table>
+      <table appStacked>
         <thead>
           <tr>
             <th scope="col">Collaborator</th>
@@ -96,7 +96,7 @@
     <section [class]="group.css">
       <h2>{{ group.title }}</h2>
       @if (group.rows.length) {
-        <table>
+        <table appStacked>
           <thead>
             <tr>
               <th scope="col">Collaborator</th>

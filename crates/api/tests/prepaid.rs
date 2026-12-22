@@ -341,6 +341,23 @@ async fn a_customer_quotes_prepays_and_gets_a_receipt() {
     assert!(body["paid_at"].as_str().unwrap().contains("+0"), "{body}");
     assert!(body.get("sender_name").is_none());
 
+    // The customer's own list, with the same status as the receipt.
+    let mine = "/api/v1/account/shipments";
+    let (status, body) = call(&api, Some(&ana), "GET", mine, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert_eq!(body[0]["tracking_code"], code.as_str());
+    assert_eq!(body[0]["status"], "awaiting_drop_off");
+    assert_eq!(body[0]["prepaid"], true);
+    assert!(body[0]["created_at"].as_str().unwrap().contains("+0"));
+    let (status, body) = call(&api, Some(&bea), "GET", mine, None).await;
+    assert_eq!((status, body), (StatusCode::OK, json!([])));
+    let (status, _) = call(&api, None, "GET", mine, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let staff = jwt.issue(3, Purpose::Access).unwrap();
+    let (status, _) = call(&api, Some(&staff), "GET", mine, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
     // A refused card leaves the shipment waiting for payment.
     let (_, declined) = call(&api, Some(&bea), "POST", PREPAID, Some(request(1))).await;
     let declined_code = declined["tracking_code"].as_str().unwrap();

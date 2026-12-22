@@ -133,3 +133,15 @@
   font-size: 0.7rem;
   text-transform: uppercase;
 }
+
+/* On a phone the label fits the screen; the printed one keeps its 10 cm. */
+@media screen and (max-width: 40rem) {
+  .shipping-label {
+    box-sizing: border-box;
+    width: 100%;
+  }
+
+  .label-body {
+    flex-wrap: wrap;
+  }
+}

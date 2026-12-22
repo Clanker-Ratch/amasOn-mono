@@ -369,7 +369,9 @@ describe('DriverHome', () => {
     await settle();
 
     expect(notice()).toBeNull();
-    expect(element.querySelector('.error')?.textContent).toContain('Stop not found');
+    expect(element.querySelector('.error')?.textContent).toContain(
+      'It does not exist or you cannot see it',
+    );
     expect(element.querySelector('[aria-current="step"]')?.textContent).toContain('Customer 1');
   });
 

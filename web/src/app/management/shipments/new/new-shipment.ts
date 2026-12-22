@@ -66,8 +66,8 @@ export class NewShipmentPage {
       (error: unknown) =>
         this.error.set(
           error instanceof CustomersNotAllowedError
-            ? 'You cannot see the customer list, so you cannot register shipments yet. Ask an administrator.'
-            : 'Could not load the customers and rates. Try again.',
+            ? $localize`You cannot see the customer list, so you cannot register shipments yet. Ask an administrator.`
+            : errorMessage(error, 'Could not load the customers and rates. Try again.'),
         ),
     );
   }

@@ -108,7 +108,7 @@
     }
 
     @if (lines().length > 0) {
-      <table class="order-table">
+      <table appStacked class="order-table">
         <thead>
           <tr>
             <th scope="col">Product</th>
@@ -248,52 +248,50 @@
     @if (rows.length === 0) {
       <p class="hint">No orders yet.</p>
     } @else {
-      <div class="table-scroll">
-        <table class="order-table">
-          <thead>
+      <table appStacked class="order-table">
+        <thead>
+          <tr>
+            <th scope="col">Number</th>
+            <th scope="col">Date</th>
+            <th scope="col">Customer</th>
+            <th scope="col">Channel</th>
+            <th scope="col">Status</th>
+            <th scope="col">Origin</th>
+            <th scope="col">Destination</th>
+            <th scope="col">Point shipment numbers</th>
+            <th scope="col" class="amount">Total</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows; track row.id) {
             <tr>
-              <th scope="col">Number</th>
-              <th scope="col">Date</th>
-              <th scope="col">Customer</th>
-              <th scope="col">Channel</th>
-              <th scope="col">Status</th>
-              <th scope="col">Origin</th>
-              <th scope="col">Destination</th>
-              <th scope="col">Point shipment numbers</th>
-              <th scope="col" class="amount">Total</th>
-              <th scope="col"><span class="visually-hidden">Actions</span></th>
+              <td>{{ row.number }}</td>
+              <td>{{ row.order_date }}</td>
+              <td>{{ row.customer.name }}</td>
+              <td>{{ row.channel }}</td>
+              <td>{{ row.status }}</td>
+              <td>{{ pointName(row.origin_pickup_point_id, 'Warehouse') }}</td>
+              <td>{{ pointName(row.destination_pickup_point_id, 'Customer address') }}</td>
+              <td>
+                @for (shipment of row.shipments ?? []; track shipment.tracking_code) {
+                  @if (shipment.point_number != null) {
+                    <div>{{ shipment.point_number }} · {{ shipment.tracking_code }}</div>
+                  }
+                }
+              </td>
+              <td class="amount">{{ money(row.total_cents) }}</td>
+              <td>
+                @if (row.status === 'registered') {
+                  <button type="button" class="secondary" (click)="editPoints(row)">
+                    Edit points
+                  </button>
+                }
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            @for (row of rows; track row.id) {
-              <tr>
-                <td>{{ row.number }}</td>
-                <td>{{ row.order_date }}</td>
-                <td>{{ row.customer.name }}</td>
-                <td>{{ row.channel }}</td>
-                <td>{{ row.status }}</td>
-                <td>{{ pointName(row.origin_pickup_point_id, 'Warehouse') }}</td>
-                <td>{{ pointName(row.destination_pickup_point_id, 'Customer address') }}</td>
-                <td>
-                  @for (shipment of row.shipments ?? []; track shipment.tracking_code) {
-                    @if (shipment.point_number != null) {
-                      <div>{{ shipment.point_number }} · {{ shipment.tracking_code }}</div>
-                    }
-                  }
-                </td>
-                <td class="amount">{{ money(row.total_cents) }}</td>
-                <td>
-                  @if (row.status === 'registered') {
-                    <button type="button" class="secondary" (click)="editPoints(row)">
-                      Edit points
-                    </button>
-                  }
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
+          }
+        </tbody>
+      </table>
     }
   }
 </section>

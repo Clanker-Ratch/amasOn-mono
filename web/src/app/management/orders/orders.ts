@@ -10,6 +10,7 @@ import {
   PlacedOrder,
   ProductChoice,
 } from './orders.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** One product in the order being written. */
 interface CartLine {
@@ -27,6 +28,7 @@ const RECENT_ORDERS = 20;
  */
 @Component({
   selector: 'app-orders',
+  imports: [StackedTable],
   templateUrl: './orders.html',
   styleUrl: './orders.css',
 })

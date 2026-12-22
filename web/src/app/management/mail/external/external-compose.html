@@ -40,7 +40,7 @@
   <app-attachment-picker [(files)]="files" />
 
   @if (refused().length) {
-    <p class="warning" role="alert">
+    <p class="warning" role="alert" i18n>
       <strong>Not sent.</strong> Only collaborators, customers and allowed addresses can receive
       external email. Check {{ refused().join(', ') }} and try again.
     </p>

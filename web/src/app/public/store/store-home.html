@@ -9,6 +9,34 @@
     <a class="button accent" routerLink="/store/catalogue" i18n>See the catalogue</a>
   </section>
 
+  <section class="services" aria-label="Shipping services" i18n-aria-label>
+    <!-- A plain form: the tracking page is static, outside this application. -->
+    <form class="card" action="track/" method="get" ngNoForm>
+      <label for="tracking-code" class="service-title" i18n>Track a shipment</label>
+      <div class="track">
+        <input
+          id="tracking-code"
+          name="code"
+          required
+          maxlength="100"
+          autocomplete="off"
+          autocapitalize="characters"
+          placeholder="Tracking code"
+          i18n-placeholder
+        />
+        <button type="submit" i18n>Track</button>
+      </div>
+    </form>
+    <a class="card service" routerLink="/send">
+      <span class="service-title" i18n>Send a parcel</span>
+      <span class="hint" i18n>Get the price and pay online.</span>
+    </a>
+    <a class="card service" routerLink="/collaborate">
+      <span class="service-title" i18n="@@accountCollaborate">Become a collaborator</span>
+      <span class="hint" i18n="@@accountCollaboratorRoles">Driver, pickup point or seller.</span>
+    </a>
+  </section>
+
   <form class="search" role="search" (ngSubmit)="search()">
     <input
       type="search"
@@ -37,15 +65,19 @@
     </nav>
   }
 
-  <h2 i18n>Featured</h2>
+  @if (showsLatest()) {
+    <h2 i18n>Latest products</h2>
+  } @else {
+    <h2 i18n>Featured</h2>
+  }
   @if (error(); as error) {
     <p class="error" role="alert">{{ error }}</p>
-  } @else if (featured(); as featured) {
-    @if (featured.length === 0) {
-      <p class="hint" i18n>There are no featured products yet.</p>
+  } @else if (products(); as products) {
+    @if (products.length === 0) {
+      <p class="hint" i18n>There are no products for sale yet.</p>
     }
     <ul class="products">
-      @for (product of featured; track product.id) {
+      @for (product of products; track product.id) {
         <li><app-product-card [product]="product" /></li>
       }
     </ul>

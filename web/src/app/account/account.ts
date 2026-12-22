@@ -3,14 +3,15 @@ import { Component, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { BrandLogo } from '../brand/brand-logo';
 import { AuthService } from '../auth/auth.service';
+import { MyShipments } from './my-shipments';
 
 /**
- * Customer account area (PUB-03). Shipment history and invoices wait for
- * their API and for the PO's decision on what customers see of billing.
+ * Customer account area (PUB-03). Invoices wait for their API and for the
+ * PO's decision on what customers see of billing.
  */
 @Component({
   selector: 'app-account',
-  imports: [BrandLogo, RouterLink, LanguageSelector],
+  imports: [BrandLogo, RouterLink, LanguageSelector, MyShipments],
   template: `
     <main class="account">
       <header class="account-header">
@@ -42,7 +43,10 @@ import { AuthService } from '../auth/auth.service';
           </span>
         </a>
       </nav>
-      <p class="card hint history" i18n>Your shipment history and invoices will appear here.</p>
+      <!-- A collaborator can open this page too, but only customers have shipments. -->
+      @if (auth.user()?.type === 'customer') {
+        <app-my-shipments />
+      }
     </main>
   `,
   styles: `
@@ -149,9 +153,6 @@ import { AuthService } from '../auth/auth.service';
       margin-top: 0.25rem;
       color: var(--muted);
       font-weight: 400;
-    }
-    .history {
-      margin: 1.5rem 0 0;
     }
   `,
   host: { class: 'brand-store' },

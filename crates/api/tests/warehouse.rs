@@ -38,7 +38,9 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
          CREATE TABLE dev_shipment (id INT PRIMARY KEY,tracking_code VARCHAR(20),qr_code VARCHAR(64) UNIQUE,
            recipient_city VARCHAR(80),weight_g INT,length_cm SMALLINT,width_cm SMALLINT,height_cm SMALLINT,
            destination_latitude DECIMAL(9,6),destination_longitude DECIMAL(9,6),suggested_vehicle_id INT NULL,
-           updated_at DATETIME);
+           updated_at DATETIME, order_id INT NULL, original_shipment_id INT NULL);
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,status VARCHAR(20),updated_at DATETIME,row_version INT NOT NULL DEFAULT 0);
+         INSERT INTO dev_customer_order (id,status) VALUES (10,'in_logistics');
          CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
            status ENUM('registered','paid','in_warehouse','assigned','out_for_delivery','at_pickup_point','delivered','cancelled','incident') NOT NULL,
            user_id INT,latitude DECIMAL(9,6),longitude DECIMAL(9,6),comment VARCHAR(255),changed_at DATETIME,
@@ -67,7 +69,7 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
          INSERT INTO dev_driver_license VALUES (1,'B'),(2,'B'),(3,'A'),(4,'B'),(5,'B'),(6,'A');
          INSERT INTO dev_vehicle_assignment (vehicle_id,driver_id,assignment_date,status)
            SELECT id,id,UTC_DATE(),'confirmed' FROM dev_vehicle WHERE id<=5;
-         INSERT INTO dev_shipment VALUES
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,recipient_city,weight_g,length_cm,width_cm,height_cm,destination_latitude,destination_longitude,suggested_vehicle_id,updated_at) VALUES
            (101,'AMS-101','AMS-101','Málaga',1000,10,10,10,36.73,-4.43,1,NOW()),
            (102,'AMS-102','AMS-102','Sevilla',1000,10,10,10,37.39,-5.99,2,NOW()),
            (1,'AMS-1','AMS-1','Málaga',2000,10,10,10,36.72,-4.42,NULL,NOW()),
@@ -75,6 +77,7 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
            (3,'AMS-3','AMS-3','Madrid',500,NULL,NULL,NULL,NULL,NULL,NULL,NOW()),
            (4,'AMS-4','AMS-4','Málaga',500,10,10,10,36.72,-4.42,NULL,NOW()),
            (5,'AMS-5','AMS-5','Huelva',500,10,10,10,37.26,-6.95,NULL,NOW());
+         UPDATE dev_shipment SET order_id=10 WHERE id=1;
          INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
            (101,1,'assigned',NOW()),(102,1,'assigned',NOW()),(1,1,'in_warehouse',NOW()),(2,1,'in_warehouse',NOW()),
            (3,1,'in_warehouse',NOW()),(4,1,'paid',NOW()),(5,1,'in_warehouse',NOW());",
@@ -213,6 +216,14 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     .await
     .unwrap();
     assert_eq!(stored, (2, "assigned".into()));
+    // Existing parcels already in the warehouse when the API was upgraded
+    // must count as picked up as soon as the operator assigns them.
+    let order_status: String =
+        sqlx::query_scalar("SELECT status FROM dev_customer_order WHERE id=10")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(order_status, "shipped");
     assert!(matches!(
         events.recv().await.unwrap().event,
         DomainEvent::ShipmentStatusChanged { shipment_id: 1, ref to, .. } if to == "assigned"

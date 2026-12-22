@@ -9,6 +9,7 @@ import {
   REPORT_PAGE_SIZE,
   ReportsService,
 } from './reports.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** The day after `YYYY-MM-DD`: the end date is inclusive in the form and exclusive in the API. */
 function nextDay(date: string): string {
@@ -24,6 +25,7 @@ function nextDay(date: string): string {
  */
 @Component({
   selector: 'app-reports',
+  imports: [StackedTable],
   templateUrl: './reports.html',
   styleUrl: './reports.css',
 })

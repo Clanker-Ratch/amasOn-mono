@@ -192,7 +192,7 @@ describe('Mail pages', () => {
 
     await vi.waitFor(() =>
       expect(page.querySelector('[role=alert]')?.textContent).toContain(
-        'Unknown recipient: ghost@amason.com',
+        'A recipient is not an employee with a mailbox: ghost@amason.com',
       ),
     );
   });
@@ -264,7 +264,7 @@ describe('Mail pages', () => {
 
     await vi.waitFor(() =>
       expect(page.querySelector('.actions')!.previousElementSibling!.textContent).toContain(
-        'more than 15 MiB',
+        'at most 15 MB',
       ),
     );
   });

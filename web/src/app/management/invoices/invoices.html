@@ -27,7 +27,7 @@
     <p class="empty">This customer has no unbilled delivery notes.</p>
   } @else {
     <form class="card" (submit)="$event.preventDefault(); issue()">
-      <table class="notes">
+      <table appStacked class="notes">
         <thead>
           <tr>
             <th></th>
@@ -123,7 +123,7 @@
 @if (rows().length === 0) {
   <p class="empty">No invoices.</p>
 } @else {
-  <table class="notes">
+  <table appStacked class="notes">
     <thead>
       <tr>
         <th>Number</th>

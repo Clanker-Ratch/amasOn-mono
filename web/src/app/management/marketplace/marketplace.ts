@@ -6,6 +6,7 @@ import {
   MarketplaceSeller,
   MarketplaceService,
 } from './marketplace.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** The products of one seller, as the page shows them. */
 interface SellerGroup {
@@ -28,6 +29,7 @@ type StatusFilter = 'all' | 'active' | 'withdrawn';
  */
 @Component({
   selector: 'app-marketplace',
+  imports: [StackedTable],
   templateUrl: './marketplace.html',
   styleUrl: './marketplace.css',
 })

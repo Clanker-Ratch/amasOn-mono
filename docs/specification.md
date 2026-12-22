@@ -134,7 +134,7 @@ The API writes these order states:
 | State | When |
 |---|---|
 | `registered` | The order is created |
-| `in_logistics` | A manual order is placed |
+| `in_logistics` | A manual order is placed or the store payment is confirmed |
 | `shipped` | All its parcels have reached the warehouse |
 | `out_for_delivery` | All its parcels are out for delivery, at a pickup point or delivered |
 | `delivered` | All its parcels are delivered |
@@ -173,9 +173,10 @@ The public web. amaSón has no items of its own: collaborators sell everything (
 
 | Section | What it does |
 |---|---|
-| Store | Home and featured products, catalogue (search and categories), product page and cart without login; payment with Redsys needs an account |
+| Store | Home with the shipping services (track a shipment, send a parcel, become a collaborator) and the featured products, or the latest ones when none is featured; catalogue (search and categories), product page and cart without login; payment with Redsys needs an account |
 | Shipments | Tracking with the tracking code (no login), send a parcel with an account (parcel details, quote, prepayment and pickup point), receipt with the code to take to the point |
 | My account | My orders, my shipments, my details and addresses |
+| Legal pages | Legal notice, privacy and cookies, linked from the store footer (no login) |
 | Become a collaborator | Apply to be a seller, a driver or a pickup point, and see the status of my applications |
 | Seller panel | My products (publish and edit), my sales, my payouts, my agreement |
 
@@ -407,6 +408,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | POST /pickup-point/receive | Reads `drop_off_code`, weight in grams and dimensions in centimetres. A different price requires the customer's decision. The web includes the accepted total as `accepted_price_cents`; a stale total returns the current quote without receiving or charging the parcel. A successful response includes the printable label and any additional payment link or refund amount. | user of an active pickup point, or a collaborator approved as a pickup point (its own active points) |
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | GET /store/products?q=&category= · GET /store/products/{id} · GET /store/featured · GET /store/categories                   | Store catalogue: search by name or description and category (up to 100, by name), one product, the featured products and the categories. Only active products with a price whose seller is active and has an agreement in force; never the stock number or the commission. The database has no category or featured column, so both are settings (PO, December 17): `store.featured_products` lists product ids in display order, and `store.category.<id>` holds `<PREFIX>:<name>`; a product is in the category whose prefix is the part of its reference before the first `-` | public                      |
+| GET /account/shipments | The customer's latest 100 shipments, the newest first: `tracking_code`, `status` (`awaiting_drop_off` for a paid parcel its pickup point has not received), `created_at`, `recipient_name`, `recipient_city` and `prepaid`, which is true when the shipment has a receipt | customer |
 | GET /account/address · PUT /account/address (`address`, `postal_code`, `city`) | The customer's own address, which a store order ships to, with `complete` when an order can ship to it. The cart asks for it when it is missing or incomplete and saves it before placing the order. PUT checks it like a shipment's recipient (address up to 200 characters, a 5-digit postal code, city up to 80), clears the stored coordinates and writes the change to the audit log | customer |
 | POST /store/orders (`lines`: `product_id`, `quantity`) | Checkout of the store cart, which lives in the browser: creates the web order (number `W-` and 16 random characters, no employee) and its shipment from the first active warehouse to the customer's address, the cheapest parcel rate by the products' weight and no size, both `registered` until paid. Answers the order, the shipment's tracking code and price without VAT, `shipping_cents` (the shipping with 21% VAT, PO, December 18, 2026) and the total with shipping | customer |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
@@ -690,7 +692,7 @@ These were mentioned without enough detail, or they conflict with what this docu
 | Staff management | Does anything of schedules, holidays, contracts or payroll go in? If it does, a calendar per employee and contracts stored as documents would be the minimum. |
 | Accounting | Accounting lives inside Administration, not in a department of its own. Income, expenses, budgets and taxes: do they go in? If they do, issued and received invoices and a VAT summary would be the minimum. |
 | Invoices | Manual (decided 2026-12-16), except the invoice of a manual order, which is issued with it (PED-03, 2026-12-17). A delivery note can name the order it delivers (PED-01); linking invoices to payments stays open. |
-| Order states | The approved requirement lists in preparation, prepared, shipped, out for delivery, received and problem, and `customer_order.status` accepts them since script 0025, next to registered, in logistics, delivered, cancelled and returned. The API moves an order by its parcels (see [Administration](#administration)) and does not write in preparation, prepared, received or problem until the PO says when they apply. Several packages per order also waits for that. |
+| Order states | The approved requirement lists in preparation, prepared, shipped, out for delivery, received and problem, and `customer_order.status` accepts them since script 0012, next to registered, in logistics, delivered, cancelled and returned. The API moves an order by its parcels (see [Administration](#administration)) and does not write in preparation, prepared, received or problem until the PO says when they apply. Several packages per order also waits for that. |
 | Payments | Cash, card, instalments and an accumulated monthly charge, and Redsys for every payment? |
 | Store order shipment | PUB-07 ships a store order from the first active warehouse to the customer's own address, with the cheapest parcel rate for the products' total weight (a product without a weight counts as nothing), because products have no size. Should the seller send it, may the customer give another address, and is shipping charged to the customer? |
 | Customer history | A full history per customer in the first version? |

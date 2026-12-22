@@ -109,7 +109,7 @@ describe('Roles', () => {
     );
     await fixture.whenStable();
     expect(element.querySelector('[role="alert"]')?.textContent).toContain(
-      'Remove the role from its users first.',
+      'Remove the role from its users or document grants',
     );
     expect(element.querySelector('.role-row')?.textContent).toContain('Custom viewer');
     button('Delete role').click();
