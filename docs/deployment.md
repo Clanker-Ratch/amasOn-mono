@@ -118,6 +118,43 @@ gcloud compute ssh amason-<env> --zone europe-southwest1-a --tunnel-through-iap
 journalctl -u amason-update -n 50
 ```
 
+### Backups of the documents
+
+Terraform gives each VM's disk, which holds the documents, a daily snapshot at
+02:00 UTC that is kept for 30 days (`amason-daily-backup` in
+`infra/gcp/main.tf`). It starts after the next `apply`. The snapshots are kept
+when the disk is deleted or the VM is recreated. The database is not on the VM,
+so they do not include it.
+
+To restore, attach a copy of a snapshot to the VM of the same environment, from
+Cloud Shell:
+
+```sh
+gcloud compute snapshots list --filter="sourceDisk~amason-<env>" --sort-by=~creationTimestamp
+gcloud compute disks create amason-restore --source-snapshot=<snapshot> --zone=europe-southwest1-a
+gcloud compute instances attach-disk amason-<env> --disk=amason-restore --device-name=restore --zone=europe-southwest1-a
+gcloud compute ssh amason-<env> --zone=europe-southwest1-a --tunnel-through-iap
+```
+
+On the VM, mount it read-only and copy back what is missing:
+
+```sh
+sudo mkdir -p /mnt/restore
+sudo mount -o ro /dev/disk/by-id/google-restore-part1 /mnt/restore
+sudo ls /mnt/restore/var/lib/docker/volumes/amason_documents/_data
+# -n keeps the files that are still there.
+sudo cp -an /mnt/restore/var/lib/docker/volumes/amason_documents/_data/. \
+  /var/lib/docker/volumes/amason_documents/_data/
+sudo umount /mnt/restore
+```
+
+Then remove the copy, which costs credit while it exists:
+
+```sh
+gcloud compute instances detach-disk amason-<env> --disk=amason-restore --zone=europe-southwest1-a
+gcloud compute disks delete amason-restore --zone=europe-southwest1-a
+```
+
 ## Own domain (amas0n.me)
 
 Each environment has its own name under `amas0n.me`, set in `domains` of
