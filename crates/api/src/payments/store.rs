@@ -100,18 +100,22 @@ pub(super) async fn lock_order(
 }
 
 /// What the customer pays: the products with VAT plus the shipping of the
-/// order's shipment with its VAT, because a store order always ships with
+/// order's shipments with their VAT, because a store order always ships with
 /// amaSón (PO, December 18, 2026).
 async fn order_total(transaction: &mut MySqlConnection, id: i32) -> Result<i64, AppError> {
-    let (products, shipping): (i64, Option<i32>) = sqlx::query_as(&sql("SELECT o.total_cents,
-           (SELECT s.amount_cents FROM {prefix}shipment s
-            WHERE s.order_id = o.id AND s.original_shipment_id IS NULL ORDER BY s.id LIMIT 1)
+    let products: i64 = sqlx::query_scalar(&sql("SELECT o.total_cents
          FROM {prefix}v_customer_order o WHERE o.id = ?"))
     .bind(id)
-    .fetch_one(transaction)
+    .fetch_one(&mut *transaction)
     .await
     .map_err(database_error)?;
-    Ok(products + shipping.map(store_order::with_vat).unwrap_or_default())
+    let amounts: Vec<i32> = sqlx::query_scalar(&sql("SELECT amount_cents FROM {prefix}shipment
+         WHERE order_id = ? AND original_shipment_id IS NULL"))
+    .bind(id)
+    .fetch_all(transaction)
+    .await
+    .map_err(database_error)?;
+    Ok(products + amounts.into_iter().map(store_order::with_vat).sum::<i64>())
 }
 
 /// Sends a paid order to logistics: its shipments move to `paid`, so the

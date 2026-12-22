@@ -32,19 +32,29 @@ async fn setup() -> MySqlPool {
          INSERT INTO dev_customer VALUES (10,1,'Ana','ana@customer.test','600000000','Calle Mayor 1','29001','Málaga',1,36.72,-4.42,0),
            (20,2,'Bea',NULL,NULL,'Calle Sin Número',NULL,NULL,1,36.7,-4.4,0);
          CREATE TABLE dev_collaborator (id INT PRIMARY KEY,legal_name VARCHAR(150) NOT NULL,trade_name VARCHAR(150),
-           active TINYINT(1) NOT NULL DEFAULT 1);
-         INSERT INTO dev_collaborator VALUES (1,'Cerámicas del Sur SL','Barro Fino',1),(2,'Negotiating SL',NULL,1);
+           address VARCHAR(200),postal_code CHAR(5),city VARCHAR(80),active TINYINT(1) NOT NULL DEFAULT 1);
+         INSERT INTO dev_collaborator VALUES (1,'Cerámicas del Sur SL','Barro Fino','Calle Barro 1','29002','Málaga',1),
+           (2,'Negotiating SL',NULL,NULL,NULL,NULL,1),
+           (3,'Books SL',NULL,'Calle Libro 2','29620','Torremolinos',1),
+           (4,'Incomplete SL',NULL,NULL,NULL,NULL,1);
          CREATE TABLE dev_sales_agreement (id INT PRIMARY KEY,collaborator_id INT NOT NULL,
            status ENUM('negotiating','agreed','rejected','suspended','terminated') NOT NULL,accepted_sequence INT,end_date DATE);
-         INSERT INTO dev_sales_agreement VALUES (1,1,'agreed',1,NULL),(2,2,'negotiating',NULL,NULL);
+         INSERT INTO dev_sales_agreement VALUES (1,1,'agreed',1,NULL),(2,2,'negotiating',NULL,NULL),
+           (3,3,'agreed',1,NULL),(4,4,'agreed',1,NULL);
          CREATE TABLE dev_sales_negotiation_step (agreement_id INT NOT NULL,sequence INT NOT NULL,start_date DATE NOT NULL,
            PRIMARY KEY (agreement_id,sequence));
          INSERT INTO dev_sales_negotiation_step VALUES (1,1,DATE_SUB(UTC_DATE(),INTERVAL 30 DAY)),
-           (2,1,DATE_SUB(UTC_DATE(),INTERVAL 30 DAY));
+           (2,1,DATE_SUB(UTC_DATE(),INTERVAL 30 DAY)),(3,1,DATE_SUB(UTC_DATE(),INTERVAL 30 DAY)),
+           (4,1,DATE_SUB(UTC_DATE(),INTERVAL 30 DAY));
          CREATE TABLE dev_product (id INT PRIMARY KEY,collaborator_id INT,name VARCHAR(150) NOT NULL,price_cents INT,
-           vat_rate DECIMAL(5,2) NOT NULL DEFAULT 21.00,weight_g INT,stock INT,active TINYINT(1) NOT NULL DEFAULT 1);
-         INSERT INTO dev_product VALUES (1,1,'Mug',1000,21.00,400,4,1),(2,1,'Book',500,4.00,NULL,NULL,1),
-           (3,1,'Retired',900,21.00,100,5,0),(4,2,'Not on sale',900,21.00,100,5,1),(5,1,'Anvil',2000,21.00,5000,NULL,1);
+           vat_rate DECIMAL(5,2) NOT NULL DEFAULT 21.00,weight_g INT,length_cm SMALLINT,width_cm SMALLINT,height_cm SMALLINT,
+           stock INT,active TINYINT(1) NOT NULL DEFAULT 1);
+         INSERT INTO dev_product VALUES (1,1,'Mug',1000,21.00,400,10,8,4,4,1),
+           (2,3,'Book',500,4.00,NULL,30,20,2,NULL,1),
+           (3,1,'Retired',900,21.00,100,NULL,NULL,NULL,5,0),
+           (4,2,'Not on sale',900,21.00,100,NULL,NULL,NULL,5,1),
+           (5,1,'Anvil',2000,21.00,5000,NULL,NULL,NULL,NULL,1),
+           (6,4,'Incomplete seller product',500,21.00,100,NULL,NULL,NULL,5,1);
          CREATE TABLE dev_pickup_point (id INT PRIMARY KEY,name VARCHAR(150),address VARCHAR(200),postal_code CHAR(5),city VARCHAR(80),active TINYINT(1),last_shipment_number INT NOT NULL DEFAULT 0);
          INSERT INTO dev_pickup_point (id,name,address,postal_code,city,active) VALUES (10,'Origin','Origin Street','29001','Malaga',1),(20,'Destination','Destination Street','28001','Madrid',1),(30,'Inactive','Closed','29002','Malaga',0);
          CREATE TABLE dev_customer_order (id INT PRIMARY KEY AUTO_INCREMENT,number VARCHAR(20) NOT NULL UNIQUE,
@@ -157,6 +167,7 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
         (cart(&[(1, 5)]), "OUT_OF_STOCK"),
         // 2 × 5 kg weigh more than the largest parcel rate.
         (cart(&[(5, 2)]), "NO_APPLICABLE_RATE"),
+        (cart(&[(1, 1), (6, 1)]), "SELLER_ADDRESS_REQUIRED"),
     ] {
         let (_, body) = call(&api, Some(&ana), payload).await;
         assert_eq!(body["code"], code, "{body}");
@@ -173,7 +184,8 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
         .unwrap();
     assert_eq!(orders, 0);
 
-    // 2 mugs (21% VAT) and a book (4% VAT, no weight): 800 g, the small rate.
+    // Two mugs from one seller and a book from another. The book has no
+    // weight, but needs the large rate because of its dimensions.
     let (status, placed) = call(&api, Some(&ana), cart(&[(1, 2), (2, 1)])).await;
     assert_eq!(status, StatusCode::CREATED, "{placed}");
     let order = &placed["order"];
@@ -186,9 +198,15 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
     assert_eq!(order["total_cents"], 2420 + 520);
     assert_eq!(order["lines"].as_array().unwrap().len(), 2);
     assert_eq!(placed["shipment"]["amount_cents"], 290);
-    // Shipping carries 21% VAT: 2.90 becomes 3.51.
-    assert_eq!(placed["shipping_cents"], 351);
-    assert_eq!(placed["total_cents"], 2420 + 520 + 351);
+    assert_eq!(placed["shipments"].as_array().unwrap().len(), 2);
+    assert_eq!(placed["shipments"][1]["amount_cents"], 590);
+    assert_ne!(
+        placed["shipments"][0]["tracking_code"],
+        placed["shipments"][1]["tracking_code"]
+    );
+    // Each parcel's shipping VAT is rounded to cents: 3.51 + 7.14.
+    assert_eq!(placed["shipping_cents"], 1065);
+    assert_eq!(placed["total_cents"], 2420 + 520 + 1065);
     let code = placed["shipment"]["tracking_code"].as_str().unwrap();
 
     let shipment: (i32, i32, String, String, String, i32, Option<i16>, i32) = sqlx::query_as(
@@ -204,11 +222,11 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
         (
             order["id"].as_i64().unwrap() as i32,
             10,
-            "amaSón Málaga".into(),
-            "Avenida Velázquez 100, 29004 Málaga".into(),
+            "Barro Fino".into(),
+            "Calle Barro 1".into(),
             "Calle Mayor 1".into(),
             800,
-            None,
+            Some(10),
             1
         )
     );
@@ -221,6 +239,52 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
     .await
     .unwrap();
     assert_eq!(history, ["registered"]);
+    let parcels: Vec<(String, String, String, String, bool, i32, i16, i16, i16, String, String)> = sqlx::query_as(
+        "SELECT sender_name,sender_address,sender_postal_code,sender_city,collect_at_sender=1,weight_g,
+           length_cm,width_cm,height_cm,tracking_code,qr_code FROM dev_shipment WHERE order_id=? ORDER BY id",
+    ).bind(first_order_id).fetch_all(&pool).await.unwrap();
+    assert_eq!(parcels.len(), 2);
+    assert_eq!(
+        (
+            parcels[0].0.as_str(),
+            parcels[0].1.as_str(),
+            parcels[0].2.as_str(),
+            parcels[0].3.as_str()
+        ),
+        ("Barro Fino", "Calle Barro 1", "29002", "Málaga")
+    );
+    assert_eq!(
+        (
+            parcels[1].0.as_str(),
+            parcels[1].1.as_str(),
+            parcels[1].2.as_str(),
+            parcels[1].3.as_str()
+        ),
+        ("Books SL", "Calle Libro 2", "29620", "Torremolinos")
+    );
+    assert_eq!(
+        (
+            parcels[0].4,
+            parcels[0].5,
+            parcels[0].6,
+            parcels[0].7,
+            parcels[0].8
+        ),
+        (true, 800, 10, 8, 8)
+    );
+    assert_eq!(
+        (
+            parcels[1].4,
+            parcels[1].5,
+            parcels[1].6,
+            parcels[1].7,
+            parcels[1].8
+        ),
+        (true, 1, 30, 20, 2)
+    );
+    assert_eq!(parcels[0].9, parcels[0].10);
+    assert_eq!(parcels[1].9, parcels[1].10);
+    assert_ne!(parcels[0].10, parcels[1].10);
     let audited: Vec<(i32, String)> =
         // The employee's refused checkout is in the log as `denied` (#556).
         sqlx::query_as("SELECT user_id,entity FROM dev_audit_log WHERE action <> 'denied' ORDER BY id")
@@ -229,7 +293,11 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
             .unwrap();
     assert_eq!(
         audited,
-        [(1, "shipment".into()), (1, "customer_order".into())]
+        [
+            (1, "shipment".into()),
+            (1, "shipment".into()),
+            (1, "customer_order".into())
+        ]
     );
 
     // The cart asks Bea for her address and then she can buy (issue 516).
@@ -316,16 +384,33 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
     .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
     assert_eq!(changed["shipments"][0]["point_number"], 1);
-    let (sender,recipient,point):(String,String,Option<i32>) = sqlx::query_as("SELECT sender_address,recipient_address,pickup_point_id FROM dev_shipment WHERE order_id=?").bind(first_order_id).fetch_one(&pool).await.unwrap();
-    assert!(sender.contains("Origin Street"));
-    assert_eq!(recipient, "Destination Street");
-    assert_eq!(point, Some(20));
+    assert_eq!(changed["shipments"][1]["point_number"], 2);
+    let redirected: Vec<(String,String,Option<i32>,Option<i32>,bool)> = sqlx::query_as("SELECT sender_address,recipient_address,pickup_point_id,drop_off_pickup_point_id,collect_at_sender=1 FROM dev_shipment WHERE order_id=? ORDER BY id").bind(first_order_id).fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        redirected,
+        [
+            (
+                "Calle Barro 1".into(),
+                "Destination Street".into(),
+                Some(20),
+                Some(10),
+                false
+            ),
+            (
+                "Calle Libro 2".into(),
+                "Destination Street".into(),
+                Some(20),
+                Some(10),
+                false
+            )
+        ]
+    );
     let (status, cleared) = send(
         &api,
         "PATCH",
         &path,
         Some(&admin),
-        json!({"destination_pickup_point_id":null}),
+        json!({"origin_pickup_point_id":null,"destination_pickup_point_id":null}),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{cleared}");
@@ -337,4 +422,6 @@ async fn a_customer_checks_out_the_cart_into_an_order_with_its_shipment() {
             .await
             .unwrap();
     assert_eq!(recipient, "Calle Mayor 1");
+    let restored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_shipment WHERE order_id=? AND collect_at_sender=1 AND drop_off_pickup_point_id IS NULL AND pickup_point_id IS NULL").bind(first_order_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(restored, 2);
 }

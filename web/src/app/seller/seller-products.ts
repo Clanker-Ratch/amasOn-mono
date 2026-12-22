@@ -63,6 +63,9 @@ export class SellerProducts {
     price: ['', [Validators.required, Validators.pattern(/^\s*\d+([.,]\d{1,2})?\s*$/)]],
     vat_rate: ['21', Validators.required],
     weight_g: ['', Validators.pattern(/^[1-9]\d*$/)],
+    length_cm: ['', [Validators.pattern(/^[1-9]\d*$/), Validators.max(32767)]],
+    width_cm: ['', [Validators.pattern(/^[1-9]\d*$/), Validators.max(32767)]],
+    height_cm: ['', [Validators.pattern(/^[1-9]\d*$/), Validators.max(32767)]],
     stock: ['', Validators.pattern(/^\d+$/)],
   });
 
@@ -85,6 +88,9 @@ export class SellerProducts {
       price: (product.price_cents / 100).toFixed(2),
       vat_rate: String(product.vat_rate),
       weight_g: product.weight_g?.toString() ?? '',
+      length_cm: product.length_cm?.toString() ?? '',
+      width_cm: product.width_cm?.toString() ?? '',
+      height_cm: product.height_cm?.toString() ?? '',
       stock: product.stock?.toString() ?? '',
     });
     // The reference is fixed once published.
@@ -114,6 +120,9 @@ export class SellerProducts {
         price_cents: toCents(value.price)!,
         vat_rate: Number(value.vat_rate),
         weight_g: value.weight_g ? Number(value.weight_g) : null,
+        length_cm: value.length_cm ? Number(value.length_cm) : null,
+        width_cm: value.width_cm ? Number(value.width_cm) : null,
+        height_cm: value.height_cm ? Number(value.height_cm) : null,
         stock: value.stock ? Number(value.stock) : null,
       };
       if (target === 'new') {

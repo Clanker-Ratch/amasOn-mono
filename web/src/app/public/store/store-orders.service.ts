@@ -55,6 +55,8 @@ export interface PlacedOrder {
     /** The shipping price without VAT. */
     readonly amount_cents: number;
   } | null;
+  /** All original shipments; older API responses only have `shipment`. */
+  readonly shipments?: readonly { readonly tracking_code: string; readonly amount_cents: number }[];
   /** The shipping price with its VAT. */
   readonly shipping_cents: number;
   /** Products plus shipping, both with VAT: what the customer pays. */

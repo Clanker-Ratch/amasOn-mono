@@ -12,14 +12,16 @@
           {{ formatPrice(order.shipping_cents) }} ·
           <strong>Total {{ formatPrice(order.total_cents) }}</strong>
         </p>
-        @if (order.shipment; as shipment) {
+        @for (shipment of order.shipments ?? (order.shipment ? [order.shipment] : []); track shipment.tracking_code) {
           <p i18n="@@storeOrderTracking">
             Tracking code of the shipment: <strong>{{ shipment.tracking_code }}</strong>
           </p>
-        } @else if (accepted() || awaitingFulfilment()) {
-          <p class="hint" i18n="@@storeOrderAwaitingTracking">
-            The tracking code will appear when the shipment is ready.
-          </p>
+        } @empty {
+          @if (accepted() || awaitingFulfilment()) {
+            <p class="hint" i18n="@@storeOrderAwaitingTracking">
+              The tracking code will appear when the shipment is ready.
+            </p>
+          }
         }
       </section>
     }

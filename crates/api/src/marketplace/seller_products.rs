@@ -75,6 +75,9 @@ struct SellerProduct {
     price_cents: i32,
     vat_rate: f64,
     weight_g: Option<i32>,
+    length_cm: Option<i16>,
+    width_cm: Option<i16>,
+    height_cm: Option<i16>,
     stock: Option<i32>,
     active: bool,
 }
@@ -87,14 +90,29 @@ type ProductRow = (
     i32,
     f64,
     Option<i32>,
+    Option<i16>,
+    Option<i16>,
+    Option<i16>,
     Option<i32>,
     bool,
 );
 
 impl From<ProductRow> for SellerProduct {
     fn from(row: ProductRow) -> Self {
-        let (id, reference, name, description, price_cents, vat_rate, weight_g, stock, active) =
-            row;
+        let (
+            id,
+            reference,
+            name,
+            description,
+            price_cents,
+            vat_rate,
+            weight_g,
+            length_cm,
+            width_cm,
+            height_cm,
+            stock,
+            active,
+        ) = row;
         Self {
             id,
             reference,
@@ -103,6 +121,9 @@ impl From<ProductRow> for SellerProduct {
             price_cents,
             vat_rate,
             weight_g,
+            length_cm,
+            width_cm,
+            height_cm,
             stock,
             active,
         }
@@ -110,7 +131,7 @@ impl From<ProductRow> for SellerProduct {
 }
 
 const PRODUCT_SELECT: &str = "SELECT id, reference, name, description, price_cents,
-        CAST(vat_rate AS DOUBLE), weight_g, stock, active = 1
+        CAST(vat_rate AS DOUBLE), weight_g, length_cm, width_cm, height_cm, stock, active = 1
     FROM {prefix}product WHERE collaborator_id = ?";
 
 /// The fields a seller writes. `price_cents` is required because a seller's
@@ -124,6 +145,9 @@ struct NewProduct {
     price_cents: i64,
     vat_rate: Option<f64>,
     weight_g: Option<i64>,
+    length_cm: Option<i64>,
+    width_cm: Option<i64>,
+    height_cm: Option<i64>,
     stock: Option<i64>,
 }
 
@@ -139,6 +163,12 @@ struct ProductPatch {
     vat_rate: Option<f64>,
     #[serde(default, deserialize_with = "present")]
     weight_g: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "present")]
+    length_cm: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "present")]
+    width_cm: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "present")]
+    height_cm: Option<Option<i64>>,
     #[serde(default, deserialize_with = "present")]
     stock: Option<Option<i64>>,
     active: Option<bool>,
@@ -162,6 +192,9 @@ struct Fields {
     price_cents: i32,
     vat_rate: f64,
     weight_g: Option<i32>,
+    length_cm: Option<i16>,
+    width_cm: Option<i16>,
+    height_cm: Option<i16>,
     stock: Option<i32>,
 }
 
@@ -219,6 +252,17 @@ fn count(value: Option<i64>, min: i64, message: &str) -> Result<Option<i32>, App
         .transpose()
 }
 
+fn dimension(value: Option<i64>) -> Result<Option<i16>, AppError> {
+    value
+        .map(|number| {
+            i16::try_from(number)
+                .ok()
+                .filter(|&number| number > 0)
+                .ok_or_else(|| invalid("Dimensions must be whole centimetres between 1 and 32767"))
+        })
+        .transpose()
+}
+
 impl Fields {
     fn validate(input: NewProduct) -> Result<Self, AppError> {
         let description = input
@@ -253,6 +297,9 @@ impl Fields {
                 1,
                 "The weight is a whole number of grams, more than 0",
             )?,
+            length_cm: dimension(input.length_cm)?,
+            width_cm: dimension(input.width_cm)?,
+            height_cm: dimension(input.height_cm)?,
             stock: count(input.stock, 0, "The stock is a whole number, 0 or more")?,
         })
     }
@@ -272,6 +319,15 @@ impl Fields {
             weight_g: patch
                 .weight_g
                 .unwrap_or_else(|| current.weight_g.map(Into::into)),
+            length_cm: patch
+                .length_cm
+                .unwrap_or_else(|| current.length_cm.map(Into::into)),
+            width_cm: patch
+                .width_cm
+                .unwrap_or_else(|| current.width_cm.map(Into::into)),
+            height_cm: patch
+                .height_cm
+                .unwrap_or_else(|| current.height_cm.map(Into::into)),
             stock: patch.stock.unwrap_or_else(|| current.stock.map(Into::into)),
         })
     }
@@ -320,8 +376,8 @@ async fn create(
     }
     let result = sqlx::query(&sql(
         "INSERT INTO {prefix}product
-           (collaborator_id, reference, name, description, is_own, price_cents, vat_rate, weight_g, stock, active)
-         VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 1)",
+           (collaborator_id, reference, name, description, is_own, price_cents, vat_rate, weight_g, length_cm, width_cm, height_cm, stock, active)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 1)",
     ))
     .bind(seller.collaborator_id)
     .bind(&fields.reference)
@@ -330,6 +386,9 @@ async fn create(
     .bind(fields.price_cents)
     .bind(fields.vat_rate)
     .bind(fields.weight_g)
+    .bind(fields.length_cm)
+    .bind(fields.width_cm)
+    .bind(fields.height_cm)
     .bind(fields.stock)
     .execute(&mut *tx)
     .await
@@ -382,7 +441,7 @@ async fn edit(
     let fields = Fields::patched(&before, patch)?;
     sqlx::query(&sql("UPDATE {prefix}product
          SET reference = ?, name = ?, description = ?, price_cents = ?, vat_rate = ?,
-             weight_g = ?, stock = ?, active = ?, row_version = row_version + 1
+             weight_g = ?, length_cm = ?, width_cm = ?, height_cm = ?, stock = ?, active = ?, row_version = row_version + 1
          WHERE id = ? AND collaborator_id = ?"))
     .bind(&fields.reference)
     .bind(&fields.name)
@@ -390,6 +449,9 @@ async fn edit(
     .bind(fields.price_cents)
     .bind(fields.vat_rate)
     .bind(fields.weight_g)
+    .bind(fields.length_cm)
+    .bind(fields.width_cm)
+    .bind(fields.height_cm)
     .bind(fields.stock)
     .bind(active)
     .bind(id)
@@ -423,6 +485,9 @@ impl ProductPatch {
             || self.price_cents.is_some()
             || self.vat_rate.is_some()
             || self.weight_g.is_some()
+            || self.length_cm.is_some()
+            || self.width_cm.is_some()
+            || self.height_cm.is_some()
             || self.stock.is_some()
     }
 }
@@ -475,6 +540,9 @@ mod tests {
             json!({"reference": "R", "name": "A", "price_cents": 1, "vat_rate": 7}),
             json!({"reference": "R", "name": "A", "price_cents": 1, "vat_rate": 5.5}),
             json!({"reference": "R", "name": "A", "price_cents": 1, "weight_g": 0}),
+            json!({"reference": "R", "name": "A", "price_cents": 1, "length_cm": 0}),
+            json!({"reference": "R", "name": "A", "price_cents": 1, "width_cm": 32768}),
+            json!({"reference": "R", "name": "A", "price_cents": 1, "height_cm": -1}),
             json!({"reference": "R", "name": "A", "price_cents": 1, "stock": -1}),
         ] {
             assert!(Fields::validate(input(body.clone())).is_err(), "{body}");
@@ -483,8 +551,10 @@ mod tests {
 
     #[test]
     fn a_patch_tells_null_from_missing() {
-        let patch: ProductPatch =
-            serde_json::from_value(json!({"description": null, "stock": 3})).unwrap();
+        let patch: ProductPatch = serde_json::from_value(
+            json!({"description": null, "stock": 3, "length_cm": null, "height_cm": 6}),
+        )
+        .unwrap();
         assert_eq!(patch.description, Some(None));
         assert_eq!(patch.weight_g, None);
         let current = SellerProduct {
@@ -495,12 +565,18 @@ mod tests {
             price_cents: 100,
             vat_rate: 10.0,
             weight_g: Some(200),
+            length_cm: Some(20),
+            width_cm: Some(10),
+            height_cm: Some(5),
             stock: None,
             active: true,
         };
         let fields = Fields::patched(&current, patch).unwrap();
         assert_eq!(fields.description, None);
         assert_eq!(fields.weight_g, Some(200));
+        assert_eq!(fields.length_cm, None);
+        assert_eq!(fields.width_cm, Some(10));
+        assert_eq!(fields.height_cm, Some(6));
         assert_eq!(fields.stock, Some(3));
         assert_eq!(fields.vat_rate, 10.0);
     }
