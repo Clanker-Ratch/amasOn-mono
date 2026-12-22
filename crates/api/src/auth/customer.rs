@@ -2,7 +2,9 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 
 use super::{CollaboratorAccess, EmployeeAccess, access_session};
-use crate::{AppState, credentials::active_customer, error::AppError, jwt::AccountKind};
+use crate::{
+    AppState, credentials::active_customer, error::AppError, jwt::AccountKind, tables::sql,
+};
 
 /// An active customer identified by an access JWT. Routes of the customer
 /// area take this extractor, so a customer only ever reaches their own data:
@@ -25,6 +27,39 @@ impl FromRequestParts<AppState> for CustomerAccess {
             .await
             .map_err(|_| AppError::Internal("Customer lookup failed".into()))?
             .ok_or(AppError::Unauthenticated)?;
+        Ok(Self {
+            user_id: session.user_id,
+            customer_id,
+        })
+    }
+}
+
+/// An active customer of type `company`, which sends parcels from its own
+/// systems and pays them by invoice. Unlike [`CustomerAccess`], a deactivated
+/// customer gets 403 and not 401: the client is a program, and logging in
+/// again would not help it.
+pub struct CompanyAccess {
+    pub user_id: i32,
+    pub customer_id: i32,
+}
+
+impl FromRequestParts<AppState> for CompanyAccess {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let session = access_session(&parts.headers, state)?;
+        if session.account != AccountKind::Customer {
+            return Err(AppError::Forbidden);
+        }
+        let customer_id = sqlx::query_scalar(&sql("SELECT c.id FROM {prefix}customer AS c
+             JOIN {prefix}app_user AS u ON u.id = c.user_id
+             WHERE u.id = ? AND u.active = 1 AND u.type = 'customer'
+               AND c.active = 1 AND c.type = 'company'"))
+        .bind(session.user_id)
+        .fetch_optional(&state.database)
+        .await
+        .map_err(|_| AppError::Internal("Customer lookup failed".into()))?
+        .ok_or(AppError::Forbidden)?;
         Ok(Self {
             user_id: session.user_id,
             customer_id,
