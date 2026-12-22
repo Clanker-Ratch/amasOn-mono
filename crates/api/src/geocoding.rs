@@ -112,7 +112,7 @@ impl Geocoder for Nominatim {
     async fn locate(&self, address: &Address) -> Result<Option<Coordinates>, GeocodeError> {
         let mut url = self.search.clone();
         url.query_pairs_mut()
-            .append_pair("street", &address.street)
+            .append_pair("street", building(&address.street))
             .append_pair("city", &address.city)
             .append_pair("postalcode", &address.postal_code)
             .append_pair("countrycodes", "es")
@@ -134,6 +134,18 @@ impl Geocoder for Nominatim {
         let places: Vec<Place> =
             serde_json::from_slice(&body).map_err(|_| GeocodeError("unreadable answer".into()))?;
         places.first().map(coordinates).transpose()
+    }
+}
+
+/// Nominatim finds nothing for a floor or door, such as "Calle Sol 4, 2º B",
+/// so the street ends at the first comma after the house number.
+fn building(street: &str) -> &str {
+    let Some(number) = street.find(|c: char| c.is_ascii_digit()) else {
+        return street;
+    };
+    match street[number..].find(',') {
+        Some(comma) => &street[..number + comma],
+        None => street,
     }
 }
 
@@ -311,6 +323,14 @@ mod tests {
             nominatim.wait_for_turn().await;
         }
         assert_eq!(start.elapsed(), MIN_INTERVAL * 2);
+    }
+
+    #[test]
+    fn the_floor_and_door_are_not_searched() {
+        assert_eq!(building("Calle Sol 4, 2º B"), "Calle Sol 4");
+        assert_eq!(building("Calle Sol, 4, bajo"), "Calle Sol, 4");
+        assert_eq!(building("Calle Sol, 4"), "Calle Sol, 4");
+        assert_eq!(building("Plaza Mayor, s/n"), "Plaza Mayor, s/n");
     }
 
     #[test]
