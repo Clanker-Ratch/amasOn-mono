@@ -1,3 +1,5 @@
+import { ShipmentPlaces } from './shipment-places';
+
 /** Shipment states proposed in the technical specification. */
 export type ShipmentStatus =
   | 'registered'
@@ -80,10 +82,9 @@ export function manualStatuses(
 }
 
 /**
- * A prepaid shipment that is `paid` and has a pickup point is awaiting drop-off
+ * A prepaid shipment that is `paid` and has a drop-off point is awaiting drop-off
  * until the point receives it (ENV-06). It is not a stored status: the list
- * takes it as a filter, `?status=awaiting_drop_off` (#326). The point of an
- * order's shipment is its destination, so that one is never dropped off.
+ * takes it as a filter, `?status=awaiting_drop_off` (#326).
  */
 export const AWAITING_DROP_OFF = 'awaiting_drop_off';
 
@@ -95,10 +96,8 @@ export const FILTER_LABELS: Readonly<Record<ShipmentFilter, string>> = {
   [AWAITING_DROP_OFF]: 'Awaiting drop-off',
 };
 
-export function isAwaitingDropOff(
-  shipment: Pick<Shipment, 'status' | 'pickup_point' | 'order_id'>,
-): boolean {
-  return shipment.status === 'paid' && Boolean(shipment.pickup_point) && shipment.order_id === null;
+export function isAwaitingDropOff(shipment: Pick<Shipment, 'status' | 'drop_off_point'>): boolean {
+  return shipment.status === 'paid' && Boolean(shipment.drop_off_point);
 }
 
 export type ShipmentType = 'letter' | 'parcel';
@@ -127,16 +126,12 @@ export interface Parcel {
   readonly height_cm: number;
 }
 
-export interface NewShipment extends Parcel {
+export interface NewShipment extends Parcel, ShipmentPlaces {
   readonly customer_id: number;
   readonly sender_name: string;
-  readonly sender_address: string;
   readonly recipient_name: string;
   readonly recipient_phone: string;
   readonly recipient_email: string | null;
-  readonly recipient_address: string;
-  readonly recipient_postal_code: string;
-  readonly recipient_city: string;
 }
 
 export interface ShipmentSummary {
@@ -151,7 +146,20 @@ export interface ShipmentSummary {
 }
 
 export interface Shipment
-  extends ShipmentSummary, Omit<NewShipment, 'customer_id' | 'recipient_city'> {
+  extends
+    ShipmentSummary,
+    Omit<
+      NewShipment,
+      | 'customer_id'
+      | 'recipient_city'
+      | 'sender_postal_code'
+      | 'sender_city'
+      | 'drop_off_point_id'
+      | 'delivery_point_id'
+    > {
+  /** Null in the shipments registered before it was asked for. */
+  readonly sender_postal_code: string | null;
+  readonly sender_city: string | null;
   /** Text the QR code holds; the warehouse scanners read it. */
   readonly qr_code: string;
   readonly rate: Rate;
@@ -162,7 +170,9 @@ export interface Shipment
   readonly order_status: string | null;
   /** The statuses the API lets it move to now. */
   readonly next_statuses: readonly ShipmentStatus[];
-  /** Where the customer drops a prepaid shipment; null for the others. */
+  /** Where the sender drops the parcel; null when it is collected or it is not known. */
+  readonly drop_off_point: ShipmentPickupPoint | null;
+  /** Where the parcel is delivered; null when it goes to the recipient address. */
   readonly pickup_point: ShipmentPickupPoint | null;
   /** 1, 2, 3... inside its pickup point; null without one. */
   readonly point_number: number | null;
