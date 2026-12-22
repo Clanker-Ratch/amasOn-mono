@@ -4,6 +4,11 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../../api/api-error';
 import {
+  PickupPoint,
+  PickupPointsService,
+} from '../../../public/pickup-points/pickup-points.service';
+import { deliveryPoints, followPlaceChoices, placeControls, placesOf } from '../shipment-places';
+import {
   Customer,
   CustomersNotAllowedError,
   formatPrice,
@@ -36,16 +41,15 @@ export class NewShipmentPage {
     width_cm: [0, [Validators.required, Validators.min(1)]],
     height_cm: [0, [Validators.required, Validators.min(1)]],
     sender_name: ['', [Validators.required, Validators.maxLength(150)]],
-    sender_address: ['', [Validators.required, Validators.maxLength(255)]],
     recipient_name: ['', [Validators.required, Validators.maxLength(150)]],
     recipient_phone: ['', [Validators.required, Validators.maxLength(20)]],
     recipient_email: ['', [Validators.email, Validators.maxLength(150)]],
-    recipient_address: ['', [Validators.required, Validators.maxLength(255)]],
-    recipient_postal_code: ['', [Validators.required, Validators.pattern(/^\d{5}$/)]],
-    recipient_city: ['', [Validators.required, Validators.maxLength(100)]],
+    ...placeControls(),
   });
 
   protected readonly customers = signal<Customer[] | null>(null);
+  protected readonly points = signal<PickupPoint[] | null>(null);
+  protected readonly deliveryPoints = deliveryPoints;
   private readonly rates = signal<Rate[]>([]);
   private readonly values = toSignal(this.form.valueChanges, {
     initialValue: this.form.getRawValue(),
@@ -58,6 +62,13 @@ export class NewShipmentPage {
   protected readonly busy = signal(false);
 
   constructor() {
+    followPlaceChoices(this.form.controls);
+    inject(PickupPointsService)
+      .active()
+      .then(
+        (points) => this.points.set(points),
+        () => this.error.set('Could not load the pickup points. Reload the page.'),
+      );
     Promise.all([this.service.customers(), this.service.rates()]).then(
       ([customers, rates]) => {
         this.customers.set(customers);
@@ -86,11 +97,14 @@ export class NewShipmentPage {
     this.busy.set(true);
     this.error.set(null);
     try {
-      const { weight_kg: _kg, recipient_email, ...fields } = value;
       const created = await this.service.create({
-        ...fields,
         ...parcelOf(value),
-        recipient_email: recipient_email.trim() || null,
+        customer_id: value.customer_id,
+        sender_name: value.sender_name,
+        recipient_name: value.recipient_name,
+        recipient_phone: value.recipient_phone,
+        recipient_email: value.recipient_email.trim() || null,
+        ...placesOf(this.form.controls, this.points()),
       });
       await this.router.navigate(['/app/shipments', created.id], {
         queryParams: { created: 1 },

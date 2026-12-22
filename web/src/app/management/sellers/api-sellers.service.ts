@@ -7,6 +7,7 @@ import {
   AgreementStatus,
   ClosingAction,
   Proposer,
+  SellerOption,
   SellersService,
   Terms,
 } from './sellers.service';
@@ -25,6 +26,10 @@ export class ApiSellersService extends SellersService {
 
   agreement(id: number): Promise<AgreementDetail> {
     return apiCall(this.http.get<AgreementDetail>(`${BASE}/${id}`));
+  }
+
+  sellers(): Promise<SellerOption[]> {
+    return apiCall(this.http.get<SellerOption[]>(`${BASE}/sellers`));
   }
 
   open(collaboratorId: number, terms: Terms): Promise<AgreementDetail> {

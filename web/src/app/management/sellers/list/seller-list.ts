@@ -5,6 +5,7 @@ import {
   AGREEMENT_STATUSES,
   Agreement,
   AgreementStatus,
+  SellerOption,
   SellersService,
   STATUS_LABELS,
 } from '../sellers.service';
@@ -35,6 +36,7 @@ export class SellerList {
   protected readonly error = signal<string | null>(null);
   protected readonly opening = signal(false);
   protected readonly collaborator = signal('');
+  protected readonly sellers = signal<SellerOption[] | null>(null);
   protected readonly openError = signal<string | null>(null);
   protected readonly saving = signal(false);
 
@@ -47,11 +49,25 @@ export class SellerList {
     void this.load();
   }
 
+  /** Shows or hides the form. The sellers are read again each time it opens. */
+  protected async toggle(): Promise<void> {
+    this.opening.set(!this.opening());
+    if (!this.opening()) return;
+    this.collaborator.set('');
+    this.openError.set(null);
+    this.sellers.set(null);
+    try {
+      this.sellers.set(await this.service.sellers());
+    } catch (error) {
+      this.openError.set(errorMessage(error, 'Could not load the sellers. Try again.'));
+    }
+  }
+
   /** Starts a negotiation with a seller and opens it. */
   protected async open(): Promise<void> {
     const id = Number(this.collaborator());
-    if (!Number.isInteger(id) || id < 1) {
-      this.openError.set('Enter the number of the seller.');
+    if (!id) {
+      this.openError.set('Choose a seller.');
       return;
     }
     const terms = this.termsForm()?.read();

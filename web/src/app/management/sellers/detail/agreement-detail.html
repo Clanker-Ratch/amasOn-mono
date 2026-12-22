@@ -77,18 +77,32 @@
 
     <form class="card agreement-form" (submit)="$event.preventDefault(); agree()">
       <h2>Accept the last proposal</h2>
-      <p class="hint">Upload the signed contract to Documents first and enter its number here.</p>
+      <p class="hint">
+        Upload the signed contract to <a routerLink="/app/documents">Documents</a> first.
+      </p>
       <label>
-        Signed contract (document number)
-        <input
+        Folder
+        <select name="contract_folder" (change)="chooseFolder($any($event.target).value)">
+          <option value="">Choose a folder</option>
+          @for (folder of folders(); track folder.id) {
+            <option [value]="folder.id">
+              {{ folder.name }}{{ folder.owner ? ' (' + folder.owner + ')' : '' }}
+            </option>
+          }
+        </select>
+      </label>
+      <label>
+        Signed contract
+        <select
           name="contract_document_id"
-          type="number"
-          min="1"
-          step="1"
           required
-          [value]="contract()"
-          (input)="contract.set($any($event.target).value)"
-        />
+          (change)="contract.set($any($event.target).value)"
+        >
+          <option value="">Choose a file</option>
+          @for (document of documents(); track document.id) {
+            <option [value]="document.id">{{ document.name }}</option>
+          }
+        </select>
       </label>
       <button type="submit" [disabled]="saving()">Agree</button>
     </form>

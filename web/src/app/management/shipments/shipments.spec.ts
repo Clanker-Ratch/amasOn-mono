@@ -3,6 +3,8 @@ import { Router, provideRouter, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
 import { ApiError } from '../../api/api-error';
+import { FakePickupPointsService } from '../../public/pickup-points/fake-pickup-points.service';
+import { PickupPointsService } from '../../public/pickup-points/pickup-points.service';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeShipmentsService } from './fake-shipments.service';
@@ -24,6 +26,7 @@ describe('Shipment pages', () => {
         { provide: DashboardService, useClass: FakeDashboardService },
         { provide: AlertsService, useClass: FakeAlertsService },
         { provide: ShipmentsService, useClass: FakeShipmentsService },
+        { provide: PickupPointsService, useClass: FakePickupPointsService },
       ],
     });
     harness = await RouterTestingHarness.create();
@@ -138,34 +141,88 @@ describe('Shipment pages', () => {
     expect(page.textContent).toContain('You cannot see the customer list');
   });
 
-  it('registers a shipment and opens it', async () => {
-    const page = await openAs('logistics@amason.com', '/app/shipments/new');
+  /** Fills in everything but the choices of collection and delivery. */
+  function fillIn(page: HTMLElement): void {
     // Bodegas Jerez, after the disabled placeholder and Ferretería López.
-    const customer = page.querySelector<HTMLSelectElement>('[formControlName=customer_id]')!;
-    customer.selectedIndex = 2;
-    customer.dispatchEvent(new Event('change'));
+    pick(page, 'customer_id', 2);
     for (const [name, value] of Object.entries({
       weight_kg: '1.2',
       length_cm: '30',
       width_cm: '20',
       height_cm: '10',
       sender_name: 'Bodegas Jerez',
-      sender_address: 'Calle Larga 12, Jerez',
+      sender_address: 'Calle Larga 12',
+      sender_postal_code: '11401',
+      sender_city: 'Jerez',
       recipient_name: 'Rosa Vega',
       recipient_phone: '600 111 222',
-      recipient_address: 'Calle Feria 3',
-      recipient_postal_code: '41003',
-      recipient_city: 'Sevilla',
     })) {
       set(page, name, value);
     }
+  }
+
+  function pick(page: HTMLElement, name: string, index: number): void {
+    const field = page.querySelector<HTMLSelectElement>(`[formControlName=${name}]`)!;
+    field.selectedIndex = index;
+    field.dispatchEvent(new Event('change'));
+  }
+
+  async function choosePoint(page: HTMLElement, name: string): Promise<void> {
+    page.querySelector<HTMLInputElement>(`[formControlName=${name}][value=point]`)!.click();
+    await harness.fixture.whenStable();
+  }
+
+  const submit = (page: HTMLElement) =>
     page.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+
+  it('registers a shipment collected at the sender and opens it', async () => {
+    const page = await openAs('logistics@amason.com', '/app/shipments/new');
+    fillIn(page);
+    set(page, 'recipient_address', 'Calle Feria 3');
+    set(page, 'recipient_postal_code', '41003');
+    set(page, 'recipient_city', 'Sevilla');
+    submit(page);
 
     await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/shipments/7?created=1'));
     const detail = await settle();
     expect(detail.querySelector('h1')!.textContent).toContain('AMS-100007');
     expect(detail.textContent).toContain('Bodegas Jerez');
     expect(detail.textContent).toContain('Shipment registered');
+    const facts = detail.querySelector('.facts')!.textContent!;
+    expect(facts).toMatch(/Collection\s*At the sender's address/);
+    expect(facts).toMatch(/Delivery\s*At the recipient's address/);
+    expect(facts).toContain('Calle Larga 12, 11401 Jerez');
+  });
+
+  it('registers a shipment from a drop-off point to another point', async () => {
+    const create = vi.spyOn(TestBed.inject(ShipmentsService), 'create');
+    const page = await openAs('logistics@amason.com', '/app/shipments/new');
+    fillIn(page);
+    await choosePoint(page, 'collection');
+    await choosePoint(page, 'delivery');
+    submit(page);
+    await harness.fixture.whenStable();
+    expect(create).not.toHaveBeenCalled();
+
+    pick(page, 'drop_off_point_id', 1);
+    await harness.fixture.whenStable();
+    const options = page.querySelector('[formControlName=delivery_point_id]')!.textContent!;
+    expect(options).not.toContain('amaSón Málaga Centro');
+    pick(page, 'delivery_point_id', 1);
+    submit(page);
+
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/shipments/7?created=1'));
+    const facts = (await settle()).querySelector('.facts')!.textContent!;
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collect_at_sender: false,
+        drop_off_point_id: 1,
+        delivery_point_id: 2,
+        recipient_address: 'Avenida Salvador Allende 150',
+      }),
+    );
+    expect(facts).toMatch(/Drop-off point\s*P-1 ·\s*amaSón Málaga Centro/);
+    expect(facts).toMatch(/Delivery\s*At the pickup point\s*P-2 ·\s*Kiosco El Palo/);
   });
 
   it('shows the status history of a shipment', async () => {
