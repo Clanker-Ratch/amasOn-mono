@@ -284,15 +284,21 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
         let (status,response) = call(&api,&state,Some(1),"PATCH",&tracked_status,
             Some(json!({"status":next,"comment":"Private phone 555555555","latitude":36.72,"longitude":-4.42}))).await;
         assert_eq!(status, StatusCode::OK, "{response}");
+        // The origin counts the order as soon as its parcel is in the warehouse.
+        let (order_status, picked_up): (String, i64) = sqlx::query_as(
+            "SELECT o.status,c.orders_picked_up FROM dev_customer_order o
+             JOIN dev_v_pickup_point_counters c ON c.pickup_point_id=o.origin_pickup_point_id WHERE o.id=90",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let expected = match next {
+            "paid" => ("in_logistics", 0),
+            "out_for_delivery" => ("out_for_delivery", 1),
+            _ => ("shipped", 1),
+        };
+        assert_eq!((order_status.as_str(), picked_up), expected, "{next}");
     }
-    let order_status: String =
-        sqlx::query_scalar("SELECT status FROM dev_customer_order WHERE id=90")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(order_status, "out_for_delivery");
-    let counters:(i64,i64)=sqlx::query_as("SELECT orders_picked_up,orders_delivered FROM dev_v_pickup_point_counters WHERE pickup_point_id=1100").fetch_one(&pool).await.unwrap();
-    assert_eq!(counters, (1, 0));
     sqlx::query("INSERT INTO dev_route_stop (id,shipment_id,estimated_time,status) VALUES (9,?,'2026-12-16 17:00:00','pending')")
         .bind(tracked_id)
         .execute(&pool)

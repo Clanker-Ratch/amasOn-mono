@@ -156,7 +156,10 @@ pub(super) async fn move_to(
 ) -> Result<Vec<EventEnvelope>, AppError> {
     let order = if matches!(
         update.status,
-        ShipmentStatus::OutForDelivery | ShipmentStatus::AtPickupPoint | ShipmentStatus::Delivered
+        ShipmentStatus::InWarehouse
+            | ShipmentStatus::OutForDelivery
+            | ShipmentStatus::AtPickupPoint
+            | ShipmentStatus::Delivered
     ) {
         crate::orders::lock_shipment_order(tx, id).await?
     } else {

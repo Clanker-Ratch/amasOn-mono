@@ -674,6 +674,15 @@ pub(crate) async fn update_shipment_progress(
         "delivered"
     } else if all(&["out_for_delivery", "at_pickup_point", "delivered"]) {
         "out_for_delivery"
+    } else if all(&[
+        "in_warehouse",
+        "assigned",
+        "out_for_delivery",
+        "at_pickup_point",
+        "delivered",
+    ]) {
+        // The parcels have left the origin, so its point has handed them over.
+        "shipped"
     } else {
         return Ok(());
     };

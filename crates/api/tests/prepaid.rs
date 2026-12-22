@@ -530,6 +530,22 @@ async fn pickup_point_receives_prepaid_parcels(
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
+    // The parcel of an order that ends at this point was never dropped off here.
+    let set_order = "UPDATE dev_shipment SET order_id=? WHERE tracking_code=?";
+    let link = async |order: Option<i32>| {
+        sqlx::query(set_order)
+            .bind(order)
+            .bind(&same)
+            .execute(pool)
+            .await
+            .unwrap()
+    };
+    link(Some(1)).await;
+    let parcel = Some(measured(&same, 500));
+    let (status, _) = call(api, Some(&point), "POST", RECEIVE, parcel).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    link(None).await;
+
     // What the point measures matches the quote: received, with its label.
     let (status, done) = call(
         api,
