@@ -38,7 +38,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
            tax_id VARCHAR(15) NOT NULL UNIQUE,name VARCHAR(150) NOT NULL,email VARCHAR(150),phone VARCHAR(20),address VARCHAR(200),
            postal_code CHAR(5),city VARCHAR(80),latitude DECIMAL(9,6),longitude DECIMAL(9,6),
            billing_mode ENUM('immediate','fixed_date') NOT NULL DEFAULT 'immediate',billing_day TINYINT,
-           max_installments TINYINT NOT NULL DEFAULT 1,user_id INT UNIQUE,active TINYINT(1) NOT NULL DEFAULT 1,
+           max_installments TINYINT NOT NULL DEFAULT 1,billing_approved TINYINT(1) NOT NULL DEFAULT 0,user_id INT UNIQUE,active TINYINT(1) NOT NULL DEFAULT 1,
            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,row_version INT NOT NULL DEFAULT 0);
          CREATE SQL SECURITY INVOKER VIEW dev_v_customer AS SELECT c.*,p.name AS province
@@ -105,6 +105,25 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     );
     let id = created["id"].as_i64().unwrap();
     let path = format!("{customers}/{id}");
+    // A new company is not approved to pay by invoice until administration
+    // does it, and it loses the approval if it becomes an individual.
+    assert_eq!(created["billing_approved"], false);
+    for (user, change, expected) in [
+        (3, json!({"billing_approved":true}), None),
+        (5, json!({"billing_approved":true}), None),
+        (2, json!({"billing_approved":true}), Some(true)),
+        (2, json!({"type":"individual"}), Some(false)),
+        (2, json!({"type":"company"}), Some(false)),
+    ] {
+        let (status, body) = call(&api, &state, user, "PATCH", &path, Some(change)).await;
+        match expected {
+            Some(approved) => {
+                assert_eq!(status, StatusCode::OK, "{body}");
+                assert_eq!(body["billing_approved"], approved);
+            }
+            None => assert_eq!(status, StatusCode::FORBIDDEN),
+        }
+    }
     let (status, updated) = call(
         &api,
         &state,
@@ -431,6 +450,10 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
             .collect::<Vec<_>>(),
         [
             ("customer", "create"),
+            // The three changes of the approval and the edit.
+            ("customer", "update"),
+            ("customer", "update"),
+            ("customer", "update"),
             ("customer", "update"),
             ("customer", "delete"),
             ("vehicle", "create"),
