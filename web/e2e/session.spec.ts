@@ -76,7 +76,7 @@ test.describe('session', () => {
     await page.getByLabel('Password').fill('correct horse');
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('heading', { name: 'My account' })).toBeVisible();
-    await expect(page.getByText(CUSTOMER.email)).toBeVisible();
+    await expect(page.getByText(CUSTOMER.email, { exact: true })).toBeVisible();
 
     const actions = page.getByRole('navigation', { name: 'What you can do' });
     await expect(actions.getByRole('link')).toHaveCount(7);
@@ -95,11 +95,6 @@ test.describe('session', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       320,
     );
-    await page.setViewportSize({ width: 1024, height: 900 });
-    await page.screenshot({
-      path: process.env['SHOT'] ?? 'test-results/account.png',
-      fullPage: true,
-    });
 
     await page.getByRole('button', { name: 'Log out' }).click();
     await expect(page).toHaveURL(/\/login/);
