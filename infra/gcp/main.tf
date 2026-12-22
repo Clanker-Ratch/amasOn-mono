@@ -261,3 +261,38 @@ moved {
   from = google_secret_manager_secret_iam_member.vm["ftp-password"]
   to   = google_secret_manager_secret_iam_member.vm["dev/ftp-password"]
 }
+
+# Daily backup of each VM's disk, which holds the documents volume, kept for 30
+# days. The database is on the shared server and is not part of it.
+resource "google_compute_resource_policy" "daily_backup" {
+  name   = "amason-daily-backup"
+  region = var.region
+
+  snapshot_schedule_policy {
+    schedule {
+      daily_schedule {
+        days_in_cycle = 1
+        start_time    = "02:00" # UTC
+      }
+    }
+
+    retention_policy {
+      max_retention_days = 30
+      # A recreated VM starts with an empty disk: the old snapshots must stay.
+      on_source_disk_delete = "KEEP_AUTO_SNAPSHOTS"
+    }
+  }
+}
+
+resource "google_compute_disk_resource_policy_attachment" "daily_backup" {
+  for_each = toset(var.vm_environments)
+
+  name = google_compute_resource_policy.daily_backup.name
+  disk = google_compute_instance.vm[each.key].name # The boot disk takes the VM's name.
+  zone = var.zone
+
+  # A recreated VM has a new disk, which needs the schedule again.
+  lifecycle {
+    replace_triggered_by = [google_compute_instance.vm[each.key].id]
+  }
+}
