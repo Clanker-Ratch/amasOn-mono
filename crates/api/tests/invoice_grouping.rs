@@ -36,7 +36,7 @@ async fn an_invoice_groups_the_delivery_notes_of_one_customer() {
          INSERT INTO dev_permission VALUES (1,'orders.manage',NULL),(2,'billing.issue',20);
          CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
          INSERT INTO dev_role_permission VALUES (10,1),(20,1),(20,2);
-         CREATE TABLE dev_customer (id INT PRIMARY KEY AUTO_INCREMENT, tax_id VARCHAR(15) NOT NULL UNIQUE, name VARCHAR(150) NOT NULL,
+         CREATE TABLE dev_customer (id INT PRIMARY KEY AUTO_INCREMENT, tax_id VARCHAR(15) NULL UNIQUE, name VARCHAR(150) NOT NULL,
            address VARCHAR(200), city VARCHAR(80), max_installments TINYINT NOT NULL DEFAULT 1, active TINYINT(1) NOT NULL DEFAULT 1);
          INSERT INTO dev_customer VALUES (1,'B12345678','Ferreteria Nunez','Calle Larios 1','Malaga',2,1),
            (2,'B00000000','Other shop','Calle Mayor 2','Malaga',1,1);

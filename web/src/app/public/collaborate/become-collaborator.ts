@@ -85,7 +85,7 @@ export class BecomeCollaborator {
   // Limits of the collaborator table, which the API checks again.
   protected readonly details = this.fb.group({
     type: ['individual' as CollaboratorType],
-    tax_id: ['', [Validators.required, Validators.pattern(/^[A-Za-z0-9\s-]{1,20}$/)]],
+    tax_id: ['', Validators.pattern(/^[A-Za-z0-9\s-]{1,20}$/)],
     legal_name: ['', [Validators.required, Validators.maxLength(150)]],
     trade_name: ['', Validators.maxLength(150)],
     email: ['', [Validators.email, Validators.maxLength(150)]],
@@ -155,10 +155,6 @@ export class BecomeCollaborator {
       return;
     }
     const idImage = this.idImage();
-    if (this.needsDetails() && idImage === null) {
-      this.error.set($localize`:@@collaboratorImageRequired:Attach an image of your tax ID card.`);
-      return;
-    }
     if (service === 'pickup_point' && (this.location.invalid || this.position() === null)) {
       this.location.markAllAsTouched();
       this.error.set(
@@ -237,7 +233,7 @@ export class BecomeCollaborator {
     const optional = (text: string) => text.trim() || null;
     return {
       type: value.type,
-      tax_id: value.tax_id.trim(),
+      tax_id: optional(value.tax_id),
       legal_name: value.legal_name.trim(),
       trade_name: optional(value.trade_name),
       email: optional(value.email),

@@ -22,7 +22,7 @@
       >
         <option value="">{{ sellers() ? 'Choose a seller' : 'Loading the sellers…' }}</option>
         @for (seller of sellers(); track seller.id) {
-          <option [value]="seller.id">{{ seller.name }} ({{ seller.tax_id }})</option>
+          <option [value]="seller.id">{{ seller.name }}{{ seller.tax_id ? ' (' + seller.tax_id + ')' : '' }}</option>
         }
       </select>
     </label>

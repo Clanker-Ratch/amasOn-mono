@@ -57,15 +57,14 @@
                 </select>
               </label>
               <label>
-                <span i18n>Tax ID</span>
+                <span i18n="@@collaboratorTaxIdOptional">Tax ID (optional)</span>
                 <input type="text" formControlName="tax_id" autocomplete="off" />
               </label>
             </div>
             <label>
-              <span i18n="@@collaboratorImageLabel">Tax ID card image</span>
+              <span i18n="@@collaboratorImageOptional">Tax ID card image (optional)</span>
               <input
                 type="file"
-                aria-required="true"
                 accept="image/jpeg,image/png,image/webp"
                 (change)="chooseImage($event)"
               />
@@ -118,7 +117,7 @@
             <legend i18n>Your saved details</legend>
             <dl class="saved">
               <dt i18n>Tax ID</dt>
-              <dd>{{ details.tax_id }}</dd>
+              <dd>{{ details.tax_id ?? '—' }}</dd>
               <dt i18n>Legal name</dt>
               <dd>{{ details.legal_name }}</dd>
               @if (details.trade_name) {

@@ -40,7 +40,7 @@ export type CollaboratorType = 'individual' | 'company';
 /** The details of the person or company, as the API takes them. */
 export interface CollaboratorDetails {
   readonly type: CollaboratorType;
-  readonly tax_id: string;
+  readonly tax_id: string | null;
   readonly legal_name: string;
   readonly trade_name: string | null;
   readonly email: string | null;

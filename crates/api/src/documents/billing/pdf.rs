@@ -202,11 +202,11 @@ pub(crate) fn render(sheet: &Sheet) -> Vec<u8> {
     let column = 320.0;
     let mut cy = 735.0;
     page.text(BOLD, 10.0, column, cy, "Customer");
-    for line in [
-        &sheet.customer_name,
-        &format!("Tax ID: {}", sheet.tax_id),
-        &sheet.address,
-    ] {
+    let tax_id = (!sheet.tax_id.is_empty()).then(|| format!("Tax ID: {}", sheet.tax_id));
+    for line in [Some(&sheet.customer_name), tax_id.as_ref(), Some(&sheet.address)]
+        .into_iter()
+        .flatten()
+    {
         cy -= 14.0;
         page.text(REGULAR, 10.0, column, cy, &fit(line, 10.0, RIGHT - column));
     }

@@ -35,7 +35,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
          CREATE TABLE dev_province (code CHAR(2) PRIMARY KEY,name VARCHAR(80) NOT NULL UNIQUE);
          INSERT INTO dev_province VALUES ('28','Madrid'),('29','Málaga');
          CREATE TABLE dev_customer (id INT PRIMARY KEY AUTO_INCREMENT,type ENUM('individual','company') NOT NULL,
-           tax_id VARCHAR(15) NOT NULL UNIQUE,name VARCHAR(150) NOT NULL,email VARCHAR(150),phone VARCHAR(20),address VARCHAR(200),
+           tax_id VARCHAR(15) NULL UNIQUE,name VARCHAR(150) NOT NULL,email VARCHAR(150),phone VARCHAR(20),address VARCHAR(200),
            postal_code CHAR(5),city VARCHAR(80),latitude DECIMAL(9,6),longitude DECIMAL(9,6),
            billing_mode ENUM('immediate','fixed_date') NOT NULL DEFAULT 'immediate',billing_day TINYINT,
            max_installments TINYINT NOT NULL DEFAULT 1,user_id INT UNIQUE,active TINYINT(1) NOT NULL DEFAULT 1,

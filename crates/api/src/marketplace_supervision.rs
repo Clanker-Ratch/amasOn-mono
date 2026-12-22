@@ -58,7 +58,7 @@ struct ProductFilters {
 struct Seller {
     id: i32,
     name: String,
-    tax_id: String,
+    tax_id: Option<String>,
     /// Status of the seller's agreed or suspended agreement, if any.
     agreement_status: Option<String>,
 }

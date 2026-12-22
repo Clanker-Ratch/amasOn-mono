@@ -47,7 +47,7 @@ export class ApiSellersService extends SellersService {
     );
   }
 
-  agree(id: number, contractDocumentId: number): Promise<AgreementDetail> {
+  agree(id: number, contractDocumentId: number | null): Promise<AgreementDetail> {
     return apiCall(
       this.http.post<AgreementDetail>(`${BASE}/${id}/agree`, {
         contract_document_id: contractDocumentId,

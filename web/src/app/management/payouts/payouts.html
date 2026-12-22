@@ -39,9 +39,8 @@
     >
       <h2 id="confirm-title">Mark as paid</h2>
       <p>
-        <strong>{{ formatPrice(payout.amount_cents) }}</strong> to {{ payout.trade_name }} ({{
-          payout.tax_id
-        }}), for {{ payout.sales_count }} sales from {{ payout.first_sale_date }} to
+        <strong>{{ formatPrice(payout.amount_cents) }}</strong> to {{ payout.trade_name
+        }}{{ payout.tax_id ? ' (' + payout.tax_id + ')' : '' }}, for {{ payout.sales_count }} sales from {{ payout.first_sale_date }} to
         {{ payout.last_sale_date }}.
       </p>
       <label>
@@ -94,7 +93,7 @@
               <tr>
                 <td>
                   <strong>{{ row.trade_name }}</strong>
-                  <br /><small>{{ row.legal_name }} · {{ row.tax_id }}</small>
+                  <br /><small>{{ row.legal_name }}{{ row.tax_id ? ' · ' + row.tax_id : '' }}</small>
                 </td>
                 <td>
                   {{ row.sales_count }}
@@ -186,7 +185,7 @@
                   >
                     {{ payout.trade_name }}
                   </button>
-                  <br /><small>{{ payout.tax_id }}</small>
+                  <br /><small>{{ payout.tax_id ?? '' }}</small>
                 </td>
                 <td>
                   {{ payout.sales_count }}

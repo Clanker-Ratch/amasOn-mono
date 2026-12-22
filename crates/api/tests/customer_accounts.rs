@@ -487,7 +487,7 @@ async fn customer_database(variable: &str, expected_database: &str) -> sqlx::MyS
          CREATE TABLE dev_role_permission (role_id INT, permission_id INT);
          CREATE TABLE dev_customer (
             id INT PRIMARY KEY AUTO_INCREMENT, type ENUM('individual','company') NOT NULL,
-            tax_id VARCHAR(15) UNIQUE NOT NULL, name VARCHAR(150) NOT NULL, email VARCHAR(150),
+            tax_id VARCHAR(15) UNIQUE NULL, name VARCHAR(150) NOT NULL, email VARCHAR(150),
             phone VARCHAR(20), user_id INT UNIQUE NULL, active TINYINT(1) NOT NULL DEFAULT 1,
             created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
             FOREIGN KEY (user_id) REFERENCES dev_app_user(id));

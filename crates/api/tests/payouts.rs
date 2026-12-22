@@ -47,7 +47,7 @@ async fn administration_pays_delivered_sales_once() {
          INSERT INTO dev_role_permission VALUES (1,1);
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT, action VARCHAR(20), entity VARCHAR(50),
            entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3));
-         CREATE TABLE dev_collaborator (id INT PRIMARY KEY, tax_id VARCHAR(15) NOT NULL, legal_name VARCHAR(150) NOT NULL,
+         CREATE TABLE dev_collaborator (id INT PRIMARY KEY, tax_id VARCHAR(15) NULL, legal_name VARCHAR(150) NOT NULL,
            trade_name VARCHAR(150), iban VARCHAR(34), active TINYINT(1) NOT NULL DEFAULT 1);
          INSERT INTO dev_collaborator VALUES (10,'B11111111','Alfa Comercio SL','Alfa','ES9121000418450200051332',1),
            (11,'B22222222','Beta SL',NULL,NULL,1),(12,'B33333333','Gamma SL',NULL,NULL,1);

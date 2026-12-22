@@ -73,7 +73,7 @@ export interface NewUser {
 /** The person or company behind a collaborator account. */
 export interface NewCollaborator {
   readonly type: 'individual' | 'company';
-  readonly tax_id: string;
+  readonly tax_id?: string;
   readonly legal_name: string;
 }
 

@@ -35,7 +35,7 @@
     <legend>Customer</legend>
     @if (customer(); as chosen) {
       <p>
-        <strong>{{ chosen.name }}</strong> ({{ chosen.tax_id }})
+        <strong>{{ chosen.name }}</strong>{{ chosen.tax_id ? ' (' + chosen.tax_id + ')' : '' }}
         {{ chosen.email ? '· ' + chosen.email : '· no email' }}
         @if (!chosen.can_ship) {
           <span class="error">· no full address</span>
@@ -63,7 +63,7 @@
           <ul class="choices" aria-label="Customers">
             @for (option of results; track option.id) {
               <li>
-                <span>{{ option.name }} ({{ option.tax_id }})</span>
+                <span>{{ option.name }}{{ option.tax_id ? ' (' + option.tax_id + ')' : '' }}</span>
                 <button type="button" class="secondary" (click)="chooseCustomer(option)">
                   Choose
                 </button>

@@ -275,7 +275,7 @@ fn validate(form: &GroupForm) -> Result<Input, AppError> {
     })
 }
 
-type CustomerRow = (String, String, Option<String>, Option<String>, i64);
+type CustomerRow = (String, Option<String>, Option<String>, Option<String>, i64);
 
 struct Customer {
     name: String,
@@ -308,7 +308,7 @@ async fn customer(tx: &mut Tx<'_>, id: i32) -> Result<Customer, AppError> {
     };
     Ok(Customer {
         name,
-        tax_id,
+        tax_id: tax_id.unwrap_or_default(),
         address,
         max_installments,
     })

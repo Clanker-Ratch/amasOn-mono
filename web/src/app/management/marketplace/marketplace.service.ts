@@ -30,7 +30,7 @@ export type AgreementStatus = 'agreed' | 'suspended';
 export interface MarketplaceSeller {
   readonly id: number;
   readonly name: string;
-  readonly tax_id: string;
+  readonly tax_id: string | null;
   readonly agreement_status: AgreementStatus | null;
 }
 

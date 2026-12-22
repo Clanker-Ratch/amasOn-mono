@@ -42,7 +42,7 @@ pub struct StoredEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CustomerProvision {
     pub kind: String,
-    pub tax_id: String,
+    pub tax_id: Option<String>,
     pub name: String,
     pub email: String,
     pub phone: Option<String>,

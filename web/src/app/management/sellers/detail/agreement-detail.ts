@@ -30,7 +30,7 @@ const ACTION_LABELS: Readonly<Record<ClosingAction, string>> = {
 
 /**
  * One agreement with a seller (MKT-05): the history of its negotiation, new
- * proposals and counter-proposals, accepting it with the signed contract,
+ * proposals and counter-proposals, accepting it, with the signed contract when there is one,
  * and rejecting, suspending or terminating it.
  */
 @Component({
@@ -112,11 +112,7 @@ export class AgreementDetailPage implements OnInit {
   }
 
   protected async agree(): Promise<void> {
-    const document = Number(this.contract());
-    if (!document) {
-      this.actionError.set('Choose the signed contract.');
-      return;
-    }
+    const document = Number(this.contract()) || null;
     await this.run(() => this.service.agree(this.id(), document));
   }
 

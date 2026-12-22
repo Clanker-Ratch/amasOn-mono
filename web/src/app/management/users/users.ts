@@ -340,8 +340,8 @@ function validate(form: UserForm, creating: boolean): string | null {
   }
   if (creating && form.type === 'collaborator') {
     const taxId = form.taxId.replace(/[\s-]/g, '');
-    if (!/^[A-Za-z0-9]{1,15}$/.test(taxId)) {
-      return 'Enter the tax ID of the collaborator: up to 15 letters and digits.';
+    if (!/^[A-Za-z0-9]{0,15}$/.test(taxId)) {
+      return 'The tax ID has up to 15 letters and digits.';
     }
   }
   if (creating && form.password.length < USER_LIMITS.minPassword) {
@@ -367,7 +367,7 @@ function newUser(form: UserForm): NewUser {
       form.type === 'collaborator'
         ? {
             type: form.collaboratorKind,
-            tax_id: form.taxId.trim(),
+            tax_id: optional(form.taxId),
             legal_name: form.legalName.trim() || `${form.name} ${form.lastName}`.trim(),
           }
         : undefined,

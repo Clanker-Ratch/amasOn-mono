@@ -86,7 +86,7 @@
           <div>
             <h2>{{ group.seller.name }}</h2>
             <span class="hint">
-              {{ group.seller.tax_id }} ·
+              {{ group.seller.tax_id ? group.seller.tax_id + ' · ' : '' }}
               @switch (group.seller.agreement_status) {
                 @case ('agreed') {
                   Agreement in force

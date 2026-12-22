@@ -43,7 +43,7 @@ async fn administration_finds_and_withdraws_products_and_sellers() {
          CREATE TEMPORARY TABLE dev_role_permission (role_id INT, permission_id INT);
          INSERT INTO dev_role_permission VALUES (5, 7);
          CREATE TEMPORARY TABLE dev_collaborator (
-           id INT PRIMARY KEY, tax_id VARCHAR(15) NOT NULL, legal_name VARCHAR(150) NOT NULL,
+           id INT PRIMARY KEY, tax_id VARCHAR(15) NULL, legal_name VARCHAR(150) NOT NULL,
            trade_name VARCHAR(150));
          INSERT INTO dev_collaborator VALUES
            (20, 'B11111111', 'Óptica Sur S.L.', 'Ópticas Sol'),

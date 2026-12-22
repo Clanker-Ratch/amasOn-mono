@@ -190,11 +190,14 @@ async fn customers_apply_and_logistics_decides() {
         &first,
     )
     .await;
-    assert_eq!(
-        status,
-        StatusCode::BAD_REQUEST,
-        "the first application requires an image"
-    );
+    assert_eq!(status, StatusCode::CREATED, "the image is optional");
+    // Start over so the upload checks below still apply to a first application.
+    for table in ["collaborator_application", "collaborator"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM dev_{table}")))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     let (status, _) = upload(
         &client,
         &state,

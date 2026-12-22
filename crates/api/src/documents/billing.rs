@@ -485,10 +485,11 @@ async fn store(
 }
 
 /// Records the delivery note of an order. An order has one delivery note at
-/// most, and it must go to the order's customer, recognised by the tax ID.
+/// most, and it must go to the order's customer, recognised by the tax ID, or
+/// by the name when the customer has none.
 async fn link_order(tx: &mut Tx<'_>, order: i32, sheet: &pdf::Sheet) -> Result<(), AppError> {
-    let found: Option<(String, String, bool)> =
-        sqlx::query_as(&sql("SELECT CAST(o.status AS CHAR), c.tax_id,
+    let found: Option<(String, Option<String>, String, bool)> =
+        sqlx::query_as(&sql("SELECT CAST(o.status AS CHAR), c.tax_id, c.name,
                 EXISTS(SELECT 1 FROM {prefix}delivery_note d WHERE d.order_id=o.id)
          FROM {prefix}customer_order o JOIN {prefix}customer c ON c.id=o.customer_id
          WHERE o.id=? FOR UPDATE"))
@@ -496,7 +497,7 @@ async fn link_order(tx: &mut Tx<'_>, order: i32, sheet: &pdf::Sheet) -> Result<(
         .fetch_optional(&mut **tx)
         .await
         .map_err(database_error)?;
-    let Some((status, tax_id, has_note)) = found else {
+    let Some((status, tax_id, name, has_note)) = found else {
         return Err(AppError::NotFound("Order"));
     };
     if has_note {
@@ -511,7 +512,12 @@ async fn link_order(tx: &mut Tx<'_>, order: i32, sheet: &pdf::Sheet) -> Result<(
             message: "A cancelled order has no delivery note".into(),
         });
     }
-    if !tax_id.trim().eq_ignore_ascii_case(&sheet.tax_id) {
+    // Without a tax ID on either side the name is what identifies the customer.
+    let same_customer = match tax_id.as_deref().map(str::trim) {
+        Some(tax_id) => tax_id.eq_ignore_ascii_case(&sheet.tax_id),
+        None => sheet.tax_id.is_empty() && name.trim().eq_ignore_ascii_case(&sheet.customer_name),
+    };
+    if !same_customer {
         return Err(AppError::Unprocessable {
             code: "ORDER_CUSTOMER_MISMATCH",
             message: "The delivery note goes to another customer than the order".into(),
@@ -606,7 +612,8 @@ fn validate(form: Form, kind: Kind) -> Result<pdf::Sheet, AppError> {
     let date = day(&form.date)?;
     let due_date = form.due_date.as_deref().map(day).transpose()?;
     let customer_name = text(&form.customer.name, "customer name", 1, 100)?;
-    let tax_id = text(&form.customer.tax_id, "customer tax ID", 1, 20)?;
+    // Empty when the customer has none: the documents then leave the line out.
+    let tax_id = text(&form.customer.tax_id, "customer tax ID", 0, 20)?;
     let address = text(&form.customer.address, "customer address", 1, 200)?;
     let notes = optional_text(form.notes.as_deref(), "notes", 300)?;
 

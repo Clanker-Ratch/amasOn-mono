@@ -271,7 +271,7 @@ struct SellerOption {
     id: i32,
     /// The trade name, or the legal one: what the store shows.
     name: String,
-    tax_id: String,
+    tax_id: Option<String>,
 }
 
 /// Every active collaborator, by name, so that a negotiation is opened by
@@ -280,7 +280,7 @@ async fn sellers(
     State(state): State<AppState>,
     _access: RequirePermission<ManageAgreements>,
 ) -> Result<Json<Vec<SellerOption>>, AppError> {
-    let rows: Vec<(i32, String, String)> = sqlx::query_as(&sql(
+    let rows: Vec<(i32, String, Option<String>)> = sqlx::query_as(&sql(
         "SELECT id, COALESCE(trade_name, legal_name) AS name, tax_id
          FROM {prefix}collaborator WHERE active = 1 ORDER BY name, id",
     ))
@@ -463,7 +463,8 @@ async fn propose(
 #[serde(deny_unknown_fields)]
 struct Agree {
     /// The signed contract, already stored as a document.
-    contract_document_id: i32,
+    /// The signed contract in Documents, when there is one.
+    contract_document_id: Option<i32>,
 }
 
 /// Accepts the last proposal: its terms become those of the agreement.
@@ -479,15 +480,17 @@ async fn agree(
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let status = lock_status(&mut tx, id).await?;
     require_status(&status, &["negotiating"])?;
-    let document_exists: bool = sqlx::query_scalar(&sql(
-        "SELECT EXISTS(SELECT 1 FROM {prefix}document WHERE id = ?)",
-    ))
-    .bind(input.contract_document_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(database_error)?;
-    if !document_exists {
-        return Err(invalid("The contract document does not exist"));
+    if let Some(document) = input.contract_document_id {
+        let exists: bool = sqlx::query_scalar(&sql(
+            "SELECT EXISTS(SELECT 1 FROM {prefix}document WHERE id = ?)",
+        ))
+        .bind(document)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        if !exists {
+            return Err(invalid("The contract document does not exist"));
+        }
     }
     let sequence = last_sequence(&mut tx, id).await?;
     let result = sqlx::query(&sql(

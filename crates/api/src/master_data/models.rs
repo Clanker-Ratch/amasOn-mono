@@ -23,7 +23,7 @@ enum BillingMode {
 pub(super) struct Customer {
     #[serde(rename = "type")]
     kind: CustomerType,
-    tax_id: String,
+    tax_id: Option<String>,
     name: String,
     email: Option<String>,
     phone: Option<String>,
@@ -66,14 +66,18 @@ impl MasterData for Customer {
     const READ_ONLY: &'static [&'static str] = &["province"];
 
     fn validate(&mut self) -> Result<(), AppError> {
-        self.tax_id = self.tax_id.trim().to_ascii_uppercase();
+        self.tax_id = self
+            .tax_id
+            .take()
+            .map(|value| value.trim().to_ascii_uppercase())
+            .filter(|value| !value.is_empty());
         trim(&mut self.name);
         let valid_day = match self.billing_mode {
             BillingMode::Immediate => self.billing_day.is_none(),
             BillingMode::FixedDate => self.billing_day.is_some_and(|day| (1..=31).contains(&day)),
         };
         if !text(&self.name, 150)
-            || !text(&self.tax_id, 15)
+            || !optional(&self.tax_id, 15)
             || !email(&self.email)
             || !optional(&self.phone, 20)
             || !optional(&self.address, 200)

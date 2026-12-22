@@ -47,7 +47,7 @@ async fn managers_can_change_and_audit_users_only_within_their_department() {
            entity VARCHAR(50) NOT NULL, entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3) NOT NULL);
          CREATE TABLE dev_collaborator (
            id INT PRIMARY KEY AUTO_INCREMENT, type ENUM('individual','company') NOT NULL,
-           tax_id VARCHAR(15) NOT NULL UNIQUE, legal_name VARCHAR(150) NOT NULL, trade_name VARCHAR(150),
+           tax_id VARCHAR(15) NULL UNIQUE, legal_name VARCHAR(150) NOT NULL, trade_name VARCHAR(150),
            email VARCHAR(150), phone VARCHAR(20), address VARCHAR(200), postal_code CHAR(5), city VARCHAR(80),
            iban VARCHAR(34), user_id INT UNIQUE, active TINYINT(1) NOT NULL DEFAULT 1,
            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

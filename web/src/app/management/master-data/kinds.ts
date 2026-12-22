@@ -110,7 +110,7 @@ export const CUSTOMERS: MasterDataKind = {
   fields: [
     { key: 'type', label: 'Type', input: 'select', required: true, options: CUSTOMER_TYPES },
     { key: 'name', label: 'Name', input: 'text', required: true, maxlength: 150 },
-    { key: 'tax_id', label: 'Tax ID', input: 'text', required: true, maxlength: 15 },
+    { key: 'tax_id', label: 'Tax ID', input: 'text', maxlength: 15 },
     ...contact,
     { key: 'address', label: 'Address', input: 'text', maxlength: 200 },
     { key: 'postal_code', label: 'Postal code', input: 'text', maxlength: 5, placeholder: '28001' },

@@ -26,7 +26,7 @@ export class Register {
     type: ['individual' as 'individual' | 'company', Validators.required],
     name: ['', [Validators.required, Validators.maxLength(80)]],
     last_name: ['', Validators.maxLength(120)],
-    tax_id: ['', [Validators.required, Validators.maxLength(15)]],
+    tax_id: ['', Validators.maxLength(15)],
     phone: ['', Validators.maxLength(20)],
     email: ['', [Validators.required, Validators.email, Validators.maxLength(150)]],
     password: ['', [Validators.required, Validators.minLength(10), Validators.maxLength(1024)]],

@@ -35,7 +35,7 @@ async fn orders_add_up_their_lines_and_get_one_delivery_note() {
          INSERT INTO dev_permission VALUES (1,'orders.manage',NULL),(2,'billing.issue',20);
          CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
          INSERT INTO dev_role_permission VALUES (10,1),(20,1),(20,2);
-         CREATE TABLE dev_customer (id INT PRIMARY KEY AUTO_INCREMENT, tax_id VARCHAR(15) NOT NULL UNIQUE, name VARCHAR(150) NOT NULL,
+         CREATE TABLE dev_customer (id INT PRIMARY KEY AUTO_INCREMENT, tax_id VARCHAR(15) NULL UNIQUE, name VARCHAR(150) NOT NULL,
            active TINYINT(1) NOT NULL DEFAULT 1);
          INSERT INTO dev_customer VALUES (1,'B12345678','Ferreteria Nunez',1),(2,'B00000000','Closed shop',0);
          CREATE TABLE dev_product (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(150) NOT NULL, price_cents INT,

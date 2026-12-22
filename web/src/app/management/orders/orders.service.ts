@@ -4,7 +4,7 @@ import { OrderRow } from '../reports/reports.service';
 export interface CustomerChoice {
   readonly id: number;
   readonly name: string;
-  readonly tax_id: string;
+  readonly tax_id: string | null;
   readonly email: string | null;
   /** Without address, postal code and city the order cannot ship. */
   readonly can_ship: boolean;

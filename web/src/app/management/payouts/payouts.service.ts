@@ -24,7 +24,7 @@ interface PayoutAmounts {
   readonly collaborator_id: number;
   readonly legal_name: string;
   readonly trade_name: string;
-  readonly tax_id: string;
+  readonly tax_id: string | null;
   readonly sales_count: number;
   readonly sales_cents: number;
   readonly commission_cents: number;

@@ -108,10 +108,9 @@
           </select>
         </label>
         <label>
-          Tax ID
+          Tax ID (optional)
           <input
             name="tax_id"
-            aria-required="true"
             autocomplete="off"
             [value]="form().taxId"
             (input)="setField('taxId', $any($event.target).value)"

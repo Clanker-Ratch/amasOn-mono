@@ -79,10 +79,9 @@
       />
     </label>
     <label>
-      Tax ID
+      Tax ID (optional)
       <input
         name="tax_id"
-        required
         maxlength="20"
         [value]="taxId()"
         (input)="taxId.set($any($event.target).value)"

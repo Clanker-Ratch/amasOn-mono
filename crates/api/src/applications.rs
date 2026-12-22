@@ -106,7 +106,7 @@ fn required(text: String, max: usize, name: &str) -> Result<String, AppError> {
 pub(crate) struct NewCollaborator {
     #[serde(rename = "type")]
     kind: String,
-    tax_id: String,
+    tax_id: Option<String>,
     legal_name: String,
     trade_name: Option<String>,
     email: Option<String>,
@@ -118,7 +118,7 @@ pub(crate) struct NewCollaborator {
 
 pub(crate) struct ValidCollaborator {
     kind: &'static str,
-    tax_id: String,
+    tax_id: Option<String>,
     legal_name: String,
     trade_name: Option<String>,
     email: Option<String>,
@@ -144,19 +144,21 @@ impl NewCollaborator {
         };
         // Spanish tax IDs are letters and digits; spaces and dashes people
         // type are dropped so the unique key sees one spelling.
-        let tax_id: String = self
+        // A blank one is no tax ID: it is stored as NULL.
+        let tax_id = self
             .tax_id
-            .chars()
-            .filter(|c| !c.is_whitespace() && *c != '-')
-            .collect::<String>()
-            .to_uppercase();
-        if tax_id.is_empty()
-            || tax_id.chars().count() > 15
-            || !tax_id.chars().all(|c| c.is_ascii_alphanumeric())
-        {
-            return Err(invalid(
-                "The tax ID is required: up to 15 letters and digits",
-            ));
+            .map(|value| {
+                value
+                    .chars()
+                    .filter(|c| !c.is_whitespace() && *c != '-')
+                    .collect::<String>()
+                    .to_uppercase()
+            })
+            .filter(|value| !value.is_empty());
+        if tax_id.as_deref().is_some_and(|value| {
+            value.chars().count() > 15 || !value.chars().all(|c| c.is_ascii_alphanumeric())
+        }) {
+            return Err(invalid("The tax ID has up to 15 letters and digits"));
         }
         let email = clean(self.email, 150, "The email")?;
         if email
@@ -432,11 +434,6 @@ async fn apply(
             ));
         }
         (None, Some(data)) => {
-            if image.is_none() {
-                return Err(invalid(
-                    "The first application needs an image of the tax ID",
-                ));
-            }
             insert_collaborator(&mut tx, customer.user_id, &data).await?
         }
     };
@@ -619,7 +616,7 @@ async fn mine(
 struct CollaboratorDetails {
     #[serde(rename = "type")]
     kind: String,
-    tax_id: String,
+    tax_id: Option<String>,
     legal_name: String,
     trade_name: Option<String>,
     email: Option<String>,

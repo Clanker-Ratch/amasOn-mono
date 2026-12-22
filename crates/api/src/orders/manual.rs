@@ -90,7 +90,7 @@ struct Invoice {
 
 type CustomerRow = (
     String,
-    String,
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -208,7 +208,7 @@ pub(super) async fn place(
             date: today,
             due_date: due_date(today, &billing_mode, billing_day),
             customer_name: name.clone(),
-            tax_id,
+            tax_id: tax_id.unwrap_or_default(),
             address: format!(
                 "{}, {} {}",
                 address.unwrap_or_default(),
@@ -292,7 +292,7 @@ pub(super) struct CustomerSearch {
 pub(super) struct CustomerChoice {
     id: i32,
     name: String,
-    tax_id: String,
+    tax_id: Option<String>,
     email: Option<String>,
     /// Without address, postal code and city the order cannot ship.
     can_ship: bool,
@@ -312,7 +312,7 @@ pub(super) async fn customers(
         return Err(invalid("The search has at most 100 characters"));
     }
     let escaped = escape_like(text);
-    let rows: Vec<(i32, String, String, Option<String>, bool)> =
+    let rows: Vec<(i32, String, Option<String>, Option<String>, bool)> =
         sqlx::query_as(&sql("SELECT id,name,tax_id,email,
            COALESCE(TRIM(address)<>'' AND postal_code IS NOT NULL AND TRIM(city)<>'',0)
          FROM {prefix}customer WHERE active=1 AND (name LIKE ? OR tax_id LIKE ?)

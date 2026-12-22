@@ -78,7 +78,7 @@
     <form class="card agreement-form" (submit)="$event.preventDefault(); agree()">
       <h2>Accept the last proposal</h2>
       <p class="hint">
-        Upload the signed contract to <a routerLink="/app/documents">Documents</a> first.
+        To attach the signed contract, upload it to <a routerLink="/app/documents">Documents</a> first.
       </p>
       <label>
         Folder
@@ -92,13 +92,12 @@
         </select>
       </label>
       <label>
-        Signed contract
+        Signed contract (optional)
         <select
           name="contract_document_id"
-          required
           (change)="contract.set($any($event.target).value)"
         >
-          <option value="">Choose a file</option>
+          <option value="">No contract</option>
           @for (document of documents(); track document.id) {
             <option [value]="document.id">{{ document.name }}</option>
           }

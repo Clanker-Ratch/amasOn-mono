@@ -44,7 +44,7 @@ async fn administration_negotiates_and_ends_agreements() {
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT, action VARCHAR(20), entity VARCHAR(50),
            entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3));
          CREATE TABLE dev_collaborator (id INT PRIMARY KEY, active TINYINT(1) NOT NULL DEFAULT 1,
-           legal_name VARCHAR(150) NOT NULL, trade_name VARCHAR(150), tax_id VARCHAR(15) NOT NULL);
+           legal_name VARCHAR(150) NOT NULL, trade_name VARCHAR(150), tax_id VARCHAR(15) NULL);
          INSERT INTO dev_collaborator VALUES (10,1,'Textile Paths SL','Senda Textil','B10'),
            (11,0,'Closed Shop SL',NULL,'B11'),(12,1,'Amason Direct SL',NULL,'B12');
          CREATE TABLE dev_document (id INT PRIMARY KEY);

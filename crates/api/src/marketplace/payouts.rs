@@ -103,7 +103,7 @@ struct Pending {
     collaborator_id: i32,
     legal_name: String,
     trade_name: Option<String>,
-    tax_id: String,
+    tax_id: Option<String>,
     /// Only the end of the IBAN: enough to check the transfer.
     iban_last4: Option<String>,
     /// From the seller's latest agreed agreement, if it ever had one.
@@ -162,7 +162,7 @@ struct Payout {
     collaborator_id: i32,
     legal_name: String,
     trade_name: Option<String>,
-    tax_id: String,
+    tax_id: Option<String>,
     #[serde(with = "domain::time::madrid")]
     paid_at: DateTime<Utc>,
     transfer_reference: String,

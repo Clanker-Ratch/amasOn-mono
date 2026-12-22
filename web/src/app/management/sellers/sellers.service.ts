@@ -20,8 +20,8 @@ export abstract class SellersService {
   /** Records a proposal from amaSón or a counter-proposal from the seller. */
   abstract propose(id: number, proposedBy: Proposer, terms: Terms): Promise<AgreementDetail>;
 
-  /** Accepts the last proposal with the signed contract, already in Documents. */
-  abstract agree(id: number, contractDocumentId: number): Promise<AgreementDetail>;
+  /** Accepts the last proposal; a signed contract must already be in Documents. */
+  abstract agree(id: number, contractDocumentId: number | null): Promise<AgreementDetail>;
 
   /** Rejects, suspends or terminates an agreement. The reason is required. */
   abstract close(id: number, action: ClosingAction, reason: string): Promise<AgreementDetail>;
@@ -65,7 +65,7 @@ export interface SellerOption {
   readonly id: number;
   /** The trade name, or the legal one. */
   readonly name: string;
-  readonly tax_id: string;
+  readonly tax_id: string | null;
 }
 
 export interface Terms {

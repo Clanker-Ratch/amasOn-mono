@@ -96,7 +96,7 @@ class StubSellers extends SellersService {
     });
   }
 
-  async agree(id: number, contractDocumentId: number): Promise<AgreementDetail> {
+  async agree(id: number, contractDocumentId: number | null): Promise<AgreementDetail> {
     this.calls.push(['agree', id, contractDocumentId]);
     return this.replace({ ...(await this.agreement(id)), status: 'agreed', in_force: true });
   }
@@ -251,10 +251,6 @@ describe('Sellers pages', () => {
     stub.all = [agreement(1, 'negotiating')];
     const page = await open('/app/sellers/1');
 
-    click(page, 'Agree');
-    await harness.fixture.whenStable();
-    expect(stub.calls).toEqual([]);
-
     await vi.waitFor(() => expect(page.textContent).toContain('Contracts'));
     type(page, 'select[name="contract_folder"]', '7');
     await vi.waitFor(() => expect(page.textContent).toContain('senda-signed.pdf'));
@@ -265,6 +261,16 @@ describe('Sellers pages', () => {
     expect(stub.calls[0]).toEqual(['agree', 1, 40]);
     expect(page.querySelector('.page-header .badge')?.textContent).toContain('Agreed');
     expect(page.querySelector('form[class*="agreement-form"] select')).toBeNull();
+  });
+
+  it('agrees without a contract', async () => {
+    stub.all = [agreement(1, 'negotiating')];
+    const page = await open('/app/sellers/1');
+
+    click(page, 'Agree');
+    await settle();
+
+    expect(stub.calls[0]).toEqual(['agree', 1, null]);
   });
 
   it('suspends an agreement only with a reason', async () => {

@@ -39,7 +39,7 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
          INSERT INTO dev_permission VALUES (1,'orders.manage',NULL),(2,'billing.issue',20);
          CREATE TABLE dev_role_permission (role_id INT, permission_id INT, PRIMARY KEY (role_id, permission_id));
          INSERT INTO dev_role_permission VALUES (10,1);
-         CREATE TABLE dev_customer (id INT PRIMARY KEY, tax_id VARCHAR(15) NOT NULL UNIQUE, name VARCHAR(150) NOT NULL,
+         CREATE TABLE dev_customer (id INT PRIMARY KEY, tax_id VARCHAR(15) NULL UNIQUE, name VARCHAR(150) NOT NULL,
            email VARCHAR(150), phone VARCHAR(20), address VARCHAR(200), postal_code CHAR(5), city VARCHAR(80),
            billing_mode ENUM('immediate','fixed_date') NOT NULL DEFAULT 'immediate', billing_day TINYINT,
            active TINYINT(1) NOT NULL DEFAULT 1);

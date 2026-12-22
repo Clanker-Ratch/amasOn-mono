@@ -48,8 +48,8 @@ struct Registration {
     password: String,
     name: String,
     last_name: Option<String>,
-    /// The customer table requires it and keeps it unique.
-    tax_id: String,
+    /// Optional. The customer table keeps a given one unique.
+    tax_id: Option<String>,
     phone: Option<String>,
     #[serde(rename = "type", default)]
     kind: CustomerType,
@@ -81,7 +81,12 @@ async fn register(
     let email = request.email.trim().to_ascii_lowercase();
     let name = request.name.trim();
     let last_name = request.last_name.as_deref().map(str::trim);
-    let tax_id = request.tax_id.trim().to_ascii_uppercase();
+    // A blank one is no tax ID: it is stored as NULL, never as empty text.
+    let tax_id = request
+        .tax_id
+        .as_deref()
+        .map(|value| value.trim().to_ascii_uppercase())
+        .filter(|value| !value.is_empty());
     let phone = request.phone.as_deref().map(str::trim);
 
     let valid_email = email.split_once('@').is_some_and(|(local, domain)| {
@@ -92,7 +97,7 @@ async fn register(
         || email.chars().any(|c| c.is_whitespace() || c.is_control())
         || !short_text(name, 80)
         || last_name.is_some_and(|value| !short_text(value, 120))
-        || !short_text(&tax_id, 15)
+        || tax_id.as_deref().is_some_and(|value| !short_text(value, 15))
         || phone.is_some_and(|value| !short_text(value, 20))
     {
         return Err(invalid());
