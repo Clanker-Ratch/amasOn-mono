@@ -13,7 +13,7 @@ const RECEIPT: Receipt = {
   paid_at: '2026-12-17T12:00:00+01:00',
   recipient_city: 'Sevilla',
   collect_at_sender: false,
-  pickup_point: null,
+  delivery_point: null,
   drop_off_point: {
     name: 'Papelería Teatinos',
     address: 'Bulevar Louis Pasteur 25',
@@ -21,6 +21,9 @@ const RECEIPT: Receipt = {
     city: 'Málaga',
   },
 };
+
+/** As the API answers it: it also sends the old `pickup_point`, a copy of the drop-off point. */
+const API_RECEIPT = { ...RECEIPT, pickup_point: RECEIPT.drop_off_point };
 
 describe('ParcelReceipt', () => {
   afterEach(() => vi.useRealTimers());
@@ -40,7 +43,7 @@ describe('ParcelReceipt', () => {
   }
 
   it('shows the drop-off code, the amount, the drop-off point and the destination', async () => {
-    const { fixture, service, page } = render(async () => RECEIPT);
+    const { fixture, service, page } = render(async () => API_RECEIPT);
     fixture.detectChanges();
     await vi.waitFor(() => expect(page.querySelector('.receipt')).not.toBeNull());
     await fixture.whenStable();
@@ -63,7 +66,7 @@ describe('ParcelReceipt', () => {
       ...RECEIPT,
       collect_at_sender: true,
       drop_off_point: null,
-      pickup_point: RECEIPT.drop_off_point,
+      delivery_point: RECEIPT.drop_off_point,
     }));
     fixture.detectChanges();
     await vi.waitFor(() => expect(page.querySelector('.receipt')).not.toBeNull());
