@@ -222,6 +222,15 @@ These pages need no account.
 
 - **Pickup points** (`/pickup-points`): a map with every pickup point and its opening hours, to collect a parcel. For now it shows sample points.
 
+### My account
+
+Log in with your customer account to see **My account** (`/account`):
+
+- **My orders**: every order with its date, total and state. Web orders have a **Receipt**, and **Track** follows the parcel.
+- **My shipments**: the parcels you sent.
+- **My invoices**: download the PDF of your invoices. Phone and email orders are billed this way. An invoice written by hand by the office does not appear here: ask for it.
+- **My details**: change your name, phone and delivery address. To change the email or the tax ID, contact amaSón.
+
 ### Become a collaborator
 
 Log in with your customer account and open **Become a collaborator** from **My account** (`/collaborate`). Choose **Driver** or **Pickup point** and press **Apply**. The first time, the page also asks for your details or those of your company: the tax ID and the legal name are required. Logistics reviews each application. **My applications** shows every application with its status (pending review, approved, rejected or revoked) and the reason of a rejection or a revocation. You cannot apply again for a service that is pending or approved; after a rejection or a revocation you can. Seller applications go to administration; if the service is temporarily unavailable the page says so, and you can try again later. When you are already a collaborator, the page shows your saved details instead of asking again: tick **These details are correct** to send the application. To change them, contact amaSón.

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use api::{
     AppState, app,
-    jwt::{Jwt, Purpose},
+    jwt::{AccountKind, Jwt, Purpose},
     mail::RecordingTransport,
 };
 use axum::{
@@ -29,8 +29,12 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
     assert_eq!(name, "amason_manual_orders_test");
     // Sales (10) manages orders and has no billing.issue; logistics (30) does not.
     sqlx::raw_sql(
-        "CREATE TABLE dev_app_user (id INT PRIMARY KEY, email VARCHAR(150), active TINYINT(1), type VARCHAR(20), department_id INT, is_department_head TINYINT(1) NOT NULL DEFAULT 0);
-         INSERT INTO dev_app_user VALUES (2,'sales@amason.test',1,'employee',10,0),(4,'logistics@amason.test',1,'employee',30,0);
+        "CREATE TABLE dev_app_user (id INT PRIMARY KEY, email VARCHAR(150), active TINYINT(1), type VARCHAR(20), department_id INT, is_department_head TINYINT(1) NOT NULL DEFAULT 0,
+           name VARCHAR(80), last_name VARCHAR(120), phone VARCHAR(20), updated_at DATETIME);
+         INSERT INTO dev_app_user (id,email,active,type,department_id,is_department_head,name,last_name) VALUES
+           (2,'sales@amason.test',1,'employee',10,0,NULL,NULL),(4,'logistics@amason.test',1,'employee',30,0,NULL,NULL),
+           (50,'shop@customer.test',1,'customer',NULL,0,'Ferreteria','Nunez'),
+           (51,'other@customer.test',1,'customer',NULL,0,'Other','Buyer');
          CREATE TABLE dev_role (id INT PRIMARY KEY, department_id INT);
          INSERT INTO dev_role VALUES (10,10),(30,30);
          CREATE TABLE dev_user_role (user_id INT,role_id INT,PRIMARY KEY (user_id,role_id));
@@ -42,12 +46,16 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
          CREATE TABLE dev_customer (id INT PRIMARY KEY, tax_id VARCHAR(15) NOT NULL UNIQUE, name VARCHAR(150) NOT NULL,
            email VARCHAR(150), phone VARCHAR(20), address VARCHAR(200), postal_code CHAR(5), city VARCHAR(80),
            billing_mode ENUM('immediate','fixed_date') NOT NULL DEFAULT 'immediate', billing_day TINYINT,
-           active TINYINT(1) NOT NULL DEFAULT 1);
-         INSERT INTO dev_customer VALUES
+           active TINYINT(1) NOT NULL DEFAULT 1, user_id INT UNIQUE, type ENUM('individual','company') NOT NULL DEFAULT 'individual',
+           row_version INT NOT NULL DEFAULT 0);
+         INSERT INTO dev_customer (id,tax_id,name,email,phone,address,postal_code,city,billing_mode,billing_day,active) VALUES
            (1,'B12345678','Ferreteria Nunez','shop@customer.test','600000000','Calle Mayor 1','29001','Malaga','immediate',NULL,1),
            (2,'B00000000','Closed shop',NULL,NULL,'Calle 2','29001','Malaga','immediate',NULL,0),
            (3,'B22222222','No address',NULL,NULL,NULL,NULL,NULL,'immediate',NULL,1),
            (4,'B33333333','No email',NULL,NULL,'Calle 4','29002','Malaga','immediate',NULL,1);
+         UPDATE dev_customer SET user_id=50 WHERE id=1;
+         UPDATE dev_customer SET user_id=51 WHERE id=4;
+         CREATE TABLE dev_v_invoice (id INT PRIMARY KEY, number VARCHAR(20), customer_id INT, status VARCHAR(7));
          CREATE TABLE dev_product (id INT PRIMARY KEY, name VARCHAR(150) NOT NULL, price_cents INT,
            vat_rate DECIMAL(5,2) NOT NULL DEFAULT 21.00, weight_g INT, active TINYINT(1) NOT NULL DEFAULT 1);
          INSERT INTO dev_product VALUES (1,'Screws',1000,21.00,400,1),(2,'Book',500,4.00,NULL,1),(4,'Retired',100,21.00,100,0);
@@ -238,6 +246,176 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
     let (status, next) = place(2, point_order).await;
     assert_eq!(status, StatusCode::CREATED, "{next}");
     assert_eq!(next["shipment"]["point_number"], 2);
+
+    my_account(&client, &state, &pool, order_id).await;
+}
+
+/// *My account* (PUB-03) of the customer of the first order, with the invoice
+/// that placing it issued.
+async fn my_account(client: &Router, state: &AppState, pool: &sqlx::MySqlPool, order_id: i64) {
+    let ana = customer_token(state, 50);
+    let other = customer_token(state, 51);
+    let account = |token: String, method: &'static str, uri: String, body: Value| {
+        let client = client.clone();
+        async move { as_customer(&client, &token, method, &uri, body).await }
+    };
+    let read = |token: &str, uri: &str| account(token.into(), "GET", uri.into(), Value::Null);
+
+    let (status, orders) = read(&ana, "/api/v1/account/orders").await;
+    assert_eq!(status, StatusCode::OK, "{orders}");
+    let orders: Value = serde_json::from_slice(&orders.bytes).unwrap();
+    let orders = orders.as_array().unwrap();
+    assert_eq!(orders.len(), 3, "{orders:?}");
+    let first = orders.last().unwrap();
+    assert_eq!(first["id"], order_id);
+    assert_eq!(first["channel"], "phone");
+    assert_eq!(first["status"], "in_logistics");
+    assert_eq!(first["total_cents"], 2420 + 520 + 351);
+    assert!(first["tracking_code"].is_string());
+
+    // With deferred fulfilment, the frozen total of an order wins.
+    sqlx::raw_sql(&format!(
+        "CREATE TABLE dev_store_order_checkout (order_id INT PRIMARY KEY, shipping_cents BIGINT, total_cents BIGINT);
+         INSERT INTO dev_store_order_checkout VALUES ({order_id}, 1, 999);"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    let (_, frozen) = read(&ana, "/api/v1/account/orders").await;
+    let frozen: Value = serde_json::from_slice(&frozen.bytes).unwrap();
+    assert_eq!(
+        frozen.as_array().unwrap().last().unwrap()["total_cents"],
+        999
+    );
+
+    let (status, invoices) = read(&ana, "/api/v1/account/invoices").await;
+    assert_eq!(status, StatusCode::OK, "{invoices}");
+    let invoices: Value = serde_json::from_slice(&invoices.bytes).unwrap();
+    let invoices = invoices.as_array().unwrap();
+    assert_eq!(invoices.len(), 3, "{invoices:?}");
+    let invoice = invoices.last().unwrap();
+    assert_eq!(invoice["order_id"], order_id);
+    assert_eq!(invoice["total_cents"], 2420 + 520 + 351);
+    assert_eq!(invoice["status"], Value::Null);
+    let pdf = format!("/api/v1/account/invoices/{}/pdf", invoice["id"]);
+    let (status, file) = read(&ana, &pdf).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(file.bytes.starts_with(b"%PDF-"));
+
+    // An invoice grouped from delivery notes has no order: it is the
+    // customer's by its row, which also gives the status.
+    sqlx::raw_sql(
+        "INSERT INTO dev_document (id,folder_id,name,file_path,mime_type,size_bytes,owner_id,active)
+           SELECT 900,folder_id,'Invoice G-1.pdf',UUID(),'application/pdf',1,owner_id,1 FROM dev_document LIMIT 1;
+         INSERT INTO dev_audit_log (user_id,action,entity,entity_id,data_after) VALUES
+           (2,'create','invoice',900,'{\"number\":\"G-1\",\"date\":\"2026-12-20\",\"due_date\":\"2026-12-30\",\"total_cents\":100}');
+         INSERT INTO dev_v_invoice VALUES (1,'G-1',1,'paid');",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let (_, invoices) = read(&ana, "/api/v1/account/invoices").await;
+    let invoices: Value = serde_json::from_slice(&invoices.bytes).unwrap();
+    assert_eq!(invoices[0]["number"], "G-1");
+    assert_eq!(invoices[0]["status"], "paid");
+    assert_eq!(invoices[0]["due_date"], "2026-12-30");
+
+    // Another customer sees none of it and cannot download it.
+    let (_, theirs) = read(&other, "/api/v1/account/orders").await;
+    let theirs: Value = serde_json::from_slice(&theirs.bytes).unwrap();
+    assert!(
+        theirs
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|o| o["id"] != order_id)
+    );
+    assert_eq!(read(&other, &pdf).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        read(&other, "/api/v1/account/invoices/900/pdf").await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let (status, saved) = account(
+        ana.clone(),
+        "PUT",
+        "/api/v1/account/profile".into(),
+        json!({"name": "Ana", "last_name": "Nunez", "phone": "611000000"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (_, profile) = read(&ana, "/api/v1/account/profile").await;
+    let profile: Value = serde_json::from_slice(&profile.bytes).unwrap();
+    assert_eq!(
+        profile,
+        json!({"email": "shop@customer.test", "name": "Ana", "last_name": "Nunez",
+               "phone": "611000000", "tax_id": "B12345678", "type": "individual"})
+    );
+    // The customer record followed the account's name, which it held.
+    let record: (String, String) =
+        sqlx::query_as("SELECT name, phone FROM dev_customer WHERE id = 1")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(record, ("Ana Nunez".into(), "611000000".into()));
+    let (status, _) = account(
+        ana,
+        "PUT",
+        "/api/v1/account/profile".into(),
+        json!({"name": "Ana", "tax_id": "B99999999"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+fn customer_token(state: &AppState, user: i32) -> String {
+    state
+        .jwt
+        .issue_for(user, Purpose::Access, AccountKind::Customer)
+        .unwrap()
+}
+
+struct Answer {
+    bytes: Vec<u8>,
+}
+
+impl std::fmt::Display for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&String::from_utf8_lossy(&self.bytes))
+    }
+}
+
+async fn as_customer(
+    client: &Router,
+    token: &str,
+    method: &str,
+    uri: &str,
+    body: Value,
+) -> (StatusCode, Answer) {
+    let body = if body.is_null() {
+        Body::empty()
+    } else {
+        Body::from(body.to_string())
+    };
+    let response = client
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(body)
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap()
+        .to_vec();
+    (status, Answer { bytes })
 }
 
 async fn get(client: &Router, state: &AppState, user: i32, uri: &str) -> (StatusCode, Value) {
