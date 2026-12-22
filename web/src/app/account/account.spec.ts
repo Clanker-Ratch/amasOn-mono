@@ -3,6 +3,8 @@ import { provideRouter, Router } from '@angular/router';
 import { AuthService } from '../auth/auth.service';
 import { PrepaidShipmentsService } from '../public/send-parcel/prepaid-shipments.service';
 import { Account } from './account';
+import { AccountService } from './account.service';
+import { StoreOrdersService } from '../public/store/store-orders.service';
 
 describe('Account', () => {
   const logout = vi.fn().mockResolvedValue(undefined);
@@ -17,6 +19,15 @@ describe('Account', () => {
           useValue: { user: () => ({ email: 'a@b.test', type: 'customer' }), logout },
         },
         { provide: PrepaidShipmentsService, useValue: { mine: async () => [] } },
+        {
+          provide: AccountService,
+          useValue: {
+            orders: async () => [],
+            invoices: async () => [],
+            profile: async () => ({ email: 'a@b.test', tax_id: 'X', name: 'Ana' }),
+          },
+        },
+        { provide: StoreOrdersService, useValue: { address: async () => ({}) } },
       ],
     });
   });
@@ -49,7 +60,9 @@ describe('Account', () => {
     expect(page.querySelector('h1')?.textContent).toBe('My account');
     expect(page.querySelector('.account-banner strong')?.textContent).toBe('a@b.test');
     expect(page.querySelectorAll('.account-actions .action-link')).toHaveLength(7);
-    expect(page.querySelector('app-my-shipments')).not.toBeNull();
+    for (const section of ['orders', 'shipments', 'invoices', 'details']) {
+      expect(page.querySelector(`app-my-${section}`)).not.toBeNull();
+    }
     expect(page.querySelector('.account-actions')?.getAttribute('aria-labelledby')).toBe(
       'account-actions-heading',
     );
