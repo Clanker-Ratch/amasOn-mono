@@ -55,6 +55,12 @@ export abstract class DocumentsService {
   /** `POST /trash/{folders|documents}/{id}/restore`. */
   abstract restore(kind: 'folder' | 'document', id: number): Promise<void>;
 
+  /**
+   * `PATCH /documents/{id}` or `PATCH /folders/{id}`: who may change the item;
+   * the API checks it. The root of a private drive keeps its name.
+   */
+  abstract rename(kind: 'folder' | 'document', id: number, name: string): Promise<void>;
+
   /** `PATCH /documents/{id}/move`: edit access to both folders. */
   abstract moveDocument(documentId: number, folderId: number): Promise<void>;
 

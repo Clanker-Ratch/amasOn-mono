@@ -1,7 +1,13 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { errorMessage } from '../../api/api-error';
 import { DocumentSummary, DocumentsService } from '../documents/documents.service';
-import { BillingForm, BillingKind, BillingService, IssuedDocuments } from './billing.service';
+import {
+  BillableOrder,
+  BillingForm,
+  BillingKind,
+  BillingService,
+  IssuedDocuments,
+} from './billing.service';
 import { StackedTable } from '../stacked-table/stacked-table';
 
 /** One row of the lines table as typed, before it is checked. */
@@ -58,6 +64,13 @@ export class Billing {
   protected readonly notes = signal('');
   protected readonly lines = signal<LineInput[]>([this.emptyLine()]);
 
+  /** The orders the delivery note can name; null until the tax ID is looked up. */
+  protected readonly orders = signal<BillableOrder[] | null>(null);
+  protected readonly ordersFailed = signal(false);
+  protected readonly orderId = signal('');
+  /** Counts lookups, so the answer to an older one never replaces a newer one. */
+  private lookups = 0;
+
   protected readonly sending = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly issued = signal<IssuedDocuments | null>(null);
@@ -82,8 +95,35 @@ export class Billing {
 
   protected setKind(kind: BillingKind): void {
     this.kind.set(kind);
+    void this.lookUpOrders();
     this.issued.set(null);
     this.error.set(null);
+  }
+
+  protected setTaxId(value: string): void {
+    this.taxId.set(value);
+    this.forgetOrders();
+  }
+
+  /** Once the tax ID is written, offers the orders of that customer. */
+  protected async lookUpOrders(): Promise<void> {
+    this.forgetOrders();
+    const taxId = this.taxId().trim();
+    if (this.isInvoice() || !taxId) return;
+    const lookup = this.lookups;
+    try {
+      const orders = await this.billing.ordersOf(taxId);
+      if (lookup === this.lookups) this.orders.set(orders);
+    } catch {
+      if (lookup === this.lookups) this.ordersFailed.set(true);
+    }
+  }
+
+  private forgetOrders(): void {
+    this.lookups++;
+    this.orders.set(null);
+    this.ordersFailed.set(false);
+    this.orderId.set('');
   }
 
   protected addLine(): void {
@@ -167,7 +207,11 @@ export class Billing {
       notes: optional(this.notes()),
       ...(invoice
         ? { due_date: optional(this.dueDate()), tax_rate: Number(this.taxRate()) }
-        : { number: this.number().trim(), delivery_address: optional(this.deliveryAddress()) }),
+        : {
+            number: this.number().trim(),
+            delivery_address: optional(this.deliveryAddress()),
+            ...(this.orderId() ? { order_id: Number(this.orderId()) } : {}),
+          }),
     };
   }
 
@@ -176,6 +220,7 @@ export class Billing {
     this.dueDate.set('');
     this.customerName.set('');
     this.taxId.set('');
+    this.forgetOrders();
     this.address.set('');
     this.deliveryAddress.set('');
     this.notes.set('');

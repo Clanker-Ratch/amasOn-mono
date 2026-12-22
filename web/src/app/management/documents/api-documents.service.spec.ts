@@ -46,6 +46,18 @@ describe('ApiDocumentsService', () => {
     expect((await list).map((item) => item.name)).toEqual(['a.pdf', 'b.pdf']);
   });
 
+  it.each([
+    ['document', '/api/v1/documents/4'],
+    ['folder', '/api/v1/folders/4'],
+  ] as const)('renames a %s', async (kind, url) => {
+    const renamed = documents.rename(kind, 4, 'New name');
+
+    const request = http.expectOne({ method: 'PATCH', url });
+    expect(request.request.body).toEqual({ name: 'New name' });
+    request.flush(null);
+    await renamed;
+  });
+
   it('uploads a file as multipart with its folder', async () => {
     const file = new File(['%PDF'], 'offer.pdf', { type: 'application/pdf' });
     const upload = documents.upload(4, file);

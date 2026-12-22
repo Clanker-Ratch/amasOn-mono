@@ -339,6 +339,20 @@ export class FakeDocumentsService extends DocumentsService {
     this.sampleFolders[this.sampleFolders.indexOf(folder)] = { ...folder, ...this.trashMark() };
   }
 
+  async rename(kind: 'folder' | 'document', id: number, name: string): Promise<void> {
+    if (kind === 'folder') {
+      const folder = this.folder(id);
+      if (this.access(id) !== 'edit') throw new NoPermissionError();
+      if (folder.parent_id === null && folder.drive_owner) throw new NoPermissionError();
+      this.sampleFolders[this.sampleFolders.indexOf(folder)] = { ...folder, name };
+      return;
+    }
+    const index = this.stored.findIndex((document) => document.id === id);
+    if (index < 0) throw new DocumentNotFoundError();
+    if (this.access(this.stored[index].folder_id) !== 'edit') throw new NoPermissionError();
+    this.stored[index] = { ...this.stored[index], name };
+  }
+
   async moveDocument(documentId: number, folderId: number): Promise<void> {
     const index = this.stored.findIndex((document) => document.id === documentId);
     if (index < 0) throw new DocumentNotFoundError();

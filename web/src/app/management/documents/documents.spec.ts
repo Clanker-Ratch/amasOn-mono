@@ -244,7 +244,7 @@ describe('Documents page', () => {
       expect(buttonNamed(page, 'New folder')).toBeDefined();
       expect(page.querySelector('label.upload')).not.toBeNull();
       await openMenu(page);
-      expect(names(page, '[role=menu] button')).toEqual(['Move folder', 'Move to trash']);
+      expect(names(page, '[role=menu] button')).toEqual(['Rename', 'Move folder', 'Move to trash']);
     });
 
     it('offers no folder action in a view-only folder', async () => {
@@ -309,6 +309,44 @@ describe('Documents page', () => {
 
       await vi.waitFor(() => expect(page.textContent).toContain('The trash is empty'));
       expect(page.querySelector('[role=status]')!.textContent).toContain('Bodegas Jerez restored.');
+    });
+
+    async function rename(page: HTMLElement, name: string): Promise<void> {
+      const input = page.querySelector<HTMLInputElement>('[role=dialog] input')!;
+      input.value = name;
+      await press(page.querySelector<HTMLElement>('[role=dialog]')!, 'Rename');
+    }
+
+    it('renames a file, refusing a name with a slash', async () => {
+      const service = TestBed.inject(DocumentsService);
+      const spy = vi.spyOn(service, 'rename');
+      const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+      await openMenu(page, 'Framework agreement.txt');
+      page
+        .querySelector<HTMLButtonElement>('button[aria-label="Rename Framework agreement.txt"]')!
+        .click();
+      await harness.fixture.whenStable();
+
+      await rename(page, 'a/b');
+      expect(page.querySelector('[role=alert]')!.textContent).toContain('without /');
+      expect(spy).not.toHaveBeenCalled();
+
+      await rename(page, ' Agreement 2027.txt ');
+      await vi.waitFor(() =>
+        expect(names(page, '.document-list tbody .item-name')).toEqual(['Agreement 2027.txt']),
+      );
+      expect(spy).toHaveBeenCalledExactlyOnceWith('document', 2, 'Agreement 2027.txt');
+      expect(page.querySelector('[role=dialog]')).toBeNull();
+    });
+
+    it('renames the open folder', async () => {
+      const page = await openAs('sales@amason.com', '/app/documents?folder=3');
+      await openMenu(page);
+      await press(page, 'Rename');
+
+      await rename(page, 'Jerez wines');
+
+      await vi.waitFor(() => expect(names(page, '.breadcrumb li').at(-1)).toBe('Jerez wines'));
     });
 
     it('moves a folder into another one it can edit', async () => {

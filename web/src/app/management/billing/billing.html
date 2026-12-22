@@ -85,7 +85,8 @@
         required
         maxlength="20"
         [value]="taxId()"
-        (input)="taxId.set($any($event.target).value)"
+        (input)="setTaxId($any($event.target).value)"
+        (change)="lookUpOrders()"
       />
     </label>
     <label class="wide">
@@ -108,6 +109,25 @@
           (input)="deliveryAddress.set($any($event.target).value)"
         />
       </label>
+      @if (ordersFailed()) {
+        <p class="error wide" role="alert">Could not load the orders of this customer.</p>
+      } @else if (orders(); as orders) {
+        @if (orders.length) {
+          <label class="wide">
+            Order it delivers
+            <select name="order" (change)="orderId.set($any($event.target).value)">
+              <option value="">No order</option>
+              @for (order of orders; track order.id) {
+                <option [value]="order.id" [selected]="orderId() === '' + order.id">
+                  {{ order.number }} · {{ order.order_date }} · {{ money(order.total_cents) }}
+                </option>
+              }
+            </select>
+          </label>
+        } @else {
+          <p class="hint wide">This tax ID has no order waiting for a delivery note.</p>
+        }
+      }
     }
   </fieldset>
 
