@@ -12,12 +12,15 @@ mod documents;
 pub mod error;
 pub mod events;
 pub mod ftp;
+mod health;
 pub mod jwt;
 mod login;
 pub mod mail;
 mod marketplace;
 mod marketplace_supervision;
 mod master_data;
+pub mod monitoring;
+pub mod notifications;
 mod orders;
 pub mod payments;
 mod pdf;
@@ -42,6 +45,7 @@ fn auth_routes(state: &AppState) -> Router<AppState> {
         .merge(auth_service::sessions::routes())
         .merge(registration::routes())
         .merge(users::routes())
+        .merge(health::routes())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             audit::session::audit_sessions,
@@ -93,6 +97,8 @@ pub fn app(state: AppState) -> Router {
         .merge(alerts::routes())
         .merge(applications::routes())
         .merge(dashboard::routes())
+        .merge(notifications::routes())
+        .merge(monitoring::routes())
         .merge(access_rules::routes())
         .with_state(state.clone())
         // Outermost, so they see the final status of every request.

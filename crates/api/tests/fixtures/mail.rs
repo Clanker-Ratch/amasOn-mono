@@ -9,6 +9,7 @@ use api::mail::{
     Addresses, MailFile, MailboxError, MailboxFuture, Mailboxes, MemoryMailboxes, NewMail,
     StoredMail, Synced, Verdict, sync_accounts,
 };
+use api::notifications::NotificationKind;
 use api::{AppState, app};
 use axum::Router;
 use axum::body::Body;
@@ -18,6 +19,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
 
 use tower::ServiceExt;
 
@@ -118,6 +121,7 @@ pub(super) async fn check(state: &AppState, password_hash: &str) {
         boxes: Arc::default(),
     };
     sends_a_message_to_several_colleagues(fixture.fresh(state)).await;
+    colleagues_are_told_once_it_is_in_their_inbox(state, &fixture).await;
     inbox_and_sent_folders_hold_the_right_messages(fixture.fresh(state)).await;
     folders_list_the_newest_message_first(fixture.fresh(state)).await;
     a_recipient_marks_a_message_as_read_and_unread(fixture.fresh(state)).await;
@@ -726,6 +730,93 @@ async fn mail_needs_the_mail_server(state: &AppState, base: &MailFixture) {
         let (status, error) = call(&router, method, uri, Some(SALES), body).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
         assert_eq!(error["code"], "MAIL_UNAVAILABLE");
+    }
+}
+
+/// A mail server that, like Stalwart, accepts a submission before the copies
+/// are in the inboxes: the first inbox lists come back empty.
+struct SlowDelivery {
+    inner: Arc<MemoryMailboxes>,
+    empty_inbox_lists: Mutex<u32>,
+}
+
+impl Mailboxes for SlowDelivery {
+    fn ensure(&self, mailbox: &str) -> MailboxFuture<'_, ()> {
+        self.inner.ensure(mailbox)
+    }
+    fn set_password(&self, mailbox: &str, hash: Option<String>) -> MailboxFuture<'_, ()> {
+        self.inner.set_password(mailbox, hash)
+    }
+    fn send(&self, mailbox: &str, mail: NewMail) -> MailboxFuture<'_, u64> {
+        self.inner.send(mailbox, mail)
+    }
+    fn list(&self, mailbox: &str, folder: Folder) -> MailboxFuture<'_, Vec<StoredMail>> {
+        let pending = folder == Folder::Inbox && {
+            let mut left = self.empty_inbox_lists.lock().unwrap();
+            let pending = *left > 0;
+            *left = left.saturating_sub(1);
+            pending
+        };
+        if pending {
+            return Box::pin(async { Ok(Vec::new()) });
+        }
+        self.inner.list(mailbox, folder)
+    }
+    fn get(&self, mailbox: &str, id: u64) -> MailboxFuture<'_, Option<StoredMail>> {
+        self.inner.get(mailbox, id)
+    }
+    fn set_seen(&self, mailbox: &str, id: u64, seen: bool) -> MailboxFuture<'_, bool> {
+        self.inner.set_seen(mailbox, id, seen)
+    }
+    fn delete(&self, mailbox: &str, id: u64) -> MailboxFuture<'_, bool> {
+        self.inner.delete(mailbox, id)
+    }
+}
+
+/// `/ws/notifications` (ADR 0009): each colleague's open web learns of a
+/// message sent from the web once the server has put it in their inbox, with
+/// the id of their own copy; the sender is not told.
+async fn colleagues_are_told_once_it_is_in_their_inbox(state: &AppState, base: &MailFixture) {
+    let boxes = Arc::new(MemoryMailboxes::default());
+    let slow = Arc::new(SlowDelivery {
+        inner: boxes.clone(),
+        empty_inbox_lists: Mutex::new(3),
+    });
+    let shared = AppState::new(state.jwt.clone(), state.database.clone())
+        .with_mailboxes(slow.clone(), addresses());
+    let notifications = shared.events.notifications().clone();
+    let (mut sales, mut logistics, mut accounting) = (
+        notifications.subscribe(10),
+        notifications.subscribe(11),
+        notifications.subscribe(12),
+    );
+    let router = MailFixture {
+        router: app(shared),
+        tokens: base.tokens.clone(),
+        boxes,
+    };
+
+    send(&router, SALES, &[LOGISTICS, ACCOUNTING, LOGISTICS], "Live").await;
+    // Every early check found nothing, so nothing was pushed for those.
+    for (recipient, live) in [(LOGISTICS, &mut logistics), (ACCOUNTING, &mut accounting)] {
+        let received = tokio::time::timeout(Duration::from_secs(5), live.next())
+            .await
+            .expect("the recipient is told")
+            .unwrap();
+        assert_eq!(received.kind, NotificationKind::MailReceived);
+        assert_eq!(
+            json!(received.id),
+            newest_in_inbox(&router, recipient).await
+        );
+    }
+    assert_eq!(*slow.empty_inbox_lists.lock().unwrap(), 0);
+    // Once each, although LOGISTICS was named twice, and never the sender.
+    for live in [&mut logistics, &mut accounting, &mut sales] {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1200), live.next())
+                .await
+                .is_err()
+        );
     }
 }
 

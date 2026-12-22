@@ -39,6 +39,7 @@ const PUBLIC: &[&str] = &[
     "/ws/positions",
     "/ws/tracking",
     "/ws/driver",
+    "/ws/notifications",
 ];
 
 /// Routes the simulator calls with its own token, which is why that token is

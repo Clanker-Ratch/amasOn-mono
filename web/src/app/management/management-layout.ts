@@ -5,6 +5,7 @@ import { filter, map } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
 import { BrandLogo } from '../brand/brand-logo';
 import { NotificationBell } from './alerts/notification-bell';
+import { LiveNotifications } from './notifications/live-notifications';
 import { AREAS, SECTIONS, Section } from './sections';
 
 /** One side menu entry: a section, or an area whose sections are tabs. */
@@ -23,6 +24,8 @@ interface MenuEntry {
 @Component({
   selector: 'app-management-layout',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, BrandLogo, NotificationBell],
+  // One notifications socket for the bell and every section of /app.
+  providers: [LiveNotifications],
   templateUrl: './management-layout.html',
   styleUrl: './management-layout.css',
 })

@@ -12,10 +12,16 @@ use super::external::is_allowed;
 use crate::audit;
 use crate::auth::CurrentUser;
 use crate::error::AppError;
+use crate::notifications::{NotificationKind, Notifications};
 use crate::tables::sql;
 use mail_service::{
     Addresses, MailFile, MailTransport, Mailboxes, NewMail, OutgoingMail, StoredMail, Verdict,
 };
+
+/// How many times, and how often, a colleague's inbox is checked for the copy
+/// of a message sent from the web before it is announced: up to ten seconds.
+const DELIVERY_CHECKS: u32 = 20;
+const DELIVERY_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Rules of mail. Every employee has their own mailbox on the mail server
 /// (PO, December 21, 2026), and the API reads and writes it for them: no
@@ -31,6 +37,8 @@ pub struct MailService {
     /// What the mail server signs its allowlist checks with (`MAIL_HOOK_SECRET`).
     /// `None`: the check endpoint does not exist.
     hook_secret: Option<String>,
+    /// Tells each colleague's open web that a message from the web arrived.
+    notifications: Notifications,
 }
 
 impl MailService {
@@ -40,7 +48,13 @@ impl MailService {
             database,
             transport: None,
             hook_secret: None,
+            notifications: Notifications::new(),
         }
+    }
+
+    pub fn with_notifications(mut self, notifications: Notifications) -> Self {
+        self.notifications = notifications;
+        self
     }
 
     pub fn with_hook_secret(mut self, secret: String) -> Self {
@@ -128,20 +142,25 @@ impl MailService {
             })?;
         let (mailboxes, addresses, mailbox) = self.mailbox_of(user).await?;
         let mut to = Vec::with_capacity(message.to.len());
+        // The colleagues' accounts and mailboxes, to tell them once it arrives.
+        let mut colleagues: Vec<(i32, String)> = Vec::new();
         for email in &message.to {
-            let colleague: bool = sqlx::query_scalar(&sql(
-                "SELECT EXISTS(SELECT 1 FROM {prefix}app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin'))",
+            let colleague: Option<i32> = sqlx::query_scalar(&sql(
+                "SELECT id FROM {prefix}app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin')",
             ))
             .bind(email)
-            .fetch_one(&self.database)
+            .fetch_optional(&self.database)
             .await
             .map_err(|_| AppError::Internal("Mail recipient lookup failed".into()))?;
-            if colleague {
+            if let Some(colleague_id) = colleague {
                 let colleague = addresses.mailbox(email).ok_or(AppError::Unprocessable {
                     code: "UNKNOWN_RECIPIENT",
                     message: format!("{email} has no mailbox in the company domain"),
                 })?;
                 mailboxes.ensure(&colleague).await.map_err(server_error)?;
+                if !colleagues.iter().any(|(id, _)| *id == colleague_id) {
+                    colleagues.push((colleague_id, colleague.clone()));
+                }
                 to.push(colleague);
             } else if addresses.is_own(email) {
                 // A typo in a colleague's address, or someone who left.
@@ -178,7 +197,46 @@ impl MailService {
         })?;
         let sent = self.fetch(user, id).await?;
         self.audit(user, "create", id).await?;
+        self.announce(&mailbox, id, colleagues).await;
         Ok(sent)
+    }
+
+    /// Tells each colleague's open web, over `/ws/notifications`, that the
+    /// message is in their inbox, with the id of their own copy. The server
+    /// delivers after it accepts the submission, so each inbox is watched for
+    /// a short while in the background: a push sent earlier would make the web
+    /// reload an inbox that does not hold the message yet. A copy that takes
+    /// longer is left to the inbox's periodic reload. Mail from mail clients
+    /// and the Internet reaches the server without the API and is not pushed.
+    async fn announce(&self, sender: &str, sent_id: u64, colleagues: Vec<(i32, String)>) {
+        let Some((mailboxes, _)) = &self.mailboxes else {
+            return;
+        };
+        if colleagues.is_empty() {
+            return;
+        }
+        // The copies share the sender, subject and Date header of the sent one.
+        let Ok(Some(sent)) = mailboxes.get(sender, sent_id).await else {
+            return;
+        };
+        for (user_id, mailbox) in colleagues {
+            let mailboxes = Arc::clone(mailboxes);
+            let notifications = self.notifications.clone();
+            let (from, subject, sent_at) = (sent.from.clone(), sent.subject.clone(), sent.sent_at);
+            tokio::spawn(async move {
+                for _ in 0..DELIVERY_CHECKS {
+                    if let Ok(inbox) = mailboxes.list(&mailbox, Folder::Inbox).await
+                        && let Some(copy) = inbox.iter().find(|copy| {
+                            copy.from == from && copy.subject == subject && copy.sent_at == sent_at
+                        })
+                    {
+                        notifications.notify(user_id, NotificationKind::MailReceived, copy.id);
+                        return;
+                    }
+                    tokio::time::sleep(DELIVERY_CHECK_INTERVAL).await;
+                }
+            });
+        }
     }
 
     /// Sends a mail the system writes, such as the invoice of a manual order

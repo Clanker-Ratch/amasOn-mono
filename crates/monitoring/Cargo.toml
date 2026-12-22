@@ -1,0 +1,19 @@
+[package]
+name = "monitoring"
+version = "0.1.0"
+edition.workspace = true
+
+[dependencies]
+async-nats = "0.46"
+axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+domain = { path = "../domain" }
+futures-util = { version = "0.3", default-features = false }
+reqwest = { version = "0.13.5", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

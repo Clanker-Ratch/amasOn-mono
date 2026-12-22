@@ -1,5 +1,6 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { errorMessage } from '../../api/api-error';
+import { LiveNotifications } from '../notifications/live-notifications';
 import { Alert, AlertsService, formatCreatedAt } from './alerts.service';
 
 /** The bell of the management web with the alerts of the user's role (NOT-02). */
@@ -17,6 +18,13 @@ export class NotificationBell implements OnInit {
   protected readonly alerts = signal<readonly Alert[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly formatCreatedAt = formatCreatedAt;
+
+  constructor() {
+    // New alerts show on the bell as soon as the API writes them (ADR 0009).
+    const live = inject(LiveNotifications, { optional: true });
+    const stop = live?.watch(['alert.created'], () => void this.load());
+    inject(DestroyRef).onDestroy(() => stop?.());
+  }
 
   ngOnInit(): void {
     void this.load();

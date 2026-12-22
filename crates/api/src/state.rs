@@ -11,6 +11,7 @@ use tokio::sync::broadcast;
 use crate::events::EventBus;
 use crate::jwt::Jwt;
 use crate::mail::{Addresses, MailService, MailTransport, Mailboxes};
+use crate::monitoring::MonitoringClient;
 use crate::payments::RedsysConfig;
 use crate::tracking::DeviationWatch;
 
@@ -35,21 +36,28 @@ pub struct AppState {
     pub document_storage: Storage,
     pub(crate) auth_only: bool,
     pub(crate) redsys: Option<Arc<RedsysConfig>>,
+    /// The internal `monitoring` service, when the environment runs it.
+    pub(crate) monitoring: Option<MonitoringClient>,
 }
 
 impl AppState {
     pub fn new(jwt: Jwt, database: MySqlPool) -> Self {
         let (tracking, _) = broadcast::channel(TRACKING_CAPACITY);
+        let events = EventBus::new();
         Self {
-            mail: Arc::new(MailService::new(database.clone())),
+            mail: Arc::new(
+                MailService::new(database.clone())
+                    .with_notifications(events.notifications().clone()),
+            ),
             database,
             tracking,
             deviations: DeviationWatch::default(),
             jwt,
-            events: EventBus::new(),
+            events,
             document_storage: Storage::local_default(),
             auth_only: false,
             redsys: None,
+            monitoring: None,
         }
     }
 
@@ -84,6 +92,11 @@ impl AppState {
     pub fn with_configured_document_storage(mut self) -> Result<Self, &'static str> {
         self.document_storage = Storage::from_env()?;
         Ok(self)
+    }
+
+    pub fn with_monitoring(mut self, monitoring: Option<MonitoringClient>) -> Self {
+        self.monitoring = monitoring;
+        self
     }
 
     pub fn with_redsys(mut self, config: Option<RedsysConfig>) -> Self {

@@ -17,6 +17,7 @@ pub use log::{EventLog, EventLogError, InMemoryEventLog, spawn_recorder};
 pub use outbox::{JetStreamConfig, ServiceMode, relay_once};
 
 use crate::error::AppError;
+use crate::notifications::Notifications;
 
 /// Events kept for a subscriber that falls behind; older ones are dropped
 /// for it and it is told how many it missed.
@@ -32,6 +33,10 @@ pub struct EventBus {
     split: bool,
     durable_registration: bool,
     revocations: Revocations,
+    /// Live notifications of the web. They travel with the bus because the
+    /// handlers that turn events into records (alerts, mail) also tell the
+    /// affected users, on both the in-process and the JetStream paths.
+    notifications: Notifications,
 }
 
 impl EventBus {
@@ -44,6 +49,7 @@ impl EventBus {
             split: false,
             durable_registration: false,
             revocations: Revocations::default(),
+            notifications: Notifications::new(),
         }
     }
 
@@ -99,6 +105,10 @@ impl EventBus {
 
     pub fn revocations(&self) -> &Revocations {
         &self.revocations
+    }
+
+    pub fn notifications(&self) -> &Notifications {
+        &self.notifications
     }
 
     pub fn dispatch(&self, event: EventEnvelope) -> Arc<EventEnvelope> {
