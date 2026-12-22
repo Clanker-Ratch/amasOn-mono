@@ -188,7 +188,15 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     let (status, rejected) = call(&api, &state, Some(1), "POST", shipments, Some(oversized)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(rejected["code"], "NO_APPLICABLE_RATE");
-    let (_, second) = call(&api, &state, Some(1), "POST", shipments, Some(input)).await;
+    let (_, second) = call(
+        &api,
+        &state,
+        Some(1),
+        "POST",
+        shipments,
+        Some(input.clone()),
+    )
+    .await;
     assert_ne!(second["tracking_code"], code);
     let count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM dev_audit_log WHERE entity='shipment'")
@@ -381,14 +389,14 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
         json!({"code":"NOT_FOUND","message":"Shipment not found"})
     );
 
-    let input = json!({"recipient_postal_code":"28001","recipient_city":"Madrid"});
+    let return_input = json!({"recipient_postal_code":"28001","recipient_city":"Madrid"});
     let (status, _) = call(
         &api,
         &state,
         Some(1),
         "POST",
         &format!("{item}/return"),
-        Some(input.clone()),
+        Some(return_input.clone()),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -412,14 +420,22 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     let counters:(i64,i64)=sqlx::query_as("SELECT shipments,orders_delivered FROM dev_v_pickup_point_counters WHERE pickup_point_id=1101").fetch_one(&pool).await.unwrap();
     assert_eq!(counters, (1, 1));
     let returns = format!("{shipments}/{second_id}/return");
-    let (status, returned) =
-        call(&api, &state, Some(1), "POST", &returns, Some(input.clone())).await;
+    let (status, returned) = call(
+        &api,
+        &state,
+        Some(1),
+        "POST",
+        &returns,
+        Some(return_input.clone()),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{returned}");
     assert_eq!(returned["original_shipment_id"], second_id);
     assert_ne!(returned["qr_code"], second["qr_code"]);
     assert_eq!(returned["recipient_name"], "Sender");
     assert_eq!(returned["sender_address"], "Test Street");
-    let (status, duplicate) = call(&api, &state, Some(1), "POST", &returns, Some(input)).await;
+    let (status, duplicate) =
+        call(&api, &state, Some(1), "POST", &returns, Some(return_input)).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(duplicate["code"], "RETURN_ALREADY_EXISTS");
     let return_id = returned["id"].as_i64().unwrap();
@@ -440,6 +456,74 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     driver_closes_the_stops_in_order(&api, &state).await;
     lists_prepaid_shipments_awaiting_drop_off(&api, &state).await;
     pickup_point_hands_over_its_parcels(&api, &state).await;
+    order_progress_waits_for_every_parcel(&api, &state, &input).await;
+}
+
+/// A faster seller's parcel must never complete the whole order early.
+async fn order_progress_waits_for_every_parcel(api: &Router, state: &AppState, input: &Value) {
+    let pool = &state.database;
+    sqlx::query(
+        "INSERT INTO dev_customer_order(id,number,status) VALUES (91,'ORDER-91','in_logistics')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let (status, body) = call(
+            api,
+            state,
+            Some(1),
+            "POST",
+            "/api/v1/shipments",
+            Some(input.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let id = body["id"].as_i64().unwrap();
+        sqlx::query("UPDATE dev_shipment SET order_id=91 WHERE id=?")
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    for (index, id) in ids.into_iter().enumerate() {
+        for next in [
+            "paid",
+            "in_warehouse",
+            "assigned",
+            "out_for_delivery",
+            "delivered",
+        ] {
+            let (status, body) = call(
+                api,
+                state,
+                Some(1),
+                "PATCH",
+                &format!("/api/v1/shipments/{id}/status"),
+                Some(json!({"status":next})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let current: String =
+                sqlx::query_scalar("SELECT status FROM dev_customer_order WHERE id=91")
+                    .fetch_one(pool)
+                    .await
+                    .unwrap();
+            let expected = if index == 0 {
+                "in_logistics"
+            } else {
+                match next {
+                    "paid" => "in_logistics",
+                    "in_warehouse" | "assigned" => "shipped",
+                    "out_for_delivery" => "out_for_delivery",
+                    _ => "delivered",
+                }
+            };
+            assert_eq!(current, expected, "parcel {index}, {next}");
+        }
+    }
 }
 
 /// Staff choose the way in and out too (#588). Removes what it registers, so
