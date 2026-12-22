@@ -62,4 +62,10 @@ export class ApiShipmentsService extends ShipmentsService {
   create(shipment: NewShipment): Promise<Shipment> {
     return apiCall(this.http.post<Shipment>(`${API_URL}/shipments`, shipment));
   }
+
+  changeStatus(id: number, status: ShipmentStatus, comment?: string): Promise<Shipment> {
+    return apiCall(
+      this.http.patch<Shipment>(`${API_URL}/shipments/${id}/status`, { status, comment }),
+    );
+  }
 }

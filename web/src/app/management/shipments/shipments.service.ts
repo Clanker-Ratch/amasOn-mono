@@ -49,12 +49,41 @@ export abstract class ShipmentsService {
    * price again; the web only shows them in advance.
    */
   abstract create(shipment: NewShipment): Promise<Shipment>;
+
+  /**
+   * Moves a shipment to another status (`PATCH /shipments/{id}/status`) and
+   * returns it updated. The comment goes to its status history.
+   */
+  abstract changeStatus(id: number, status: ShipmentStatus, comment?: string): Promise<Shipment>;
+}
+
+/** The statuses logistics sets by hand; the scans of the routes set the others. */
+export const MANUAL_STATUSES = ['paid', 'in_warehouse', 'incident', 'cancelled'] as const;
+
+export type ManualStatus = (typeof MANUAL_STATUSES)[number];
+
+/**
+ * The changes the detail page offers: the ones the API allows now. A prepaid
+ * shipment is only `paid` when its payment arrives. The shipment of an order
+ * waits for the order: once the order is in logistics it is paid or invoiced,
+ * and a shipment left behind (from before #590) can be moved by hand.
+ */
+export function manualStatuses(
+  shipment: Pick<Shipment, 'next_statuses' | 'order_id' | 'order_status' | 'payment'>,
+): ManualStatus[] {
+  const awaitsPayment =
+    shipment.payment !== null ||
+    (shipment.order_id !== null && shipment.order_status !== 'in_logistics');
+  return MANUAL_STATUSES.filter(
+    (status) => shipment.next_statuses.includes(status) && !(status === 'paid' && awaitsPayment),
+  );
 }
 
 /**
  * A prepaid shipment that is `paid` and has a pickup point is awaiting drop-off
  * until the point receives it (ENV-06). It is not a stored status: the list
- * takes it as a filter, `?status=awaiting_drop_off` (#326).
+ * takes it as a filter, `?status=awaiting_drop_off` (#326). The point of an
+ * order's shipment is its destination, so that one is never dropped off.
  */
 export const AWAITING_DROP_OFF = 'awaiting_drop_off';
 
@@ -66,8 +95,10 @@ export const FILTER_LABELS: Readonly<Record<ShipmentFilter, string>> = {
   [AWAITING_DROP_OFF]: 'Awaiting drop-off',
 };
 
-export function isAwaitingDropOff(shipment: Pick<Shipment, 'status' | 'pickup_point'>): boolean {
-  return shipment.status === 'paid' && Boolean(shipment.pickup_point);
+export function isAwaitingDropOff(
+  shipment: Pick<Shipment, 'status' | 'pickup_point' | 'order_id'>,
+): boolean {
+  return shipment.status === 'paid' && Boolean(shipment.pickup_point) && shipment.order_id === null;
 }
 
 export type ShipmentType = 'letter' | 'parcel';
@@ -125,6 +156,12 @@ export interface Shipment
   readonly qr_code: string;
   readonly rate: Rate;
   readonly amount_cents: number;
+  /** The order it belongs to; null for a shipment of its own. */
+  readonly order_id: number | null;
+  /** Such as `registered` or `in_logistics`; null without an order. */
+  readonly order_status: string | null;
+  /** The statuses the API lets it move to now. */
+  readonly next_statuses: readonly ShipmentStatus[];
   /** Where the customer drops a prepaid shipment; null for the others. */
   readonly pickup_point: ShipmentPickupPoint | null;
   /** 1, 2, 3... inside its pickup point; null without one. */

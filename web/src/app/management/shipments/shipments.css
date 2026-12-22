@@ -55,6 +55,20 @@
   color: var(--brand);
 }
 
+.status-actions {
+  margin-bottom: 1rem;
+}
+
+.status-actions .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.status-actions label + .buttons {
+  margin-top: 0.75rem;
+}
+
 .detail-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));

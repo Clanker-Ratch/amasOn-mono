@@ -92,7 +92,8 @@ async fn receive(
     let mut tx = state.database.begin().await.map_err(database_error)?;
     check_point(&mut *tx, user_id).await?;
     // A parcel of another point answers like an unknown one. The lock keeps
-    // two receptions of the same parcel from both succeeding.
+    // two receptions of the same parcel from both succeeding. An order's parcel
+    // goes to its destination point by route: it is not dropped off there.
     let id: i32 = sqlx::query_scalar(&sql(&format!(
         "SELECT id FROM {{prefix}}shipment WHERE qr_code=? AND drop_off_pickup_point_id IN ({OWN_POINTS}) FOR UPDATE",
     )))

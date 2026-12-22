@@ -54,6 +54,8 @@ interface SampleParcel {
   readonly address: string;
   readonly city: string;
   vehicle_id: number | null;
+  /** Still `paid`: its first scan receives it. */
+  awaiting_reception?: boolean;
 }
 
 const DRIVERS = [
@@ -77,6 +79,10 @@ export class FakeDeliveryRoutesService extends DeliveryRoutesService {
     parcel(103, 'AMS-100103', 900, 'Luis Pérez', 'Calle Larga 8', 'Dos Hermanas', 2),
     parcel(104, 'AMS-100104', 4000, 'Carmen Díaz', 'Plaza de España 1', 'Alcalá de Guadaíra', null),
     parcel(105, 'AMS-100105', 45000, 'Bodegas Jerez', 'Calle Porvera 3', 'Jerez', null),
+    {
+      ...parcel(106, 'AMS-100106', 700, 'Rosa Vega', 'Calle Betis 5', 'Sevilla', null),
+      awaiting_reception: true,
+    },
   ];
   private routeList: DeliveryRoute[] = [];
   private fleet: Vehicle[] = [...VEHICLES];
@@ -86,6 +92,8 @@ export class FakeDeliveryRoutesService extends DeliveryRoutesService {
       (candidate) => candidate.tracking_code === qrCode.trim().toUpperCase(),
     );
     if (!found) throw new UnknownQrCodeError();
+    const received = found.awaiting_reception === true;
+    found.awaiting_reception = false;
     const fitting = this.fleet
       .filter(
         (vehicle) =>
@@ -103,6 +111,7 @@ export class FakeDeliveryRoutesService extends DeliveryRoutesService {
         recipient_city: found.city,
         assigned_vehicle_id: found.vehicle_id,
       },
+      received,
       suggested_vehicle: fitting[0] ?? null,
       alternatives: fitting.slice(1),
     };

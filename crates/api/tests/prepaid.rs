@@ -37,15 +37,19 @@ async fn setup() -> MySqlPool {
     sqlx::raw_sql(
         "CREATE TABLE dev_app_user (id INT PRIMARY KEY,email VARCHAR(150),active TINYINT(1),type VARCHAR(20));
          INSERT INTO dev_app_user VALUES (1,'ana@customer.test',1,'customer'),(2,'bea@customer.test',1,'customer'),
-           (3,'staff@amason.test',1,'employee'),(4,'gone@customer.test',0,'customer');
-         CREATE TABLE dev_customer (id INT PRIMARY KEY,user_id INT NULL,name VARCHAR(150),active TINYINT(1));
-         INSERT INTO dev_customer VALUES (10,1,'Ana',1),(20,2,'Bea',1),(40,4,'Gone',1);
+           (3,'staff@amason.test',1,'employee'),(4,'gone@customer.test',0,'customer'),
+           (101,'nexo@company.test',1,'customer'),(102,'brisa@company.test',1,'customer'),(103,'closed@company.test',1,'customer');
+         CREATE TABLE dev_customer (id INT PRIMARY KEY,user_id INT NULL,name VARCHAR(150),active TINYINT(1),
+           type ENUM('individual','company') NOT NULL DEFAULT 'individual');
+         INSERT INTO dev_customer VALUES (10,1,'Ana',1,'individual'),(20,2,'Bea',1,'individual'),(40,4,'Gone',1,'individual'),
+           (110,101,'Nexo Sur',1,'company'),(120,102,'Brisa Papel',1,'company'),(130,103,'Closed',0,'company');
          CREATE TABLE dev_rate (id INT PRIMARY KEY,type ENUM('letter','parcel'),name VARCHAR(80),max_weight_g INT,
            max_length_cm SMALLINT,max_width_cm SMALLINT,max_height_cm SMALLINT,price_cents INT,active TINYINT(1));
          INSERT INTO dev_rate VALUES (1,'parcel','Small',1000,25,15,10,290,1),(2,'parcel','Large',3000,70,50,35,590,1),
            (3,'parcel','Inactive',5000,NULL,NULL,NULL,100,0),(4,'letter','Envelope',500,NULL,NULL,NULL,120,1);
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,status VARCHAR(20));
          CREATE TABLE dev_shipment (id INT PRIMARY KEY AUTO_INCREMENT,tracking_code VARCHAR(20) UNIQUE,qr_code VARCHAR(64) UNIQUE,
-           customer_id INT NOT NULL,rate_id INT NOT NULL,sender_name VARCHAR(150),sender_address VARCHAR(200),
+           customer_id INT NOT NULL,order_id INT NULL,rate_id INT NOT NULL,sender_name VARCHAR(150),sender_address VARCHAR(200),
            recipient_name VARCHAR(150),recipient_phone VARCHAR(20),recipient_email VARCHAR(150),recipient_address VARCHAR(200),
            recipient_postal_code CHAR(5),recipient_city VARCHAR(80),weight_g INT,length_cm SMALLINT,width_cm SMALLINT,
            height_cm SMALLINT,amount_cents INT,original_shipment_id INT NULL,pickup_point_id INT NULL,point_number INT NULL,collect_at_sender TINYINT(1) NOT NULL DEFAULT 0,drop_off_pickup_point_id INT NULL,sender_postal_code CHAR(5),sender_city VARCHAR(80),sender_latitude DECIMAL(9,6),sender_longitude DECIMAL(9,6),created_by INT NULL,
@@ -338,7 +342,7 @@ async fn a_customer_quotes_prepays_and_gets_a_receipt() {
     assert_eq!(body["status"], "awaiting_drop_off");
     assert_eq!(body["drop_off_code"], code.as_str());
     assert_eq!(body["amount_cents"], 290);
-    assert_eq!(body["pickup_point"]["name"], "Kiosk Centro");
+    assert_eq!(body["drop_off_point"]["name"], "Kiosk Centro");
     assert!(body["paid_at"].as_str().unwrap().contains("+0"), "{body}");
     assert!(body.get("sender_name").is_none());
 
@@ -409,6 +413,7 @@ async fn a_customer_quotes_prepays_and_gets_a_receipt() {
     pickup_point_receives_prepaid_parcels(&api, &pool, &jwt, &ana).await;
     shipments_are_numbered_per_pickup_point(&api, &pool, &ana).await;
     parcels_are_collected_at_home_or_dropped_off(&api, &pool, &jwt, &ana).await;
+    companies_register_shipments_billed_by_invoice(&api, &pool, &jwt, &ana).await;
 }
 
 /// Creates a prepaid shipment of the given declared weight at point 1 and
@@ -484,9 +489,7 @@ async fn parcels_are_collected_at_home_or_dropped_off(
     no_city.as_object_mut().unwrap().remove("sender_city");
     let mut bad_code = collected.clone();
     bad_code["sender_postal_code"] = json!("2962");
-    let mut two_names = request(1);
-    two_names["pickup_point_id"] = json!(3);
-    for invalid in [base(), both, no_city, bad_code, two_names] {
+    for invalid in [base(), both, no_city, bad_code] {
         let (status, body) = call(api, Some(ana), "POST", PREPAID, Some(invalid.clone())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid} {body}");
     }
@@ -517,10 +520,9 @@ async fn parcels_are_collected_at_home_or_dropped_off(
         (&json!("paid"), &json!(true))
     );
 
-    // Dropped off at point 1 to be collected by the recipient at point 3. The
-    // web still calls the drop-off point by its old name.
+    // Dropped off at point 1 to be collected by the recipient at point 3.
     let mut across = base();
-    across["pickup_point_id"] = json!(1);
+    across["drop_off_point_id"] = json!(1);
     across["delivery_point_id"] = json!(3);
     let (status, created) = call(api, Some(ana), "POST", PREPAID, Some(across)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -540,7 +542,7 @@ async fn parcels_are_collected_at_home_or_dropped_off(
     )
     .await;
     assert_eq!(body["drop_off_point"]["name"], "Kiosk Centro");
-    assert_eq!(body["delivery_point"]["name"], "Other kiosk");
+    assert_eq!(body["pickup_point"]["name"], "Other kiosk");
 
     // The drop-off point receives it; the delivery point does not yet.
     let measured = json!({"drop_off_code":code,"weight_grams":500,"length_cm":10,"width_cm":20,"height_cm":14});
@@ -656,6 +658,22 @@ async fn pickup_point_receives_prepaid_parcels(
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The parcel of an order that ends at this point was never dropped off here.
+    let set_order = "UPDATE dev_shipment SET order_id=? WHERE tracking_code=?";
+    let link = async |order: Option<i32>| {
+        sqlx::query(set_order)
+            .bind(order)
+            .bind(&same)
+            .execute(pool)
+            .await
+            .unwrap()
+    };
+    link(Some(1)).await;
+    let parcel = Some(measured(&same, 500));
+    let (status, _) = call(api, Some(&point), "POST", RECEIVE, parcel).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    link(None).await;
 
     // What the point measures matches the quote: received, with its label.
     let (status, done) = call(
@@ -808,4 +826,136 @@ async fn pickup_point_receives_prepaid_parcels(
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(status_of(pool, &big).await, "paid");
+}
+
+/// A company registers shipments for itself, paid from the start and without
+/// a Redsys payment, and prints their labels (issue 591).
+async fn companies_register_shipments_billed_by_invoice(
+    api: &Router,
+    pool: &MySqlPool,
+    jwt: &Jwt,
+    individual: &str,
+) {
+    const SHIPMENTS: &str = "/api/v1/account/shipments";
+    let customer = |id| {
+        jwt.issue_for(id, Purpose::Access, AccountKind::Customer)
+            .unwrap()
+    };
+    let (nexo, brisa, closed) = (customer(101), customer(102), customer(103));
+    let staff = jwt.issue(3, Purpose::Access).unwrap();
+    let mut input = request(1);
+    // Their parcels are collected at their premises (#588).
+    input.as_object_mut().unwrap().remove("drop_off_point_id");
+    input["collect_at_sender"] = json!(true);
+    input["sender_postal_code"] = json!("29004");
+    input["sender_city"] = json!("Málaga");
+    let payments = count(pool, "dev_payment").await;
+    let shipments = count(pool, "dev_shipment").await;
+
+    // Only active companies.
+    let (status, _) = call(api, None, "POST", SHIPMENTS, Some(input.clone())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    for token in [individual, &closed, &staff] {
+        let (status, _) = call(api, Some(token), "POST", SHIPMENTS, Some(input.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    // Never for another customer, nor for its own ID: the field is unknown.
+    for id in [110, 120] {
+        let mut named = input.clone();
+        named["customer_id"] = json!(id);
+        let (status, _) = call(api, Some(&nexo), "POST", SHIPMENTS, Some(named)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let mut incomplete = input.clone();
+    incomplete["recipient_postal_code"] = json!("29");
+    let (status, _) = call(api, Some(&nexo), "POST", SHIPMENTS, Some(incomplete)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let mut heavy = input.clone();
+    heavy["weight_grams"] = json!(9000);
+    let (status, body) = call(api, Some(&nexo), "POST", SHIPMENTS, Some(heavy)).await;
+    assert_eq!(
+        (status, &body["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("NO_APPLICABLE_RATE")
+        )
+    );
+    assert_eq!(count(pool, "dev_shipment").await, shipments);
+
+    let (status, created) = call(api, Some(&nexo), "POST", SHIPMENTS, Some(input)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let code = created["tracking_code"].as_str().unwrap();
+    assert_eq!(
+        created,
+        json!({"tracking_code": code, "status": "paid", "amount_cents": 290})
+    );
+    assert_eq!(status_of(pool, code).await, "paid");
+    assert_eq!(count(pool, "dev_payment").await, payments);
+    let collected: bool =
+        sqlx::query_scalar("SELECT collect_at_sender FROM dev_shipment WHERE tracking_code=?")
+            .bind(code)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert!(collected);
+    let stored: (i32, Option<i32>, Option<String>) = sqlx::query_as(
+        "SELECT customer_id,created_by,recipient_email FROM dev_shipment WHERE tracking_code=?",
+    )
+    .bind(code)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        stored,
+        (110, Some(101), Some("recipient@amason.test".into()))
+    );
+    let history: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT CAST(h.status AS CHAR),h.comment FROM dev_shipment_status_history h
+         JOIN dev_shipment s ON s.id=h.shipment_id WHERE s.tracking_code=? ORDER BY h.sequence",
+    )
+    .bind(code)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        history,
+        [
+            ("registered".to_owned(), None),
+            ("paid".to_owned(), Some("Billed by invoice".to_owned()))
+        ]
+    );
+
+    // It is in the company's own list, already paid and without a receipt.
+    let (_, mine) = call(api, Some(&nexo), "GET", SHIPMENTS, None).await;
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(mine[0]["status"], "paid");
+    assert_eq!(mine[0]["prepaid"], false);
+
+    // The label is for its owner only.
+    let label = format!("{SHIPMENTS}/{code}/label");
+    let response = api
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(&label)
+                .header("authorization", format!("Bearer {nexo}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let page = to_bytes(response.into_body(), 262144).await.unwrap();
+    let page = std::str::from_utf8(&page).unwrap();
+    assert!(page.contains("<svg") && page.contains(code));
+    for (token, expected) in [
+        (Some(brisa.as_str()), StatusCode::NOT_FOUND),
+        (Some(individual), StatusCode::FORBIDDEN),
+        (Some(closed.as_str()), StatusCode::FORBIDDEN),
+        (None, StatusCode::UNAUTHORIZED),
+    ] {
+        let (status, _) = call(api, token, "GET", &label, None).await;
+        assert_eq!(status, expected);
+    }
 }

@@ -272,6 +272,10 @@ export const PICKUP_POINTS: MasterDataKind = {
     { label: 'Address', value: text('address') },
     { label: 'City', value: text('city') },
     { label: 'Opening hours', value: text('opening_hours') },
+    { label: 'Services', value: text('shipments') },
+    { label: 'Orders delivered', value: text('orders_delivered') },
+    { label: 'Orders picked up', value: text('orders_picked_up') },
+    { label: 'Last shipment number', value: text('last_shipment_number') },
   ],
   fields: [
     { key: 'name', label: 'Name', input: 'text', required: true, maxlength: 150 },

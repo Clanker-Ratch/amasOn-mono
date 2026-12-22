@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { apiCall } from '../../api/api-error';
+import { OrderRow } from '../reports/reports.service';
 import {
   CustomerChoice,
   ManualOrder,
@@ -26,6 +27,15 @@ export class ApiOrdersService extends OrdersService {
     const q = query.trim();
     return apiCall(
       this.http.get<ProductChoice[]>('/api/v1/store/products', { params: q ? { q } : {} }),
+    );
+  }
+
+  updatePoints(id: number, origin: number | null, destination: number | null): Promise<OrderRow> {
+    return apiCall(
+      this.http.patch<OrderRow>(`/api/v1/orders/${id}`, {
+        origin_pickup_point_id: origin,
+        destination_pickup_point_id: destination,
+      }),
     );
   }
 

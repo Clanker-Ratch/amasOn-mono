@@ -25,13 +25,19 @@ export interface ManualOrder {
   readonly customer_id: number;
   readonly channel: 'phone' | 'email';
   readonly notes?: string;
+  readonly origin_pickup_point_id?: number;
+  readonly destination_pickup_point_id?: number;
   readonly lines: readonly { readonly product_id: number; readonly quantity: number }[];
 }
 
 /** What placing the order did: the order, its shipment and its invoice. */
 export interface PlacedOrder {
   readonly order: OrderRow;
-  readonly shipment: { readonly tracking_code: string; readonly amount_cents: number };
+  readonly shipment: {
+    readonly tracking_code: string;
+    readonly amount_cents: number;
+    readonly point_number?: number | null;
+  };
   readonly invoice: {
     readonly document_id: number;
     readonly name: string;
@@ -50,4 +56,9 @@ export abstract class OrdersService {
   abstract customers(query: string): Promise<CustomerChoice[]>;
   abstract products(query: string): Promise<ProductChoice[]>;
   abstract place(order: ManualOrder): Promise<PlacedOrder>;
+  abstract updatePoints(
+    id: number,
+    origin: number | null,
+    destination: number | null,
+  ): Promise<OrderRow>;
 }

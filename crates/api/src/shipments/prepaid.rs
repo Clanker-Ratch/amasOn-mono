@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use super::{
     NewShipment, RATE_COLUMNS, Rate, RateRow, ShipmentStatus, ShipmentType, Tx, audit_system,
-    check_points, current_user, database_error, insert, set_delivery_point, wire_time,
+    check_points, current_user, database_error, insert, wire_time,
 };
 use crate::{AppState, audit, auth::CustomerAccess, error::AppError, payments, tables::sql};
 
@@ -144,8 +144,6 @@ struct PrepaidRequest {
     delivery_point_id: Option<i32>,
     sender_postal_code: Option<String>,
     sender_city: Option<String>,
-    /// Old name of `drop_off_point_id`, sent by the web until #589.
-    pickup_point_id: Option<i32>,
 }
 
 /// Twelve digits, as Redsys accepts for an order number.
@@ -168,14 +166,8 @@ async fn prepay(
         height_cm: request.height_cm,
     };
     parcel.validate()?;
-    let drop_off_point_id = match (request.drop_off_point_id, request.pickup_point_id) {
-        (Some(new), Some(old)) if new != old => {
-            return Err(AppError::InvalidRequest("Invalid shipment request".into()));
-        }
-        (new, old) => new.or(old),
-    };
     // A prepaid parcel has to get in somehow; `validate` rejects both at once.
-    if !request.collect_at_sender && drop_off_point_id.is_none() {
+    if !request.collect_at_sender && request.drop_off_point_id.is_none() {
         return Err(AppError::InvalidRequest(
             "Choose home collection or a drop-off point".into(),
         ));
@@ -197,7 +189,7 @@ async fn prepay(
         recipient_postal_code: request.recipient_postal_code,
         recipient_city: request.recipient_city,
         collect_at_sender: request.collect_at_sender,
-        drop_off_point_id,
+        drop_off_point_id: request.drop_off_point_id,
         delivery_point_id: request.delivery_point_id,
         sender_postal_code: request.sender_postal_code,
         sender_city: request.sender_city,
@@ -217,7 +209,7 @@ async fn prepay(
 
     let (id, tracking_code) = insert(&mut tx, owner.id, &input, &rate, None).await?;
     let point_number = match input.delivery_point_id {
-        Some(point_id) => Some(set_delivery_point(&mut tx, id, point_id).await?),
+        Some(point_id) => Some(super::assign_pickup_point(&mut tx, id, point_id).await?),
         None => None,
     };
     sqlx::query(&sql(
@@ -400,8 +392,7 @@ struct Receipt {
     sender_postal_code: Option<String>,
     sender_city: Option<String>,
     drop_off_point: Value,
-    delivery_point: Value,
-    /// Copy of `drop_off_point`, the name the web reads until #589.
+    /// Where it is delivered; null when it goes to the recipient address.
     pickup_point: Value,
 }
 
@@ -492,9 +483,8 @@ async fn receipt(
             sender_address,
             sender_postal_code,
             sender_city,
-            pickup_point: drop_off_point.clone(),
             drop_off_point,
-            delivery_point: point_value(delivery_point)?,
+            pickup_point: point_value(delivery_point)?,
         }),
     ))
 }

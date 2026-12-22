@@ -9,7 +9,7 @@ use axum::{
     routing::get,
 };
 use chrono::{DateTime, NaiveDateTime, Utc};
-use domain::events::DomainEvent;
+use domain::events::{DomainEvent, EventEnvelope};
 use qrcode::{QrCode, render::svg};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,6 +24,7 @@ use crate::{
 };
 
 pub(crate) mod collection;
+mod company;
 mod customer_list;
 mod daily_assignment;
 mod driver_route;
@@ -46,11 +47,14 @@ impl RoutePermission for ManageShipments {
 }
 const RATE_COLUMNS: &str = "id, CAST(type AS CHAR), name, max_weight_g,
     COALESCE(max_length_cm,32767), COALESCE(max_width_cm,32767), COALESCE(max_height_cm,32767), price_cents";
+const LABEL_COLUMNS: &str =
+    "tracking_code,qr_code,recipient_name,recipient_address,recipient_postal_code,recipient_city";
 const SUMMARY_FIELDS: &str = "'id',s.id,'tracking_code',s.tracking_code,
     'customer',JSON_OBJECT('id',c.id,'name',c.name),'recipient_name',s.recipient_name,
     'recipient_city',s.recipient_city,'status',s.status,'created_at',s.created_at";
 const DETAIL_FIELDS: &str = "'qr_code',s.qr_code,'type',r.type,'amount_cents',s.amount_cents,
-    'original_shipment_id',s.original_shipment_id,
+    'original_shipment_id',s.original_shipment_id,'order_id',s.order_id,
+    'order_status',(SELECT o.status FROM {prefix}customer_order o WHERE o.id=s.order_id),
     'sender_name',s.sender_name,'sender_address',s.sender_address,'recipient_email',s.recipient_email,
     'recipient_phone',s.recipient_phone,'recipient_address',s.recipient_address,
     'recipient_postal_code',s.recipient_postal_code,'weight_grams',s.weight_g,'length_cm',s.length_cm,
@@ -70,6 +74,7 @@ type HistoryRow = (
     Option<f64>,
 );
 type LabelRow = (String, String, String, String, String, String);
+type LabelPage = ([(header::HeaderName, &'static str); 1], Html<String>);
 type PickupPointRow = (i32, Option<String>, String, String, String, String);
 /// `collect_at_sender`, sender postal code and city, drop-off point, delivery
 /// point and number at the delivery point.
@@ -93,6 +98,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(returns::routes())
         .merge(prepaid::routes())
         .merge(customer_list::routes())
+        .merge(company::routes())
         .merge(driver_route::routes())
         .merge(pickup_point::routes())
         .merge(pickup_reception::routes())
@@ -195,6 +201,16 @@ fn valid_postal_code(value: &str) -> bool {
 }
 
 impl NewShipment {
+    /// Trims the recipient's email and phone, and drops the empty ones.
+    fn trim_contacts(&mut self) {
+        for contact in [&mut self.recipient_email, &mut self.recipient_phone] {
+            *contact = contact
+                .take()
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty());
+        }
+    }
+
     fn validate(&self) -> Result<(), AppError> {
         if self.weight_grams <= 0
             || self.length_cm <= 0
@@ -391,12 +407,7 @@ async fn create(
 ) -> Result<(StatusCode, Json<Value>), AppError> {
     let Json(mut input) =
         body.map_err(|_| AppError::InvalidRequest("Invalid shipment request".into()))?;
-    for contact in [&mut input.recipient_email, &mut input.recipient_phone] {
-        *contact = contact
-            .take()
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty());
-    }
+    input.trim_contacts();
     input.validate()?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, access.employee.user_id).await?;
@@ -420,11 +431,34 @@ async fn register(
     input: &NewShipment,
     original_id: Option<i32>,
 ) -> Result<(StatusCode, Json<Value>), AppError> {
+    let registered = register_in(state, caller, &mut tx, input, original_id).await?;
+    let shipment = details(&mut tx, registered.id).await?;
+    tx.commit().await.map_err(database_error)?;
+    state.events.dispatch(registered.event);
+    Ok((StatusCode::CREATED, Json(shipment)))
+}
+
+struct Registered {
+    id: i32,
+    tracking_code: String,
+    amount_cents: i32,
+    event: EventEnvelope,
+}
+
+/// Registers a shipment inside the caller's transaction. The caller
+/// dispatches the event after the commit.
+async fn register_in(
+    state: &AppState,
+    caller: &CurrentUser,
+    tx: &mut Tx<'_>,
+    input: &NewShipment,
+    original_id: Option<i32>,
+) -> Result<Registered, AppError> {
     let rows = sqlx::query_as::<_, RateRow>(&sql(&format!(
         "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 AND type=? ORDER BY price_cents,id"
     )))
     .bind(input.kind.value())
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(database_error)?;
     let rate = rows
@@ -436,10 +470,10 @@ async fn register(
             message: "No active rate fits this shipment".into(),
         })?;
 
-    check_points(&mut tx, input).await?;
-    let (id, tracking_code) = insert(&mut tx, caller.id, input, &rate, original_id).await?;
+    check_points(tx, input).await?;
+    let (id, tracking_code) = insert(tx, caller.id, input, &rate, original_id).await?;
     if let Some(point_id) = input.delivery_point_id {
-        set_delivery_point(&mut tx, id, point_id).await?;
+        assign_pickup_point(tx, id, point_id).await?;
     }
     sqlx::query(
         &sql("INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
@@ -447,26 +481,28 @@ async fn register(
     )
     .bind(id)
     .bind(caller.id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(database_error)?;
-    let shipment = details(&mut tx, id).await?;
-    audit::record(&mut tx, caller.id, "create", "shipment", id, None,
+    audit::record(tx, caller.id, "create", "shipment", id, None,
         Some(json!({"tracking_code":tracking_code,"customer_id":input.customer_id,"rate_id":rate.id,"status":"registered","amount_cents":rate.price_cents,"original_shipment_id":original_id}))).await?;
     let event = state
         .events
         .stage(
-            &mut *tx,
+            &mut **tx,
             Some(&caller.email),
             DomainEvent::ShipmentRegistered {
                 shipment_id: id as u64,
-                tracking_code,
+                tracking_code: tracking_code.clone(),
             },
         )
         .await?;
-    tx.commit().await.map_err(database_error)?;
-    state.events.dispatch(event);
-    Ok((StatusCode::CREATED, Json(shipment)))
+    Ok(Registered {
+        id,
+        tracking_code,
+        amount_cents: rate.price_cents,
+        event,
+    })
 }
 
 /// Both pickup points a new shipment names must exist and be active.
@@ -490,39 +526,6 @@ async fn check_points(tx: &mut Tx<'_>, input: &NewShipment) -> Result<(), AppErr
         }
     }
     Ok(())
-}
-
-/// Sends the shipment to a pickup point and gives it the next number of that
-/// point (#534), which it returns.
-async fn set_delivery_point(
-    tx: &mut Tx<'_>,
-    shipment_id: i32,
-    point_id: i32,
-) -> Result<i64, AppError> {
-    // The counter of the point is incremented with LAST_INSERT_ID(expr): the
-    // row lock makes concurrent shipments to one point wait for each other,
-    // so each one reads its own number and none repeats.
-    sqlx::query(&sql(
-        "UPDATE {prefix}pickup_point SET last_shipment_number=LAST_INSERT_ID(last_shipment_number+1) WHERE id=?",
-    ))
-    .bind(point_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(database_error)?;
-    let number: i64 = sqlx::query_scalar("SELECT CAST(LAST_INSERT_ID() AS SIGNED)")
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(database_error)?;
-    sqlx::query(&sql(
-        "UPDATE {prefix}shipment SET pickup_point_id=?, point_number=? WHERE id=?",
-    ))
-    .bind(point_id)
-    .bind(number)
-    .bind(shipment_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(database_error)?;
-    Ok(number)
 }
 
 async fn insert(
@@ -596,6 +599,39 @@ async fn audit_system(
     Ok(())
 }
 
+/// Number a shipment within its point while holding the point row lock.
+/// The transaction ties the number to the shipment; simultaneous orders or
+/// prepaid shipments at the same point cannot receive the same number.
+async fn assign_pickup_point(
+    tx: &mut Tx<'_>,
+    shipment_id: i32,
+    point_id: i32,
+) -> Result<i64, AppError> {
+    let changed = sqlx::query(&sql(
+        "UPDATE {prefix}pickup_point SET last_shipment_number=LAST_INSERT_ID(last_shipment_number+1) WHERE id=? AND active=1",
+    )).bind(point_id).execute(&mut **tx).await.map_err(database_error)?;
+    if changed.rows_affected() != 1 {
+        return Err(AppError::Unprocessable {
+            code: "PICKUP_POINT_UNAVAILABLE",
+            message: "The pickup point does not exist or is not active".into(),
+        });
+    }
+    let point_number: i64 = sqlx::query_scalar("SELECT CAST(LAST_INSERT_ID() AS SIGNED)")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(database_error)?;
+    sqlx::query(&sql(
+        "UPDATE {prefix}shipment SET pickup_point_id=?,point_number=? WHERE id=?",
+    ))
+    .bind(point_id)
+    .bind(point_number)
+    .bind(shipment_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    Ok(point_number)
+}
+
 async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
     let row: String = sqlx::query_scalar(&sql(&format!(
         "SELECT JSON_OBJECT({SUMMARY_FIELDS},{DETAIL_FIELDS}) FROM {{prefix}}v_shipment s
@@ -607,6 +643,9 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Shipment"))?;
     let mut detail = decode(&row)?;
+    let status = ShipmentStatus::from_query(detail["status"].as_str().unwrap_or_default())
+        .map_err(|_| AppError::Internal("Invalid stored shipment status".into()))?;
+    detail["next_statuses"] = json!(status.next());
     let rows = sqlx::query_as::<_, HistoryRow>(&sql("SELECT CAST(h.status AS CHAR), CAST(h.changed_at AS CHAR), u.email, h.comment,
         CAST(h.latitude AS DOUBLE), CAST(h.longitude AS DOUBLE)
         FROM {prefix}shipment_status_history h LEFT JOIN {prefix}app_user u ON u.id=h.user_id WHERE h.shipment_id=? ORDER BY h.sequence"))
@@ -629,9 +668,7 @@ async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {
     detail["sender_city"] = json!(city);
     detail["point_number"] = json!(number);
     detail["drop_off_point"] = point(tx, drop_off).await?;
-    detail["delivery_point"] = point(tx, delivery).await?;
-    // The name the delivery point had before the drop-off point existed.
-    detail["pickup_point"] = detail["delivery_point"].clone();
+    detail["pickup_point"] = point(tx, delivery).await?;
     // The active payment (pending or collected) comes first; without one, the latest.
     let payment = sqlx::query_as::<_, PaymentRow>(&sql(
         "SELECT CAST(status AS CHAR),CAST(method AS CHAR),CAST(paid_at AS CHAR) FROM {prefix}payment
@@ -672,11 +709,23 @@ async fn label(
     State(state): State<AppState>,
     _: RequirePermission<ManageShipments>,
     path: Result<Path<i32>, PathRejection>,
-) -> Result<([(header::HeaderName, &'static str); 1], Html<String>), AppError> {
+) -> Result<LabelPage, AppError> {
     let Path(id) = path?;
-    let (code, payload, recipient, address, postal, city): LabelRow = sqlx::query_as(
-        &sql("SELECT tracking_code,qr_code,recipient_name,recipient_address,recipient_postal_code,recipient_city FROM {prefix}shipment WHERE id=?"),
-    ).bind(id).fetch_optional(&state.database).await.map_err(database_error)?.ok_or(AppError::NotFound("Shipment"))?;
+    let row: LabelRow = sqlx::query_as(&sql(&format!(
+        "SELECT {LABEL_COLUMNS} FROM {{prefix}}shipment WHERE id=?"
+    )))
+    .bind(id)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Shipment"))?;
+    label_page(row)
+}
+
+/// The printable label with the QR code.
+fn label_page(
+    (code, payload, recipient, address, postal, city): LabelRow,
+) -> Result<LabelPage, AppError> {
     let graphic = QrCode::new(payload.as_bytes())
         .map_err(|_| AppError::Internal("Shipment QR could not be generated".into()))?
         .render::<svg::Color>()
