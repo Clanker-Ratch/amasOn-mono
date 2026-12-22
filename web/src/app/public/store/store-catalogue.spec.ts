@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { AuthService } from '../../auth/auth.service';
 import { CatalogueProduct, CatalogueService, Category } from './catalogue.service';
 import { StoreCatalogue } from './store-catalogue';
 
@@ -31,7 +32,11 @@ function catalogueStub(overrides: Partial<Record<string, () => Promise<unknown>>
 describe('StoreCatalogue', () => {
   function render(stub = catalogueStub()) {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: CatalogueService, useValue: stub }],
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: { user: () => null } },
+        { provide: CatalogueService, useValue: stub },
+      ],
     });
     const fixture = TestBed.createComponent(StoreCatalogue);
     return { fixture, stub, page: fixture.nativeElement as HTMLElement };

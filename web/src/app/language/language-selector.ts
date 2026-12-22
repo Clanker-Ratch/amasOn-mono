@@ -13,14 +13,21 @@ import { LANGUAGES, Language, languageCookie, languageOf, languageUrl } from './
     <nav class="languages" aria-label="Language" i18n-aria-label>
       @for (language of languages; track language.code) {
         @if (language.code === current) {
-          <strong [attr.lang]="language.code" aria-current="true">{{ language.label }}</strong>
+          <span
+            [attr.lang]="language.code"
+            [attr.aria-label]="language.label"
+            aria-current="true"
+            >{{ language.code }}</span
+          >
         } @else {
           <a
             [href]="urlFor(language.code)"
             [attr.lang]="language.code"
             [attr.hreflang]="language.code"
+            [attr.aria-label]="language.label"
+            [title]="language.label"
             (click)="remember(language.code)"
-            >{{ language.label }}</a
+            >{{ language.code }}</a
           >
         }
       }
@@ -29,31 +36,28 @@ import { LANGUAGES, Language, languageCookie, languageOf, languageUrl } from './
   styles: `
     .languages {
       display: flex;
-      justify-content: flex-end;
-      gap: 0.35rem;
-      font-size: 0.9rem;
+      gap: 0.25rem;
+      font-size: 0.8rem;
+      text-transform: uppercase;
     }
     a,
-    strong {
-      padding: 0.3rem 0.7rem;
-      border: 1px solid var(--brand);
-      border-radius: 999px;
-      line-height: 1.2;
+    span {
+      padding: 0.35rem 0.25rem;
+      color: var(--muted);
     }
     a {
-      color: var(--brand);
       text-decoration: none;
     }
     a:hover {
-      background: var(--brand-light);
+      color: var(--brand);
+      text-decoration: underline;
     }
     a:focus-visible {
-      outline: 3px solid var(--accent);
-      outline-offset: 2px;
+      outline: 2px solid var(--brand);
     }
-    strong {
-      background: var(--brand);
-      color: #fff;
+    span {
+      color: var(--text);
+      font-weight: 600;
     }
   `,
 })

@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { AuthService } from '../auth/auth.service';
+import { PrepaidShipmentsService } from '../public/send-parcel/prepaid-shipments.service';
 import { Account } from './account';
 
 describe('Account', () => {
@@ -13,8 +14,9 @@ describe('Account', () => {
         provideRouter([]),
         {
           provide: AuthService,
-          useValue: { user: () => ({ email: 'a@b.test' }), logout },
+          useValue: { user: () => ({ email: 'a@b.test', type: 'customer' }), logout },
         },
+        { provide: PrepaidShipmentsService, useValue: { mine: async () => [] } },
       ],
     });
   });
@@ -46,6 +48,7 @@ describe('Account', () => {
     expect(page.querySelector('h1')?.textContent).toBe('My account');
     expect(page.querySelector('.account-banner strong')?.textContent).toBe('a@b.test');
     expect(page.querySelectorAll('.account-actions .action-link')).toHaveLength(6);
+    expect(page.querySelector('app-my-shipments')).not.toBeNull();
     expect(page.querySelector('.account-actions')?.getAttribute('aria-labelledby')).toBe(
       'account-actions-heading',
     );

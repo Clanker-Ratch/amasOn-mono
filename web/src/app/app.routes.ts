@@ -74,7 +74,7 @@ export const routes: Routes = [
   {
     // Public map of the pickup points (PUB-02): no account needed.
     path: 'pickup-points',
-    title: 'Pickup points · amasOn',
+    title: $localize`Pickup points · amaSón`,
     loadComponent: () =>
       import('./public/pickup-points/pickup-points-map').then((m) => m.PickupPointsMap),
   },
@@ -119,12 +119,12 @@ export const routes: Routes = [
     children: [
       {
         path: '',
-        title: 'Send a parcel · amaSón',
+        title: $localize`Send a parcel · amaSón`,
         loadComponent: () => import('./public/send-parcel/send-parcel').then((m) => m.SendParcel),
       },
       {
         path: ':code',
-        title: 'Receipt · amaSón',
+        title: $localize`Receipt · amaSón`,
         loadComponent: () =>
           import('./public/send-parcel/parcel-receipt').then((m) => m.ParcelReceipt),
       },
@@ -143,6 +143,22 @@ export const routes: Routes = [
     path: 'help',
     title: $localize`Help · amaSón`,
     loadComponent: () => import('./public/help/help-page').then((m) => m.HelpPage),
+  },
+  {
+    // Legal pages linked from the store footer.
+    path: 'legal',
+    title: $localize`Legal notice · amaSón`,
+    loadComponent: () => import('./public/legal/legal-notice').then((m) => m.LegalNotice),
+  },
+  {
+    path: 'privacy',
+    title: $localize`Privacy · amaSón`,
+    loadComponent: () => import('./public/legal/privacy-policy').then((m) => m.PrivacyPolicy),
+  },
+  {
+    path: 'cookies',
+    title: $localize`Cookies · amaSón`,
+    loadComponent: () => import('./public/legal/cookie-policy').then((m) => m.CookiePolicy),
   },
   { path: '**', redirectTo: homeRedirect },
 ];

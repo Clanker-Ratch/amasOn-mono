@@ -7,6 +7,8 @@ import { PickupPoint, PickupPointsService } from './pickup-points.service';
 const INITIAL_CENTER: L.LatLngTuple = [36.72, -4.42];
 const INITIAL_ZOOM = 13;
 
+const NO_HOURS = $localize`Opening hours not available`;
+
 /**
  * Public map of the active pickup points with their opening hours (PUB-02).
  * The list under the map shows the same points for those who do not use it.
@@ -17,27 +19,29 @@ const INITIAL_ZOOM = 13;
   template: `
     <main class="page">
       <app-store-header />
-      <h1>Pickup points</h1>
-      <p class="hint">Collect your parcel at any of these points during their opening hours.</p>
+      <h1 i18n>Pickup points</h1>
+      <p class="hint" i18n>
+        Collect your parcel at any of these points during their opening hours.
+      </p>
       @if (error(); as error) {
         <p class="error" role="alert">{{ error }}</p>
       }
       <div #map class="map"></div>
       @if (points(); as points) {
         @if (points.length === 0) {
-          <p class="hint">There are no pickup points open yet.</p>
+          <p class="hint" i18n>There are no pickup points open yet.</p>
         }
         <ul class="points">
           @for (point of points; track point.id) {
             <li>
               <strong>{{ point.name }}</strong>
               <span>{{ point.address }}, {{ point.postal_code }} {{ point.city }}</span>
-              <span>{{ point.opening_hours ?? 'Opening hours not available' }}</span>
+              <span>{{ point.opening_hours ?? noHours }}</span>
             </li>
           }
         </ul>
       } @else if (!error()) {
-        <p class="hint">Loading the pickup points…</p>
+        <p class="hint" i18n>Loading the pickup points…</p>
       }
     </main>
   `,
@@ -69,13 +73,14 @@ export class PickupPointsMap {
   private readonly container = viewChild.required<ElementRef<HTMLElement>>('map');
 
   protected readonly points = signal<PickupPoint[] | null>(null);
+  protected readonly noHours = NO_HOURS;
   protected readonly error = signal<string | null>(null);
 
   constructor() {
     const loaded = inject(PickupPointsService).active();
     loaded.then(
       (points) => this.points.set(points),
-      () => this.error.set('Could not load the pickup points. Try again later.'),
+      () => this.error.set($localize`Could not load the pickup points. Try again later.`),
     );
     // Leaflet needs the element in the DOM, so the map is created after the first render.
     afterNextRender(() => {
@@ -115,7 +120,7 @@ function popup(point: PickupPoint): HTMLElement {
   const lines = [
     point.name,
     `${point.address}, ${point.postal_code} ${point.city}`,
-    point.opening_hours ?? 'Opening hours not available',
+    point.opening_hours ?? NO_HOURS,
   ];
   lines.forEach((text, index) => {
     const line = document.createElement(index === 0 ? 'strong' : 'div');

@@ -108,7 +108,7 @@ describe('Login', () => {
     },
   );
 
-  it.each(['/customer', '/send/ABC123'])('goes back to %s', async (returnUrl) => {
+  it.each(['/customer', '/send/ABC123', '/collaborate'])('goes back to %s', async (returnUrl) => {
     const { element, fixture, navigate } = await render(returnUrl);
     fill(element, 'email', 'sales@amason.com');
     fill(element, 'password', 'secret');

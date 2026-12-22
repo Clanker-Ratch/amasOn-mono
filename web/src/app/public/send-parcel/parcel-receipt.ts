@@ -67,7 +67,7 @@ export class ParcelReceipt implements OnInit {
       this.qr.set(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
       this.receipt.set(receipt);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the receipt. Reload the page.'));
+      this.error.set(errorMessage(error, $localize`Could not load the receipt. Reload the page.`));
     }
   }
 }
