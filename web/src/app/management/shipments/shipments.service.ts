@@ -63,15 +63,19 @@ export const MANUAL_STATUSES = ['paid', 'in_warehouse', 'incident', 'cancelled']
 export type ManualStatus = (typeof MANUAL_STATUSES)[number];
 
 /**
- * The changes the detail page offers: the ones the API allows now. A store
- * order or a prepaid shipment is only `paid` when its own payment arrives.
+ * The changes the detail page offers: the ones the API allows now. A prepaid
+ * shipment is only `paid` when its payment arrives. The shipment of an order
+ * waits for the order: once the order is in logistics it is paid or invoiced,
+ * and a shipment left behind (from before #590) can be moved by hand.
  */
 export function manualStatuses(
-  shipment: Pick<Shipment, 'next_statuses' | 'order_id' | 'payment'>,
+  shipment: Pick<Shipment, 'next_statuses' | 'order_id' | 'order_status' | 'payment'>,
 ): ManualStatus[] {
-  const paidOnline = shipment.order_id !== null || shipment.payment !== null;
+  const awaitsPayment =
+    shipment.payment !== null ||
+    (shipment.order_id !== null && shipment.order_status !== 'in_logistics');
   return MANUAL_STATUSES.filter(
-    (status) => shipment.next_statuses.includes(status) && !(status === 'paid' && paidOnline),
+    (status) => shipment.next_statuses.includes(status) && !(status === 'paid' && awaitsPayment),
   );
 }
 
@@ -151,6 +155,8 @@ export interface Shipment
   readonly amount_cents: number;
   /** The order it belongs to; null for a shipment of its own. */
   readonly order_id: number | null;
+  /** Such as `registered` or `in_logistics`; null without an order. */
+  readonly order_status: string | null;
   /** The statuses the API lets it move to now. */
   readonly next_statuses: readonly ShipmentStatus[];
   /** Where the customer drops a prepaid shipment; null for the others. */

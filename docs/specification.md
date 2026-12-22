@@ -337,7 +337,7 @@ What the database team must deliver: the tables loaded on the shared MariaDB ser
 
 Shipment states, as in the database: `registered → paid → in_warehouse → assigned → out_for_delivery → delivered`, with exits to `at_pickup_point`, `cancelled` and `incident`. A return is a new shipment with its own QR code and a reference to the original one.
 
-A shipment gets to `paid` in one of these ways (#590): the confirmed Redsys payment of a prepaid shipment or of its store order, the registration of a manual order (billed by invoice), or logistics marking a manual shipment as paid in its detail page. The web does not offer that last one for a prepaid shipment or one with an order. The first warehouse scan of a `paid` parcel moves it to `in_warehouse`.
+A shipment gets to `paid` in one of these ways (#590): the confirmed Redsys payment of a prepaid shipment or of its store order, the registration of a manual order (billed by invoice), or logistics marking a manual shipment as paid in its detail page. The web does not offer that last one for a prepaid shipment, nor for the shipment of an order that is not in logistics yet. The first warehouse scan of a `paid` parcel moves it to `in_warehouse`.
 
 ## REST API and WebSockets
 
@@ -382,7 +382,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET /seller-payouts/pending · GET /seller-payouts?collaborator=&from=&before=&limit=&offset= · POST /seller-payouts | What each seller is owed, the payouts made, and marking a seller's pending sales as paid (see [Marketplace and collaborators](#marketplace-and-collaborators)) | `payouts.manage` (administration) |
 | POST /invoices/{id}/payment-link                                                                                         | Payment link of an invoice                                                 | administration              |
 | GET /rates | Rates for the new shipment form | `shipments.manage` |
-| GET/POST /shipments · GET /shipments/{id} · PATCH /shipments/{id}/status · POST /shipments/{id}/cancel · POST /shipments/{id}/return · GET /shipments/{id}/label | Shipment list and lifecycle, and its printable label with the QR code. The detail includes `order_id` and `next_statuses`, the statuses the shipment can move to now | `shipments.manage`; `GET /shipments/{id}` also `shipments.view_delivery` |
+| GET/POST /shipments · GET /shipments/{id} · PATCH /shipments/{id}/status · POST /shipments/{id}/cancel · POST /shipments/{id}/return · GET /shipments/{id}/label | Shipment list and lifecycle, and its printable label with the QR code. The detail includes `order_id`, `order_status` and `next_statuses`, the statuses the shipment can move to now | `shipments.manage`; `GET /shipments/{id}` also `shipments.view_delivery` |
 | POST /shipments/prepaid/quote · POST /shipments/prepaid · GET /shipments/prepaid/{code}/receipt | Send a parcel: quote by weight and volume, prepayment with the pickup point, and the receipt (see [Send a parcel](#send-a-parcel)) | customer |
 | POST /warehouse/scan (QR code) | Returns the shipment and the proposed vehicle. A `paid` parcel moves to `in_warehouse` first, and `received` is then `true` | `shipments.manage` |
 | POST /warehouse/shipments/{id}/assignment (`vehicle_id`) | Accepts the proposed vehicle or another one that can take the parcel, and moves the shipment to `assigned` | `shipments.manage` |

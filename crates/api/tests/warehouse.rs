@@ -71,11 +71,11 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
            (101,'AMS-101','AMS-101','Málaga',1000,10,10,10,36.73,-4.43,1,NOW()),
            (102,'AMS-102','AMS-102','Sevilla',1000,10,10,10,37.39,-5.99,2,NOW()),
            (1,'AMS-1','AMS-1','Málaga',2000,10,10,10,36.72,-4.42,NULL,NOW()),
+           (6,'AMS-6','AMS-6','Huelva',500,10,10,10,37.26,-6.95,NULL,NOW()),
            (2,'AMS-2','AMS-2','Málaga',50000,10,10,10,36.72,-4.42,NULL,NOW()),
            (3,'AMS-3','AMS-3','Madrid',500,NULL,NULL,NULL,NULL,NULL,NULL,NOW()),
            (4,'AMS-4','AMS-4','Málaga',500,10,10,10,36.72,-4.42,NULL,NOW()),
-           (5,'AMS-5','AMS-5','Huelva',500,10,10,10,37.26,-6.95,NULL,NOW()),
-           (6,'AMS-6','AMS-6','Huelva',500,10,10,10,37.26,-6.95,NULL,NOW());
+           (5,'AMS-5','AMS-5','Huelva',500,10,10,10,37.26,-6.95,NULL,NOW());
          INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
            (101,1,'assigned',NOW()),(102,1,'assigned',NOW()),(1,1,'in_warehouse',NOW()),(2,1,'in_warehouse',NOW()),
            (3,1,'in_warehouse',NOW()),(4,1,'paid',NOW()),(5,1,'in_warehouse',NOW()),

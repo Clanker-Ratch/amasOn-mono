@@ -66,7 +66,8 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
            active_key TINYINT AS (IF(status IN ('pending','collected'),1,NULL)) VIRTUAL);
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
-         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,number VARCHAR(20));
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,number VARCHAR(20),status VARCHAR(20));
+         INSERT INTO dev_customer_order VALUES (77,'W-77','in_logistics');
          CREATE TABLE dev_delivery (id INT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL UNIQUE,driver_id INT,pickup_point_id INT,
            receiver_name VARCHAR(150) NOT NULL,receiver_id_number VARCHAR(9) NOT NULL,signature_path VARCHAR(255) NOT NULL,pin_verified TINYINT(1),
            CHECK (driver_id IS NULL <> (pickup_point_id IS NULL)));
@@ -188,6 +189,18 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
             .await
             .unwrap();
     assert_eq!(count, 2);
+
+    // The shipment of an order tells the order's status, so the web knows it is paid.
+    let ordered = second["id"].as_i64().unwrap();
+    sqlx::query("UPDATE dev_shipment SET order_id=77 WHERE id=?")
+        .bind(ordered)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let path = format!("{shipments}/{ordered}");
+    let (_, of_order) = call(&api, &state, Some(1), "GET", &path, None).await;
+    assert_eq!(of_order["order_id"], 77);
+    assert_eq!(of_order["order_status"], "in_logistics");
 
     let status_path = format!("{shipments}/{id}/status");
     let (status, error) = call(

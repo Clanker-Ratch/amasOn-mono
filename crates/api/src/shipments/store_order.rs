@@ -124,6 +124,13 @@ pub(crate) async fn register(
     })
 }
 
+pub(crate) fn registered_event(shipment: &OrderShipment) -> DomainEvent {
+    DomainEvent::ShipmentRegistered {
+        shipment_id: shipment.id as u64,
+        tracking_code: shipment.tracking_code.clone(),
+    }
+}
+
 /// Moves the shipment of a manual order to `paid`. The customer pays the
 /// invoice later, by their billing mode, so no payment will release it.
 /// The caller dispatches the events after commit.
@@ -142,13 +149,6 @@ pub(crate) async fn release_invoiced(
         &StatusUpdate::to_with_comment(ShipmentStatus::Paid, "Billed by invoice"),
     )
     .await
-}
-
-pub(crate) fn registered_event(shipment: &OrderShipment) -> DomainEvent {
-    DomainEvent::ShipmentRegistered {
-        shipment_id: shipment.id as u64,
-        tracking_code: shipment.tracking_code.clone(),
-    }
 }
 
 /// The store ships from the first active warehouse.

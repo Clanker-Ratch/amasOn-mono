@@ -50,6 +50,7 @@ const SUMMARY_FIELDS: &str = "'id',s.id,'tracking_code',s.tracking_code,
     'recipient_city',s.recipient_city,'status',s.status,'created_at',s.created_at";
 const DETAIL_FIELDS: &str = "'qr_code',s.qr_code,'type',r.type,'amount_cents',s.amount_cents,
     'original_shipment_id',s.original_shipment_id,'order_id',s.order_id,
+    'order_status',(SELECT o.status FROM {prefix}customer_order o WHERE o.id=s.order_id),
     'sender_name',s.sender_name,'sender_address',s.sender_address,'recipient_email',s.recipient_email,
     'recipient_phone',s.recipient_phone,'recipient_address',s.recipient_address,
     'recipient_postal_code',s.recipient_postal_code,'weight_grams',s.weight_g,'length_cm',s.length_cm,

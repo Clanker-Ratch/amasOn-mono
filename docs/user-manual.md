@@ -137,7 +137,7 @@ Open **Shipments** in the menu. The table lists every shipment with its tracking
 
 **Change the status of a shipment.** The buttons above the data only offer the changes possible now:
 
-- **Mark as paid**, for a shipment registered by hand. Prepaid shipments and store orders are marked as paid when their payment arrives.
+- **Mark as paid**, for a shipment registered by hand. Prepaid shipments and store orders are marked as paid when their payment arrives; the button only appears for an order's shipment if the order is already in logistics.
 - **Receive in the warehouse**, for a paid shipment. Scanning its QR code in **Routes**, **Warehouse scan**, does the same and proposes its vehicle.
 - **Flag an incident** and **Cancel shipment** ask you to confirm, with an optional comment for the history. They cannot be undone: a shipment with an incident can only be cancelled.
 
