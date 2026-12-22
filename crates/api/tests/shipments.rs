@@ -295,7 +295,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     let tracking_code = second["tracking_code"].as_str().unwrap();
     let tracked_status = format!("{shipments}/{tracked_id}/status");
     sqlx::raw_sql(
-        "INSERT INTO dev_pickup_point VALUES (1100,'Malaga','Origin','Origin Street','29001',NULL,'P-1100'),(1101,'Malaga','Destination','Destination Street','29001',NULL,'P-1101');
+        "INSERT INTO dev_pickup_point VALUES (1100,'Malaga','Origin','Origin Street','29001',NULL,'P-1100',0),(1101,'Malaga','Destination','Destination Street','29001',NULL,'P-1101',0);
          INSERT INTO dev_customer_order(id,number,status,origin_pickup_point_id,destination_pickup_point_id) VALUES (90,'ORDER-90','in_logistics',1100,1101)",
     )
     .execute(&pool)

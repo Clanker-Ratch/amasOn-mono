@@ -660,9 +660,13 @@ async fn pickup_point_receives_prepaid_parcels(
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // The parcel of an order that ends at this point was never dropped off here.
-    let set_order = "UPDATE dev_shipment SET order_id=? WHERE tracking_code=?";
+    // An order's shipment has a delivery point and no drop-off point.
+    let set_order = "UPDATE dev_shipment SET order_id=?,pickup_point_id=IF(? IS NULL,NULL,1),
+         drop_off_pickup_point_id=IF(? IS NULL,1,NULL) WHERE tracking_code=?";
     let link = async |order: Option<i32>| {
         sqlx::query(set_order)
+            .bind(order)
+            .bind(order)
             .bind(order)
             .bind(&same)
             .execute(pool)
