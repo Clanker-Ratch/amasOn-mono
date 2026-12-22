@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import {
@@ -11,6 +11,7 @@ import {
 } from '../mail.service';
 import { errorMessage } from '../../../api/api-error';
 import { AttachmentPicker } from '../attachments/attachment-picker';
+import { replyDraft } from '../reply';
 
 interface Recipient {
   /** Missing for an address typed by hand. */
@@ -27,9 +28,12 @@ const INTERNAL_ADDRESS = /^[^\s@]+@amason\.com$/;
   templateUrl: './compose.html',
   styleUrl: '../mail.css',
 })
-export class Compose {
+export class Compose implements OnInit {
   private readonly mail = inject(MailService);
   private readonly router = inject(Router);
+
+  /** The message being answered, from the `reply` query parameter. */
+  readonly reply = input<string | undefined>();
 
   protected readonly maxSubject = MAX_SUBJECT_LENGTH;
   protected readonly form = inject(NonNullableFormBuilder).group({
@@ -61,6 +65,18 @@ export class Compose {
   protected readonly files = signal<File[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+
+  async ngOnInit(): Promise<void> {
+    const id = this.reply();
+    if (!id) return;
+    try {
+      const draft = replyDraft(await this.mail.message(Number(id)));
+      this.selected.set(draft.to.map((email) => ({ email })));
+      this.form.patchValue({ subject: draft.subject, body: draft.body });
+    } catch (error) {
+      this.error.set(errorMessage(error, 'Could not open the message to reply to it.'));
+    }
+  }
 
   protected find(text: string): void {
     this.search.set(text);
