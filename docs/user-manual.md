@@ -59,7 +59,7 @@ The administrator passes every permission check, so they see every section. The 
 
 ### Mail
 
-Open **Mail** in the menu. The inbox lists your messages, newest first. Unread messages are in bold and carry a **New** badge. Open a message to read it: you see who sent it, who received it, when, and the text.
+Open **Mail** in the menu. The inbox lists your messages, newest first. Unread messages are in bold and carry a **New** badge. Open a message to read it: you see who sent it, who received it, when, and the text. Press **Reply** to answer: the recipient, the subject and the quoted message are already written, and outside addresses follow the same allowlist as any other email.
 
 **Write to a colleague (internal mail)**
 
