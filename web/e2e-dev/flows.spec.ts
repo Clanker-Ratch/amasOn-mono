@@ -216,7 +216,7 @@ test('prepaid shipment: a quoted parcel is registered and its payment reaches Re
       recipient_address: 'Calle de Alcalá 50',
       recipient_postal_code: '28014',
       recipient_city: 'Madrid',
-      pickup_point_id: point!.id,
+      drop_off_point_id: point!.id,
     },
   });
   expect(prepaid.status(), await prepaid.text()).toBe(201);
