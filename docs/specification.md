@@ -216,6 +216,16 @@ Without an account a visitor can only browse the store and track a shipment with
 
 If the weight or the volume at the point does not match the quote, the real price is calculated, and the shipment goes on only if the customer agrees to it (PO, December 16, 2026).
 
+### Shipments from a company's systems
+
+A customer of type `company` registers its shipments through the API with its own account, without the web (#591). [company-shipments-api.md](company-shipments-api.md) has an example.
+
+- **Request:** `POST /account/shipments` takes the parcel, the sender and the recipient of `POST /shipments`, without `customer_id`: the shipment always belongs to the caller, and a request that names a customer gets 400.
+- **Payment:** there is no Redsys payment. The shipment goes from `registered` to `paid` in the same request, with the comment "Billed by invoice" in its status history, and administration invoices it by the customer's billing mode. The API does not issue the invoice.
+- **Answer:** 201 with `tracking_code`, `status` and `amount_cents`, the price of the rate without VAT.
+- **Label:** `GET /account/shipments/{code}/label` returns the label only to the company that owns the shipment; for any other company it answers 404.
+- **Access:** individuals, deactivated customers and the other kinds of account get 403.
+
 ## Technology stack
 
 The backend uses stable Rust (2024 edition) with Tokio as the async runtime and Axum as the web framework. Versions are pinned in `Cargo.lock` and only updated between sprints.
@@ -409,6 +419,7 @@ Every date and time sent through the API and the WebSockets is ISO 8601 text wit
 | GET /public/tracking/{code} · GET /public/pickup-points                                                          | Tracking without an account and pickup point map                           | public                      |
 | GET /store/products?q=&category= · GET /store/products/{id} · GET /store/featured · GET /store/categories                   | Store catalogue: search by name or description and category (up to 100, by name), one product, the featured products and the categories. Only active products with a price whose seller is active and has an agreement in force; never the stock number or the commission. The database has no category or featured column, so both are settings (PO, December 17): `store.featured_products` lists product ids in display order, and `store.category.<id>` holds `<PREFIX>:<name>`; a product is in the category whose prefix is the part of its reference before the first `-` | public                      |
 | GET /account/shipments | The customer's latest 100 shipments, the newest first: `tracking_code`, `status` (`awaiting_drop_off` for a paid parcel its pickup point has not received), `created_at`, `recipient_name`, `recipient_city` and `prepaid`, which is true when the shipment has a receipt | customer |
+| POST /account/shipments · GET /account/shipments/{code}/label | A company registers a shipment for itself from its own systems, and gets its printable label with the QR code (see [Shipments from a company's systems](#shipments-from-a-companys-systems)) | customer of type `company` |
 | GET /account/address · PUT /account/address (`address`, `postal_code`, `city`) | The customer's own address, which a store order ships to, with `complete` when an order can ship to it. The cart asks for it when it is missing or incomplete and saves it before placing the order. PUT checks it like a shipment's recipient (address up to 200 characters, a 5-digit postal code, city up to 80), clears the stored coordinates and writes the change to the audit log | customer |
 | POST /store/orders (`lines`: `product_id`, `quantity`) | Checkout of the store cart, which lives in the browser: creates the web order (number `W-` and 16 random characters, no employee) and its shipment from the first active warehouse to the customer's address, the cheapest parcel rate by the products' weight and no size, both `registered` until paid. Answers the order, the shipment's tracking code and price without VAT, `shipping_cents` (the shipping with 21% VAT, PO, December 18, 2026) and the total with shipping | customer |
 | POST /payments/redsys/notification                                                                                           | Payment confirmation from the POS                                          | public, verified signature  |
