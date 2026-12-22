@@ -102,6 +102,11 @@ async fn create(
         recipient_postal_code: input.recipient_postal_code,
         recipient_email: input.recipient_email,
         recipient_phone: input.recipient_phone,
+        collect_at_sender: false,
+        drop_off_point_id: None,
+        delivery_point_id: None,
+        sender_postal_code: None,
+        sender_city: None,
     };
     shipment.validate()?;
     register(&state, &caller, tx, &shipment, Some(original_id)).await

@@ -65,7 +65,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
            commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0,user_id INT UNIQUE,collaborator_id INT,active TINYINT(1) NOT NULL DEFAULT 1,
            created_by INT NOT NULL,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,row_version INT NOT NULL DEFAULT 0,last_shipment_number INT NOT NULL DEFAULT 0,
            UNIQUE KEY dev_uq_pickup_point_code (code));
-         CREATE TABLE dev_shipment (id INT PRIMARY KEY,pickup_point_id INT,suggested_vehicle_id INT,status VARCHAR(20));
+         CREATE TABLE dev_shipment (id INT PRIMARY KEY,pickup_point_id INT,suggested_vehicle_id INT,status VARCHAR(20),drop_off_pickup_point_id INT);
          CREATE VIEW dev_v_shipment AS SELECT * FROM dev_shipment;
          CREATE TABLE dev_customer_order (id INT PRIMARY KEY,origin_pickup_point_id INT,destination_pickup_point_id INT,status VARCHAR(20));
          CREATE VIEW dev_v_pickup_point_counters AS SELECT p.id AS pickup_point_id,
@@ -582,7 +582,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(body["code"], "BASE_HAS_VEHICLES");
     }
-    sqlx::query("INSERT INTO dev_shipment VALUES (1,NULL,?,'assigned')")
+    sqlx::query("INSERT INTO dev_shipment VALUES (1,NULL,?,'assigned',NULL)")
         .bind(vehicle_id)
         .execute(&pool)
         .await
@@ -660,7 +660,7 @@ async fn master_data_crud_respects_roles_and_audits_changes() {
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "DUPLICATE_PICKUP_POINT_CODE");
-    sqlx::query("INSERT INTO dev_shipment VALUES (2,?,NULL,'paid')")
+    sqlx::query("INSERT INTO dev_shipment VALUES (2,?,NULL,'paid',NULL)")
         .bind(point_id)
         .execute(&pool)
         .await
