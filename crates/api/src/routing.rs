@@ -215,10 +215,17 @@ async fn propose(
         .fetch_optional(&mut *tx)
         .await
         .map_err(database_error)?;
-        // A route the manager confirmed, or that is on the road, is not recalculated.
-        if open.as_ref().is_some_and(|(_, status)| status != PROPOSED) {
-            continue;
-        }
+        let open = match open {
+            // A route the manager confirmed, or that is on the road, is not
+            // recalculated. One whose remaining stops were cancelled is over.
+            Some((id, status)) if status != PROPOSED => {
+                if !close_if_nothing_left(&mut tx, actor, id, &status).await? {
+                    continue;
+                }
+                None
+            }
+            open => open,
+        };
         let route_id = open.map(|(id, _)| id);
         if let Some(id) = route_id {
             sqlx::query(&sql("DELETE FROM {prefix}route_stop WHERE route_id=?"))
@@ -332,6 +339,48 @@ async fn propose(
     let routes = load(&mut tx, date).await?;
     tx.commit().await.map_err(database_error)?;
     Ok(Json(routes))
+}
+
+/// Closes a confirmed or started route that has no stop left to visit, which
+/// happens when its last parcels are cancelled. Returns whether it did.
+async fn close_if_nothing_left(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    actor: i32,
+    route_id: i32,
+    status: &str,
+) -> Result<bool, AppError> {
+    let pending: bool = sqlx::query_scalar(&sql(
+        "SELECT EXISTS(SELECT 1 FROM {prefix}route_stop t
+         LEFT JOIN {prefix}v_shipment s ON s.id=t.shipment_id
+         WHERE t.route_id=? AND t.status='pending' AND COALESCE(s.status,'registered')<>'cancelled')",
+    ))
+    .bind(route_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    if pending {
+        return Ok(false);
+    }
+    // A route that never started has no end time (route_chk3).
+    sqlx::query(&sql(
+        "UPDATE {prefix}route SET status='closed',
+         finished_at=IF(started_at IS NULL,NULL,UTC_TIMESTAMP()) WHERE id=?",
+    ))
+    .bind(route_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    audit::record(
+        tx,
+        actor,
+        "update",
+        "route",
+        route_id,
+        Some(json!({"status": status})),
+        Some(json!({"status": "closed"})),
+    )
+    .await?;
+    Ok(true)
 }
 
 /// Reorders the stops of a proposed route and/or confirms it.

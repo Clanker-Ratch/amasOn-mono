@@ -76,7 +76,7 @@ async fn proposes_reorders_and_confirms_routes() {
            source ENUM('automatic','manual','rescue') NOT NULL DEFAULT 'manual',status ENUM('proposed','confirmed','cancelled'));
          INSERT INTO dev_vehicle_assignment SELECT id,id,id,UTC_DATE() + INTERVAL 0 DAY,'manual','confirmed' FROM dev_vehicle;
          CREATE TABLE dev_route (id INT AUTO_INCREMENT PRIMARY KEY,assignment_id INT,status ENUM('proposed','confirmed','in_progress','closed') NOT NULL DEFAULT 'proposed',
-           confirmed_by INT,confirmed_at DATETIME,finished_at DATETIME,code VARCHAR(32),UNIQUE KEY dev_uq_route_code (code));
+           confirmed_by INT,confirmed_at DATETIME,started_at DATETIME,finished_at DATETIME,code VARCHAR(32),UNIQUE KEY dev_uq_route_code (code));
          CREATE TABLE dev_route_stop (id INT AUTO_INCREMENT PRIMARY KEY,route_id INT,stop_order SMALLINT,
            type ENUM('delivery','pickup','pickup_point'),shipment_id INT,pickup_point_id INT,
            status ENUM('pending','done','cancelled','failed','reassigned'),estimated_time DATETIME,UNIQUE KEY (route_id,stop_order));
@@ -443,6 +443,26 @@ async fn home_collections_are_added_to_the_routes(api: &Router, state: &AppState
     assert_eq!(stop_ids(delivery), vec![201]);
     assert_eq!(delivery["stops"][0]["type"], "delivery");
     assert_eq!(delivery["stops"][0]["address"], "Far away");
+
+    // A started route whose only parcel is cancelled does not hold the van.
+    let id = delivery["id"].as_i64().unwrap();
+    sqlx::raw_sql(&format!(
+        "UPDATE dev_route SET status='in_progress',started_at=UTC_TIMESTAMP() WHERE id={id};
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status) VALUES (201,3,'cancelled');"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    let (status, last) = call(api, state, Some(1), "POST", propose, None).await;
+    assert_eq!(status, StatusCode::OK, "{last}");
+    let closed: (String, bool) = sqlx::query_as(
+        "SELECT CAST(status AS CHAR),finished_at IS NOT NULL FROM dev_route WHERE id=?",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(closed, ("closed".to_owned(), true));
 }
 
 async fn call(
