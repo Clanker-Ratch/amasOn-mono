@@ -70,6 +70,31 @@ describe('StoreHome', () => {
     expect(food!.getAttribute('href')).toBe('/store/catalogue?category=3');
   });
 
+  it('shows the latest products when none is featured', async () => {
+    const all = Array.from({ length: 10 }, (_, i) => ({ ...OIL, id: i + 1, name: `P${i + 1}` }));
+    const { fixture, page } = render(
+      catalogueStub({ featured: async () => [], search: async () => all }),
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(page.querySelector('h2')!.textContent).toBe('Latest products');
+    const names = [...page.querySelectorAll('app-product-card .name')].map((n) => n.textContent);
+    expect(names).toEqual(['P10', 'P9', 'P8', 'P7', 'P6', 'P5', 'P4', 'P3']);
+  });
+
+  it('opens the shipping services, with a tracking box that needs no account', () => {
+    const { fixture, page } = render();
+    fixture.detectChanges();
+
+    const form = page.querySelector('.services form')!;
+    expect(form.getAttribute('action')).toBe('track/');
+    expect(form.getAttribute('method')).toBe('get');
+    expect(form.querySelector('input')!.name).toBe('code');
+    const links = [...page.querySelectorAll('.services a')].map((a) => a.getAttribute('href'));
+    expect(links).toEqual(['/send', '/collaborate']);
+  });
+
   it('sends a search to the catalogue', async () => {
     const { fixture, page } = render();
     await fixture.whenStable();
@@ -77,7 +102,7 @@ describe('StoreHome', () => {
     const input = page.querySelector<HTMLInputElement>('input[type=search]')!;
     input.value = '  oil ';
     input.dispatchEvent(new Event('input'));
-    page.querySelector('form')!.dispatchEvent(new Event('submit'));
+    page.querySelector('form[role=search]')!.dispatchEvent(new Event('submit'));
 
     expect(navigate).toHaveBeenCalledWith(['/store/catalogue'], { queryParams: { q: 'oil' } });
   });

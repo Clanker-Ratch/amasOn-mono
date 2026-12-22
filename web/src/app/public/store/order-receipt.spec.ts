@@ -27,7 +27,7 @@ describe('StoreOrderReceipt', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        { provide: AuthService, useValue: { user: signal({ type: 'customer' }) } },
+        { provide: AuthService, useValue: { user: signal({ type: 'customer', permissions: [] }) } },
         { provide: StoreOrdersService, useValue: service },
       ],
     });

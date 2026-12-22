@@ -18,6 +18,9 @@ export abstract class PrepaidShipmentsService {
    * Redsys has not confirmed the payment (the API answers 409 `PAYMENT_PENDING`).
    */
   abstract receipt(trackingCode: string): Promise<Receipt | null>;
+
+  /** The customer's own shipments, prepaid or not, the newest first. */
+  abstract mine(): Promise<CustomerShipment[]>;
 }
 
 export interface PrepaidParcel {
@@ -51,6 +54,17 @@ export interface Prepayment {
   readonly pickup_point_id: number;
   /** The Redsys sandbox checkout page of this payment. */
   readonly payment_url: string;
+}
+
+export interface CustomerShipment {
+  readonly tracking_code: string;
+  /** `awaiting_drop_off` for a paid parcel the point has not received, or the shipment status. */
+  readonly status: string;
+  readonly created_at: string;
+  readonly recipient_name: string;
+  readonly recipient_city: string;
+  /** Sent from "Send a parcel", so it has a receipt. */
+  readonly prepaid: boolean;
 }
 
 export interface Receipt {

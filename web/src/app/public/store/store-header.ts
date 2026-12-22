@@ -1,10 +1,12 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { AuthService } from '../../auth/auth.service';
+import { homeUrl } from '../../auth/home-url';
 import { BrandLogo } from '../../brand/brand-logo';
 import { LanguageSelector } from '../../language/language-selector';
 import { CartService } from './cart.service';
 
-/** Header shared by every page of the store: brand, cart with its counter and language. */
+/** Header shared by every page of the store: brand, language, account and cart with its counter. */
 @Component({
   selector: 'app-store-header',
   imports: [RouterLink, BrandLogo, LanguageSelector],
@@ -13,6 +15,13 @@ import { CartService } from './cart.service';
       <a routerLink="/store" class="logo"><app-brand-logo /></a>
       <div class="actions">
         <app-language-selector />
+        @if (accountUrl(); as url) {
+          <a [routerLink]="url" class="button secondary account" i18n="@@accountHeading"
+            >My account</a
+          >
+        } @else {
+          <a routerLink="/login" class="button secondary account" i18n>Log in</a>
+        }
         <a routerLink="/store/cart" class="button cart" i18n>Cart ({{ cart.count() }})</a>
       </div>
     </header>
@@ -35,11 +44,21 @@ import { CartService } from './cart.service';
     }
     .actions {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 1rem;
+      gap: 0.75rem;
     }
   `,
 })
 export class StoreHeader {
   protected readonly cart = inject(CartService);
+  private readonly auth = inject(AuthService);
+
+  /** The view of the logged-in account; the store itself is not one. Null for a visitor. */
+  protected readonly accountUrl = computed(() => {
+    const user = this.auth.user();
+    if (!user) return null;
+    const home = homeUrl(user);
+    return home === '/store' ? '/account' : home;
+  });
 }

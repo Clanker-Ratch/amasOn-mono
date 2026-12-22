@@ -92,3 +92,41 @@
 .product .category:hover {
   background: var(--surface);
 }
+
+/* The shipping services of the home page. */
+.services {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.services .card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.5rem;
+  margin: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.service:hover,
+.service:focus-visible {
+  border-color: var(--brand);
+}
+
+.service-title {
+  color: var(--brand-dark);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.track {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.track input {
+  flex: 1;
+}
