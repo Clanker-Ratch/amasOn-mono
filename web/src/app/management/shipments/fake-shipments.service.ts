@@ -124,7 +124,7 @@ function sample(
     recipient_city,
     collect_at_sender: false,
     drop_off_point: prepaid?.drop_off_point ?? null,
-    delivery_point: null,
+    pickup_point: null,
     point_number: null,
     payment:
       prepaid?.payment ??
@@ -274,7 +274,7 @@ export class FakeShipmentsService extends ShipmentsService {
       rate: chosen,
       amount_cents: chosen.price_cents,
       drop_off_point: point(drop_off_point_id),
-      delivery_point: point(delivery_point_id),
+      pickup_point: point(delivery_point_id),
       point_number: null,
       payment: null,
       order_id: null,

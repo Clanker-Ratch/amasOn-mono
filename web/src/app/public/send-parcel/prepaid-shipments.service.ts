@@ -75,7 +75,7 @@ export interface Receipt {
   /** Where the customer drops the parcel; null when it is collected. */
   readonly drop_off_point: ReceiptPoint | null;
   /** Where it is delivered; null when it goes to the recipient address. */
-  readonly delivery_point: ReceiptPoint | null;
+  readonly pickup_point: ReceiptPoint | null;
 }
 
 export interface ReceiptPoint {

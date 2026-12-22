@@ -21,7 +21,7 @@ const RECEIPT: Receipt = {
   paid_at: '2026-12-17T12:00:00+01:00',
   recipient_city: 'Sevilla',
   collect_at_sender: false,
-  delivery_point: null,
+  pickup_point: null,
   drop_off_point: {
     name: 'amaSón Málaga Centro',
     address: 'Calle Larios 10',

@@ -173,7 +173,7 @@ export interface Shipment
   /** Where the sender drops the parcel; null when it is collected or it is not known. */
   readonly drop_off_point: ShipmentPickupPoint | null;
   /** Where the parcel is delivered; null when it goes to the recipient address. */
-  readonly delivery_point: ShipmentPickupPoint | null;
+  readonly pickup_point: ShipmentPickupPoint | null;
   /** 1, 2, 3... inside its pickup point; null without one. */
   readonly point_number: number | null;
   /** The active payment, or else the latest one; null when there is none. */

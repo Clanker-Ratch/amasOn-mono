@@ -32,7 +32,7 @@
             <dd>{{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}</dd>
           }
           <dt i18n>Destination</dt>
-          @if (receipt.delivery_point; as point) {
+          @if (receipt.pickup_point; as point) {
             <dd>{{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}</dd>
           } @else {
             <dd i18n>Recipient's address, {{ receipt.recipient_city }}</dd>
