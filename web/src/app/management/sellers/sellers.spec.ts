@@ -283,7 +283,7 @@ describe('Sellers pages', () => {
     await settle();
 
     expect(page.querySelector('[role="alert"]')?.textContent).toContain(
-      'The agreement status does not allow it',
+      'The agreement is not in a status that allows this action',
     );
   });
 

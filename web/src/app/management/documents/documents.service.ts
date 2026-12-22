@@ -243,7 +243,7 @@ export interface DocumentSummary {
 
 export class NoPermissionError extends Error {
   constructor() {
-    super('You cannot change this folder.');
+    super($localize`You cannot change this folder.`);
     this.name = 'NoPermissionError';
   }
 }
@@ -251,7 +251,7 @@ export class NoPermissionError extends Error {
 /** The document was deleted by someone else, or the user can no longer see its folder. */
 export class DocumentNotFoundError extends Error {
   constructor() {
-    super('This document no longer exists.');
+    super($localize`This document no longer exists.`);
     this.name = 'DocumentNotFoundError';
   }
 }

@@ -15,6 +15,7 @@ import {
   RECORD_ACTIONS,
   startOfDay,
 } from './audit-log.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** Who the list is narrowed to, picked by clicking a user in it. */
 interface UserFilter {
@@ -32,6 +33,7 @@ export const AUDIT_REFRESH_MS = 15_000;
  */
 @Component({
   selector: 'app-audit-log',
+  imports: [StackedTable],
   templateUrl: './audit-log.html',
   styleUrl: './audit-log.css',
 })

@@ -103,7 +103,7 @@
     }
 
     @if (lines().length > 0) {
-      <table class="order-table">
+      <table appStacked class="order-table">
         <thead>
           <tr>
             <th scope="col">Product</th>
@@ -182,7 +182,7 @@
     @if (rows.length === 0) {
       <p class="hint">No orders yet.</p>
     } @else {
-      <table class="order-table">
+      <table appStacked class="order-table">
         <thead>
           <tr>
             <th scope="col">Number</th>

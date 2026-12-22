@@ -10,11 +10,12 @@ import {
   ShipmentSummary,
   STATUS_LABELS,
 } from '../shipments.service';
+import { StackedTable } from '../../stacked-table/stacked-table';
 
 /** Shipments, newest first, filtered by status (WEB-06) or awaiting drop-off (ENV-06). */
 @Component({
   selector: 'app-shipment-list',
-  imports: [RouterLink],
+  imports: [RouterLink, StackedTable],
   templateUrl: './shipment-list.html',
   styleUrl: '../shipments.css',
 })

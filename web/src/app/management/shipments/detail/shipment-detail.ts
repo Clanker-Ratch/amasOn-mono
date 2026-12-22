@@ -1,5 +1,6 @@
 import { Component, inject, input, numberAttribute, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { errorMessage } from '../../../api/api-error';
 import { formatSentAt } from '../../mail/mail.service';
 import {
   FILTER_LABELS,
@@ -42,7 +43,7 @@ export class ShipmentDetail implements OnInit {
         this.error.set(
           error instanceof ShipmentNotFoundError
             ? error.message
-            : 'Could not load the shipment. Try again.',
+            : errorMessage(error, 'Could not load the shipment. Try again.'),
         ),
     );
   }

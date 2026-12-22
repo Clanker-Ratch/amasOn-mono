@@ -16,6 +16,7 @@ import {
   UserType,
   UsersService,
 } from './users.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** The values of the user form, as typed. */
 interface UserForm {
@@ -73,6 +74,7 @@ const GROUP_TYPES: Readonly<Record<UserGroup, UserForm['type'][]>> = {
  */
 @Component({
   selector: 'app-users',
+  imports: [StackedTable],
   templateUrl: './users.html',
   styleUrl: './users.css',
 })

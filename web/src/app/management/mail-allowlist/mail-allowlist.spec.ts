@@ -53,7 +53,7 @@ describe('MailAllowlist', () => {
       );
     await fixture.whenStable();
     expect(element.querySelector('[role="alert"]')?.textContent).toContain(
-      'mail inside the company is always allowed',
+      'Mail inside the company is always allowed',
     );
   });
 

@@ -149,7 +149,7 @@ function extension(name: string): string {
 
 export class MessageNotFoundError extends Error {
   constructor() {
-    super('This message does not exist.');
+    super($localize`This message does not exist.`);
     this.name = 'MessageNotFoundError';
   }
 }
@@ -157,7 +157,9 @@ export class MessageNotFoundError extends Error {
 /** The API answered 422 `RECIPIENT_NOT_ALLOWED`: some recipient is off the allowlist. */
 export class RecipientNotAllowedError extends Error {
   constructor(readonly recipients: readonly string[]) {
-    super(`Not allowed outside addresses: ${recipients.join(', ')}.`);
+    super(
+      $localize`Not allowed outside addresses: ${recipients.join(', ')}:recipients:. Ask the administrator to add them.`,
+    );
     this.name = 'RecipientNotAllowedError';
   }
 }
@@ -165,7 +167,7 @@ export class RecipientNotAllowedError extends Error {
 /** The API answered 404: the attachment is gone or the message is not the user's. */
 export class AttachmentNotFoundError extends Error {
   constructor() {
-    super('This attachment does not exist.');
+    super($localize`This attachment does not exist.`);
     this.name = 'AttachmentNotFoundError';
   }
 }

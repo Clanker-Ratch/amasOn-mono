@@ -9,6 +9,7 @@ import {
   STATUS_LABELS,
 } from '../sellers.service';
 import { TermsForm } from '../terms-form/terms-form';
+import { StackedTable } from '../../stacked-table/stacked-table';
 
 /**
  * The sellers of the marketplace and their agreements (MKT-05): pending
@@ -17,7 +18,7 @@ import { TermsForm } from '../terms-form/terms-form';
  */
 @Component({
   selector: 'app-seller-list',
-  imports: [RouterLink, TermsForm],
+  imports: [RouterLink, TermsForm, StackedTable],
   templateUrl: './seller-list.html',
   styleUrl: '../sellers.css',
 })

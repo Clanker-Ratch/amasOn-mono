@@ -49,7 +49,7 @@
   @if (records.length === 0) {
     <p class="hint">Nothing found.</p>
   } @else {
-    <table class="data-table stacked">
+    <table appStacked class="data-table">
       <thead>
         <tr>
           @for (column of kind().columns; track column.label) {
@@ -62,7 +62,7 @@
         @for (record of records; track record.id) {
           <tr [class.inactive]="!record.active">
             @for (column of kind().columns; track column.label) {
-              <td [attr.data-label]="column.label">{{ column.value(record) }}</td>
+              <td>{{ column.value(record) }}</td>
             }
             <td class="row-actions">
               @if (!record.active) {
