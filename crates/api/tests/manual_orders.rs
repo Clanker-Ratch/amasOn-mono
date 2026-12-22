@@ -51,10 +51,12 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
          CREATE TABLE dev_product (id INT PRIMARY KEY, name VARCHAR(150) NOT NULL, price_cents INT,
            vat_rate DECIMAL(5,2) NOT NULL DEFAULT 21.00, weight_g INT, active TINYINT(1) NOT NULL DEFAULT 1);
          INSERT INTO dev_product VALUES (1,'Screws',1000,21.00,400,1),(2,'Book',500,4.00,NULL,1),(4,'Retired',100,21.00,100,0);
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY,name VARCHAR(150),address VARCHAR(200),postal_code CHAR(5),city VARCHAR(80),active TINYINT(1),last_shipment_number INT NOT NULL DEFAULT 0);
+         INSERT INTO dev_pickup_point (id,name,address,postal_code,city,active) VALUES (10,'Origin','Origin Street','29001','Malaga',1),(20,'Destination','Destination Street','28001','Madrid',1),(30,'Inactive','Closed','29002','Malaga',0);
          CREATE TABLE dev_customer_order (id INT PRIMARY KEY AUTO_INCREMENT, number VARCHAR(20) NOT NULL UNIQUE,
            customer_id INT NOT NULL, order_date DATE NOT NULL, channel ENUM('phone','email','web') NOT NULL,
-           status ENUM('registered','in_logistics','delivered','cancelled','returned') NOT NULL DEFAULT 'registered',
-           handled_by INT, notes VARCHAR(500), created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+           status ENUM('registered','in_logistics','delivered','cancelled','returned','in_preparation','prepared','shipped','out_for_delivery','received','problem') NOT NULL DEFAULT 'registered',
+           handled_by INT, notes VARCHAR(500),origin_pickup_point_id INT NULL,destination_pickup_point_id INT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, row_version INT NOT NULL DEFAULT 0,
            UNIQUE KEY (id,customer_id), FOREIGN KEY (customer_id) REFERENCES dev_customer(id),
            CHECK (channel = 'web' or handled_by is not null));
@@ -77,7 +79,7 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
            customer_id INT NOT NULL,order_id INT NULL,rate_id INT NOT NULL,sender_name VARCHAR(150),sender_address VARCHAR(200),
            recipient_name VARCHAR(150),recipient_phone VARCHAR(20),recipient_email VARCHAR(150),recipient_address VARCHAR(200),
            recipient_postal_code CHAR(5),recipient_city VARCHAR(80),weight_g INT,length_cm SMALLINT,width_cm SMALLINT,
-           height_cm SMALLINT,amount_cents INT,original_shipment_id INT NULL,pickup_point_id INT NULL,created_by INT NULL,
+           height_cm SMALLINT,amount_cents INT,original_shipment_id INT NULL,pickup_point_id INT NULL,point_number INT NULL,created_by INT NULL,
            created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0,
            FOREIGN KEY (order_id,customer_id) REFERENCES dev_customer_order(id,customer_id));
          CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
@@ -221,6 +223,20 @@ async fn a_manual_order_ships_invoices_and_mails_the_customer() {
         .await
         .unwrap();
     assert_eq!(orders, 2);
+    let point_order = json!({"customer_id": 1,"channel":"phone","origin_pickup_point_id":10,"destination_pickup_point_id":20,"lines":[{"product_id":1,"quantity":1}]});
+    let (status, placed) = place(2, point_order.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{placed}");
+    assert_eq!(placed["order"]["origin_pickup_point_id"], 10);
+    assert_eq!(placed["order"]["destination_pickup_point_id"], 20);
+    assert_eq!(placed["shipment"]["point_number"], 1);
+    assert_eq!(placed["order"]["shipments"][0]["point_number"], 1);
+    let stored:(String,String,i32,i32)=sqlx::query_as("SELECT sender_address,recipient_address,pickup_point_id,point_number FROM dev_shipment WHERE order_id=?").bind(placed["order"]["id"].as_i64().unwrap()).fetch_one(&pool).await.unwrap();
+    assert!(stored.0.contains("Origin Street"));
+    assert_eq!(stored.1, "Destination Street");
+    assert_eq!((stored.2, stored.3), (20, 1));
+    let (status, next) = place(2, point_order).await;
+    assert_eq!(status, StatusCode::CREATED, "{next}");
+    assert_eq!(next["shipment"]["point_number"], 2);
 }
 
 async fn get(client: &Router, state: &AppState, user: i32, uri: &str) -> (StatusCode, Value) {

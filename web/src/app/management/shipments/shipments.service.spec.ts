@@ -137,13 +137,21 @@ describe('isAwaitingDropOff', () => {
   };
 
   it('is true for a paid shipment with a pickup point', () => {
-    expect(isAwaitingDropOff({ status: 'paid', pickup_point: point })).toBe(true);
+    expect(isAwaitingDropOff({ status: 'paid', pickup_point: point, order_id: null })).toBe(true);
+  });
+
+  it('is false for an order, whose point is its destination', () => {
+    expect(isAwaitingDropOff({ status: 'paid', pickup_point: point, order_id: 3 })).toBe(false);
   });
 
   it('is false before the payment, after the drop-off and without a pickup point', () => {
-    expect(isAwaitingDropOff({ status: 'registered', pickup_point: point })).toBe(false);
-    expect(isAwaitingDropOff({ status: 'in_warehouse', pickup_point: point })).toBe(false);
-    expect(isAwaitingDropOff({ status: 'paid', pickup_point: null })).toBe(false);
+    expect(isAwaitingDropOff({ status: 'registered', pickup_point: point, order_id: null })).toBe(
+      false,
+    );
+    expect(isAwaitingDropOff({ status: 'in_warehouse', pickup_point: point, order_id: null })).toBe(
+      false,
+    );
+    expect(isAwaitingDropOff({ status: 'paid', pickup_point: null, order_id: null })).toBe(false);
   });
 });
 

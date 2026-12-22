@@ -46,10 +46,10 @@ async fn setup() -> MySqlPool {
            (3,'parcel','Inactive',5000,NULL,NULL,NULL,100,0),(4,'letter','Envelope',500,NULL,NULL,NULL,120,1);
          CREATE TABLE dev_customer_order (id INT PRIMARY KEY,status VARCHAR(20));
          CREATE TABLE dev_shipment (id INT PRIMARY KEY AUTO_INCREMENT,tracking_code VARCHAR(20) UNIQUE,qr_code VARCHAR(64) UNIQUE,
-           customer_id INT NOT NULL,rate_id INT NOT NULL,sender_name VARCHAR(150),sender_address VARCHAR(200),
+           customer_id INT NOT NULL,order_id INT NULL,rate_id INT NOT NULL,sender_name VARCHAR(150),sender_address VARCHAR(200),
            recipient_name VARCHAR(150),recipient_phone VARCHAR(20),recipient_email VARCHAR(150),recipient_address VARCHAR(200),
            recipient_postal_code CHAR(5),recipient_city VARCHAR(80),weight_g INT,length_cm SMALLINT,width_cm SMALLINT,
-           height_cm SMALLINT,amount_cents INT,order_id INT NULL,original_shipment_id INT NULL,pickup_point_id INT NULL,point_number INT NULL,created_by INT NULL,
+           height_cm SMALLINT,amount_cents INT,original_shipment_id INT NULL,pickup_point_id INT NULL,point_number INT NULL,created_by INT NULL,
            created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0,
            UNIQUE KEY uq_shipment_point_number (pickup_point_id,point_number));
          CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
@@ -547,6 +547,22 @@ async fn pickup_point_receives_prepaid_parcels(
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The parcel of an order that ends at this point was never dropped off here.
+    let set_order = "UPDATE dev_shipment SET order_id=? WHERE tracking_code=?";
+    let link = async |order: Option<i32>| {
+        sqlx::query(set_order)
+            .bind(order)
+            .bind(&same)
+            .execute(pool)
+            .await
+            .unwrap()
+    };
+    link(Some(1)).await;
+    let parcel = Some(measured(&same, 500));
+    let (status, _) = call(api, Some(&point), "POST", RECEIVE, parcel).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    link(None).await;
 
     // What the point measures matches the quote: received, with its label.
     let (status, done) = call(

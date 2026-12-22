@@ -311,7 +311,8 @@ async fn list(
     }
     // Awaiting drop-off is not a stored status: a prepaid shipment that is
     // `paid` and has a pickup point waits there until the point receives it
-    // (ENV-06), the same rule as the prepaid receipt.
+    // (ENV-06), the same rule as the prepaid receipt. The point of an order's
+    // shipment is its destination, so that one is not dropped off.
     let (status, awaiting_drop_off) = match query.status.as_deref() {
         None => (None, false),
         Some(prepaid::AWAITING_DROP_OFF) => (Some(ShipmentStatus::Paid), true),
@@ -321,7 +322,7 @@ async fn list(
     let rows: Vec<String> = sqlx::query_scalar(&sql(&format!(
         "SELECT JSON_OBJECT({SUMMARY_FIELDS}) FROM {{prefix}}v_shipment s
         JOIN {{prefix}}customer c ON c.id=s.customer_id WHERE s.status IS NOT NULL AND (? IS NULL OR s.status=?)
-        AND (?=0 OR s.pickup_point_id IS NOT NULL)
+        AND (?=0 OR (s.pickup_point_id IS NOT NULL AND s.order_id IS NULL))
         ORDER BY s.created_at DESC,s.id DESC LIMIT ? OFFSET ?"
     )))
     .bind(status)
@@ -503,6 +504,39 @@ async fn audit_system(
         .await
         .map_err(database_error)?;
     Ok(())
+}
+
+/// Number a shipment within its point while holding the point row lock.
+/// The transaction ties the number to the shipment; simultaneous orders or
+/// prepaid shipments at the same point cannot receive the same number.
+async fn assign_pickup_point(
+    tx: &mut Tx<'_>,
+    shipment_id: i32,
+    point_id: i32,
+) -> Result<i64, AppError> {
+    let changed = sqlx::query(&sql(
+        "UPDATE {prefix}pickup_point SET last_shipment_number=LAST_INSERT_ID(last_shipment_number+1) WHERE id=? AND active=1",
+    )).bind(point_id).execute(&mut **tx).await.map_err(database_error)?;
+    if changed.rows_affected() != 1 {
+        return Err(AppError::Unprocessable {
+            code: "PICKUP_POINT_UNAVAILABLE",
+            message: "The pickup point does not exist or is not active".into(),
+        });
+    }
+    let point_number: i64 = sqlx::query_scalar("SELECT CAST(LAST_INSERT_ID() AS SIGNED)")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(database_error)?;
+    sqlx::query(&sql(
+        "UPDATE {prefix}shipment SET pickup_point_id=?,point_number=? WHERE id=?",
+    ))
+    .bind(point_id)
+    .bind(point_number)
+    .bind(shipment_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(database_error)?;
+    Ok(point_number)
 }
 
 async fn details(tx: &mut Tx<'_>, id: i32) -> Result<Value, AppError> {

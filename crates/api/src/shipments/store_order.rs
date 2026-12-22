@@ -32,6 +32,7 @@ pub(crate) struct OrderShipment {
     #[serde(skip)]
     pub id: i32,
     pub tracking_code: String,
+    pub point_number: Option<i64>,
     /// The shipping price without VAT: the rate's price.
     pub amount_cents: i32,
 }
@@ -61,7 +62,26 @@ pub(crate) async fn register(
     .await
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Customer"))?;
-    let (sender_name, sender_address) = warehouse(tx).await?;
+    let (origin_id, destination_id): (Option<i32>, Option<i32>) = sqlx::query_as(&sql(
+        "SELECT origin_pickup_point_id,destination_pickup_point_id FROM {prefix}customer_order WHERE id=?",
+    )).bind(order_id).fetch_one(&mut **tx).await.map_err(database_error)?;
+    let (sender_name, sender_address) = if let Some(id) = origin_id {
+        let (name, address, postal_code, city) = pickup_point(tx, id).await?;
+        (name, sender_address(&address, &postal_code, &city))
+    } else {
+        warehouse(tx).await?
+    };
+    let (recipient_address, recipient_postal_code, recipient_city) =
+        if let Some(id) = destination_id {
+            let (_, address, postal_code, city) = pickup_point(tx, id).await?;
+            (address, postal_code, city)
+        } else {
+            (
+                address.unwrap_or_default(),
+                postal_code.unwrap_or_default(),
+                city.unwrap_or_default(),
+            )
+        };
     let weight_grams = order_weight(tx, order_id).await?;
     let input = NewShipment {
         kind: ShipmentType::Parcel,
@@ -76,9 +96,9 @@ pub(crate) async fn register(
         recipient_name: name,
         recipient_phone: phone.filter(|value| !value.trim().is_empty()),
         recipient_email: email.filter(|value| !value.trim().is_empty()),
-        recipient_address: address.unwrap_or_default(),
-        recipient_postal_code: postal_code.unwrap_or_default(),
-        recipient_city: city.unwrap_or_default(),
+        recipient_address,
+        recipient_postal_code,
+        recipient_city,
     };
     input
         .validate_addresses()
@@ -95,6 +115,10 @@ pub(crate) async fn register(
         .execute(&mut **tx)
         .await
         .map_err(database_error)?;
+    let point_number = match destination_id {
+        Some(point) => Some(super::assign_pickup_point(tx, id, point).await?),
+        None => None,
+    };
     sqlx::query(&sql(
         "INSERT INTO {prefix}shipment_status_history (shipment_id,sequence,status,user_id,changed_at)
          VALUES (?,1,'registered',?,UTC_TIMESTAMP())",
@@ -113,15 +137,107 @@ pub(crate) async fn register(
         None,
         Some(
             json!({"tracking_code":tracking_code,"customer_id":customer_id,"order_id":order_id,
-               "rate_id":rate.id,"status":"registered","amount_cents":rate.price_cents}),
+               "rate_id":rate.id,"status":"registered","amount_cents":rate.price_cents,
+               "pickup_point_id":destination_id,"point_number":point_number}),
         ),
     )
     .await?;
     Ok(OrderShipment {
         id,
         tracking_code,
+        point_number,
         amount_cents: rate.price_cents,
     })
+}
+
+/// A registered order can still be edited, including an already-created cart
+/// shipment. Apply changed endpoints before the parcel leaves the warehouse.
+pub(crate) async fn change_points(
+    tx: &mut Tx<'_>,
+    actor: i32,
+    order_id: i32,
+    customer_id: i32,
+    old: (Option<i32>, Option<i32>),
+    new: (Option<i32>, Option<i32>),
+) -> Result<(), AppError> {
+    let rows: Vec<(i32, Option<String>)> = sqlx::query_as(&sql(
+        "SELECT id,CAST(status AS CHAR) FROM {prefix}v_shipment WHERE order_id=? AND original_shipment_id IS NULL ORDER BY id FOR UPDATE",
+    )).bind(order_id).fetch_all(&mut **tx).await.map_err(database_error)?;
+    if rows
+        .iter()
+        .any(|(_, status)| status.as_deref() != Some("registered"))
+    {
+        return Err(AppError::Conflict {
+            code: "ORDER_SHIPMENT_STARTED",
+            message: "Pickup points cannot change after an order's shipment has started",
+        });
+    }
+    let sender = if old.0 != new.0 {
+        Some(if let Some(id) = new.0 {
+            let (name, address, postal, city) = pickup_point(tx, id).await?;
+            (name, sender_address(&address, &postal, &city))
+        } else {
+            warehouse(tx).await?
+        })
+    } else {
+        None
+    };
+    let recipient = if old.1 != new.1 {
+        Some(if let Some(id) = new.1 {
+            let (_, address, postal, city) = pickup_point(tx, id).await?;
+            (address, postal, city)
+        } else {
+            let (address, postal, city): (Option<String>, Option<String>, Option<String>) =
+                sqlx::query_as(&sql(
+                    "SELECT address,postal_code,city FROM {prefix}customer WHERE id=?",
+                ))
+                .bind(customer_id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(database_error)?;
+            match (address, postal, city) {
+                (Some(address), Some(postal), Some(city))
+                    if !address.trim().is_empty()
+                        && postal.len() == 5
+                        && !city.trim().is_empty() =>
+                {
+                    (address, postal, city)
+                }
+                _ => {
+                    return Err(AppError::Unprocessable {
+                        code: "ADDRESS_REQUIRED",
+                        message: "The customer needs a complete address for home delivery".into(),
+                    });
+                }
+            }
+        })
+    } else {
+        None
+    };
+    for (id, _) in rows {
+        if let Some((name, address)) = &sender {
+            sqlx::query(&sql("UPDATE {prefix}shipment SET sender_name=?,sender_address=?,updated_at=UTC_TIMESTAMP() WHERE id=?"))
+                .bind(name).bind(address).bind(id).execute(&mut **tx).await.map_err(database_error)?;
+        }
+        if let Some((address, postal, city)) = &recipient {
+            sqlx::query(&sql("UPDATE {prefix}shipment SET recipient_address=?,recipient_postal_code=?,recipient_city=?,destination_latitude=NULL,destination_longitude=NULL,pickup_point_id=NULL,point_number=NULL,updated_at=UTC_TIMESTAMP() WHERE id=?"))
+                .bind(address).bind(postal).bind(city).bind(id).execute(&mut **tx).await.map_err(database_error)?;
+            if let Some(point) = new.1 {
+                super::assign_pickup_point(tx, id, point).await?;
+            }
+        }
+        audit::record(
+            tx,
+            actor,
+            "update",
+            "shipment",
+            id,
+            Some(json!({"origin_pickup_point_id":old.0,"destination_pickup_point_id":old.1})),
+            Some(json!({"origin_pickup_point_id":new.0,"destination_pickup_point_id":new.1})),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 pub(crate) fn registered_event(shipment: &OrderShipment) -> DomainEvent {
@@ -149,6 +265,15 @@ pub(crate) async fn release_invoiced(
         &StatusUpdate::to_with_comment(ShipmentStatus::Paid, "Billed by invoice"),
     )
     .await
+}
+
+async fn pickup_point(
+    tx: &mut Tx<'_>,
+    id: i32,
+) -> Result<(String, String, String, String), AppError> {
+    sqlx::query_as(&sql("SELECT name,address,postal_code,city FROM {prefix}pickup_point WHERE id=? AND active=1 LOCK IN SHARE MODE"))
+        .bind(id).fetch_optional(&mut **tx).await.map_err(database_error)?
+        .ok_or(AppError::Unprocessable {code:"ORDER_POINT_UNAVAILABLE",message:"Choose an existing active pickup point".into()})
 }
 
 /// The store ships from the first active warehouse.

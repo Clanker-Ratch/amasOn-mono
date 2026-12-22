@@ -11,6 +11,11 @@
       Tracking code <strong>{{ result.shipment.tracking_code }}</strong>. Invoice total, shipping
       included: <strong>{{ money(result.invoice.total_cents) }}</strong>.
     </p>
+    @if (result.shipment.point_number != null) {
+      <p>
+        Shipment number at the point: <strong>{{ result.shipment.point_number }}</strong>
+      </p>
+    }
     <p>
       @if (result.invoice_emailed) {
         The invoice was emailed to the customer.
@@ -157,6 +162,32 @@
         <option value="email" [selected]="channel() === 'email'">Email</option>
       </select>
     </label>
+    <label>
+      Origin pickup point
+      <select
+        name="origin_pickup_point_id"
+        [value]="origin() ?? ''"
+        (change)="origin.set(pointId($any($event.target).value))"
+      >
+        <option value="">Warehouse</option>
+        @for (point of points(); track point.id) {
+          <option [value]="point.id">{{ point.name }} · {{ point.city }}</option>
+        }
+      </select>
+    </label>
+    <label>
+      Destination pickup point
+      <select
+        name="destination_pickup_point_id"
+        [value]="destination() ?? ''"
+        (change)="destination.set(pointId($any($event.target).value))"
+      >
+        <option value="">Customer address</option>
+        @for (point of points(); track point.id) {
+          <option [value]="point.id">{{ point.name }} · {{ point.city }}</option>
+        }
+      </select>
+    </label>
     <label class="wide">
       Notes
       <textarea
@@ -178,6 +209,41 @@
 
 <section class="card">
   <h2>Latest orders</h2>
+  @if (editingPoints(); as order) {
+    <form class="order-form" (submit)="$event.preventDefault(); savePoints()">
+      <fieldset>
+        <legend>Pickup points for {{ order.number }}</legend>
+        <label
+          >Origin pickup point
+          <select
+            name="edit_origin"
+            [value]="editOrigin() ?? ''"
+            (change)="editOrigin.set(pointId($any($event.target).value))"
+          >
+            <option value="">Warehouse</option>
+            @for (point of points(); track point.id) {
+              <option [value]="point.id">{{ point.name }} · {{ point.city }}</option>
+            }
+          </select>
+        </label>
+        <label
+          >Destination pickup point
+          <select
+            name="edit_destination"
+            [value]="editDestination() ?? ''"
+            (change)="editDestination.set(pointId($any($event.target).value))"
+          >
+            <option value="">Customer address</option>
+            @for (point of points(); track point.id) {
+              <option [value]="point.id">{{ point.name }} · {{ point.city }}</option>
+            }
+          </select>
+        </label>
+      </fieldset>
+      <button type="submit">Save pickup points</button>
+      <button type="button" class="secondary" (click)="editingPoints.set(null)">Cancel</button>
+    </form>
+  }
   @if (recent(); as rows) {
     @if (rows.length === 0) {
       <p class="hint">No orders yet.</p>
@@ -190,7 +256,11 @@
             <th scope="col">Customer</th>
             <th scope="col">Channel</th>
             <th scope="col">Status</th>
+            <th scope="col">Origin</th>
+            <th scope="col">Destination</th>
+            <th scope="col">Point shipment numbers</th>
             <th scope="col" class="amount">Total</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -201,7 +271,23 @@
               <td>{{ row.customer.name }}</td>
               <td>{{ row.channel }}</td>
               <td>{{ row.status }}</td>
+              <td>{{ pointName(row.origin_pickup_point_id, 'Warehouse') }}</td>
+              <td>{{ pointName(row.destination_pickup_point_id, 'Customer address') }}</td>
+              <td>
+                @for (shipment of row.shipments ?? []; track shipment.tracking_code) {
+                  @if (shipment.point_number != null) {
+                    <div>{{ shipment.point_number }} · {{ shipment.tracking_code }}</div>
+                  }
+                }
+              </td>
               <td class="amount">{{ money(row.total_cents) }}</td>
+              <td>
+                @if (row.status === 'registered') {
+                  <button type="button" class="secondary" (click)="editPoints(row)">
+                    Edit points
+                  </button>
+                }
+              </td>
             </tr>
           }
         </tbody>

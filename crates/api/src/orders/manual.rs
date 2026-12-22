@@ -64,6 +64,8 @@ pub(super) struct NewManualOrder {
     customer_id: i32,
     channel: Channel,
     notes: Option<String>,
+    origin_pickup_point_id: Option<i32>,
+    destination_pickup_point_id: Option<i32>,
     lines: Vec<NewLine>,
 }
 
@@ -126,6 +128,12 @@ pub(super) async fn place(
             message: "Select an active customer".into(),
         });
     }
+    super::validate_points(
+        &mut tx,
+        input.origin_pickup_point_id,
+        input.destination_pickup_point_id,
+    )
+    .await?;
     let (id, number) = insert_numbered(
         &mut tx,
         Numbered {
@@ -137,6 +145,11 @@ pub(super) async fn place(
         },
     )
     .await?;
+    if input.origin_pickup_point_id.is_some() || input.destination_pickup_point_id.is_some() {
+        sqlx::query(&sql("UPDATE {prefix}customer_order SET origin_pickup_point_id=?,destination_pickup_point_id=? WHERE id=?"))
+            .bind(input.origin_pickup_point_id).bind(input.destination_pickup_point_id).bind(id)
+            .execute(&mut *tx).await.map_err(database_error)?;
+    }
     insert_lines(&mut tx, id, &input.lines).await?;
     let shipment = store_order::register(&mut tx, user, input.customer_id, id)
         .await

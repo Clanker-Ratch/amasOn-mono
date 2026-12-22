@@ -82,7 +82,8 @@ export function manualStatuses(
 /**
  * A prepaid shipment that is `paid` and has a pickup point is awaiting drop-off
  * until the point receives it (ENV-06). It is not a stored status: the list
- * takes it as a filter, `?status=awaiting_drop_off` (#326).
+ * takes it as a filter, `?status=awaiting_drop_off` (#326). The point of an
+ * order's shipment is its destination, so that one is never dropped off.
  */
 export const AWAITING_DROP_OFF = 'awaiting_drop_off';
 
@@ -94,8 +95,10 @@ export const FILTER_LABELS: Readonly<Record<ShipmentFilter, string>> = {
   [AWAITING_DROP_OFF]: 'Awaiting drop-off',
 };
 
-export function isAwaitingDropOff(shipment: Pick<Shipment, 'status' | 'pickup_point'>): boolean {
-  return shipment.status === 'paid' && Boolean(shipment.pickup_point);
+export function isAwaitingDropOff(
+  shipment: Pick<Shipment, 'status' | 'pickup_point' | 'order_id'>,
+): boolean {
+  return shipment.status === 'paid' && Boolean(shipment.pickup_point) && shipment.order_id === null;
 }
 
 export type ShipmentType = 'letter' | 'parcel';
