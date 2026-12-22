@@ -227,13 +227,14 @@ If the weight or the volume at the point does not match the quote, the real pric
 
 ### Shipments from a company's systems
 
-A customer of type `company` registers its shipments through the API with its own account, without the web (#591). [company-shipments-api.md](company-shipments-api.md) has an example.
+A customer of type `company` registers its shipments through the API with its own account, without the web (#591). Anyone can sign up as a company, so administration approves each one first (#602, PO, December 22, 2026). [company-shipments-api.md](company-shipments-api.md) has an example.
 
 - **Request:** `POST /account/shipments` takes the parcel, the sender, the recipient and the collection and delivery fields of `POST /shipments`, without `customer_id`: the shipment always belongs to the caller, and a request that names a customer gets 400.
 - **Payment:** there is no Redsys payment. The shipment goes from `registered` to `paid` in the same request, with the comment "Billed by invoice" in its status history, and administration invoices it by the customer's billing mode. The API does not issue the invoice.
 - **Answer:** 201 with `tracking_code`, `status` and `amount_cents`, the price of the rate without VAT.
 - **Label:** `GET /account/shipments/{code}/label` returns the label only to the company that owns the shipment; for any other company it answers 404.
-- **Access:** individuals, deactivated customers and the other kinds of account get 403.
+- **Approval:** `billing_approved` of the customer, `false` for every new one. An employee with `customers.manage` changes it with `PATCH /customers/{id}` or in the Customers page, which *Users › Customers* links to. A company that becomes an individual loses it.
+- **Access:** companies not approved, individuals, deactivated customers and the other kinds of account get 403.
 
 ## Technology stack
 

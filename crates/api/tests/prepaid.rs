@@ -38,11 +38,13 @@ async fn setup() -> MySqlPool {
         "CREATE TABLE dev_app_user (id INT PRIMARY KEY,email VARCHAR(150),active TINYINT(1),type VARCHAR(20));
          INSERT INTO dev_app_user VALUES (1,'ana@customer.test',1,'customer'),(2,'bea@customer.test',1,'customer'),
            (3,'staff@amason.test',1,'employee'),(4,'gone@customer.test',0,'customer'),
-           (101,'nexo@company.test',1,'customer'),(102,'brisa@company.test',1,'customer'),(103,'closed@company.test',1,'customer');
+           (101,'nexo@company.test',1,'customer'),(102,'brisa@company.test',1,'customer'),(103,'closed@company.test',1,'customer'),(104,'new@company.test',1,'customer');
          CREATE TABLE dev_customer (id INT PRIMARY KEY,user_id INT NULL,name VARCHAR(150),active TINYINT(1),
-           type ENUM('individual','company') NOT NULL DEFAULT 'individual');
-         INSERT INTO dev_customer VALUES (10,1,'Ana',1,'individual'),(20,2,'Bea',1,'individual'),(40,4,'Gone',1,'individual'),
-           (110,101,'Nexo Sur',1,'company'),(120,102,'Brisa Papel',1,'company'),(130,103,'Closed',0,'company');
+           type ENUM('individual','company') NOT NULL DEFAULT 'individual',
+           billing_approved TINYINT(1) NOT NULL DEFAULT 0);
+         INSERT INTO dev_customer VALUES (10,1,'Ana',1,'individual',0),(20,2,'Bea',1,'individual',0),(40,4,'Gone',1,'individual',0),
+           (110,101,'Nexo Sur',1,'company',1),(120,102,'Brisa Papel',1,'company',1),(130,103,'Closed',0,'company',1),
+           (140,104,'Not approved',1,'company',0);
          CREATE TABLE dev_rate (id INT PRIMARY KEY,type ENUM('letter','parcel'),name VARCHAR(80),max_weight_g INT,
            max_length_cm SMALLINT,max_width_cm SMALLINT,max_height_cm SMALLINT,price_cents INT,active TINYINT(1));
          INSERT INTO dev_rate VALUES (1,'parcel','Small',1000,25,15,10,290,1),(2,'parcel','Large',3000,70,50,35,590,1),
@@ -846,6 +848,7 @@ async fn companies_register_shipments_billed_by_invoice(
             .unwrap()
     };
     let (nexo, brisa, closed) = (customer(101), customer(102), customer(103));
+    let unapproved = customer(104);
     let staff = jwt.issue(3, Purpose::Access).unwrap();
     let mut input = request(1);
     // Their parcels are collected at their premises (#588).
@@ -856,10 +859,10 @@ async fn companies_register_shipments_billed_by_invoice(
     let payments = count(pool, "dev_payment").await;
     let shipments = count(pool, "dev_shipment").await;
 
-    // Only active companies.
+    // Only active companies that administration has approved.
     let (status, _) = call(api, None, "POST", SHIPMENTS, Some(input.clone())).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    for token in [individual, &closed, &staff] {
+    for token in [individual, &closed, &unapproved, &staff] {
         let (status, _) = call(api, Some(token), "POST", SHIPMENTS, Some(input.clone())).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     }

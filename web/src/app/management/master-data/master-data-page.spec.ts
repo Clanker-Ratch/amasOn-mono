@@ -58,6 +58,7 @@ const CUSTOMER: MasterRecord = {
   billing_mode: 'immediate',
   billing_day: null,
   max_installments: 1,
+  billing_approved: false,
   province: 'Madrid',
 };
 
@@ -198,6 +199,25 @@ describe('Master data pages', () => {
     });
   });
 
+  it('approves a company to send through the API', async () => {
+    const page = await open('/app/customers', 'sales@amason.com');
+    expect(page.querySelector('tbody')!.textContent).toContain('Not approved');
+    button(page, 'Edit').click();
+    await settle();
+
+    type(page, 'billing_approved', 'true');
+    button(page, 'Save').click();
+    await settle();
+
+    expect(stub.calls[0]).toEqual(
+      expect.objectContaining({
+        method: 'update',
+        id: 1,
+        body: expect.objectContaining({ billing_approved: true }),
+      }),
+    );
+  });
+
   it('deactivates after a confirmation and reactivates', async () => {
     const page = await open('/app/customers', 'sales@amason.com');
     button(page, 'Deactivate').click();
@@ -260,6 +280,7 @@ describe('Master data form body', () => {
       billing_mode: 'immediate',
       billing_day: '10',
       max_installments: '2',
+      billing_approved: 'true',
       latitude: '40,5',
     });
 
@@ -269,6 +290,8 @@ describe('Master data form body', () => {
         email: null,
         billing_day: null,
         max_installments: 2,
+        // Hidden for individuals, who are never approved.
+        billing_approved: false,
         latitude: 40.5,
       }),
     );
