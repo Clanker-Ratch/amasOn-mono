@@ -22,6 +22,8 @@ export interface Field {
   readonly options?: readonly Option[];
   /** Selects whose values are numbers. */
   readonly numeric?: boolean;
+  /** Selects between 'true' and 'false'; hidden means false. */
+  readonly boolean?: boolean;
   /** Shown only when this holds; otherwise the API gets null. */
   readonly when?: (values: FormValues) => boolean;
 }
@@ -71,6 +73,11 @@ const BILLING_MODES: readonly Option[] = [
   { value: 'fixed_date', label: 'Fixed day of the month' },
 ];
 
+const BILLING_APPROVAL: readonly Option[] = [
+  { value: 'false', label: 'Not approved' },
+  { value: 'true', label: 'Approved' },
+];
+
 const PICKUP_TYPES: readonly Option[] = [
   { value: 'own', label: 'Own' },
   { value: 'external', label: 'External' },
@@ -106,6 +113,15 @@ export const CUSTOMERS: MasterDataKind = {
     { label: 'Type', value: labelled(CUSTOMER_TYPES, 'type') },
     { label: 'City', value: text('city') },
     { label: 'Email', value: text('email') },
+    {
+      label: 'API shipments',
+      value: (record) =>
+        record['type'] !== 'company'
+          ? ''
+          : record['billing_approved']
+            ? 'Approved'
+            : 'Not approved',
+    },
   ],
   fields: [
     { key: 'type', label: 'Type', input: 'select', required: true, options: CUSTOMER_TYPES },
@@ -140,6 +156,15 @@ export const CUSTOMERS: MasterDataKind = {
       required: true,
       numeric: true,
       options: ['1', '2', '3'].map((value) => ({ value, label: value })),
+    },
+    {
+      key: 'billing_approved',
+      label: 'API shipments, paid by invoice',
+      input: 'select',
+      required: true,
+      boolean: true,
+      options: BILLING_APPROVAL,
+      when: (values) => values['type'] === 'company',
     },
   ],
   deactivateLabel: 'Deactivate',
@@ -343,6 +368,7 @@ export function toBody(kind: MasterDataKind, values: FormValues): Record<string,
   return Object.fromEntries(
     kind.fields.map((field) => {
       const value = (values[field.key] ?? '').trim();
+      if (field.boolean) return [field.key, isShown(field, values) && value === 'true'];
       if (!value || !isShown(field, values)) return [field.key, null];
       const numeric = field.input === 'number' || field.numeric;
       return [field.key, numeric ? Number(value.replace(',', '.')) : value];

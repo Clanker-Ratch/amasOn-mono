@@ -54,8 +54,8 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`event_receipt`](#event_receipt) | 2 | — |
 | [`setting`](#setting) | 5 | `app_user` |
 | [`province`](#province) | 2 | — |
-| [`customer`](#customer) | 19 | `app_user` |
-| [`v_customer`](#v_customer) (view) | 20 | `customer` |
+| [`customer`](#customer) | 20 | `app_user` |
+| [`v_customer`](#v_customer) (view) | 21 | `customer` |
 | [`supplier`](#supplier) | 10 | — |
 | [`product`](#product) | 19 | `collaborator`, `supplier` |
 | [`product_translation`](#product_translation) | 4 | `product` |
@@ -313,6 +313,8 @@ The code is the first two digits of a Spanish postal code.
 
 The province is not stored: [`v_customer`](#v_customer) works it out from the postal code.
 
+`billing_approved` says that administration lets this company send parcels through the API and pay them by invoice (script `0027`).
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
@@ -329,6 +331,7 @@ The province is not stored: [`v_customer`](#v_customer) works it out from the po
 |  | `billing_mode` | `ENUM('immediate', 'fixed_date')` | Yes | `'immediate'` |  |
 |  | `billing_day` | `TINYINT` | No |  |  |
 |  | `max_installments` | `TINYINT` | Yes | `1` |  |
+|  | `billing_approved` | `TINYINT(1)` | Yes | `0` |  |
 | UQ, FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
