@@ -168,8 +168,8 @@ simulator JWT is accepted only on `/ws/positions`.
 
 `NOMINATIM_URL` is optional: the geocoding server, such as
 `https://nominatim.openstreetmap.org`. With it, the API looks up the
-recipient's address of each new shipment after saving it, at most one request
-per second, and stores the coordinates. A lookup that fails is logged and not
+recipient's address of each new shipment after saving it (and the sender's,
+when it has a postal code and city), at most one request per second, and stores the coordinates. A lookup that fails is logged and not
 retried. Without it, shipments keep no coordinates. `dev` and `prod` set it in
 `infra/deploy/dev.env` and `prod.env`.
 

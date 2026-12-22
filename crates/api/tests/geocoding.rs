@@ -35,16 +35,21 @@ async fn a_registered_shipment_gets_its_coordinates_once() {
         .await
         .unwrap();
     assert_eq!(name, "amason_geocoding_test");
-    // 1: unknown to the provider. 2: already located. 3: to be located.
+    // 1: unknown to the provider. 2: already located. 3: both addresses to be
+    // located. A sender without postal code and city is never looked up.
     sqlx::raw_sql(
         "CREATE TABLE dev_shipment (id INT PRIMARY KEY, recipient_address VARCHAR(200),
            recipient_postal_code CHAR(5), recipient_city VARCHAR(80),
            destination_latitude DECIMAL(9,6), destination_longitude DECIMAL(9,6),
+           sender_address VARCHAR(200), sender_postal_code CHAR(5), sender_city VARCHAR(80),
+           sender_latitude DECIMAL(9,6), sender_longitude DECIMAL(9,6),
            updated_at DATETIME NOT NULL ON UPDATE CURRENT_TIMESTAMP);
          INSERT INTO dev_shipment VALUES
-           (1,'Unknown','29001','Málaga',NULL,NULL,'2026-01-01 10:00:00'),
-           (2,'Calle Nueva 1','29005','Málaga',1.000000,2.000000,'2026-01-01 10:00:00'),
-           (3,'Calle Larios 5','29005','Málaga',NULL,NULL,'2026-01-01 10:00:00');",
+           (1,'Unknown','29001','Málaga',NULL,NULL,'Warehouse',NULL,NULL,NULL,NULL,'2026-01-01 10:00:00'),
+           (2,'Calle Nueva 1','29005','Málaga',1.000000,2.000000,'Calle Vieja 2','29005','Málaga',
+             3.000000,4.000000,'2026-01-01 10:00:00'),
+           (3,'Calle Larios 5','29005','Málaga',NULL,NULL,'Calle Sol 4','29012','Málaga',
+             NULL,NULL,'2026-01-01 10:00:00');",
     )
     .execute(&pool)
     .await
@@ -67,7 +72,7 @@ async fn a_registered_shipment_gets_its_coordinates_once() {
     // Shipments are located in order, so the last one closes the work.
     let stored = async |id: i32| -> (Option<f64>, Option<f64>, String) {
         sqlx::query_as(
-            "SELECT CAST(destination_latitude AS DOUBLE),CAST(destination_longitude AS DOUBLE),
+            "SELECT CAST(destination_latitude AS DOUBLE),CAST(sender_latitude AS DOUBLE),
              CAST(updated_at AS CHAR) FROM dev_shipment WHERE id=?",
         )
         .bind(id)
@@ -76,7 +81,7 @@ async fn a_registered_shipment_gets_its_coordinates_once() {
         .unwrap()
     };
     tokio::time::timeout(Duration::from_secs(10), async {
-        while stored(3).await.0.is_none() {
+        while stored(3).await.1.is_none() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
@@ -85,12 +90,12 @@ async fn a_registered_shipment_gets_its_coordinates_once() {
 
     let untouched = "2026-01-01 10:00:00".to_owned();
     assert_eq!(stored(1).await, (None, None, untouched.clone()));
-    assert_eq!(stored(2).await, (Some(1.0), Some(2.0), untouched.clone()));
-    assert_eq!(stored(3).await, (Some(36.72), Some(-4.42), untouched));
+    assert_eq!(stored(2).await, (Some(1.0), Some(3.0), untouched.clone()));
+    assert_eq!(stored(3).await, (Some(36.72), Some(36.72), untouched));
     let asked = geocoder.asked.lock().unwrap();
     let streets: Vec<&str> = asked
         .iter()
         .map(|address| address.street.as_str())
         .collect();
-    assert_eq!(streets, ["Unknown", "Calle Larios 5"]);
+    assert_eq!(streets, ["Unknown", "Calle Larios 5", "Calle Sol 4"]);
 }

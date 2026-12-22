@@ -191,27 +191,78 @@ pub fn spawn_geocoder(
     });
     tokio::spawn(async move {
         while let Some(shipment_id) = pending.recv().await {
-            if let Err(message) = locate_shipment(&database, geocoder.as_ref(), shipment_id).await {
-                eprintln!("Could not geocode shipment {shipment_id}: {message}");
+            // One address failing does not stop the other.
+            for party in [Party::Recipient, Party::Sender] {
+                let result = locate(&database, geocoder.as_ref(), shipment_id, party).await;
+                if let Err(message) = result {
+                    eprintln!(
+                        "Could not geocode the {} of shipment {shipment_id}: {message}",
+                        party.name()
+                    );
+                }
             }
         }
     })
 }
 
-async fn locate_shipment(
+/// The two addresses a shipment may need on the map.
+#[derive(Clone, Copy)]
+enum Party {
+    Recipient,
+    /// Only when its postal code and city are known, as for a collection.
+    Sender,
+}
+
+impl Party {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Recipient => "recipient",
+            Self::Sender => "sender",
+        }
+    }
+
+    /// The address still to be located, if any.
+    fn pending(self) -> &'static str {
+        match self {
+            Self::Recipient => {
+                "SELECT recipient_address,recipient_postal_code,recipient_city FROM {prefix}shipment
+                 WHERE id=? AND destination_latitude IS NULL"
+            }
+            Self::Sender => {
+                "SELECT sender_address,sender_postal_code,sender_city FROM {prefix}shipment
+                 WHERE id=? AND sender_latitude IS NULL
+                 AND sender_postal_code IS NOT NULL AND sender_city IS NOT NULL"
+            }
+        }
+    }
+
+    /// `updated_at` keeps meaning the last change to the shipment itself.
+    fn store(self) -> &'static str {
+        match self {
+            Self::Recipient => {
+                "UPDATE {prefix}shipment SET destination_latitude=?,destination_longitude=?,
+                 updated_at=updated_at WHERE id=? AND destination_latitude IS NULL"
+            }
+            Self::Sender => {
+                "UPDATE {prefix}shipment SET sender_latitude=?,sender_longitude=?,
+                 updated_at=updated_at WHERE id=? AND sender_latitude IS NULL"
+            }
+        }
+    }
+}
+
+async fn locate(
     database: &MySqlPool,
     geocoder: &dyn Geocoder,
     shipment_id: u64,
+    party: Party,
 ) -> Result<(), String> {
     let failed = |_: sqlx::Error| "database operation failed".to_owned();
-    let row: Option<(String, String, String)> = sqlx::query_as(&sql(
-        "SELECT recipient_address,recipient_postal_code,recipient_city FROM {prefix}shipment
-         WHERE id=? AND destination_latitude IS NULL",
-    ))
-    .bind(shipment_id)
-    .fetch_optional(database)
-    .await
-    .map_err(failed)?;
+    let row: Option<(String, String, String)> = sqlx::query_as(&sql(party.pending()))
+        .bind(shipment_id)
+        .fetch_optional(database)
+        .await
+        .map_err(failed)?;
     let Some((street, postal_code, city)) = row else {
         return Ok(());
     };
@@ -225,20 +276,19 @@ async fn locate_shipment(
         .await
         .map_err(|error| error.to_string())?
     else {
-        eprintln!("No coordinates found for shipment {shipment_id}");
+        eprintln!(
+            "No coordinates found for the {} of shipment {shipment_id}",
+            party.name()
+        );
         return Ok(());
     };
-    // `updated_at` keeps meaning the last change to the shipment itself.
-    sqlx::query(&sql(
-        "UPDATE {prefix}shipment SET destination_latitude=?,destination_longitude=?,updated_at=updated_at
-         WHERE id=? AND destination_latitude IS NULL",
-    ))
-    .bind(point.latitude)
-    .bind(point.longitude)
-    .bind(shipment_id)
-    .execute(database)
-    .await
-    .map_err(failed)?;
+    sqlx::query(&sql(party.store()))
+        .bind(point.latitude)
+        .bind(point.longitude)
+        .bind(shipment_id)
+        .execute(database)
+        .await
+        .map_err(failed)?;
     Ok(())
 }
 
