@@ -48,7 +48,8 @@ struct Cart {
 #[derive(Serialize)]
 struct Placed {
     order: Order,
-    shipment: OrderShipment,
+    shipment: Option<OrderShipment>,
+    shipments: Vec<OrderShipment>,
     /// The shipping price with its VAT.
     shipping_cents: i64,
     /// The order's total with VAT plus the shipping with VAT: what the customer pays.
@@ -100,8 +101,8 @@ async fn checkout(
     )
     .await?;
     orders::insert_lines(&mut tx, id, &cart.lines).await?;
-    let shipment =
-        store_order::register(&mut tx, customer.user_id, customer.customer_id, id).await?;
+    let shipments =
+        store_order::register_sellers(&mut tx, customer.user_id, customer.customer_id, id).await?;
     let order = orders::read(&mut tx, id).await?;
     audit::record(
         &mut tx,
@@ -119,23 +120,34 @@ async fn checkout(
             .fetch_optional(&mut *tx)
             .await
             .map_err(database_error)?;
-    let event = state
-        .events
-        .stage(
-            &mut *tx,
-            email.as_deref(),
-            store_order::registered_event(&shipment),
-        )
-        .await?;
+    let mut events = Vec::with_capacity(shipments.len());
+    for shipment in &shipments {
+        events.push(
+            state
+                .events
+                .stage(
+                    &mut *tx,
+                    email.as_deref(),
+                    store_order::registered_event(shipment),
+                )
+                .await?,
+        );
+    }
     tx.commit().await.map_err(database_error)?;
-    state.events.dispatch(event);
-    let shipping_cents = store_order::with_vat(shipment.amount_cents);
+    for event in events {
+        state.events.dispatch(event);
+    }
+    let shipping_cents = shipments
+        .iter()
+        .map(|shipment| store_order::with_vat(shipment.amount_cents))
+        .sum::<i64>();
     let total_cents = order.total_cents() + shipping_cents;
     Ok((
         StatusCode::CREATED,
         Json(Placed {
             order,
-            shipment,
+            shipment: shipments.first().cloned(),
+            shipments,
             shipping_cents,
             total_cents,
         }),

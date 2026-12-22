@@ -1,10 +1,5 @@
-//! The shipment of a store order (PUB-07): "each order creates a shipment
-//! through the API" (specification, *How the blocks connect*). The order is
-//! sent from the warehouse to the customer's address, and it waits in
-//! `registered` until its payment arrives, like a prepaid shipment.
-//!
-//! Products have a weight but no size, so the rate is the cheapest parcel
-//! rate whose weight limit takes the whole order, and the size stays empty.
+//! Manual orders keep their configured origin. Marketplace orders create one
+//! parcel per seller, collected from that seller's address after payment.
 
 use domain::events::{DomainEvent, EventEnvelope};
 use serde::Serialize;
@@ -113,7 +108,116 @@ pub(crate) async fn register(
         })?;
     let rate = parcel_rate(tx, weight_grams).await?;
     let user = current_user(tx, user_id).await?;
-    let (id, tracking_code) = insert(tx, user.id, &input, &rate, None).await?;
+    record_order_shipment(tx, user.id, order_id, &input, &rate, destination_id).await
+}
+
+/// A seller's products are packed together. Stack products along their
+/// height, keeping the largest length and width. Missing legacy dimensions
+/// contribute zero, so a side with no known measurement stays unknown.
+type SellerParcel = (
+    i32,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    i64,
+    i64,
+    i64,
+    i64,
+);
+
+pub(crate) async fn register_sellers(
+    tx: &mut Tx<'_>,
+    user_id: i32,
+    customer_id: i32,
+    order_id: i32,
+) -> Result<Vec<OrderShipment>, AppError> {
+    let (name, email, phone, address, postal_code, city): CustomerRow = sqlx::query_as(&sql(
+        "SELECT name,email,phone,address,postal_code,city FROM {prefix}customer WHERE id=?",
+    ))
+    .bind(customer_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(AppError::NotFound("Customer"))?;
+    let parcels: Vec<SellerParcel> = sqlx::query_as(&sql(
+        "SELECT c.id, COALESCE(NULLIF(TRIM(c.trade_name),''),c.legal_name), c.address,c.postal_code,c.city,
+                CAST(SUM(l.quantity*COALESCE(p.weight_g,0)) AS SIGNED),
+                CAST(COALESCE(MAX(p.length_cm),0) AS SIGNED),
+                CAST(COALESCE(MAX(p.width_cm),0) AS SIGNED),
+                CAST(SUM(l.quantity*COALESCE(p.height_cm,0)) AS SIGNED)
+         FROM {prefix}order_line l JOIN {prefix}product p ON p.id=l.product_id
+         JOIN {prefix}collaborator c ON c.id=p.collaborator_id
+         WHERE l.order_id=? GROUP BY c.id,c.trade_name,c.legal_name,c.address,c.postal_code,c.city ORDER BY c.id",
+    )).bind(order_id).fetch_all(&mut **tx).await.map_err(database_error)?;
+    let user = current_user(tx, user_id).await?;
+    let mut shipments = Vec::with_capacity(parcels.len());
+    for (seller_id, sender_name, street, postcode, sender_city, grams, length, width, height) in
+        parcels
+    {
+        let (street, postcode, sender_city) = match (street, postcode, sender_city) {
+            (Some(street), Some(postcode), Some(city))
+                if !street.trim().is_empty()
+                    && postcode.len() == 5
+                    && postcode.bytes().all(|byte| byte.is_ascii_digit())
+                    && !city.trim().is_empty() =>
+            {
+                (street, postcode, city)
+            }
+            _ => {
+                return Err(AppError::Unprocessable {
+                    code: "SELLER_ADDRESS_REQUIRED",
+                    message: format!("Seller {seller_id} needs a complete collection address"),
+                });
+            }
+        };
+        let weight_grams = i32::try_from(grams.max(1)).map_err(|_| no_rate())?;
+        let dimensions = [length, width, height].map(i16::try_from);
+        let [Ok(length_cm), Ok(width_cm), Ok(height_cm)] = dimensions else {
+            return Err(no_rate());
+        };
+        let input = NewShipment {
+            kind: ShipmentType::Parcel,
+            weight_grams,
+            length_cm,
+            width_cm,
+            height_cm,
+            customer_id,
+            sender_name,
+            sender_address: street,
+            recipient_name: name.clone(),
+            recipient_email: email.clone().filter(|value| !value.trim().is_empty()),
+            recipient_phone: phone.clone().filter(|value| !value.trim().is_empty()),
+            recipient_address: address.clone().unwrap_or_default(),
+            recipient_postal_code: postal_code.clone().unwrap_or_default(),
+            recipient_city: city.clone().unwrap_or_default(),
+            collect_at_sender: true,
+            drop_off_point_id: None,
+            delivery_point_id: None,
+            sender_postal_code: Some(postcode),
+            sender_city: Some(sender_city),
+        };
+        input
+            .validate_addresses()
+            .map_err(|_| AppError::Unprocessable {
+                code: "ADDRESS_REQUIRED",
+                message: "Complete the sender and recipient address before checkout".into(),
+            })?;
+        let rate = parcel_rate_for_size(tx, weight_grams, [length_cm, width_cm, height_cm]).await?;
+        shipments.push(record_order_shipment(tx, user.id, order_id, &input, &rate, None).await?);
+    }
+    Ok(shipments)
+}
+
+async fn record_order_shipment(
+    tx: &mut Tx<'_>,
+    actor: i32,
+    order_id: i32,
+    input: &NewShipment,
+    rate: &Rate,
+    destination_id: Option<i32>,
+) -> Result<OrderShipment, AppError> {
+    let (id, tracking_code) = insert(tx, actor, input, rate, None).await?;
     sqlx::query(&sql("UPDATE {prefix}shipment SET order_id=? WHERE id=?"))
         .bind(order_id)
         .bind(id)
@@ -129,21 +233,23 @@ pub(crate) async fn register(
          VALUES (?,1,'registered',?,UTC_TIMESTAMP())",
     ))
     .bind(id)
-    .bind(user.id)
+    .bind(actor)
     .execute(&mut **tx)
     .await
     .map_err(database_error)?;
     audit::record(
         tx,
-        user.id,
+        actor,
         "create",
         "shipment",
         id,
         None,
         Some(
-            json!({"tracking_code":tracking_code,"customer_id":customer_id,"order_id":order_id,
+            json!({"tracking_code":tracking_code,"customer_id":input.customer_id,"order_id":order_id,
                "rate_id":rate.id,"status":"registered","amount_cents":rate.price_cents,
-               "pickup_point_id":destination_id,"point_number":point_number}),
+               "pickup_point_id":destination_id,"point_number":point_number,
+               "collect_at_sender":input.collect_at_sender,"sender_postal_code":input.sender_postal_code,
+               "sender_city":input.sender_city}),
         ),
     )
     .await?;
@@ -165,19 +271,20 @@ pub(crate) async fn change_points(
     old: (Option<i32>, Option<i32>),
     new: (Option<i32>, Option<i32>),
 ) -> Result<(), AppError> {
-    let rows: Vec<(i32, Option<String>)> = sqlx::query_as(&sql(
-        "SELECT id,CAST(status AS CHAR) FROM {prefix}v_shipment WHERE order_id=? AND original_shipment_id IS NULL ORDER BY id FOR UPDATE",
+    let rows: Vec<(i32, Option<String>, bool)> = sqlx::query_as(&sql(
+        "SELECT id,CAST(status AS CHAR),sender_postal_code IS NOT NULL AND sender_city IS NOT NULL
+         FROM {prefix}v_shipment WHERE order_id=? AND original_shipment_id IS NULL ORDER BY id FOR UPDATE",
     )).bind(order_id).fetch_all(&mut **tx).await.map_err(database_error)?;
     if rows
         .iter()
-        .any(|(_, status)| status.as_deref() != Some("registered"))
+        .any(|(_, status, _)| status.as_deref() != Some("registered"))
     {
         return Err(AppError::Conflict {
             code: "ORDER_SHIPMENT_STARTED",
             message: "Pickup points cannot change after an order's shipment has started",
         });
     }
-    let sender = if old.0 != new.0 {
+    let sender = if old.0 != new.0 && rows.iter().any(|(_, _, seller)| !seller) {
         Some(if let Some(id) = new.0 {
             let (name, address, postal, city) = pickup_point(tx, id).await?;
             (name, sender_address(&address, &postal, &city))
@@ -219,8 +326,14 @@ pub(crate) async fn change_points(
     } else {
         None
     };
-    for (id, _) in rows {
-        if let Some((name, address)) = &sender {
+    for (id, _, seller) in rows {
+        if seller && old.0 != new.0 {
+            // A store parcel retains its seller's real address. An explicit
+            // origin point means it will be dropped off instead of collected;
+            // clearing the point restores the original home collection.
+            sqlx::query(&sql("UPDATE {prefix}shipment SET collect_at_sender=?,drop_off_pickup_point_id=?,updated_at=UTC_TIMESTAMP() WHERE id=?"))
+                .bind(new.0.is_none()).bind(new.0).bind(id).execute(&mut **tx).await.map_err(database_error)?;
+        } else if let Some((name, address)) = &sender {
             sqlx::query(&sql("UPDATE {prefix}shipment SET sender_name=?,sender_address=?,updated_at=UTC_TIMESTAMP() WHERE id=?"))
                 .bind(name).bind(address).bind(id).execute(&mut **tx).await.map_err(database_error)?;
         }
@@ -281,7 +394,7 @@ async fn pickup_point(
         .ok_or(AppError::Unprocessable {code:"ORDER_POINT_UNAVAILABLE",message:"Choose an existing active pickup point".into()})
 }
 
-/// The store ships from the first active warehouse.
+/// The legacy and manual order path defaults to the first active warehouse.
 async fn warehouse(tx: &mut Tx<'_>) -> Result<(String, String), AppError> {
     let (name, address, postal_code, city): (String, String, String, String) =
         sqlx::query_as(&sql(
@@ -324,6 +437,14 @@ async fn order_weight(tx: &mut Tx<'_>, order_id: i32) -> Result<i32, AppError> {
 }
 
 async fn parcel_rate(tx: &mut Tx<'_>, weight_grams: i32) -> Result<Rate, AppError> {
+    parcel_rate_for_size(tx, weight_grams, [0; 3]).await
+}
+
+async fn parcel_rate_for_size(
+    tx: &mut Tx<'_>,
+    weight_grams: i32,
+    dimensions: [i16; 3],
+) -> Result<Rate, AppError> {
     sqlx::query_as::<_, RateRow>(&sql(&format!(
         "SELECT {RATE_COLUMNS} FROM {{prefix}}rate WHERE active=1 AND type='parcel'
          ORDER BY price_cents,id"
@@ -333,11 +454,15 @@ async fn parcel_rate(tx: &mut Tx<'_>, weight_grams: i32) -> Result<Rate, AppErro
     .map_err(database_error)?
     .into_iter()
     .map(Rate::from)
-    .find(|rate| rate.fits(weight_grams, [0; 3]))
-    .ok_or(AppError::Unprocessable {
+    .find(|rate| rate.fits(weight_grams, dimensions))
+    .ok_or_else(no_rate)
+}
+
+fn no_rate() -> AppError {
+    AppError::Unprocessable {
         code: "NO_APPLICABLE_RATE",
-        message: "No active rate takes an order of this weight".into(),
-    })
+        message: "No active rate takes a parcel of this weight and size".into(),
+    }
 }
 
 #[cfg(test)]

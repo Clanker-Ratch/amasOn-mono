@@ -58,6 +58,22 @@ describe('StoreOrderReceipt', () => {
     expect(service.place).not.toHaveBeenCalled();
   });
 
+  it('displays the tracking code of every seller shipment', async () => {
+    const receipt = vi.fn().mockResolvedValue({
+      ...ORDER,
+      shipments: [ORDER.shipment!, { tracking_code: 'AMS-2', amount_cents: 590 }],
+      shipping_cents: 1065,
+      total_cents: 3485,
+    });
+    const { fixture, page } = render(receipt);
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(page.textContent).toContain('AMS-1');
+      expect(page.textContent).toContain('AMS-2');
+      expect(page.textContent).toContain('€34.85');
+    });
+  });
+
   it('polls until payment and then the deferred tracking code are confirmed', async () => {
     vi.useFakeTimers();
     const receipt = vi

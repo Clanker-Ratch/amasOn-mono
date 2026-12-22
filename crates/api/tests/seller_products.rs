@@ -54,7 +54,8 @@ async fn a_seller_manages_only_its_own_products() {
            id INT PRIMARY KEY AUTO_INCREMENT, supplier_id INT, collaborator_id INT,
            reference VARCHAR(40) NOT NULL UNIQUE, name VARCHAR(150) NOT NULL, description TEXT,
            is_own TINYINT(1) NOT NULL DEFAULT 0, price_cents INT, vat_rate DECIMAL(5,2) NOT NULL DEFAULT 21.00,
-           weight_g INT, stock INT, min_stock INT, active TINYINT(1) NOT NULL DEFAULT 1,
+           weight_g INT, length_cm SMALLINT, width_cm SMALLINT, height_cm SMALLINT,
+           stock INT, min_stock INT, active TINYINT(1) NOT NULL DEFAULT 1,
            row_version INT NOT NULL DEFAULT 0);
          INSERT INTO dev_product (id, collaborator_id, reference, name, price_cents, active) VALUES
            (40, 21, 'SUS-1', 'Jarrón', 3000, 1),
@@ -101,7 +102,7 @@ async fn a_seller_manages_only_its_own_products() {
         mine,
         Some(
             json!({"reference": " SOL-1 ", "name": "Gafas de sol", "price_cents": 2500,
-                    "vat_rate": 10, "stock": 4}),
+                    "vat_rate": 10, "stock": 4, "length_cm": 20, "width_cm": 15, "height_cm": 10}),
         ),
     )
     .await;
@@ -110,7 +111,8 @@ async fn a_seller_manages_only_its_own_products() {
     assert_eq!(
         created,
         json!({"id": id, "reference": "SOL-1", "name": "Gafas de sol", "description": null,
-               "price_cents": 2500, "vat_rate": 10.0, "weight_g": null, "stock": 4, "active": true})
+               "price_cents": 2500, "vat_rate": 10.0, "weight_g": null,
+               "length_cm": 20, "width_cm": 15, "height_cm": 10, "stock": 4, "active": true})
     );
     let owner: (Option<i32>, bool) =
         sqlx::query_as("SELECT collaborator_id, is_own = 1 FROM dev_product WHERE id = ?")
@@ -174,12 +176,18 @@ async fn a_seller_manages_only_its_own_products() {
         AccountKind::Customer,
         Method::PATCH,
         &path,
-        Some(json!({"description": "Polarizadas", "stock": null, "price_cents": 2700})),
+        Some(
+            json!({"description": "Polarizadas", "stock": null, "price_cents": 2700,
+                    "length_cm": null, "width_cm": 16}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(edited["description"], "Polarizadas");
     assert_eq!(edited["stock"], Value::Null);
+    assert_eq!(edited["length_cm"], Value::Null);
+    assert_eq!(edited["width_cm"], 16);
+    assert_eq!(edited["height_cm"], 10);
     assert_eq!(edited["price_cents"], 2700);
     assert_eq!(edited["name"], "Gafas de sol");
 

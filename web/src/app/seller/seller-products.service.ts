@@ -20,6 +20,9 @@ export interface SellerProduct {
   readonly price_cents: number;
   readonly vat_rate: number;
   readonly weight_g: number | null;
+  readonly length_cm: number | null;
+  readonly width_cm: number | null;
+  readonly height_cm: number | null;
   readonly stock: number | null;
   readonly active: boolean;
 }
@@ -31,6 +34,9 @@ export interface NewProduct {
   readonly description?: string | null;
   readonly vat_rate?: number;
   readonly weight_g?: number | null;
+  readonly length_cm?: number | null;
+  readonly width_cm?: number | null;
+  readonly height_cm?: number | null;
   readonly stock?: number | null;
 }
 

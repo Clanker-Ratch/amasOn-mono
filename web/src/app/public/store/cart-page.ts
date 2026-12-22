@@ -15,7 +15,8 @@ const MESSAGES: Record<string, string> = {
   PRODUCT_UNAVAILABLE: $localize`A product in your cart is no longer for sale. Remove it and try again.`,
   OUT_OF_STOCK: $localize`There is not enough stock of a product in your cart. Lower its quantity.`,
   ADDRESS_REQUIRED: $localize`Add the address where we send your order.`,
-  NO_APPLICABLE_RATE: $localize`The order is too heavy to send in one parcel. Split it into smaller orders.`,
+  SELLER_ADDRESS_REQUIRED: $localize`:@@storeSellerAddressRequired:A seller needs to complete their collection address before you can buy their products.`,
+  NO_APPLICABLE_RATE: $localize`:@@storeSellerParcelRate:One seller's parcel is too large or heavy. Reduce the quantities or split the order.`,
 };
 
 /**

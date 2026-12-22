@@ -11,6 +11,9 @@ const HONEY: SellerProduct = {
   price_cents: 650,
   vat_rate: 10,
   weight_g: 500,
+  length_cm: 15,
+  width_cm: 10,
+  height_cm: 12,
   stock: 12,
   active: true,
 };
@@ -73,6 +76,9 @@ describe('SellerProducts', () => {
     type(root, 'reference', 'JAM-1');
     type(root, 'name', 'Jam');
     type(root, 'price', '3,20');
+    type(root, 'length_cm', '20');
+    type(root, 'width_cm', '10');
+    type(root, 'height_cm', '15');
     fixture.detectChanges();
     root.querySelector('form')!.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
@@ -84,6 +90,9 @@ describe('SellerProducts', () => {
       price_cents: 320,
       vat_rate: 21,
       weight_g: null,
+      length_cm: 20,
+      width_cm: 10,
+      height_cm: 15,
       stock: null,
     });
     expect(service.list).toHaveBeenCalledTimes(2);

@@ -279,7 +279,7 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
          CREATE TABLE dev_shipment (id INT PRIMARY KEY, order_id INT, original_shipment_id INT, amount_cents INT, tracking_code VARCHAR(40),
             updated_at DATETIME);
          INSERT INTO dev_shipment (id,order_id,original_shipment_id,amount_cents,tracking_code) VALUES (1,1,NULL,290,'AMS-FIRST'),(2,2,NULL,290,'AMS-CANCEL'),
-            (3,1,1,500,'AMS-RETURN'),(4,3,NULL,290,'AMS-RETRY');
+            (3,1,1,500,'AMS-RETURN'),(4,3,NULL,290,'AMS-RETRY'),(5,1,NULL,590,'AMS-SECOND');
          CREATE TABLE dev_shipment_status_history (shipment_id INT, sequence INT, status VARCHAR(20), user_id INT,
             changed_at DATETIME, UNIQUE KEY (shipment_id,sequence));
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT, action VARCHAR(20), entity VARCHAR(50),
@@ -318,8 +318,15 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
     assert_eq!(receipt["order"]["number"], "W-FIRST");
     assert_eq!(receipt["order"]["status"], "registered");
     assert_eq!(receipt["shipment"]["tracking_code"], "AMS-FIRST");
-    assert_eq!(receipt["shipping_cents"], 351);
-    assert_eq!(receipt["total_cents"], 471);
+    assert_eq!(
+        receipt["shipments"],
+        json!([
+            {"tracking_code":"AMS-FIRST","amount_cents":290},
+            {"tracking_code":"AMS-SECOND","amount_cents":590}
+        ])
+    );
+    assert_eq!(receipt["shipping_cents"], 1065);
+    assert_eq!(receipt["total_cents"], 1185);
     assert!(receipt["payment_status"].is_null());
     let route = "/api/v1/store/orders/1/payment-link";
     assert_eq!(
@@ -343,7 +350,8 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
         call(router, "GET", &checkout, None, "").await.status(),
         StatusCode::OK
     );
-    // The products (1.20) plus shipping with VAT (2.90 + 21% = 3.51); the return is not charged.
+    // The products (1.20) plus both shipments with individually rounded VAT (3.51 and 7.14).
+    // The return is not charged.
     let wrong = signed_response(reference, 120, "0000", false);
     assert_eq!(
         call(router, "POST", CALLBACK, None, &wrong).await.status(),
@@ -352,7 +360,7 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
     let pending = order_receipt(router, order, customer).await;
     assert_eq!(pending["payment_status"], "pending");
     assert_eq!(pending["payment_matches_total"], true);
-    let approved = signed_response(reference, 471, "0000", false);
+    let approved = signed_response(reference, 1185, "0000", false);
     let (a, b) = tokio::join!(
         call(router, "POST", CALLBACK, None, &approved),
         call(router, "POST", CALLBACK, None, &approved),
@@ -376,6 +384,7 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
     // The repeated notification moves the order's shipment to `paid` once, and
     // leaves its return alone.
     assert_eq!(shipment_history(pool, 1).await, ["registered", "paid"]);
+    assert_eq!(shipment_history(pool, 5).await, ["registered", "paid"]);
     assert_eq!(shipment_history(pool, 3).await, ["registered"]);
     let events: Vec<String> = sqlx::query_scalar(
         "SELECT CAST(data AS CHAR) FROM dev_event
@@ -388,7 +397,7 @@ async fn check_store_order_payment(router: &Router, pool: &MySqlPool, customer: 
     assert_eq!(
         serde_json::from_str::<Value>(&events[0]).unwrap(),
         json!({
-            "order_id":1,"payment_id":payment_id,"amount_cents":471
+            "order_id":1,"payment_id":payment_id,"amount_cents":1185
         })
     );
 

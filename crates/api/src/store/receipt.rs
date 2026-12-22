@@ -26,7 +26,7 @@ struct Order {
     total_cents: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Shipment {
     tracking_code: String,
     amount_cents: i32,
@@ -36,6 +36,7 @@ struct Shipment {
 struct Receipt {
     order: Order,
     shipment: Option<Shipment>,
+    shipments: Vec<Shipment>,
     shipping_cents: i64,
     total_cents: i64,
     payment_status: Option<String>,
@@ -60,24 +61,29 @@ async fn receipt(
     .await
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Store order"))?;
-    let shipment: Option<(String, i32)> = sqlx::query_as(&sql(
+    let shipments: Vec<(String, i32)> = sqlx::query_as(&sql(
         "SELECT tracking_code, amount_cents FROM {prefix}shipment
-         WHERE order_id = ? AND original_shipment_id IS NULL ORDER BY id LIMIT 1",
+         WHERE order_id = ? AND original_shipment_id IS NULL ORDER BY id",
     ))
     .bind(id)
-    .fetch_optional(&mut *tx)
+    .fetch_all(&mut *tx)
     .await
     .map_err(database_error)?;
-    let shipment = shipment.map(|(tracking_code, amount_cents)| Shipment {
-        tracking_code,
-        amount_cents,
-    });
+    let shipments: Vec<Shipment> = shipments
+        .into_iter()
+        .map(|(tracking_code, amount_cents)| Shipment {
+            tracking_code,
+            amount_cents,
+        })
+        .collect();
+    let shipment = shipments.first().cloned();
     let (shipping_cents, total_cents) = match frozen_totals(&mut tx, id).await? {
         Some(amounts) => amounts,
         None => {
-            let shipping = shipment
-                .as_ref()
-                .map_or(0, |shipment| with_vat(shipment.amount_cents));
+            let shipping = shipments
+                .iter()
+                .map(|shipment| with_vat(shipment.amount_cents))
+                .sum::<i64>();
             (shipping, products + shipping)
         }
     };
@@ -104,6 +110,7 @@ async fn receipt(
             total_cents: total_cents - shipping_cents,
         },
         shipment,
+        shipments,
         shipping_cents,
         total_cents,
         payment_status,

@@ -5,6 +5,8 @@
     "storeOrderReceiptHeading": "Justificante del pedido",
     "storeOrderAmounts": "Productos {$INTERPOLATION} · Envío {$INTERPOLATION_1} · {$START_TAG_STRONG}Total {$INTERPOLATION_2}{$CLOSE_TAG_STRONG}",
     "storeOrderTracking": "Código de seguimiento del envío: {$START_TAG_STRONG}{$INTERPOLATION}{$CLOSE_TAG_STRONG}",
+    "storeSellerAddressRequired": "Un vendedor debe completar su dirección de recogida para que puedas comprar sus productos.",
+    "storeSellerParcelRate": "El paquete de un vendedor es demasiado grande o pesado. Reduce las cantidades o divide el pedido.",
     "storeOrderAwaitingTracking": "El código de seguimiento aparecerá cuando el envío esté preparado.",
     "storeOrderRefresh": "Actualizar pedido",
     "storeOrderPaid": "Pago confirmado",

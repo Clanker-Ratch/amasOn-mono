@@ -13,6 +13,9 @@ const PRODUCT: SellerProduct = {
   price_cents: 650,
   vat_rate: 10,
   weight_g: 500,
+  length_cm: 15,
+  width_cm: 10,
+  height_cm: 12,
   stock: 12,
   active: true,
 };
