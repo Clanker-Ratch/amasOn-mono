@@ -46,10 +46,13 @@ async fn the_simulator_reads_the_confirmed_routes_of_the_day() {
            (3,3,CURRENT_DATE,'proposed',NULL);
          CREATE TABLE dev_pickup_point (id INT PRIMARY KEY, latitude DECIMAL(9,6), longitude DECIMAL(9,6));
          INSERT INTO dev_pickup_point VALUES (1,36.730000,-4.410000);
-         CREATE TABLE dev_v_shipment (id INT PRIMARY KEY, destination_latitude DECIMAL(9,6), destination_longitude DECIMAL(9,6));
-         INSERT INTO dev_v_shipment VALUES (1,36.720000,-4.420000),(2,NULL,NULL),(3,36.740000,-4.400000);
-         CREATE TABLE dev_route_stop (id INT PRIMARY KEY, route_id INT, stop_order INT, shipment_id INT, pickup_point_id INT, status VARCHAR(20));
-         INSERT INTO dev_route_stop VALUES (1,1,1,1,NULL,'pending'),(2,1,2,2,NULL,'pending'),
+         CREATE TABLE dev_v_shipment (id INT PRIMARY KEY, destination_latitude DECIMAL(9,6), destination_longitude DECIMAL(9,6),
+           sender_latitude DECIMAL(9,6), sender_longitude DECIMAL(9,6));
+         INSERT INTO dev_v_shipment VALUES (1,36.720000,-4.420000,NULL,NULL),(2,NULL,NULL,NULL,NULL),
+           (3,36.740000,-4.400000,NULL,NULL);
+         CREATE TABLE dev_route_stop (id INT PRIMARY KEY, route_id INT, stop_order INT, shipment_id INT, pickup_point_id INT, status VARCHAR(20),
+           type VARCHAR(20) NOT NULL DEFAULT 'delivery');
+         INSERT INTO dev_route_stop (id,route_id,stop_order,shipment_id,pickup_point_id,status) VALUES (1,1,1,1,NULL,'pending'),(2,1,2,2,NULL,'pending'),
            (3,1,3,3,1,'pending'),(4,1,4,1,NULL,'cancelled');",
     )
     .execute(&pool)

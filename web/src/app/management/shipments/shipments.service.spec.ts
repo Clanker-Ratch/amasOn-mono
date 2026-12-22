@@ -5,6 +5,7 @@ import { FakeShipmentsService } from './fake-shipments.service';
 import {
   formatPrice,
   isAwaitingDropOff,
+  manualStatuses,
   NewShipment,
   Rate,
   rateFor,
@@ -83,6 +84,48 @@ describe('formatPrice', () => {
   });
 });
 
+describe('manualStatuses', () => {
+  const next_statuses = ['paid', 'cancelled', 'incident'] as const;
+
+  it('offers what the API allows, without the statuses the routes set', () => {
+    expect(
+      manualStatuses({ next_statuses, order_id: null, order_status: null, payment: null }),
+    ).toEqual(['paid', 'incident', 'cancelled']);
+    expect(
+      manualStatuses({
+        next_statuses: ['assigned', 'cancelled'],
+        order_id: null,
+        order_status: null,
+        payment: null,
+      }),
+    ).toEqual(['cancelled']);
+  });
+
+  it('leaves the payment of an order or a prepaid shipment to Redsys', () => {
+    const payment = { status: 'pending', method: 'redsys', paid_at: null } as const;
+
+    const order = { next_statuses, order_id: 3, payment: null };
+    expect(manualStatuses({ ...order, order_status: 'registered' })).not.toContain('paid');
+    expect(manualStatuses({ ...order, order_status: 'cancelled' })).not.toContain('paid');
+    expect(
+      manualStatuses({ next_statuses, order_id: null, order_status: null, payment }),
+    ).not.toContain('paid');
+  });
+});
+
+describe('manualStatuses of an order already in logistics', () => {
+  it('lets a shipment left in registered be marked as paid', () => {
+    expect(
+      manualStatuses({
+        next_statuses: ['paid', 'cancelled', 'incident'],
+        order_id: 3,
+        order_status: 'in_logistics',
+        payment: null,
+      }),
+    ).toContain('paid');
+  });
+});
+
 describe('isAwaitingDropOff', () => {
   const point = {
     code: 'P-1',
@@ -94,13 +137,21 @@ describe('isAwaitingDropOff', () => {
   };
 
   it('is true for a paid shipment with a pickup point', () => {
-    expect(isAwaitingDropOff({ status: 'paid', pickup_point: point })).toBe(true);
+    expect(isAwaitingDropOff({ status: 'paid', pickup_point: point, order_id: null })).toBe(true);
+  });
+
+  it('is false for an order, whose point is its destination', () => {
+    expect(isAwaitingDropOff({ status: 'paid', pickup_point: point, order_id: 3 })).toBe(false);
   });
 
   it('is false before the payment, after the drop-off and without a pickup point', () => {
-    expect(isAwaitingDropOff({ status: 'registered', pickup_point: point })).toBe(false);
-    expect(isAwaitingDropOff({ status: 'in_warehouse', pickup_point: point })).toBe(false);
-    expect(isAwaitingDropOff({ status: 'paid', pickup_point: null })).toBe(false);
+    expect(isAwaitingDropOff({ status: 'registered', pickup_point: point, order_id: null })).toBe(
+      false,
+    );
+    expect(isAwaitingDropOff({ status: 'in_warehouse', pickup_point: point, order_id: null })).toBe(
+      false,
+    );
+    expect(isAwaitingDropOff({ status: 'paid', pickup_point: null, order_id: null })).toBe(false);
   });
 });
 

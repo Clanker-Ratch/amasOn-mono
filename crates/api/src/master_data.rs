@@ -490,7 +490,7 @@ fn select<M: MasterData>() -> String {
         .chain(
             M::READ_ONLY
                 .iter()
-                .map(|field| format!("'{field}',{field}")),
+                .map(|field| format!("'{field}',{}", M::read(field))),
         )
         .collect();
     if M::OPENING_HOURS {
@@ -741,6 +741,11 @@ async fn ensure_can_deactivate<M: MasterData>(tx: &mut Tx<'_>, id: i32) -> Resul
         "pickup_point" => &[
             (
                 "SELECT id FROM {prefix}v_shipment WHERE pickup_point_id=? AND COALESCE(status,'registered') NOT IN ('delivered','cancelled') LIMIT 1 LOCK IN SHARE MODE",
+                "POINT_HAS_SHIPMENTS",
+                "The pickup point still has pending shipments",
+            ),
+            (
+                "SELECT id FROM {prefix}v_shipment WHERE drop_off_pickup_point_id=? AND COALESCE(status,'registered') IN ('registered','paid') LIMIT 1 LOCK IN SHARE MODE",
                 "POINT_HAS_SHIPMENTS",
                 "The pickup point still has pending shipments",
             ),

@@ -35,6 +35,10 @@ pub(super) struct Customer {
     billing_mode: BillingMode,
     billing_day: Option<u8>,
     max_installments: u8,
+    /// Administration lets this company send parcels through the API and pay
+    /// them by invoice (issue 602).
+    #[serde(default)]
+    billing_approved: bool,
 }
 
 impl MasterData for Customer {
@@ -62,12 +66,16 @@ impl MasterData for Customer {
         "billing_mode",
         "billing_day",
         "max_installments",
+        "billing_approved",
     ];
+    const BOOLEAN_FIELDS: &'static [&'static str] = &["billing_approved"];
     const READ_ONLY: &'static [&'static str] = &["province"];
 
     fn validate(&mut self) -> Result<(), AppError> {
         self.tax_id = self.tax_id.trim().to_ascii_uppercase();
         trim(&mut self.name);
+        // Only companies are approved: one that becomes an individual loses it.
+        self.billing_approved &= matches!(self.kind, CustomerType::Company);
         let valid_day = match self.billing_mode {
             BillingMode::Immediate => self.billing_day.is_none(),
             BillingMode::FixedDate => self.billing_day.is_some_and(|day| (1..=31).contains(&day)),
@@ -245,7 +253,28 @@ impl MasterData for PickupPoint {
     ];
     /// Set when a collaborator applies with the point (applications.rs); the
     /// web uses it to revoke that collaborator from the point's row.
-    const READ_ONLY: &'static [&'static str] = &["collaborator_id"];
+    const READ_ONLY: &'static [&'static str] = &[
+        "collaborator_id",
+        "shipments",
+        "orders_delivered",
+        "orders_picked_up",
+        "last_shipment_number",
+    ];
+
+    fn read(column: &'static str) -> &'static str {
+        match column {
+            "shipments" => {
+                "(SELECT shipments FROM {prefix}v_pickup_point_counters WHERE pickup_point_id=id)"
+            }
+            "orders_delivered" => {
+                "(SELECT orders_delivered FROM {prefix}v_pickup_point_counters WHERE pickup_point_id=id)"
+            }
+            "orders_picked_up" => {
+                "(SELECT orders_picked_up FROM {prefix}v_pickup_point_counters WHERE pickup_point_id=id)"
+            }
+            _ => column,
+        }
+    }
     const OPENING_HOURS: bool = true;
 
     fn validate(&mut self) -> Result<(), AppError> {

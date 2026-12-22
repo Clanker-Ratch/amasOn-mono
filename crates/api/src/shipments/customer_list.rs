@@ -29,17 +29,18 @@ struct CustomerShipment {
     prepaid: bool,
 }
 
-type Row = (String, String, String, String, String, bool);
+type Row = (String, String, String, String, String, bool, bool);
 
 async fn list(
     State(state): State<AppState>,
     customer: CustomerAccess,
 ) -> Result<([(HeaderName, &'static str); 1], Json<Vec<CustomerShipment>>), AppError> {
-    // `prepaid` is the condition of the receipt: a pickup point and a payment.
+    // `prepaid` is the condition of the receipt: a way in and a payment.
     let rows: Vec<Row> = sqlx::query_as(&sql(
         "SELECT s.tracking_code,CAST(s.status AS CHAR),CAST(s.created_at AS CHAR),s.recipient_name,s.recipient_city,
-                (s.pickup_point_id IS NOT NULL AND EXISTS (
-                    SELECT 1 FROM {prefix}payment p WHERE p.shipment_id=s.id AND p.active_key=1))
+                ((s.collect_at_sender=1 OR s.drop_off_pickup_point_id IS NOT NULL) AND EXISTS (
+                    SELECT 1 FROM {prefix}payment p WHERE p.shipment_id=s.id AND p.active_key=1)),
+                s.drop_off_pickup_point_id IS NOT NULL
          FROM {prefix}v_shipment s
          WHERE s.customer_id=? AND s.status IS NOT NULL
          ORDER BY s.id DESC LIMIT ?",
@@ -52,10 +53,18 @@ async fn list(
     let shipments = rows
         .into_iter()
         .map(
-            |(tracking_code, status, created_at, recipient_name, recipient_city, prepaid)| {
+            |(
+                tracking_code,
+                status,
+                created_at,
+                recipient_name,
+                recipient_city,
+                prepaid,
+                drop_off,
+            )| {
                 let status = ShipmentStatus::from_database(status)?;
                 // The same words as the receipt while the point waits for the parcel.
-                let shown = if prepaid && status == ShipmentStatus::Paid {
+                let shown = if prepaid && drop_off && status == ShipmentStatus::Paid {
                     AWAITING_DROP_OFF
                 } else {
                     status.value()

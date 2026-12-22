@@ -13,7 +13,7 @@ use sqlx::mysql::MySqlPoolOptions;
 use tower::ServiceExt;
 
 /// Parcels 101 and 102 are already on vans 1 and 2; the others wait in the
-/// warehouse, except 4, which is only paid.
+/// warehouse, except 4, which is only paid, and 6, which nobody has paid yet.
 #[tokio::test]
 #[ignore = "requires an empty disposable MariaDB database named amason_warehouse_test"]
 async fn suggests_a_vehicle_and_stores_the_operators_choice() {
@@ -38,7 +38,9 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
          CREATE TABLE dev_shipment (id INT PRIMARY KEY,tracking_code VARCHAR(20),qr_code VARCHAR(64) UNIQUE,
            recipient_city VARCHAR(80),weight_g INT,length_cm SMALLINT,width_cm SMALLINT,height_cm SMALLINT,
            destination_latitude DECIMAL(9,6),destination_longitude DECIMAL(9,6),suggested_vehicle_id INT NULL,
-           updated_at DATETIME);
+           updated_at DATETIME, order_id INT NULL, original_shipment_id INT NULL);
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,status VARCHAR(20),updated_at DATETIME,row_version INT NOT NULL DEFAULT 0);
+         INSERT INTO dev_customer_order (id,status) VALUES (10,'in_logistics');
          CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
            status ENUM('registered','paid','in_warehouse','assigned','out_for_delivery','at_pickup_point','delivered','cancelled','incident') NOT NULL,
            user_id INT,latitude DECIMAL(9,6),longitude DECIMAL(9,6),comment VARCHAR(255),changed_at DATETIME,
@@ -67,17 +69,20 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
          INSERT INTO dev_driver_license VALUES (1,'B'),(2,'B'),(3,'A'),(4,'B'),(5,'B'),(6,'A');
          INSERT INTO dev_vehicle_assignment (vehicle_id,driver_id,assignment_date,status)
            SELECT id,id,UTC_DATE(),'confirmed' FROM dev_vehicle WHERE id<=5;
-         INSERT INTO dev_shipment VALUES
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,recipient_city,weight_g,length_cm,width_cm,height_cm,destination_latitude,destination_longitude,suggested_vehicle_id,updated_at) VALUES
            (101,'AMS-101','AMS-101','Málaga',1000,10,10,10,36.73,-4.43,1,NOW()),
            (102,'AMS-102','AMS-102','Sevilla',1000,10,10,10,37.39,-5.99,2,NOW()),
            (1,'AMS-1','AMS-1','Málaga',2000,10,10,10,36.72,-4.42,NULL,NOW()),
+           (6,'AMS-6','AMS-6','Huelva',500,10,10,10,37.26,-6.95,NULL,NOW()),
            (2,'AMS-2','AMS-2','Málaga',50000,10,10,10,36.72,-4.42,NULL,NOW()),
            (3,'AMS-3','AMS-3','Madrid',500,NULL,NULL,NULL,NULL,NULL,NULL,NOW()),
            (4,'AMS-4','AMS-4','Málaga',500,10,10,10,36.72,-4.42,NULL,NOW()),
            (5,'AMS-5','AMS-5','Huelva',500,10,10,10,37.26,-6.95,NULL,NOW());
+         UPDATE dev_shipment SET order_id=10 WHERE id=1;
          INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
            (101,1,'assigned',NOW()),(102,1,'assigned',NOW()),(1,1,'in_warehouse',NOW()),(2,1,'in_warehouse',NOW()),
-           (3,1,'in_warehouse',NOW()),(4,1,'paid',NOW()),(5,1,'in_warehouse',NOW());",
+           (3,1,'in_warehouse',NOW()),(4,1,'paid',NOW()),(5,1,'in_warehouse',NOW()),
+           (6,1,'registered',NOW());",
     )
     .execute(&pool)
     .await
@@ -154,7 +159,7 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
         Some(1),
         "POST",
         scan,
-        Some(json!({"qr_code":"AMS-4"})),
+        Some(json!({"qr_code":"AMS-6"})),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -213,6 +218,14 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     .await
     .unwrap();
     assert_eq!(stored, (2, "assigned".into()));
+    // Existing parcels already in the warehouse when the API was upgraded
+    // must count as picked up as soon as the operator assigns them.
+    let order_status: String =
+        sqlx::query_scalar("SELECT status FROM dev_customer_order WHERE id=10")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(order_status, "shipped");
     assert!(matches!(
         events.recv().await.unwrap().event,
         DomainEvent::ShipmentStatusChanged { shipment_id: 1, ref to, .. } if to == "assigned"
@@ -247,7 +260,7 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
         &state,
         Some(1),
         "POST",
-        &assign(4),
+        &assign(6),
         Some(json!({"vehicle_id":1})),
     )
     .await;
@@ -281,6 +294,38 @@ async fn suggests_a_vehicle_and_stores_the_operators_choice() {
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "VEHICLE_OVERLOADED");
+
+    // The first scan of a paid parcel receives it and proposes a vehicle at
+    // once; the second one finds it already in the warehouse.
+    for received in [true, false] {
+        let (status, found) = call(
+            &api,
+            &state,
+            Some(1),
+            "POST",
+            scan,
+            Some(json!({"qr_code":"AMS-4"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["received"], received);
+        assert_eq!(found["shipment"]["status"], "in_warehouse");
+        assert!(found["suggested_vehicle"].is_object());
+    }
+    let history: Vec<(String, Option<i32>)> = sqlx::query_as(
+        "SELECT CAST(status AS CHAR),user_id FROM dev_shipment_status_history WHERE shipment_id=4 ORDER BY sequence",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        history,
+        [("paid".into(), None), ("in_warehouse".into(), Some(1))]
+    );
+    assert!(matches!(
+        events.recv().await.unwrap().event,
+        DomainEvent::ShipmentStatusChanged { shipment_id: 4, ref to, .. } if to == "in_warehouse"
+    ));
 
     let audited: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM dev_audit_log WHERE entity='shipment_assignment' AND entity_id=1",

@@ -10,6 +10,13 @@ describe('errorMessage', () => {
     );
   });
 
+  it.each(['ORDER_POINTS_EQUAL', 'ORDER_POINT_UNAVAILABLE', 'ORDER_SHIPMENT_STARTED'])(
+    'has its own text for the pickup point error %s',
+    (code) => {
+      expect(text(code, 'raw')).not.toBe('raw');
+    },
+  );
+
   it('shows the API message of a code it does not know', () => {
     expect(text('BRAND_NEW', 'Something new')).toBe('Something new');
   });

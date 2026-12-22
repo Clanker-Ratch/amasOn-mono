@@ -1,7 +1,8 @@
 //! Assignment in the warehouse (RUT-01): scanning a parcel's QR code proposes
 //! the vehicle it goes in, and the operator accepts it or picks another one.
 //! The rules live in `domain::assignment`; this module feeds them from the
-//! database and stores the operator's choice.
+//! database and stores the operator's choice. A `paid` parcel is received in
+//! the warehouse by its first scan.
 
 use std::collections::HashMap;
 
@@ -13,14 +14,14 @@ use axum::{
     },
     routing::post,
 };
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use domain::{
     assignment::{Candidate, Parcel, rank},
     geo::Point,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::MySqlConnection;
+use sqlx::{Connection, MySqlConnection};
 
 use super::{
     ManageShipments, ShipmentStatus, current_user,
@@ -54,6 +55,8 @@ struct AssignRequest {
 #[derive(Serialize)]
 struct ScanResult {
     shipment: ScannedShipment,
+    /// Whether this scan received the parcel: it was `paid` until now.
+    received: bool,
     /// What the screen shows in large type. `None` when no vehicle can take the parcel.
     suggested_vehicle: Option<VehicleChoice>,
     /// The other vehicles that can take it, best first, for the operator to pick instead.
@@ -94,9 +97,9 @@ struct Scanned {
 
 /// A vehicle that is in service today with an available driver, with the
 /// parcels it already carries.
-struct Eligible {
+pub(super) struct Eligible {
     vehicle: VehicleChoice,
-    candidate: Candidate,
+    pub(super) candidate: Candidate,
 }
 
 type ShipmentRow = (
@@ -131,9 +134,11 @@ const SHIPMENT_SELECT: &str =
     CAST(s.destination_latitude AS DOUBLE),CAST(s.destination_longitude AS DOUBLE)
     FROM {prefix}v_shipment s";
 
+/// Reading the code of a `paid` parcel means it is in the warehouse, so the
+/// scan receives it first and then proposes its vehicle like for any other.
 async fn scan(
     State(state): State<AppState>,
-    _access: RequirePermission<ManageShipments>,
+    access: RequirePermission<ManageShipments>,
     body: Result<Json<ScanRequest>, JsonRejection>,
 ) -> Result<Json<ScanResult>, AppError> {
     let Json(request) =
@@ -152,10 +157,28 @@ async fn scan(
     .await
     .map_err(database_error)?
     .ok_or(AppError::NotFound("Shipment"))?;
-    let scanned = scanned(row)?;
+    let mut scanned = scanned(row)?;
+    let received = scanned.shipment.status == ShipmentStatus::Paid;
+    if received {
+        let mut tx = connection.begin().await.map_err(database_error)?;
+        let caller = current_user(&mut tx, access.employee.user_id).await?;
+        let events = move_to(
+            &mut tx,
+            &state.events,
+            &caller,
+            scanned.shipment.id,
+            &StatusUpdate::to(ShipmentStatus::InWarehouse),
+        )
+        .await?;
+        tx.commit().await.map_err(database_error)?;
+        for event in events {
+            state.events.dispatch(event);
+        }
+        scanned.shipment.status = ShipmentStatus::InWarehouse;
+    }
     ensure_in_warehouse(scanned.shipment.status)?;
 
-    let eligible = eligible_vehicles(&mut connection, scanned.shipment.id).await?;
+    let eligible = eligible_vehicles(&mut connection, today(), scanned.shipment.id).await?;
     let candidates: Vec<Candidate> = eligible.iter().map(|e| e.candidate.clone()).collect();
     let mut ranked = rank(&scanned.parcel, &candidates)
         .into_iter()
@@ -164,6 +187,7 @@ async fn scan(
     let suggested_vehicle = ranked.next();
     Ok(Json(ScanResult {
         shipment: scanned.shipment,
+        received,
         suggested_vehicle,
         alternatives: ranked.collect(),
     }))
@@ -183,6 +207,9 @@ async fn assign(
 
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let caller = current_user(&mut tx, access.employee.user_id).await?;
+    // Match the order-first locking of status changes. Existing parcels can
+    // first advance an order to shipped when they are assigned in the warehouse.
+    crate::orders::lock_shipment_order(&mut tx, id).await?;
     // Locked first, so that two operators cannot fill the same last space.
     sqlx::query_scalar::<_, i32>(&sql(
         "SELECT id FROM {prefix}shipment WHERE id=? FOR UPDATE",
@@ -203,7 +230,7 @@ async fn assign(
     let scanned = scanned(row)?;
     ensure_in_warehouse(scanned.shipment.status)?;
 
-    let eligible = eligible_vehicles(&mut tx, id).await?;
+    let eligible = eligible_vehicles(&mut tx, today(), id).await?;
     let chosen = eligible
         .iter()
         .find(|e| e.vehicle.id == request.vehicle_id)
@@ -303,17 +330,17 @@ fn point(lat: Option<f64>, lon: Option<f64>) -> Option<Point> {
     })
 }
 
-/// Rule 1: vehicles in service whose driver is available today, each with the
-/// parcels already assigned to it. `except` is the shipment being assigned, so
+/// Rule 1: vehicles in service whose driver is available on `date`, each with
+/// the parcels already assigned to it. `except` is the shipment being assigned, so
 /// a parcel that changes vehicle does not count twice.
-async fn eligible_vehicles(
+pub(super) async fn eligible_vehicles(
     connection: &mut MySqlConnection,
+    date: NaiveDate,
     except: i32,
 ) -> Result<Vec<Eligible>, AppError> {
-    let today = domain::time::madrid_date(&Utc::now());
     // Nobody sets who drives what by hand: the day's pairs are made here,
     // the first time they are needed (#526).
-    assign_free_drivers(connection, today).await?;
+    assign_free_drivers(connection, date).await?;
     let vehicles: Vec<VehicleRow> = sqlx::query_as(&sql(
         "SELECT v.id,v.plate_number,CAST(v.type AS CHAR),CAST(v.max_load_kg AS DOUBLE),CAST(v.max_volume_m3 AS DOUBLE)
          FROM {prefix}vehicle v
@@ -322,7 +349,7 @@ async fn eligible_vehicles(
            WHERE a.vehicle_id=v.id AND a.assignment_date=? AND a.status<>'cancelled' AND d.available=1)
          ORDER BY v.id",
     ))
-    .bind(today.format("%Y-%m-%d").to_string())
+    .bind(date.format("%Y-%m-%d").to_string())
     .fetch_all(&mut *connection)
     .await
     .map_err(database_error)?;
@@ -363,6 +390,10 @@ async fn eligible_vehicles(
             }
         })
         .collect())
+}
+
+fn today() -> NaiveDate {
+    domain::time::madrid_date(&Utc::now())
 }
 
 fn kg_to_g(kg: f64) -> u64 {
