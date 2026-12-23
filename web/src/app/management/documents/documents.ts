@@ -53,6 +53,17 @@ import { errorMessage } from '../../api/api-error';
   styleUrls: ['./documents.css', './documents-phone.css'],
 })
 export class Documents {
+  protected readonly aria = {
+    remove: (name: string) => $localize`Remove ${name}`,
+    restore: (name: string) => $localize`Restore ${name}`,
+    download: (name: string) => $localize`Download ${name}`,
+    more: (name: string) => $localize`More actions for ${name}`,
+    move: (name: string) => $localize`Move ${name}`,
+    share: (name: string) => $localize`Share ${name}`,
+    trash: (name: string) => $localize`Move ${name} to trash`,
+    rename: (name: string) => $localize`Rename ${name}`,
+  };
+
   private readonly service = inject(DocumentsService);
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
@@ -217,8 +228,14 @@ export class Documents {
   }
 
   /** The root of My drive is named after its owner's email in the database. */
+  protected twistyLabel(folder: Folder): string {
+    return this.expanded().has(folder.id)
+      ? $localize`Collapse ${this.label(folder)}`
+      : $localize`Expand ${this.label(folder)}`;
+  }
+
   protected label(folder: Folder): string {
-    return folder.drive === 'mine' && folder.parent_id === null ? 'My drive' : folder.name;
+    return folder.drive === 'mine' && folder.parent_id === null ? $localize`My drive` : folder.name;
   }
 
   /** Who can change who opens a folder: see `manager`. */
@@ -302,7 +319,9 @@ export class Documents {
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      this.error.set(errorMessage(error, `Could not download ${document.name}. Try again.`));
+      this.error.set(
+        errorMessage(error, $localize`Could not download ${document.name}. Try again.`),
+      );
     }
   }
 
@@ -314,7 +333,7 @@ export class Documents {
     this.undo.set(null);
     try {
       await this.service.delete(document.id);
-      this.notice.set(`${document.name} moved to the trash.`);
+      this.notice.set($localize`${document.name} moved to the trash.`);
       this.undo.set({ kind: 'document', id: document.id, name: document.name });
     } catch (error) {
       this.error.set(deleteError(error, document.name));
@@ -335,7 +354,7 @@ export class Documents {
       this.error.set(
         error instanceof DocumentNotFoundError
           ? $localize`${item.name}:name: is no longer in the trash.`
-          : errorMessage(error, `Could not restore ${item.name}. Try again.`),
+          : errorMessage(error, $localize`Could not restore ${item.name}. Try again.`),
       );
     }
     await this.loadFolders();
@@ -382,7 +401,7 @@ export class Documents {
       try {
         this.people.set(await this.service.searchPeople(text.trim()));
       } catch (error) {
-        this.error.set(errorMessage(error, 'Could not search people. Try again.'));
+        this.error.set(errorMessage(error, $localize`Could not search people. Try again.`));
       }
     }, 250);
   }
@@ -421,13 +440,15 @@ export class Documents {
   protected grantLabel(grant: AccessGrant): string {
     switch (grant.type) {
       case 'company':
-        return 'Everyone in the company';
+        return $localize`Everyone in the company`;
       case 'department':
-        return `Everyone in ${grant.name ?? 'a department'}`;
+        return grant.name
+          ? $localize`Everyone in ${grant.name}`
+          : $localize`Everyone in a department`;
       case 'role':
-        return `Role: ${grant.name ?? grant.id}`;
+        return $localize`Role: ${grant.name ?? grant.id}`;
       default:
-        return grant.name ?? `Person ${grant.id}`;
+        return grant.name ?? $localize`Person ${grant.id}`;
     }
   }
 
@@ -435,12 +456,15 @@ export class Documents {
   protected async saveGrants(grants: readonly AccessGrant[]): Promise<void> {
     const target = this.grantTarget();
     if (!target) return;
-    await this.run(async () => {
-      await this.service.setGrants(target, grants);
-      return grants.length || target.kind === 'folder'
-        ? `Access to ${target.name} saved.`
-        : `${target.name} now uses the access of its folder.`;
-    }, `Could not save the access to ${target.name}. Try again.`);
+    await this.run(
+      async () => {
+        await this.service.setGrants(target, grants);
+        return grants.length || target.kind === 'folder'
+          ? $localize`Access to ${target.name} saved.`
+          : $localize`${target.name} now uses the access of its folder.`;
+      },
+      $localize`Could not save the access to ${target.name}. Try again.`,
+    );
   }
 
   private addListed(grant: Omit<AccessGrant, 'access_level'>): void {
@@ -450,28 +474,34 @@ export class Documents {
 
   protected async createFolder(name: string): Promise<void> {
     if (!name.trim()) {
-      this.error.set('Write a name for the folder.');
+      this.error.set($localize`Write a name for the folder.`);
       return;
     }
-    await this.run(async () => {
-      const folder = await this.service.createFolder(this.newFolderParent(), name.trim());
-      await this.loadFolders();
-      this.open(folder);
-      return `Folder ${folder.name} created.`;
-    }, 'Could not create the folder. Try again.');
+    await this.run(
+      async () => {
+        const folder = await this.service.createFolder(this.newFolderParent(), name.trim());
+        await this.loadFolders();
+        this.open(folder);
+        return $localize`Folder ${folder.name} created.`;
+      },
+      $localize`Could not create the folder. Try again.`,
+    );
   }
 
   /** Moves the open folder to the trash and goes up to its parent. */
   protected async deleteFolder(folder: Folder): Promise<void> {
-    await this.run(async () => {
-      await this.service.deleteFolder(folder.id);
-      await this.loadFolders();
-      const parent = this.folders()?.find((candidate) => candidate.id === folder.parent_id);
-      void this.router.navigate([], {
-        queryParams: parent ? { folder: parent.id } : { view: 'drives' },
-      });
-      return `${folder.name} moved to the trash.`;
-    }, `Could not move ${folder.name} to the trash. Try again.`);
+    await this.run(
+      async () => {
+        await this.service.deleteFolder(folder.id);
+        await this.loadFolders();
+        const parent = this.folders()?.find((candidate) => candidate.id === folder.parent_id);
+        void this.router.navigate([], {
+          queryParams: parent ? { folder: parent.id } : { view: 'drives' },
+        });
+        return $localize`${folder.name} moved to the trash.`;
+      },
+      $localize`Could not move ${folder.name} to the trash. Try again.`,
+    );
     if (!this.error()) this.undo.set({ kind: 'folder', id: folder.id, name: folder.name });
   }
 
@@ -486,36 +516,47 @@ export class Documents {
     const name = typed.trim();
     // The limits of the API, to say why before asking it.
     if (!name || name === '.' || name === '..' || /[/\\]/.test(name)) {
-      this.error.set('Write a name without / or \\.');
+      this.error.set($localize`Write a name without / or \\.`);
       return;
     }
     const folderId = this.currentId();
-    await this.run(async () => {
-      await this.service.rename(target.kind, target.id, name);
-      if (target.kind === 'folder') await this.loadFolders();
-      this.renaming.set(null);
-      return `${target.name} renamed to ${name}.`;
-    }, `Could not rename ${target.name}. Try again.`);
+    await this.run(
+      async () => {
+        await this.service.rename(target.kind, target.id, name);
+        if (target.kind === 'folder') await this.loadFolders();
+        this.renaming.set(null);
+        return $localize`${target.name} renamed to ${name}.`;
+      },
+      $localize`Could not rename ${target.name}. Try again.`,
+    );
     if (target.kind === 'document' && folderId !== null) await this.loadDocuments(folderId);
   }
 
   protected async moveFolder(folder: Folder, targetId: string): Promise<void> {
     if (!targetId) return;
-    await this.run(async () => {
-      await this.service.moveFolder(folder.id, Number(targetId));
-      await this.loadFolders();
-      return `Folder ${folder.name} moved.`;
-    }, `Could not move ${folder.name}. Try again.`);
+    await this.run(
+      async () => {
+        await this.service.moveFolder(folder.id, Number(targetId));
+        await this.loadFolders();
+        return $localize`Folder ${folder.name} moved.`;
+      },
+      $localize`Could not move ${folder.name}. Try again.`,
+    );
   }
 
   protected async moveDocument(document: DocumentSummary, targetId: string): Promise<void> {
     const folder = this.current();
     if (!folder || !targetId) return;
     const target = this.folders()?.find((candidate) => candidate.id === Number(targetId));
-    await this.run(async () => {
-      await this.service.moveDocument(document.id, Number(targetId));
-      return `${document.name} moved to ${target ? this.label(target) : 'the folder'}.`;
-    }, `Could not move ${document.name}. Try again.`);
+    await this.run(
+      async () => {
+        await this.service.moveDocument(document.id, Number(targetId));
+        return target
+          ? $localize`${document.name} moved to ${this.label(target)}.`
+          : $localize`${document.name} moved to the folder.`;
+      },
+      $localize`Could not move ${document.name}. Try again.`,
+    );
     this.movingDocument.set(null);
     await this.loadDocuments(folder.id);
   }
@@ -541,7 +582,7 @@ export class Documents {
     try {
       this.folders.set(await this.service.folders());
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the folders. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load the folders. Try again.`));
     }
   }
 
@@ -564,7 +605,11 @@ export class Documents {
     if (failed.length)
       this.error.set($localize`Could not upload ${failed.join(', ')}:files:. Try again.`);
     const uploaded = files.length - failed.length;
-    if (uploaded) this.notice.set(`${uploaded} ${uploaded === 1 ? 'file' : 'files'} uploaded.`);
+    if (uploaded) {
+      this.notice.set(
+        uploaded === 1 ? $localize`1 file uploaded.` : $localize`${uploaded} files uploaded.`,
+      );
+    }
     await this.loadDocuments(folder.id);
   }
 
@@ -585,7 +630,7 @@ export class Documents {
           : this.service.documents(folderId)),
       );
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the documents. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load the documents. Try again.`));
     }
   }
 
@@ -594,7 +639,7 @@ export class Documents {
     try {
       this.trash.set(await this.service.trash());
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the trash. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load the trash. Try again.`));
     }
   }
 }
@@ -654,7 +699,7 @@ interface Trashed {
 function grantsError(error: unknown, name: string): string {
   if (error instanceof NoPermissionError) return $localize`You cannot share ${name}:name:.`;
   if (error instanceof DocumentNotFoundError) return $localize`${name}:name: no longer exists.`;
-  return errorMessage(error, `Could not load who can open ${name}. Try again.`);
+  return errorMessage(error, $localize`Could not load who can open ${name}. Try again.`);
 }
 
 function folderError(error: unknown, fallback: string): string {
@@ -668,5 +713,5 @@ function deleteError(error: unknown, name: string): string {
   if (error instanceof NoPermissionError)
     return $localize`You cannot delete documents in this folder.`;
   if (error instanceof DocumentNotFoundError) return $localize`${name}:name: no longer exists.`;
-  return errorMessage(error, `Could not move ${name} to the trash. Try again.`);
+  return errorMessage(error, $localize`Could not move ${name} to the trash. Try again.`);
 }

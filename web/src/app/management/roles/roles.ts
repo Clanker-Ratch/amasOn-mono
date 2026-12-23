@@ -9,6 +9,11 @@ import { Permission, RoleDetails, RoleFields, RolesService } from './roles.servi
   styleUrl: './roles.css',
 })
 export class Roles {
+  protected readonly aria = {
+    edit: (name: string) => $localize`Edit ${name}`,
+    remove: (name: string) => $localize`Delete ${name}`,
+  };
+
   private readonly service = inject(RolesService);
   protected readonly roles = signal<Role[] | null>(null);
   protected readonly departments = signal<Department[]>([]);
@@ -52,7 +57,7 @@ export class Roles {
       this.departments.set(departments);
       this.permissions.set(permissions);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load roles. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load roles. Try again.`));
     } finally {
       this.busy.set(false);
     }
@@ -60,7 +65,7 @@ export class Roles {
 
   protected departmentName(id: number | null): string {
     return id === null
-      ? 'All departments'
+      ? $localize`All departments`
       : (this.departments().find((d) => d.id === id)?.name ?? `#${id}`);
   }
 
@@ -80,7 +85,7 @@ export class Roles {
     try {
       this.showRole(await this.service.get(role.id));
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not open the role. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not open the role. Try again.`));
     } finally {
       this.busy.set(false);
     }
@@ -102,7 +107,9 @@ export class Roles {
       department_id: this.department() ? Number(this.department()) : null,
     };
     if (!role.name || role.name.length > 60 || (role.description?.length ?? 0) > 255) {
-      this.error.set('Enter a role name of up to 60 characters and a description of up to 255.');
+      this.error.set(
+        $localize`Enter a role name of up to 60 characters and a description of up to 255.`,
+      );
       return;
     }
     this.busy.set(true);
@@ -113,9 +120,11 @@ export class Roles {
         : await this.service.create(role);
       this.showRole(saved);
       this.updateList(saved);
-      this.notice.set(current ? 'Role updated.' : 'Role created. Choose its permissions below.');
+      this.notice.set(
+        current ? $localize`Role updated.` : $localize`Role created. Choose its permissions below.`,
+      );
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not save the role. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not save the role. Try again.`));
     } finally {
       this.busy.set(false);
     }
@@ -134,9 +143,9 @@ export class Roles {
       const saved = await this.service.replacePermissions(role.id, this.selected());
       this.editing.set(saved);
       this.selected.set([...saved.permission_ids]);
-      this.notice.set('Permissions saved. Affected users will use their updated access.');
+      this.notice.set($localize`Permissions saved. Affected users will use their updated access.`);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not save the permissions. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not save the permissions. Try again.`));
     } finally {
       this.busy.set(false);
     }
@@ -156,9 +165,9 @@ export class Roles {
       await this.service.delete(role.id);
       this.roles.update((items) => (items ?? []).filter((item) => item.id !== role.id));
       this.deleting.set(null);
-      this.notice.set('Role deleted.');
+      this.notice.set($localize`Role deleted.`);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not delete the role. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not delete the role. Try again.`));
     } finally {
       this.busy.set(false);
     }

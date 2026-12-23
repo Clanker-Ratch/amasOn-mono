@@ -8,7 +8,7 @@ import { Terms, termsError } from '../sellers.service';
 @Component({
   selector: 'app-terms-form',
   template: `
-    <label>
+    <label i18n>
       Commission %
       <input
         name="commission_pct"
@@ -21,7 +21,7 @@ import { Terms, termsError } from '../sellers.service';
         (input)="commission.set($any($event.target).value)"
       />
     </label>
-    <label>
+    <label i18n>
       Payout day
       <input
         name="payout_day"
@@ -34,7 +34,7 @@ import { Terms, termsError } from '../sellers.service';
         (input)="payoutDay.set($any($event.target).value)"
       />
     </label>
-    <label>
+    <label i18n>
       Start date
       <input
         name="start_date"
@@ -44,7 +44,7 @@ import { Terms, termsError } from '../sellers.service';
         (input)="startDate.set($any($event.target).value)"
       />
     </label>
-    <label class="wide">
+    <label i18n class="wide">
       Comment
       <input
         name="comment"

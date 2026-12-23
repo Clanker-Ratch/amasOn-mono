@@ -1,16 +1,16 @@
-<h1>Today</h1>
-<p class="hint">You are logged in as {{ user()?.email }}.</p>
+<h1 i18n>Today</h1>
+<p i18n class="hint">You are logged in as {{ user()?.email }}.</p>
 
 @if (error(); as error) {
   <p class="error" role="alert">{{ error }}</p>
-  <button type="button" (click)="load()">Try again</button>
+  <button i18n type="button" (click)="load()">Try again</button>
 }
 
 @if (dashboard(); as dashboard) {
-  <p class="hint">Summary of {{ dashboard.date }}.</p>
+  <p i18n class="hint">Summary of {{ dashboard.date }}.</p>
   @if (unavailableParts(dashboard); as parts) {
     @if (parts.length) {
-      <p class="error" role="alert">
+      <p i18n class="error" role="alert">
         Some parts could not be loaded: {{ parts.join(', ') }}. The rest is up to date; reload to
         try again.
       </p>
@@ -20,26 +20,26 @@
   <div class="summaries">
     @if (dashboard.shipments; as shipments) {
       <section class="card" aria-labelledby="shipments-title">
-        <h2 id="shipments-title">Shipments</h2>
+        <h2 i18n id="shipments-title">Shipments</h2>
         <dl>
-          <dt>Registered</dt>
+          <dt i18n>Registered</dt>
           <dd>{{ shipments.registered }}</dd>
-          <dt>Delivered</dt>
+          <dt i18n>Delivered</dt>
           <dd>{{ shipments.delivered }}</dd>
-          <dt>Incidents</dt>
+          <dt i18n>Incidents</dt>
           <dd [class.warning]="shipments.incidents > 0">{{ shipments.incidents }}</dd>
         </dl>
       </section>
     }
     @if (dashboard.invoices; as invoices) {
       <section class="card" aria-labelledby="invoices-title">
-        <h2 id="invoices-title">Invoices</h2>
+        <h2 i18n id="invoices-title">Invoices</h2>
         <dl>
-          <dt>Issued</dt>
+          <dt i18n>Issued</dt>
           <dd>{{ invoices.issued }}</dd>
-          <dt>Amount issued</dt>
+          <dt i18n>Amount issued</dt>
           <dd>{{ formatPrice(invoices.issued_cents) }}</dd>
-          <dt>Overdue</dt>
+          <dt i18n>Overdue</dt>
           <dd [class.warning]="invoices.overdue > 0">{{ invoices.overdue }}</dd>
         </dl>
       </section>
@@ -47,9 +47,9 @@
   </div>
 
   <section aria-labelledby="pending-title">
-    <h2 id="pending-title">Pending</h2>
+    <h2 i18n id="pending-title">Pending</h2>
     @if (nothingPending(dashboard)) {
-      <p class="hint">Nothing pending.</p>
+      <p i18n class="hint">Nothing pending.</p>
     } @else {
       <ul class="pending">
         @for (task of dashboard.pending; track task.task) {
@@ -68,5 +68,5 @@
     }
   </section>
 } @else if (!error()) {
-  <p class="hint">Loading…</p>
+  <p i18n class="hint">Loading…</p>
 }

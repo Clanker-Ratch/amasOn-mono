@@ -28,6 +28,16 @@
   font-size: 0.9rem;
 }
 
+.account app-language-selector {
+  color: #fff;
+}
+
+/* The selector's links sit on the brand colour, so they take the bar's white. */
+.account app-language-selector ::ng-deep a,
+.account app-language-selector ::ng-deep span {
+  color: inherit;
+}
+
 .account button {
   padding: 0.3rem 0.8rem;
   border-color: #fff;

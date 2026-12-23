@@ -1,17 +1,18 @@
 <header class="topbar">
   <a class="brand" routerLink="/app"><app-brand-logo [inverse]="true" [showLabel]="true" /></a>
   <div class="account">
+    <app-language-selector />
     <app-notification-bell />
-    <a class="help" routerLink="/help">Help</a>
+    <a i18n class="help" routerLink="/help">Help</a>
     <span>{{ user()?.email }}</span>
-    <a class="help" routerLink="/password">Change password</a>
-    <button type="button" class="secondary" (click)="logout()">Log out</button>
+    <a i18n class="help" routerLink="/password">Change password</a>
+    <button i18n type="button" class="secondary" (click)="logout()">Log out</button>
   </div>
 </header>
 
 <div class="body">
-  <nav class="sections" aria-label="Sections">
-    <a routerLink="/app" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+  <nav i18n-aria-label class="sections" aria-label="Sections">
+    <a i18n routerLink="/app" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
       Home
     </a>
     @for (entry of menu(); track entry.label) {

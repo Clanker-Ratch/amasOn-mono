@@ -7,14 +7,14 @@ import { AuthService } from '../../auth/auth.service';
   selector: 'app-delivery-routes-layout',
   imports: [RouterLink, RouterLinkActive, RouterOutlet],
   template: `
-    <nav class="tabs" aria-label="Routes">
-      <a routerLink="." routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"
+    <nav i18n-aria-label class="tabs" aria-label="Routes">
+      <a i18n routerLink="." routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"
         >Today's routes</a
       >
-      <a routerLink="scan" routerLinkActive="active">Warehouse scan</a>
+      <a i18n routerLink="scan" routerLinkActive="active">Warehouse scan</a>
       @if (canManageFleet) {
-        <a routerLink="vehicles" routerLinkActive="active">Vehicles</a>
-        <a routerLink="bases" routerLinkActive="active">Bases</a>
+        <a i18n routerLink="vehicles" routerLinkActive="active">Vehicles</a>
+        <a i18n routerLink="bases" routerLinkActive="active">Bases</a>
       }
     </nav>
     <router-outlet />

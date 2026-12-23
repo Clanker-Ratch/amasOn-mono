@@ -1,12 +1,12 @@
-<h1>Orders report</h1>
-<p class="hint">
+<h1 i18n>Orders report</h1>
+<p i18n class="hint">
   History of orders by customer and dates. Cancelled and returned orders are listed but not added to
   the totals.
 </p>
 
 <form class="card report-filters" (submit)="$event.preventDefault(); search()">
   @if (customers().length > 0) {
-    <label>
+    <label i18n>
       Customer
       <select name="customer" (change)="customerId.set($any($event.target).value)">
         <option value="" [selected]="customerId() === ''">Every customer</option>
@@ -18,18 +18,22 @@
       </select>
     </label>
   }
-  <label>
+  <label i18n>
     From
     <input name="from" type="date" [value]="from()" (input)="from.set($any($event.target).value)" />
   </label>
-  <label>
+  <label i18n>
     To
     <input name="to" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
   </label>
-  <button type="submit">Search</button>
-  <button type="button" class="secondary" (click)="clear()">Clear</button>
+  <button i18n type="submit">Search</button>
+  <button i18n type="button" class="secondary" (click)="clear()">Clear</button>
   <button type="button" class="secondary" [disabled]="exporting()" (click)="exportCsv()">
-    {{ exporting() ? 'Exporting…' : 'Export CSV' }}
+    @if (exporting()) {
+      <ng-container i18n>Exporting…</ng-container>
+    } @else {
+      <ng-container i18n>Export CSV</ng-container>
+    }
   </button>
 </form>
 
@@ -41,20 +45,20 @@
   @if (orders(); as rows) {
     @if (rows.length === 0) {
       @if (!error()) {
-        <p class="hint">No order matches these filters.</p>
+        <p i18n class="hint">No order matches these filters.</p>
       }
     } @else {
       <table appStacked class="report-list">
         <thead>
           <tr>
-            <th scope="col">Number</th>
-            <th scope="col">Date</th>
-            <th scope="col">Customer</th>
-            <th scope="col">Channel</th>
-            <th scope="col">Status</th>
-            <th scope="col" class="amount">Base</th>
-            <th scope="col" class="amount">VAT</th>
-            <th scope="col" class="amount">Total</th>
+            <th i18n scope="col">Number</th>
+            <th i18n scope="col">Date</th>
+            <th i18n scope="col">Customer</th>
+            <th i18n scope="col">Channel</th>
+            <th i18n scope="col">Status</th>
+            <th i18n scope="col" class="amount">Base</th>
+            <th i18n scope="col" class="amount">VAT</th>
+            <th i18n scope="col" class="amount">Total</th>
           </tr>
         </thead>
         <tbody>
@@ -73,7 +77,7 @@
         </tbody>
         <tfoot>
           <tr>
-            <th scope="row" colspan="5">Total of the {{ rows.length }} orders shown</th>
+            <th i18n scope="row" colspan="5">Total of the {{ rows.length }} orders shown</th>
             <td class="amount">{{ formatPrice(total('base_cents')) }}</td>
             <td class="amount">{{ formatPrice(total('tax_cents')) }}</td>
             <td class="amount">
@@ -89,11 +93,15 @@
           [disabled]="loadingMore()"
           (click)="loadMore()"
         >
-          {{ loadingMore() ? 'Loading…' : 'Load more' }}
+          @if (loadingMore()) {
+            <ng-container i18n>Loading…</ng-container>
+          } @else {
+            <ng-container i18n>Load more</ng-container>
+          }
         </button>
       }
     }
   } @else {
-    <p class="hint">Loading orders…</p>
+    <p i18n class="hint">Loading orders…</p>
   }
 </section>

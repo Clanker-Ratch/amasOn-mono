@@ -43,7 +43,7 @@ export class DriversAndPoints {
   protected readonly pickupPoints = PICKUP_POINTS;
 
   protected readonly revoke: RowAction = {
-    label: 'Revoke',
+    label: $localize`Revoke`,
     applies: (record) => {
       const collaborator = record['collaborator_id'];
       return (

@@ -74,7 +74,7 @@ export class Compose implements OnInit {
       this.selected.set(draft.to.map((email) => ({ email })));
       this.form.patchValue({ subject: draft.subject, body: draft.body });
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not open the message to reply to it.'));
+      this.error.set(errorMessage(error, $localize`Could not open the message to reply to it.`));
     }
   }
 
@@ -97,7 +97,9 @@ export class Compose implements OnInit {
         if (search !== this.searches) return;
         this.found.set([]);
         this.searching.set(false);
-        this.error.set(errorMessage(error, 'Could not search your colleagues. Try again.'));
+        this.error.set(
+          errorMessage(error, $localize`Could not search your colleagues. Try again.`),
+        );
       },
     );
   }
@@ -127,13 +129,15 @@ export class Compose implements OnInit {
   protected async submit(): Promise<void> {
     const { subject, body } = this.form.getRawValue();
     if (this.selected().length === 0) {
-      this.error.set('Pick at least one colleague.');
+      this.error.set($localize`Pick at least one colleague.`);
       return;
     }
     // Spaces alone are not a subject or a message, as the API checks.
     if (this.form.invalid || !subject.trim() || !body.trim()) {
       this.form.markAllAsTouched();
-      this.error.set(`Write a subject (up to ${MAX_SUBJECT_LENGTH} characters) and a message.`);
+      this.error.set(
+        $localize`Write a subject (up to ${MAX_SUBJECT_LENGTH} characters) and a message.`,
+      );
       return;
     }
     // The picker already shows why; sending would only get the API's refusal.
@@ -149,7 +153,7 @@ export class Compose implements OnInit {
       });
       await this.router.navigate(['/app/mail'], { queryParams: { sent: 1 } });
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not send the message. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not send the message. Try again.`));
     } finally {
       this.busy.set(false);
     }

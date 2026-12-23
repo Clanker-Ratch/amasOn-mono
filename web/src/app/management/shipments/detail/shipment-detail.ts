@@ -16,10 +16,10 @@ import {
 } from '../shipments.service';
 
 const ACTION_LABELS: Readonly<Record<ManualStatus, string>> = {
-  paid: 'Mark as paid',
-  in_warehouse: 'Receive in the warehouse',
-  incident: 'Flag an incident',
-  cancelled: 'Cancel shipment',
+  paid: $localize`Mark as paid`,
+  in_warehouse: $localize`Receive in the warehouse`,
+  incident: $localize`Flag an incident`,
+  cancelled: $localize`Cancel shipment`,
 };
 
 /** One shipment with its full status history (WEB-06). */
@@ -61,7 +61,7 @@ export class ShipmentDetail implements OnInit {
         this.error.set(
           error instanceof ShipmentNotFoundError
             ? error.message
-            : errorMessage(error, 'Could not load the shipment. Try again.'),
+            : errorMessage(error, $localize`Could not load the shipment. Try again.`),
         ),
     );
   }
@@ -82,7 +82,7 @@ export class ShipmentDetail implements OnInit {
       );
       this.confirming.set(null);
     } catch (error) {
-      this.changeError.set(errorMessage(error, 'Could not change the status. Try again.'));
+      this.changeError.set(errorMessage(error, $localize`Could not change the status. Try again.`));
     } finally {
       this.busy.set(false);
     }

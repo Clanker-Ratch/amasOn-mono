@@ -36,7 +36,7 @@ export class WarehouseScan {
       this.error.set(
         error instanceof UnknownQrCodeError
           ? error.message
-          : errorMessage(error, 'Could not read the QR code. Try again.'),
+          : errorMessage(error, $localize`Could not read the QR code. Try again.`),
       );
       this.ready();
     } finally {
@@ -52,12 +52,12 @@ export class WarehouseScan {
     try {
       const assignment = await this.service.assign(scanned.shipment.id, Number(vehicleId));
       this.notice.set(
-        `${scanned.shipment.tracking_code} goes in ${assignment.vehicle.plate_number}.`,
+        $localize`${scanned.shipment.tracking_code} goes in ${assignment.vehicle.plate_number}.`,
       );
       this.result.set(null);
       this.ready();
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not assign the vehicle. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not assign the vehicle. Try again.`));
     } finally {
       this.busy.set(false);
     }

@@ -33,6 +33,12 @@ const RECENT_ORDERS = 20;
   styleUrl: './orders.css',
 })
 export class Orders {
+  protected readonly aria = {
+    warehouse: $localize`Warehouse`,
+    customerAddress: $localize`Customer address`,
+    quantity: (product: string) => $localize`Quantity of ${product}`,
+  };
+
   private readonly orders = inject(OrdersService);
   private readonly reports = inject(ReportsService);
   private readonly documents = inject(DocumentsService);
@@ -78,7 +84,7 @@ export class Orders {
     void this.loadRecent();
     void this.pickupPoints.active().then(
       (points) => this.points.set(points),
-      () => this.error.set('Could not load pickup points.'),
+      () => this.error.set($localize`Could not load pickup points.`),
     );
   }
 
@@ -103,7 +109,7 @@ export class Orders {
     const origin = this.editOrigin();
     const destination = this.editDestination();
     if (origin != null && origin === destination) {
-      this.error.set('Choose different origin and destination pickup points.');
+      this.error.set($localize`Choose different origin and destination pickup points.`);
       return;
     }
     this.error.set(null);
@@ -112,7 +118,7 @@ export class Orders {
       this.editingPoints.set(null);
       await this.loadRecent();
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not change order pickup points.'));
+      this.error.set(errorMessage(error, $localize`Could not change order pickup points.`));
     }
   }
 
@@ -121,7 +127,7 @@ export class Orders {
     try {
       this.customerResults.set(await this.orders.customers(this.customerQuery()));
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not search the customers. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not search the customers. Try again.`));
     }
   }
 
@@ -135,7 +141,7 @@ export class Orders {
     try {
       this.productResults.set(await this.orders.products(this.productQuery()));
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not search the products. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not search the products. Try again.`));
     }
   }
 
@@ -178,7 +184,7 @@ export class Orders {
       this.reset();
       void this.loadRecent();
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not place the order. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not place the order. Try again.`));
     } finally {
       this.sending.set(false);
     }
@@ -194,30 +200,30 @@ export class Orders {
       }).click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      this.error.set(errorMessage(error, `Could not download ${placed.invoice.name}.`));
+      this.error.set(errorMessage(error, $localize`Could not download ${placed.invoice.name}.`));
     }
   }
 
   /** The request body, or the message that says what to fix. */
   private order(): ManualOrder | string {
     const customer = this.customer();
-    if (!customer) return 'Choose the customer first.';
+    if (!customer) return $localize`Choose the customer first.`;
     if (!customer.can_ship) {
-      return `${customer.name} has no full address. Complete it in Customers first.`;
+      return $localize`${customer.name} has no full address. Complete it in Customers first.`;
     }
-    if (this.lines().length === 0) return 'Add at least one product.';
+    if (this.lines().length === 0) return $localize`Add at least one product.`;
     const lines = [];
     for (const line of this.lines()) {
       const quantity = Number(line.quantity);
       if (!Number.isInteger(quantity) || quantity < 1) {
-        return `${line.product.name} needs a whole quantity of 1 or more.`;
+        return $localize`${line.product.name} needs a whole quantity of 1 or more.`;
       }
       lines.push({ product_id: line.product.id, quantity });
     }
     const origin = this.origin();
     const destination = this.destination();
     if (origin != null && origin === destination)
-      return 'Choose different origin and destination pickup points.';
+      return $localize`Choose different origin and destination pickup points.`;
     const notes = this.notes().trim();
     return {
       customer_id: customer.id,

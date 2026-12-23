@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter, map } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
 import { BrandLogo } from '../brand/brand-logo';
+import { LanguageSelector } from '../language/language-selector';
 import { NotificationBell } from './alerts/notification-bell';
 import { AREAS, SECTIONS, Section } from './sections';
 
@@ -22,7 +23,14 @@ interface MenuEntry {
  */
 @Component({
   selector: 'app-management-layout',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, BrandLogo, NotificationBell],
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    BrandLogo,
+    NotificationBell,
+    LanguageSelector,
+  ],
   templateUrl: './management-layout.html',
   styleUrl: './management-layout.css',
 })

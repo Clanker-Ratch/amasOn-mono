@@ -31,7 +31,7 @@ export function replyDraft(message: Message): ReplyDraft {
     .map((line) => `> ${line}`)
     .join('\n');
   // The answer is written above the quote.
-  const body = `\n\nOn ${formatSentAt(message.sent_at)}, ${message.from} wrote:\n${quoted}`;
+  const body = $localize`\n\nOn ${formatSentAt(message.sent_at)}, ${message.from} wrote:\n${quoted}`;
   return {
     to: replyRecipients(message),
     subject: subject.slice(0, MAX_SUBJECT_LENGTH),

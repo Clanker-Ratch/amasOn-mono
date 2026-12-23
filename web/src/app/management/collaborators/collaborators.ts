@@ -64,10 +64,10 @@ export class Collaborators {
   protected readonly drivers = computed(() => this.approved('driver'));
   protected readonly pickupPoints = computed(() => this.approved('pickup_point'));
   protected readonly groups = computed(() => [
-    { title: 'Drivers', css: 'drivers', rows: this.drivers() },
+    { title: $localize`Drivers`, css: 'drivers', rows: this.drivers() },
     ...(this.pointsElsewhere()
       ? []
-      : [{ title: 'Pickup points', css: 'pickup-points', rows: this.pickupPoints() }]),
+      : [{ title: $localize`Pickup points`, css: 'pickup-points', rows: this.pickupPoints() }]),
   ]);
 
   constructor() {
@@ -83,7 +83,7 @@ export class Collaborators {
       const blob = await this.applications.idImage(id);
       if (!this.destroyRef.destroyed) this.image.set(URL.createObjectURL(blob));
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not open the tax ID image.'));
+      this.error.set(errorMessage(error, $localize`Could not open the tax ID image.`));
     } finally {
       this.busy.set(false);
     }
@@ -96,7 +96,7 @@ export class Collaborators {
   }
 
   protected serviceLabel(service: CollaboratorService): string {
-    return service === 'driver' ? 'Driver' : 'Pickup point';
+    return service === 'driver' ? $localize`Driver` : $localize`Pickup point`;
   }
 
   protected locationOf(location: PickupLocation): string {
@@ -125,7 +125,10 @@ export class Collaborators {
   }
 
   protected async approve(id: number): Promise<void> {
-    await this.run(() => this.applications.approve(id), 'Could not approve the application.');
+    await this.run(
+      () => this.applications.approve(id),
+      $localize`Could not approve the application.`,
+    );
   }
 
   protected ask(id: number, action: PendingDecision['action']): void {
@@ -143,18 +146,18 @@ export class Collaborators {
     const reason = this.reason().trim();
     if (!decision) return;
     if (!reason) {
-      this.error.set('Write a reason.');
+      this.error.set($localize`Write a reason.`);
       return;
     }
     const done =
       decision.action === 'reject'
         ? await this.run(
             () => this.applications.reject(decision.id, reason),
-            'Could not reject the application.',
+            $localize`Could not reject the application.`,
           )
         : await this.run(
             () => this.applications.revoke(decision.id, reason),
-            'Could not revoke the collaborator.',
+            $localize`Could not revoke the collaborator.`,
           );
     if (done) this.decision.set(null);
   }
@@ -168,7 +171,7 @@ export class Collaborators {
     try {
       this.all.set(await this.applications.list());
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the applications. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load the applications. Try again.`));
     } finally {
       this.loading.set(false);
     }

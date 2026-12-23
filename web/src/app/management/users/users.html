@@ -1,6 +1,8 @@
 <div class="heading">
-  <h1>Users</h1>
-  <button type="button" [disabled]="editing() !== null" (click)="startCreating()">New user</button>
+  <h1 i18n>Users</h1>
+  <button i18n type="button" [disabled]="editing() !== null" (click)="startCreating()">
+    New user
+  </button>
 </div>
 @if (isAdmin()) {
   <nav class="tabs" role="tablist">
@@ -17,10 +19,10 @@
     }
   </nav>
   @if (group() === 'customers') {
-    <p><a routerLink="/app/customers">Approve companies to send through the API</a></p>
+    <p><a i18n routerLink="/app/customers">Approve companies to send through the API</a></p>
   }
 } @else {
-  <p class="hint">
+  <p i18n class="hint">
     The employees of your department: create and edit them, activate or deactivate their account and
     give them the roles of your department.
   </p>
@@ -37,9 +39,15 @@
     aria-labelledby="user-form-title"
     (submit)="$event.preventDefault(); save()"
   >
-    <h2 id="user-form-title">{{ current.id === null ? 'New user' : 'Edit user' }}</h2>
+    <h2 id="user-form-title">
+      @if (current.id === null) {
+        <ng-container i18n>New user</ng-container>
+      } @else {
+        <ng-container i18n>Edit user</ng-container>
+      }
+    </h2>
     <div class="fields">
-      <label>
+      <label i18n>
         Email
         <input
           name="email"
@@ -50,7 +58,7 @@
           (input)="setField('email', $any($event.target).value)"
         />
       </label>
-      <label>
+      <label i18n>
         Name
         <input
           name="name"
@@ -60,7 +68,7 @@
           (input)="setField('name', $any($event.target).value)"
         />
       </label>
-      <label>
+      <label i18n>
         Last name
         <input
           name="last_name"
@@ -69,7 +77,7 @@
           (input)="setField('lastName', $any($event.target).value)"
         />
       </label>
-      <label>
+      <label i18n>
         Phone
         <input
           name="phone"
@@ -80,7 +88,7 @@
         />
       </label>
       @if (current.id === null) {
-        <label>
+        <label i18n>
           Type
           <select
             name="type"
@@ -96,7 +104,7 @@
         </label>
       }
       @if (current.id === null && form().type === 'collaborator') {
-        <label>
+        <label i18n>
           Collaborator is
           <select
             name="collaborator_kind"
@@ -110,7 +118,7 @@
             </option>
           </select>
         </label>
-        <label>
+        <label i18n>
           Tax ID
           <input
             name="tax_id"
@@ -120,7 +128,7 @@
             (input)="setField('taxId', $any($event.target).value)"
           />
         </label>
-        <label>
+        <label i18n>
           Legal name
           <input
             name="legal_name"
@@ -130,7 +138,7 @@
           <small>Leave empty to use the name above.</small>
         </label>
       }
-      <label>
+      <label i18n>
         Department
         <select
           name="department"
@@ -151,7 +159,7 @@
         </select>
       </label>
       @if (current.id === null) {
-        <label>
+        <label i18n>
           Password
           <input
             name="password"
@@ -170,20 +178,26 @@
     }
     <div class="actions">
       <button type="submit" [disabled]="saving()">
-        {{ saving() ? 'Saving…' : current.id === null ? 'Create user' : 'Save' }}
+        @if (saving()) {
+          <ng-container i18n>Saving…</ng-container>
+        } @else if (current.id === null) {
+          <ng-container i18n>Create user</ng-container>
+        } @else {
+          <ng-container i18n>Save</ng-container>
+        }
       </button>
-      <button type="button" class="secondary" [disabled]="saving()" (click)="cancelEditing()">
+      <button i18n type="button" class="secondary" [disabled]="saving()" (click)="cancelEditing()">
         Cancel
       </button>
     </div>
 
     @if (current.id !== null) {
       <fieldset class="roles">
-        <legend>Roles and permissions</legend>
+        <legend i18n>Roles and permissions</legend>
         @if (eligibleRoles().length === 0) {
-          <p class="hint">No role can be given to this user.</p>
+          <p i18n class="hint">No role can be given to this user.</p>
         } @else {
-          <p class="hint">
+          <p i18n class="hint">
             Each change is saved at once. A company driver is an employee with a role that holds the
             driver permission (<code>routes.drive</code>).
           </p>
@@ -212,7 +226,7 @@
 
 <form class="card user-filters" (submit)="$event.preventDefault(); search()">
   @if (isAdmin() && group() === 'system') {
-    <label>
+    <label i18n>
       Type
       <select name="type-filter" (change)="typeFilter.set($any($event.target).value)">
         <option value="" [selected]="typeFilter() === ''">Any</option>
@@ -224,7 +238,7 @@
         </option>
       </select>
     </label>
-    <label>
+    <label i18n>
       Department
       <select name="department-filter" (change)="departmentFilter.set($any($event.target).value)">
         <option value="" [selected]="departmentFilter() === ''">Any</option>
@@ -236,7 +250,7 @@
       </select>
     </label>
   }
-  <label>
+  <label i18n>
     Status
     <select name="active-filter" (change)="activeFilter.set($any($event.target).value)">
       <option value="" [selected]="activeFilter() === ''">Any</option>
@@ -244,8 +258,8 @@
       <option value="false" [selected]="activeFilter() === 'false'">Inactive</option>
     </select>
   </label>
-  <button type="submit">Search</button>
-  <button type="button" class="secondary" (click)="clearFilters()">Clear</button>
+  <button i18n type="submit">Search</button>
+  <button i18n type="button" class="secondary" (click)="clearFilters()">Clear</button>
 </form>
 
 @if (listError(); as error) {
@@ -256,22 +270,22 @@
   @if (users(); as rows) {
     @if (rows.length === 0) {
       @if (!listError()) {
-        <p class="hint">No user matches these filters.</p>
+        <p i18n class="hint">No user matches these filters.</p>
       }
     } @else {
       <table appStacked class="user-list">
         <thead>
           <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Email</th>
+            <th i18n scope="col">Name</th>
+            <th i18n scope="col">Email</th>
             @if (group() === 'system') {
-              <th scope="col">Type</th>
-              <th scope="col">Department</th>
+              <th i18n scope="col">Type</th>
+              <th i18n scope="col">Department</th>
             } @else if (group() === 'collaborators') {
-              <th scope="col">Services</th>
+              <th i18n scope="col">Services</th>
             }
-            <th scope="col">Status</th>
-            <th scope="col"><span class="visually-hidden">Actions</span></th>
+            <th i18n scope="col">Status</th>
+            <th scope="col"><span i18n class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -290,9 +304,16 @@
               } @else if (group() === 'collaborators') {
                 <td>{{ services(user) }}</td>
               }
-              <td>{{ user.active ? 'Active' : 'Inactive' }}</td>
+              <td>
+                @if (user.active) {
+                  <ng-container i18n>Active</ng-container>
+                } @else {
+                  <ng-container i18n>Inactive</ng-container>
+                }
+              </td>
               <td class="row-actions">
                 <button
+                  i18n
                   type="button"
                   class="secondary"
                   [disabled]="editing() !== null"
@@ -306,7 +327,11 @@
                   [disabled]="toggling() !== null"
                   (click)="setActive(user, !user.active)"
                 >
-                  {{ user.active ? 'Deactivate' : 'Activate' }}
+                  @if (user.active) {
+                    <ng-container i18n>Deactivate</ng-container>
+                  } @else {
+                    <ng-container i18n>Activate</ng-container>
+                  }
                 </button>
               </td>
             </tr>
@@ -315,6 +340,6 @@
       </table>
     }
   } @else {
-    <p class="hint">Loading users…</p>
+    <p i18n class="hint">Loading users…</p>
   }
 </section>

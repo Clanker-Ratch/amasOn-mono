@@ -13,6 +13,10 @@ import { AllowedEntry, MailAllowlistService } from './mail-allowlist.service';
   styleUrl: './mail-allowlist.css',
 })
 export class MailAllowlist {
+  protected readonly aria = {
+    remove: (entry: string) => $localize`Remove ${entry}`,
+  };
+
   private readonly service = inject(MailAllowlistService);
   protected readonly entries = signal<AllowedEntry[] | null>(null);
   protected readonly draft = signal('');
@@ -30,7 +34,7 @@ export class MailAllowlist {
     try {
       this.entries.set(await this.service.list());
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the allowlist. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load the allowlist. Try again.`));
     } finally {
       this.busy.set(false);
     }
@@ -49,9 +53,9 @@ export class MailAllowlist {
         [...(entries ?? []), saved].sort((a, b) => a.entry.localeCompare(b.entry)),
       );
       this.draft.set('');
-      this.notice.set(`${saved.entry} can now send and receive mail.`);
+      this.notice.set($localize`${saved.entry} can now send and receive mail.`);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not add the entry. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not add the entry. Try again.`));
     } finally {
       this.busy.set(false);
     }
@@ -65,9 +69,9 @@ export class MailAllowlist {
     try {
       await this.service.remove(item.entry);
       this.entries.update((entries) => (entries ?? []).filter((e) => e.entry !== item.entry));
-      this.notice.set(`${item.entry} was removed from the allowlist.`);
+      this.notice.set($localize`${item.entry} was removed from the allowlist.`);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not remove the entry. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not remove the entry. Try again.`));
     } finally {
       this.busy.set(false);
     }

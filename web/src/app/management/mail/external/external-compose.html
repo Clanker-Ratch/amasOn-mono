@@ -1,22 +1,30 @@
-<a routerLink="/app/mail">← Back to the inbox</a>
-<h1>New external email</h1>
-<p class="hint">
+<a i18n routerLink="/app/mail">← Back to the inbox</a>
+<h1 i18n>New external email</h1>
+<p i18n class="hint">
   You can write to collaborators (outside drivers, pickup points and sellers), customers and the
   addresses the administrator allowed.
 </p>
 
 <form class="compose" [formGroup]="form" (ngSubmit)="submit()">
   <fieldset class="card">
-    <legend>To</legend>
-    <p class="hint">{{ selected().length ? selected().join(', ') : 'Nobody added yet.' }}</p>
-    <label>
+    <legend i18n>To</legend>
+    <p class="hint">
+      @if (selected().length) {
+        {{ selected().join(', ') }}
+      } @else {
+        <ng-container i18n>Nobody added yet.</ng-container>
+      }
+    </p>
+    <label i18n>
       Type the email
       <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" />
     </label>
     @if (typed(); as address) {
-      <button type="button" class="secondary" (click)="add(address)">Add {{ address }}</button>
+      <button i18n type="button" class="secondary" (click)="add(address)">Add {{ address }}</button>
     } @else if (isInternal()) {
-      <p class="hint">Write to colleagues from <a routerLink="/app/mail/new">New message</a>.</p>
+      <p i18n class="hint">
+        Write to colleagues from <a routerLink="/app/mail/new">New message</a>.
+      </p>
     }
     <div class="colleagues">
       @for (address of selected(); track address) {
@@ -28,11 +36,11 @@
     </div>
   </fieldset>
 
-  <label>
+  <label i18n>
     Subject
     <input type="text" formControlName="subject" [maxlength]="maxSubject" />
   </label>
-  <label>
+  <label i18n>
     Message
     <textarea formControlName="body" rows="8"></textarea>
   </label>
@@ -50,6 +58,12 @@
   }
 
   <div class="actions">
-    <button type="submit" [disabled]="busy()">{{ busy() ? 'Sending…' : 'Send' }}</button>
+    <button type="submit" [disabled]="busy()">
+      @if (busy()) {
+        <ng-container i18n>Sending…</ng-container>
+      } @else {
+        <ng-container i18n>Send</ng-container>
+      }
+    </button>
   </div>
 </form>

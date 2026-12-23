@@ -72,7 +72,9 @@ export class Payouts {
     try {
       this.pending.set(await this.service.pending());
     } catch (error) {
-      this.pendingError.set(errorMessage(error, 'Could not load the pending payouts. Try again.'));
+      this.pendingError.set(
+        errorMessage(error, $localize`Could not load the pending payouts. Try again.`),
+      );
       this.pending.set([]);
     }
   }
@@ -94,7 +96,7 @@ export class Payouts {
     const reference = this.reference().trim();
     if (!reference || reference.length > TRANSFER_REFERENCE_MAX) {
       this.referenceError.set(
-        `Enter the transfer reference (1 to ${TRANSFER_REFERENCE_MAX} characters).`,
+        $localize`Enter the transfer reference (1 to ${TRANSFER_REFERENCE_MAX} characters).`,
       );
       return;
     }
@@ -111,7 +113,7 @@ export class Payouts {
         (rows ?? []).filter((row) => row.collaborator_id !== payout.collaborator_id),
       );
       this.notice.set(
-        `Payout of ${formatPrice(paid.amount_cents)} to ${paid.trade_name} recorded.`,
+        $localize`Payout of ${formatPrice(paid.amount_cents)} to ${paid.trade_name} recorded.`,
       );
       // The history is loaded again the next time it is opened.
       this.history.set(null);
@@ -119,17 +121,24 @@ export class Payouts {
       if (hasStatus(error, 400) || isCode(error, 'PAYOUT_REFERENCE_TAKEN')) {
         // The reference is not valid or another payout already uses it: the
         // user fixes it without leaving the dialog.
-        this.referenceError.set(errorMessage(error, 'The transfer reference is not valid.'));
+        this.referenceError.set(
+          errorMessage(error, $localize`The transfer reference is not valid.`),
+        );
       } else if (hasStatus(error, 409)) {
         // The amount changed or it was already paid:
         // the list is reloaded so nobody pays an amount they did not see.
         this.paying.set(null);
         await this.loadPending();
         this.pendingError.set(
-          errorMessage(error, 'The payout changed in the meantime. Check the list and try again.'),
+          errorMessage(
+            error,
+            $localize`The payout changed in the meantime. Check the list and try again.`,
+          ),
         );
       } else {
-        this.referenceError.set(errorMessage(error, 'Could not record the payout. Try again.'));
+        this.referenceError.set(
+          errorMessage(error, $localize`Could not record the payout. Try again.`),
+        );
       }
     } finally {
       this.saving.set(false);
@@ -139,7 +148,7 @@ export class Payouts {
   /** Loads the first page of the history again with the current filters. */
   protected async search(): Promise<void> {
     if (this.from() && this.to() && this.from() > this.to()) {
-      this.historyError.set('The start date must be on or before the end date.');
+      this.historyError.set($localize`The start date must be on or before the end date.`);
       return;
     }
     this.history.set(null);
@@ -183,7 +192,9 @@ export class Payouts {
       this.history.set([...(offset ? (this.history() ?? []) : []), ...page]);
       this.hasMore.set(page.length === PAYOUT_PAGE_SIZE);
     } catch (error) {
-      this.historyError.set(errorMessage(error, 'Could not load the payout history. Try again.'));
+      this.historyError.set(
+        errorMessage(error, $localize`Could not load the payout history. Try again.`),
+      );
       if (!offset) this.history.set([]);
     }
   }

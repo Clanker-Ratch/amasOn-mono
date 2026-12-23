@@ -41,7 +41,7 @@ export class ShipmentList {
       this.shipments.set(null);
       this.service.list(filter).then(
         (shipments) => this.shipments.set(shipments),
-        () => this.error.set('Could not load the shipments. Try again.'),
+        () => this.error.set($localize`Could not load the shipments. Try again.`),
       );
     });
   }

@@ -110,16 +110,16 @@ export interface Vehicle {
 }
 
 export const ROUTE_STATUS_LABELS: Readonly<Record<RouteStatus, string>> = {
-  proposed: 'Proposed',
-  confirmed: 'Confirmed',
-  in_progress: 'On the road',
-  closed: 'Closed',
+  proposed: $localize`Proposed`,
+  confirmed: $localize`Confirmed`,
+  in_progress: $localize`On the road`,
+  closed: $localize`Closed`,
 };
 
 export const VEHICLE_STATUS_LABELS: Readonly<Record<VehicleStatus, string>> = {
-  active: 'Available',
-  broken_down: 'Not available (broken down)',
-  in_workshop: 'Not available (in the workshop)',
+  active: $localize`Available`,
+  broken_down: $localize`Not available (broken down)`,
+  in_workshop: $localize`Not available (in the workshop)`,
 };
 
 export class UnknownQrCodeError extends Error {

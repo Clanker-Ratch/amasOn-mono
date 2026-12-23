@@ -13,15 +13,15 @@ export type ShipmentStatus =
   | 'incident';
 
 export const STATUS_LABELS: Record<ShipmentStatus, string> = {
-  registered: 'Registered',
-  paid: 'Paid',
-  in_warehouse: 'In the warehouse',
-  assigned: 'Assigned to a van',
-  out_for_delivery: 'Out for delivery',
-  delivered: 'Delivered',
-  at_pickup_point: 'At a pickup point',
-  cancelled: 'Cancelled',
-  incident: 'Incident',
+  registered: $localize`Registered`,
+  paid: $localize`Paid`,
+  in_warehouse: $localize`In the warehouse`,
+  assigned: $localize`Assigned to a van`,
+  out_for_delivery: $localize`Out for delivery`,
+  delivered: $localize`Delivered`,
+  at_pickup_point: $localize`At a pickup point`,
+  cancelled: $localize`Cancelled`,
+  incident: $localize`Incident`,
 };
 
 /**
@@ -93,7 +93,7 @@ export type ShipmentFilter = ShipmentStatus | typeof AWAITING_DROP_OFF;
 /** The options of the list filter: every status, then awaiting drop-off. */
 export const FILTER_LABELS: Readonly<Record<ShipmentFilter, string>> = {
   ...STATUS_LABELS,
-  [AWAITING_DROP_OFF]: 'Awaiting drop-off',
+  [AWAITING_DROP_OFF]: $localize`Awaiting drop-off`,
 };
 
 export function isAwaitingDropOff(shipment: Pick<Shipment, 'status' | 'drop_off_point'>): boolean {
@@ -195,10 +195,10 @@ export interface ShipmentPickupPoint {
 export type PaymentStatus = 'pending' | 'collected' | 'failed' | 'refunded';
 
 export const PAYMENT_STATUS_LABELS: Readonly<Record<PaymentStatus, string>> = {
-  pending: 'Pending',
-  collected: 'Paid',
-  failed: 'Failed',
-  refunded: 'Refunded',
+  pending: $localize`Pending`,
+  collected: $localize`Paid`,
+  failed: $localize`Failed`,
+  refunded: $localize`Refunded`,
 };
 
 export interface ShipmentPayment {

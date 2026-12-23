@@ -41,6 +41,7 @@ describe('Account', () => {
 
     expect(links).toEqual([
       '/es/',
+      '/it/',
       '/send',
       '/store',
       '/store/cart',

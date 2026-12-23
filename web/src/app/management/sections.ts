@@ -29,8 +29,8 @@ export interface Section {
 
 /** The side menu entries that group sections as tabs, in menu order. */
 export const AREAS: readonly { readonly area: Area; readonly label: string }[] = [
-  { area: 'logistics', label: 'Logistics' },
-  { area: 'administration', label: 'Administration' },
+  { area: 'logistics', label: $localize`Logistics` },
+  { area: 'administration', label: $localize`Administration` },
 ];
 
 /**
@@ -41,19 +41,19 @@ export const AREAS: readonly { readonly area: Area; readonly label: string }[] =
 export const SECTIONS: readonly Section[] = [
   {
     path: 'mail',
-    label: 'Mail',
+    label: $localize`Mail`,
     access: {},
     loadChildren: () => import('./mail/mail.routes').then((m) => m.mailRoutes),
   },
   {
     path: 'documents',
-    label: 'Documents',
+    label: $localize`Documents`,
     access: {},
     loadComponent: () => import('./documents/documents').then((m) => m.Documents),
   },
   {
     path: 'shipments',
-    label: 'Shipments',
+    label: $localize`Shipments`,
     area: 'logistics',
     access: { permission: 'shipments.manage' },
     loadChildren: () => import('./shipments/shipments.routes').then((m) => m.shipmentRoutes),
@@ -61,7 +61,7 @@ export const SECTIONS: readonly Section[] = [
   {
     // Warehouse scan, today's routes and vehicles (RUT-04), for logistics.
     path: 'routes',
-    label: 'Routes',
+    label: $localize`Routes`,
     area: 'logistics',
     access: { permission: 'shipments.manage' },
     loadChildren: () =>
@@ -69,7 +69,7 @@ export const SECTIONS: readonly Section[] = [
   },
   {
     path: 'tracking',
-    label: 'Map',
+    label: $localize`Map`,
     area: 'logistics',
     access: { permission: 'tracking.view' },
     loadComponent: () => import('./tracking/tracking-map').then((m) => m.TrackingMap),
@@ -78,7 +78,7 @@ export const SECTIONS: readonly Section[] = [
     // Outside drivers and pickup points (COL-01) with the pickup points
     // (WEB-05) on one page: each part needs its own permission.
     path: 'collaborators',
-    label: 'Drivers and points',
+    label: $localize`Drivers and points`,
     area: 'logistics',
     access: [{ permission: 'logistics.collaborators.approve' }, { permission: 'settings.manage' }],
     loadComponent: () =>
@@ -87,7 +87,7 @@ export const SECTIONS: readonly Section[] = [
   {
     // Manual orders (PED-03): sales and administration place a customer's order.
     path: 'orders',
-    label: 'Orders',
+    label: $localize`Orders`,
     area: 'administration',
     access: { permission: 'orders.manage' },
     loadComponent: () => import('./orders/orders').then((m) => m.Orders),
@@ -95,7 +95,7 @@ export const SECTIONS: readonly Section[] = [
   {
     // The administration department issues them (PO decision); the administrator too.
     path: 'billing',
-    label: 'Invoices',
+    label: $localize`Invoices`,
     area: 'administration',
     access: { permission: 'billing.issue' },
     loadComponent: () => import('./billing/billing').then((m) => m.Billing),
@@ -103,7 +103,7 @@ export const SECTIONS: readonly Section[] = [
   {
     // One invoice for several delivery notes of a customer, and the invoice list (PED-02).
     path: 'invoices',
-    label: 'Invoice list',
+    label: $localize`Invoice list`,
     area: 'administration',
     access: { permission: 'billing.issue' },
     loadComponent: () => import('./invoices/invoices').then((m) => m.Invoices),
@@ -112,14 +112,14 @@ export const SECTIONS: readonly Section[] = [
     // Agreements with marketplace sellers (MKT-05) and the supervision of
     // their products (MKT-06), for administration.
     path: 'sellers',
-    label: 'Sellers',
+    label: $localize`Sellers`,
     area: 'administration',
     access: { permission: 'marketplace.agreements.manage' },
     loadChildren: () => import('./sellers/sellers.routes').then((m) => m.sellerRoutes),
   },
   {
     path: 'payouts',
-    label: 'Payouts',
+    label: $localize`Payouts`,
     area: 'administration',
     access: { permission: 'payouts.manage' },
     loadComponent: () => import('./payouts/payouts').then((m) => m.Payouts),
@@ -127,7 +127,7 @@ export const SECTIONS: readonly Section[] = [
   {
     // Orders report (INF-04): the same permission as the orders API.
     path: 'reports',
-    label: 'Reports',
+    label: $localize`Reports`,
     area: 'administration',
     access: { permission: 'orders.manage' },
     loadComponent: () => import('./reports/reports').then((m) => m.Reports),
@@ -135,14 +135,14 @@ export const SECTIONS: readonly Section[] = [
   {
     // Users and permissions (USR-07): the administrator and heads of department.
     path: 'users',
-    label: 'Users',
+    label: $localize`Users`,
     area: 'administration',
     access: { departmentHead: true },
     loadComponent: () => import('./users/users').then((m) => m.Users),
   },
   {
     path: 'roles',
-    label: 'Roles',
+    label: $localize`Roles`,
     area: 'administration',
     access: { admin: true },
     loadComponent: () => import('./roles/roles').then((m) => m.Roles),
@@ -150,7 +150,7 @@ export const SECTIONS: readonly Section[] = [
   {
     // Who can do what in files and mail, per role or person (#558).
     path: 'access-rules',
-    label: 'Access rules',
+    label: $localize`Access rules`,
     area: 'administration',
     access: { admin: true },
     loadComponent: () => import('./access-rules/access-rules').then((m) => m.AccessRulesPage),
@@ -159,7 +159,7 @@ export const SECTIONS: readonly Section[] = [
     // Outside addresses mail may be exchanged with (#552): the administrator
     // decides for the whole company.
     path: 'mail-allowlist',
-    label: 'Mail allowlist',
+    label: $localize`Mail allowlist`,
     area: 'administration',
     access: { admin: true },
     loadComponent: () => import('./mail-allowlist/mail-allowlist').then((m) => m.MailAllowlist),
@@ -167,7 +167,7 @@ export const SECTIONS: readonly Section[] = [
   {
     // Only the administrator reads the log (PO decision, AUD-05).
     path: 'audit-log',
-    label: 'Log',
+    label: $localize`Log`,
     area: 'administration',
     access: { admin: true },
     loadComponent: () => import('./audit-log/audit-log').then((m) => m.AuditLog),
@@ -176,7 +176,7 @@ export const SECTIONS: readonly Section[] = [
     // Master data (WEB-05). Out of the menu (PO): customers are the people
     // who order, and an order picks its customer itself.
     path: 'customers',
-    label: 'Customers',
+    label: $localize`Customers`,
     hidden: true,
     access: { permission: 'customers.manage' },
     loadComponent: () => import('./master-data/pages').then((m) => m.CustomersPage),
@@ -184,14 +184,14 @@ export const SECTIONS: readonly Section[] = [
   {
     // The old pages of the two that are now joined, kept so their URLs work.
     path: 'marketplace',
-    label: 'Marketplace',
+    label: $localize`Marketplace`,
     hidden: true,
     access: { permission: 'marketplace.agreements.manage' },
     loadComponent: () => import('./marketplace/marketplace').then((m) => m.Marketplace),
   },
   {
     path: 'pickup-points',
-    label: 'Pickup points',
+    label: $localize`Pickup points`,
     hidden: true,
     access: { permission: 'settings.manage' },
     loadComponent: () => import('./master-data/pages').then((m) => m.PickupPointsPage),

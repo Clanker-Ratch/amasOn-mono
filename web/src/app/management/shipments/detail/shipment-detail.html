@@ -1,30 +1,35 @@
-<a routerLink="/app/shipments">← Back to the shipments</a>
+<a i18n routerLink="/app/shipments">← Back to the shipments</a>
 
 @if (error(); as error) {
   <p class="error" role="alert">{{ error }}</p>
 } @else if (shipment(); as shipment) {
   @if (created()) {
-    <p class="card success" role="status">
+    <p i18n class="card success" role="status">
       Shipment registered. Print its label and stick it on the parcel.
     </p>
   }
   <header class="page-header">
     <h1>{{ shipment.tracking_code }}</h1>
-    <a class="button" routerLink="label">Print label</a>
+    <a i18n class="button" routerLink="label">Print label</a>
   </header>
 
   @if (actions().length) {
-    <section class="card status-actions" aria-label="Change status">
+    <section i18n-aria-label class="card status-actions" aria-label="Change status">
       @if (confirming(); as status) {
         <label>
-          {{ status === 'incident' ? 'What happened (optional)' : 'Reason (optional)' }}
+          @if (status === 'incident') {
+            <ng-container i18n>What happened (optional)</ng-container>
+          } @else {
+            <ng-container i18n>Reason (optional)</ng-container>
+          }
           <input #comment type="text" maxlength="255" [disabled]="busy()" />
         </label>
         <div class="buttons">
-          <button type="button" [disabled]="busy()" (click)="change(status, comment.value)">
+          <button i18n type="button" [disabled]="busy()" (click)="change(status, comment.value)">
             Confirm: {{ actionLabels[status].toLowerCase() }}
           </button>
           <button
+            i18n
             type="button"
             class="secondary"
             [disabled]="busy()"
@@ -55,21 +60,21 @@
 
   <div class="detail-grid">
     <section class="card">
-      <h2>Shipment</h2>
+      <h2 i18n>Shipment</h2>
       <dl class="facts">
-        <dt>Status</dt>
+        <dt i18n>Status</dt>
         <dd>
           {{ labels[shipment.status] }}
           @if (isAwaitingDropOff(shipment)) {
             · {{ awaitingLabel }}
           }
         </dd>
-        <dt>Customer</dt>
+        <dt i18n>Customer</dt>
         <dd>{{ shipment.customer.name }}</dd>
-        <dt>Rate</dt>
+        <dt i18n>Rate</dt>
         <dd>{{ shipment.rate.name }} · {{ formatPrice(shipment.amount_cents) }}</dd>
         @if (shipment.payment; as payment) {
-          <dt>Payment</dt>
+          <dt i18n>Payment</dt>
           <dd>
             {{ paymentLabels[payment.status] }}
             @if (payment.paid_at) {
@@ -79,10 +84,10 @@
           </dd>
         }
         @if (shipment.collect_at_sender) {
-          <dt>Collection</dt>
-          <dd>At the sender's address</dd>
+          <dt i18n>Collection</dt>
+          <dd i18n>At the sender's address</dd>
         } @else if (shipment.drop_off_point; as point) {
-          <dt>Drop-off point</dt>
+          <dt i18n>Drop-off point</dt>
           <dd>
             @if (point.code) {
               {{ point.code }} ·
@@ -90,9 +95,9 @@
             {{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}
           </dd>
         }
-        <dt>Delivery</dt>
+        <dt i18n>Delivery</dt>
         @if (shipment.pickup_point; as point) {
-          <dd>
+          <dd i18n>
             At the pickup point
             @if (point.code) {
               {{ point.code }} ·
@@ -100,18 +105,18 @@
             {{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}
           </dd>
           @if (shipment.point_number) {
-            <dt>Number at the point</dt>
+            <dt i18n>Number at the point</dt>
             <dd>{{ shipment.point_number }}</dd>
           }
         } @else {
-          <dd>At the recipient's address</dd>
+          <dd i18n>At the recipient's address</dd>
         }
-        <dt>Weight and size</dt>
-        <dd>
+        <dt i18n>Weight and size</dt>
+        <dd i18n>
           {{ shipment.weight_grams / 1000 }} kg · {{ shipment.length_cm }} ×
           {{ shipment.width_cm }} × {{ shipment.height_cm }} cm
         </dd>
-        <dt>Sender</dt>
+        <dt i18n>Sender</dt>
         @if (shipment.sender_city) {
           <dd>
             {{ shipment.sender_name }}, {{ shipment.sender_address }},
@@ -120,7 +125,7 @@
         } @else {
           <dd>{{ shipment.sender_name }}, {{ shipment.sender_address }}</dd>
         }
-        <dt>Recipient</dt>
+        <dt i18n>Recipient</dt>
         <dd>
           {{ shipment.recipient_name }}, {{ shipment.recipient_address }},
           {{ shipment.recipient_postal_code }} {{ shipment.recipient_city }} ·
@@ -130,7 +135,7 @@
     </section>
 
     <section class="card">
-      <h2>Status history</h2>
+      <h2 i18n>Status history</h2>
       <ol class="history">
         @for (change of shipment.history; track $index) {
           <li>
@@ -151,5 +156,5 @@
     </section>
   </div>
 } @else {
-  <p class="hint">Loading shipment…</p>
+  <p i18n class="hint">Loading shipment…</p>
 }

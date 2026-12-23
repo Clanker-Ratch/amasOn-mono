@@ -48,6 +48,13 @@ export function toCents(value: string): number | null {
   styleUrl: './billing.css',
 })
 export class Billing {
+  protected readonly aria = {
+    description: (line: number) => $localize`Description of line ${line}`,
+    quantity: (line: number) => $localize`Quantity of line ${line}`,
+    price: (line: number) => $localize`Unit price of line ${line}`,
+    remove: (line: number) => $localize`Remove line ${line}`,
+  };
+
   private readonly billing = inject(BillingService);
   private readonly documents = inject(DocumentsService);
   private nextLine = 1;
@@ -157,7 +164,7 @@ export class Billing {
       await this.download(document);
       this.reset();
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not create the document. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not create the document. Try again.`));
     } finally {
       this.sending.set(false);
     }
@@ -173,7 +180,9 @@ export class Billing {
       }).click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      this.error.set(errorMessage(error, `Saved, but could not download ${document.name}.`));
+      this.error.set(
+        errorMessage(error, $localize`Saved, but could not download ${document.name}.`),
+      );
     }
   }
 
@@ -183,12 +192,13 @@ export class Billing {
     const lines = [];
     for (const [index, line] of this.lines().entries()) {
       const quantity = Number(line.quantity);
-      if (!line.description.trim()) return `Line ${index + 1} needs a description.`;
+      if (!line.description.trim()) return $localize`Line ${index + 1} needs a description.`;
       if (!Number.isInteger(quantity) || quantity < 1) {
-        return `Line ${index + 1} needs a whole quantity of 1 or more.`;
+        return $localize`Line ${index + 1} needs a whole quantity of 1 or more.`;
       }
       const cents = invoice ? toCents(line.price) : null;
-      if (invoice && cents === null) return `Line ${index + 1} needs a price such as 12.50.`;
+      if (invoice && cents === null)
+        return $localize`Line ${index + 1} needs a price such as 12.50.`;
       lines.push({
         description: line.description.trim(),
         quantity,

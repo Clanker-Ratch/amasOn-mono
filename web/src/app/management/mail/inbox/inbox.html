@@ -1,34 +1,34 @@
 <header class="mail-header">
-  <h1>Mail</h1>
+  <h1 i18n>Mail</h1>
   <div class="actions">
-    <a class="button secondary" routerLink="new-external">New external email</a>
-    <a class="button" routerLink="new">New message</a>
+    <a i18n class="button secondary" routerLink="new-external">New external email</a>
+    <a i18n class="button" routerLink="new">New message</a>
   </div>
 </header>
 
 @if (sent()) {
-  <p class="card success" role="status">Message sent.</p>
+  <p i18n class="card success" role="status">Message sent.</p>
 }
 
 @if (error(); as message) {
   <p class="error" role="alert">{{ message }}</p>
 } @else if (messages(); as messages) {
   @if (messages.length === 0) {
-    <p class="hint">Your inbox is empty.</p>
+    <p i18n class="hint">Your inbox is empty.</p>
   } @else {
-    <ul class="inbox" aria-label="Inbox">
+    <ul i18n-aria-label class="inbox" aria-label="Inbox">
       @for (message of messages; track message.id) {
         <li>
           <a [routerLink]="[message.id]" [class.unread]="!message.read">
             <span>{{ message.from }}</span>
             <span>
               @if (!message.read) {
-                <span class="badge">New</span>
+                <span i18n class="badge">New</span>
               }
               @if (message.inbound_origin) {
-                <span class="badge mail-origin">External</span>
+                <span i18n class="badge mail-origin">External</span>
                 @if (message.inbound_origin === 'unverified_identity') {
-                  <span class="badge mail-unverified">Unverified</span>
+                  <span i18n class="badge mail-unverified">Unverified</span>
                 }
               }
               {{ message.subject }}
@@ -40,5 +40,5 @@
     </ul>
   }
 } @else {
-  <p class="hint">Loading messages…</p>
+  <p i18n class="hint">Loading messages…</p>
 }

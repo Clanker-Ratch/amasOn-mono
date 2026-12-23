@@ -1,38 +1,38 @@
 <div class="no-print">
-  <a [routerLink]="['/app/shipments', id()]">← Back to the shipment</a>
+  <a i18n [routerLink]="['/app/shipments', id()]">← Back to the shipment</a>
 </div>
 
 @if (error(); as error) {
   <p class="error" role="alert">{{ error }}</p>
 } @else if (shipment(); as shipment) {
   <div class="actions no-print">
-    <button type="button" (click)="print()">Print</button>
+    <button i18n type="button" (click)="print()">Print</button>
   </div>
 
-  <article class="shipping-label" aria-label="Shipping label">
+  <article i18n-aria-label class="shipping-label" aria-label="Shipping label">
     <header>
-      <strong>amaSón</strong>
+      <strong i18n>amaSón</strong>
       <span>{{ shipment.rate.name }}</span>
     </header>
     <div class="label-body">
-      <img [src]="qr()" [alt]="'QR code ' + shipment.qr_code" width="160" height="160" />
+      <img [src]="qr()" [alt]="aria.qr(shipment.qr_code)" width="160" height="160" />
       <div>
         <p class="tracking-code">{{ shipment.tracking_code }}</p>
         <p>
-          <span class="label-caption">To</span>
+          <span i18n="label recipient|" class="label-caption">To</span>
           <strong>{{ shipment.recipient_name }}</strong><br />
           {{ shipment.recipient_address }}<br />
           {{ shipment.recipient_postal_code }} {{ shipment.recipient_city }}<br />
           {{ shipment.recipient_phone }}
         </p>
         <p>
-          <span class="label-caption">From</span>
+          <span i18n="label sender|" class="label-caption">From</span>
           {{ shipment.sender_name }}, {{ shipment.sender_address }}
         </p>
       </div>
     </div>
-    <footer>{{ shipment.customer.name }} · {{ shipment.weight_grams / 1000 }} kg</footer>
+    <footer i18n>{{ shipment.customer.name }} · {{ shipment.weight_grams / 1000 }} kg</footer>
   </article>
 } @else {
-  <p class="hint">Loading label…</p>
+  <p i18n class="hint">Loading label…</p>
 }

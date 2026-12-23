@@ -38,11 +38,11 @@ export const AGREEMENT_STATUSES = [
 export type AgreementStatus = (typeof AGREEMENT_STATUSES)[number];
 
 export const STATUS_LABELS: Readonly<Record<AgreementStatus, string>> = {
-  negotiating: 'Pending',
-  agreed: 'Agreed',
-  rejected: 'Rejected',
-  suspended: 'Suspended',
-  terminated: 'Terminated',
+  negotiating: $localize`Pending`,
+  agreed: $localize`Agreed`,
+  rejected: $localize`Rejected`,
+  suspended: $localize`Suspended`,
+  terminated: $localize`Terminated`,
 };
 
 export type Proposer = 'amason' | 'collaborator';
@@ -118,13 +118,13 @@ export function termsError(terms: Terms): string | null {
     terms.commission_pct > 100 ||
     Math.abs(cents - Math.round(cents)) > 1e-6
   ) {
-    return 'The commission is a percentage from 0 to 100 with at most two decimals.';
+    return $localize`The commission is a percentage from 0 to 100 with at most two decimals.`;
   }
   if (!Number.isInteger(terms.payout_day) || terms.payout_day < 1 || terms.payout_day > 31) {
-    return 'The payout day is a day of the month, from 1 to 31.';
+    return $localize`The payout day is a day of the month, from 1 to 31.`;
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(terms.start_date)) {
-    return 'Choose a start date.';
+    return $localize`Choose a start date.`;
   }
   return null;
 }

@@ -1,11 +1,11 @@
 <header class="page-header">
-  <h1>Shipments</h1>
+  <h1 i18n>Shipments</h1>
   @if (canCreate) {
-    <a class="button" routerLink="new">New shipment</a>
+    <a i18n class="button" routerLink="new">New shipment</a>
   }
 </header>
 
-<label class="status-filter">
+<label i18n class="status-filter">
   Status
   <select (change)="filter($any($event.target).value)">
     <option value="" [selected]="!status()">All statuses</option>
@@ -19,16 +19,16 @@
   <p class="error" role="alert">{{ error }}</p>
 } @else if (shipments(); as shipments) {
   @if (shipments.length === 0) {
-    <p class="hint">No shipment has this status.</p>
+    <p i18n class="hint">No shipment has this status.</p>
   } @else {
     <table appStacked class="shipment-table">
       <thead>
         <tr>
-          <th scope="col">Tracking code</th>
-          <th scope="col">Customer</th>
-          <th scope="col">Recipient</th>
-          <th scope="col">Status</th>
-          <th scope="col">Registered</th>
+          <th i18n scope="col">Tracking code</th>
+          <th i18n scope="col">Customer</th>
+          <th i18n scope="col">Recipient</th>
+          <th i18n scope="col">Status</th>
+          <th i18n scope="col">Registered</th>
         </tr>
       </thead>
       <tbody>
@@ -58,5 +58,5 @@
     </table>
   }
 } @else {
-  <p class="hint">Loading shipments…</p>
+  <p i18n class="hint">Loading shipments…</p>
 }

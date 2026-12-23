@@ -1,7 +1,7 @@
 <div class="page-header">
-  <h1>Vehicles</h1>
+  <h1 i18n>Vehicles</h1>
   @if (canManage() && bases() && !editing()) {
-    <button type="button" (click)="openNew()">New vehicle</button>
+    <button i18n type="button" (click)="openNew()">New vehicle</button>
   }
 </div>
 
@@ -22,18 +22,18 @@
 }
 @if (vehicles(); as vehicles) {
   @if (vehicles.length === 0) {
-    <p class="hint">There are no vehicles.</p>
+    <p i18n class="hint">There are no vehicles.</p>
   } @else {
     <table appStacked class="data-table">
       <thead>
         <tr>
-          <th scope="col">Plate</th>
-          <th scope="col">Type</th>
-          <th scope="col">Base</th>
-          <th scope="col">Maximum load</th>
-          <th scope="col">Status</th>
+          <th i18n scope="col">Plate</th>
+          <th i18n scope="col">Type</th>
+          <th i18n scope="col">Base</th>
+          <th i18n scope="col">Maximum load</th>
+          <th i18n scope="col">Status</th>
           @if (canManage()) {
-            <th scope="col">Action</th>
+            <th i18n scope="col">Action</th>
           }
         </tr>
       </thead>
@@ -43,7 +43,7 @@
             <td>{{ vehicle.plate_number }}</td>
             <td>{{ typeLabel(vehicle.type) }}</td>
             <td>{{ baseName(vehicle) }}</td>
-            <td>{{ vehicle.max_load_kg }} kg</td>
+            <td i18n>{{ vehicle.max_load_kg }} kg</td>
             <td>
               <span
                 class="badge"
@@ -55,16 +55,28 @@
             @if (canManage()) {
               <td class="row-actions">
                 @if (vehicle.status === 'active') {
-                  <button type="button" [disabled]="busy()" (click)="setAvailable(vehicle, false)">
+                  <button
+                    i18n
+                    type="button"
+                    [disabled]="busy()"
+                    (click)="setAvailable(vehicle, false)"
+                  >
                     Mark not available
                   </button>
                 } @else {
-                  <button type="button" [disabled]="busy()" (click)="setAvailable(vehicle, true)">
+                  <button
+                    i18n
+                    type="button"
+                    [disabled]="busy()"
+                    (click)="setAvailable(vehicle, true)"
+                  >
                     Mark available
                   </button>
                 }
                 @if (bases()) {
-                  <button type="button" class="secondary" (click)="openEdit(vehicle)">Edit</button>
+                  <button i18n type="button" class="secondary" (click)="openEdit(vehicle)">
+                    Edit
+                  </button>
                 }
               </td>
             }
@@ -74,5 +86,5 @@
     </table>
   }
 } @else if (!error()) {
-  <p class="hint">Loading vehicles…</p>
+  <p i18n class="hint">Loading vehicles…</p>
 }

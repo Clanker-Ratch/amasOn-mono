@@ -105,12 +105,16 @@ describe('public tracking page', () => {
     expect(pageLanguage('/track/', 'theme=dark; lang=en')).toBe('en');
     expect(pageLanguage('/track/', '')).toBe('es');
     expect(pageLanguage('/track/', 'lang=fr')).toBe('es');
+    // The page has no Italian texts yet: the Italian build shows the Spanish ones.
+    expect(pageLanguage('/it/track/', 'lang=en')).toBe('es');
+    expect(pageLanguage('/track/', 'lang=it')).toBe('es');
   });
 
   it('links to the same address in the other language', () => {
     const at = { pathname: '/es/track/', search: '?code=AM26000010', hash: '' };
     expect(languageUrl('en', at)).toBe('/en/track/?code=AM26000010');
     expect(languageUrl('es', { ...at, pathname: '/track/' })).toBe('/es/track/?code=AM26000010');
+    expect(languageUrl('en', { ...at, pathname: '/it/track/' })).toBe('/en/track/?code=AM26000010');
   });
 
   it('has the same texts and statuses in Spanish and English', () => {

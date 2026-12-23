@@ -1,5 +1,5 @@
-<h1>Invoice delivery notes</h1>
-<p class="hint">
+<h1 i18n>Invoice delivery notes</h1>
+<p i18n class="hint">
   Group the unbilled delivery notes of one customer in a single invoice. Its lines are the lines of
   each order, with the price and VAT they kept.
 </p>
@@ -9,7 +9,7 @@
 }
 
 <form class="card search" (submit)="$event.preventDefault(); search()">
-  <label>
+  <label i18n>
     Customer ID
     <input
       name="customer"
@@ -19,22 +19,22 @@
       (input)="customerId.set($any($event.target).value)"
     />
   </label>
-  <button type="submit" [disabled]="busy()">Find delivery notes</button>
+  <button i18n type="submit" [disabled]="busy()">Find delivery notes</button>
 </form>
 
 @if (notes(); as list) {
   @if (list.length === 0) {
-    <p class="empty">This customer has no unbilled delivery notes.</p>
+    <p i18n class="empty">This customer has no unbilled delivery notes.</p>
   } @else {
     <form class="card" (submit)="$event.preventDefault(); issue()">
       <table appStacked class="notes">
         <thead>
           <tr>
             <th></th>
-            <th>Delivery note</th>
-            <th>Order</th>
-            <th>Date</th>
-            <th class="amount">Total</th>
+            <th i18n>Delivery note</th>
+            <th i18n>Order</th>
+            <th i18n>Date</th>
+            <th i18n class="amount">Total</th>
           </tr>
         </thead>
         <tbody>
@@ -43,7 +43,7 @@
               <td>
                 <input
                   type="checkbox"
-                  [attr.aria-label]="'Pick ' + note.number"
+                  [attr.aria-label]="aria.pick(note.number)"
                   [checked]="selected().has(note.id)"
                   (change)="toggle(note)"
                 />
@@ -56,12 +56,12 @@
           }
         </tbody>
       </table>
-      <p class="total">
+      <p i18n class="total">
         Picked total: <strong>{{ money(total()) }}</strong>
       </p>
       <fieldset class="invoice">
-        <legend>Invoice</legend>
-        <label>
+        <legend i18n>Invoice</legend>
+        <label i18n>
           Date
           <input
             name="date"
@@ -71,7 +71,7 @@
             (input)="date.set($any($event.target).value)"
           />
         </label>
-        <label>
+        <label i18n>
           Due date
           <input
             name="due"
@@ -80,7 +80,7 @@
             (input)="dueDate.set($any($event.target).value)"
           />
         </label>
-        <label>
+        <label i18n>
           Instalments
           <select name="installments" (change)="installments.set($any($event.target).value)">
             @for (n of [1, 2, 3]; track n) {
@@ -88,7 +88,7 @@
             }
           </select>
         </label>
-        <label>
+        <label i18n>
           Notes
           <input
             name="notes"
@@ -98,20 +98,20 @@
           />
         </label>
       </fieldset>
-      <button type="submit" [disabled]="busy() || selected().size === 0">Issue invoice</button>
+      <button i18n type="submit" [disabled]="busy() || selected().size === 0">Issue invoice</button>
     </form>
   }
 }
 
 @if (issued(); as done) {
-  <p class="done" role="status">
+  <p i18n class="done" role="status">
     Invoice issued.
     <button type="button" class="link" (click)="download(done)">Download {{ done.name }}</button>
   </p>
 }
 
-<h2>Invoices</h2>
-<label class="filter">
+<h2 i18n>Invoices</h2>
+<label i18n class="filter">
   Status
   <select name="status" (change)="setFilter($any($event.target).value)">
     <option value="">All</option>
@@ -121,18 +121,18 @@
   </select>
 </label>
 @if (rows().length === 0) {
-  <p class="empty">No invoices.</p>
+  <p i18n class="empty">No invoices.</p>
 } @else {
   <table appStacked class="notes">
     <thead>
       <tr>
-        <th>Number</th>
-        <th>Customer</th>
-        <th>Issued</th>
-        <th>Due</th>
-        <th>Notes</th>
-        <th class="amount">Total</th>
-        <th>Status</th>
+        <th i18n>Number</th>
+        <th i18n>Customer</th>
+        <th i18n>Issued</th>
+        <th i18n>Due</th>
+        <th i18n>Notes</th>
+        <th i18n class="amount">Total</th>
+        <th i18n>Status</th>
       </tr>
     </thead>
     <tbody>

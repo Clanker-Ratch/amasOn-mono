@@ -109,21 +109,21 @@ export const USER_LIMITS = {
 } as const;
 
 export const USER_TYPE_LABELS: Readonly<Record<UserType, string>> = {
-  admin: 'Administrator',
-  employee: 'Employee',
-  collaborator: 'Collaborator',
-  customer: 'Customer',
-  service: 'Service',
+  admin: $localize`Administrator`,
+  employee: $localize`Employee`,
+  collaborator: $localize`Collaborator`,
+  customer: $localize`Customer`,
+  service: $localize`Service`,
 };
 
 export const USER_GROUP_LABELS: Readonly<Record<UserGroup, string>> = {
-  system: 'System',
-  collaborators: 'Collaborators',
-  customers: 'Customers',
+  system: $localize`System`,
+  collaborators: $localize`Collaborators`,
+  customers: $localize`Customers`,
 };
 
 export const SERVICE_LABELS: Readonly<Record<CollaboratorService, string>> = {
-  driver: 'Driver',
-  pickup_point: 'Pickup point',
-  seller: 'Seller',
+  driver: $localize`Driver`,
+  pickup_point: $localize`Pickup point`,
+  seller: $localize`Seller`,
 };

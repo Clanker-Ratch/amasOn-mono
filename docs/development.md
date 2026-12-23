@@ -365,13 +365,17 @@ access token is kept only in memory: after a reload the web gets a new one
 with the refresh cookie.
 
 `npm start` serves the English source texts without a language prefix. The
-store and the customer area are also built in Spanish (ADR 0009); to work on
-that build, run `npx ng serve --configuration=development,es` and open
-http://localhost:4200/store (the dev server keeps the base href `/`). Texts are marked with `i18n` in templates and
+whole web, management included, is also built in Spanish and Italian (ADR
+0009); to work on one of those builds, run `npx ng serve --configuration=es`
+(or `--configuration=it`) and open http://localhost:4200/store (the dev server
+keeps the base href `/`). Texts are marked with `i18n` in templates and
 `$localize` in code. After adding or changing one, run
 `npx ng extract-i18n --format=json --output-path /tmp/i18n` and copy the new
-ids with their Spanish text into `src/locale/messages.es.json`: the
-production build fails when a translation is missing.
+ids with their Spanish text into `src/locale/messages.es.json` and with their
+Italian text into `src/locale/messages.it.json`: the production build fails
+when a translation is missing. A word that needs another translation in
+another place, such as "To" in a mail and in a date filter, gets a meaning
+(`i18n="mail recipients|"`), which gives it its own id.
 
 The public tracking page is plain HTML, CSS and JavaScript in
 `web/public/track/`, with no build step. With `npm start` it opens at

@@ -27,6 +27,7 @@ export class AccessRulesPage {
   protected readonly rules = signal<AccessRules | null>(null);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly noMailbox = $localize`no mailbox`;
 
   constructor() {
     void this.loadChoices();
@@ -47,7 +48,7 @@ export class AccessRulesPage {
       // A later pick wins over an answer that arrives late.
       if (this.choice() === choice) this.rules.set(rules);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the rules. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load the rules. Try again.`));
     } finally {
       this.loading.set(false);
     }
@@ -57,15 +58,15 @@ export class AccessRulesPage {
   protected source(rule: AccessRule): string {
     switch (rule.via) {
       case 'role':
-        return `Role ${rule.role_name ?? ''}`.trim();
+        return $localize`Role ${rule.role_name ?? ''}`.trim();
       case 'user':
-        return 'This person';
+        return $localize`This person`;
       case 'department':
-        return 'Their department';
+        return $localize`Their department`;
       case 'company':
-        return 'Whole company';
+        return $localize`Whole company`;
       case 'drive':
-        return 'Own drive';
+        return $localize`Own drive`;
     }
   }
 
@@ -83,7 +84,9 @@ export class AccessRulesPage {
           .sort((a, b) => a.email.localeCompare(b.email)),
       );
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the roles and people. Try again.'));
+      this.error.set(
+        errorMessage(error, $localize`Could not load the roles and people. Try again.`),
+      );
     }
   }
 }

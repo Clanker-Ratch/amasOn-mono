@@ -1,11 +1,11 @@
-<a routerLink="/app/mail">← Back to the inbox</a>
-<h1>New message</h1>
+<a i18n routerLink="/app/mail">← Back to the inbox</a>
+<h1 i18n>New message</h1>
 
 <form class="compose" [formGroup]="form" (ngSubmit)="submit()">
   <fieldset class="card">
-    <legend>To</legend>
+    <legend i18n="mail recipients|">To</legend>
     @if (selected().length === 0) {
-      <p class="hint">Nobody picked yet.</p>
+      <p i18n class="hint">Nobody picked yet.</p>
     }
     <div class="colleagues">
       @for (recipient of selected(); track recipient.email) {
@@ -15,7 +15,7 @@
         </label>
       }
     </div>
-    <label>
+    <label i18n>
       Search colleagues by name or type an address
       <input
         type="search"
@@ -37,23 +37,23 @@
       }
     </ul>
     @if (typed(); as address) {
-      <button type="button" class="secondary" (click)="add({ email: address })">
+      <button i18n type="button" class="secondary" (click)="add({ email: address })">
         Add {{ address }}
       </button>
     } @else if (searching()) {
-      <p class="hint">Searching…</p>
+      <p i18n class="hint">Searching…</p>
     } @else if (search().trim() && suggestions().length === 0) {
-      <p class="hint">
+      <p i18n class="hint">
         No colleague matches. Type their full address, such as name&#64;amason.com.
       </p>
     }
   </fieldset>
 
-  <label>
+  <label i18n>
     Subject
     <input type="text" formControlName="subject" [maxlength]="maxSubject" />
   </label>
-  <label>
+  <label i18n>
     Message
     <textarea formControlName="body" rows="8"></textarea>
   </label>
@@ -65,6 +65,12 @@
   }
 
   <div class="actions">
-    <button type="submit" [disabled]="busy()">{{ busy() ? 'Sending…' : 'Send' }}</button>
+    <button type="submit" [disabled]="busy()">
+      @if (busy()) {
+        <ng-container i18n>Sending…</ng-container>
+      } @else {
+        <ng-container i18n>Send</ng-container>
+      }
+    </button>
   </div>
 </form>

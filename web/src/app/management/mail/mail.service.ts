@@ -125,19 +125,19 @@ export const ATTACHMENT_EXTENSIONS: readonly string[] = [
  */
 export function attachmentsProblem(files: readonly File[]): string | null {
   if (files.length > MAX_ATTACHMENTS) {
-    return `A message can carry at most ${MAX_ATTACHMENTS} files.`;
+    return $localize`A message can carry at most ${MAX_ATTACHMENTS} files.`;
   }
   const wrongType = files.find((file) => !ATTACHMENT_EXTENSIONS.includes(extension(file.name)));
   if (wrongType) {
-    return `${wrongType.name} cannot be attached. Attach PDF, images, text, CSV or office documents.`;
+    return $localize`${wrongType.name} cannot be attached. Attach PDF, images, text, CSV or office documents.`;
   }
   const tooLarge = files.find((file) => file.size > MAX_ATTACHMENT_BYTES);
   if (tooLarge) {
-    return `${tooLarge.name} is larger than ${formatSize(MAX_ATTACHMENT_BYTES)}.`;
+    return $localize`${tooLarge.name} is larger than ${formatSize(MAX_ATTACHMENT_BYTES)}.`;
   }
   const total = files.reduce((sum, file) => sum + file.size, 0);
   if (total > MAX_ATTACHMENTS_TOTAL_BYTES) {
-    return `The files add up to more than ${formatSize(MAX_ATTACHMENTS_TOTAL_BYTES)}.`;
+    return $localize`The files add up to more than ${formatSize(MAX_ATTACHMENTS_TOTAL_BYTES)}.`;
   }
   return null;
 }

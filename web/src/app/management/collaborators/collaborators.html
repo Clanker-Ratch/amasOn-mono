@@ -1,5 +1,5 @@
-<h1>Collaborators</h1>
-<p class="hint">
+<h1 i18n>Collaborators</h1>
+<p i18n class="hint">
   Applications of outside drivers and pickup points. Approve or reject the pending ones, and revoke
   an approved collaborator.
 </p>
@@ -9,16 +9,20 @@
 }
 
 @if (image(); as url) {
-  <section class="card id-image" aria-label="Tax ID card image">
-    <button type="button" class="secondary" (click)="closeImage()">Close image</button>
-    <img [src]="url" alt="Tax ID card image" />
+  <section i18n-aria-label class="card id-image" aria-label="Tax ID card image">
+    <button i18n type="button" class="secondary" (click)="closeImage()">Close image</button>
+    <img i18n-alt [src]="url" alt="Tax ID card image" />
   </section>
 }
 
 @if (decision(); as decision) {
   <form class="card reason-form" (submit)="$event.preventDefault(); confirm()">
     <label>
-      {{ decision.action === 'reject' ? 'Reason for rejecting' : 'Reason for revoking' }}
+      @if (decision.action === 'reject') {
+        <ng-container i18n>Reason for rejecting</ng-container>
+      } @else {
+        <ng-container i18n>Reason for revoking</ng-container>
+      }
       <input
         #reasonInput
         name="reason"
@@ -29,26 +33,30 @@
       />
     </label>
     <button type="submit" [disabled]="busy()">
-      {{ decision.action === 'reject' ? 'Reject' : 'Revoke' }}
+      @if (decision.action === 'reject') {
+        <ng-container i18n>Reject</ng-container>
+      } @else {
+        <ng-container i18n>Revoke</ng-container>
+      }
     </button>
-    <button type="button" class="secondary" (click)="cancel()">Cancel</button>
+    <button i18n type="button" class="secondary" (click)="cancel()">Cancel</button>
   </form>
 }
 
 @if (loading()) {
-  <p role="status">Loading…</p>
+  <p i18n role="status">Loading…</p>
 } @else {
   <section class="pending">
-    <h2>Pending applications</h2>
+    <h2 i18n>Pending applications</h2>
     @if (pending().length) {
       <table appStacked>
         <thead>
           <tr>
-            <th scope="col">Collaborator</th>
-            <th scope="col">Service</th>
-            <th scope="col">Location</th>
-            <th scope="col">Requested</th>
-            <th scope="col"><span class="visually-hidden">Actions</span></th>
+            <th i18n scope="col">Collaborator</th>
+            <th i18n scope="col">Service</th>
+            <th i18n scope="col">Location</th>
+            <th i18n scope="col">Requested</th>
+            <th scope="col"><span i18n class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -64,6 +72,7 @@
               <td>{{ application.requested_at }}</td>
               <td class="actions">
                 <button
+                  i18n
                   type="button"
                   class="secondary"
                   [disabled]="busy()"
@@ -71,10 +80,11 @@
                 >
                   View tax ID image
                 </button>
-                <button type="button" [disabled]="busy()" (click)="approve(application.id)">
+                <button i18n type="button" [disabled]="busy()" (click)="approve(application.id)">
                   Approve
                 </button>
                 <button
+                  i18n
                   type="button"
                   class="secondary"
                   [disabled]="busy()"
@@ -88,7 +98,7 @@
         </tbody>
       </table>
     } @else {
-      <p>No pending applications.</p>
+      <p i18n>No pending applications.</p>
     }
   </section>
 
@@ -99,9 +109,9 @@
         <table appStacked>
           <thead>
             <tr>
-              <th scope="col">Collaborator</th>
-              <th scope="col">Approved</th>
-              <th scope="col"><span class="visually-hidden">Actions</span></th>
+              <th i18n scope="col">Collaborator</th>
+              <th i18n scope="col">Approved</th>
+              <th scope="col"><span i18n class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -111,6 +121,7 @@
                 <td>{{ application.reviewed_at }}</td>
                 <td class="actions">
                   <button
+                    i18n
                     type="button"
                     class="secondary"
                     [disabled]="busy()"
@@ -119,6 +130,7 @@
                     View tax ID image
                   </button>
                   <button
+                    i18n
                     type="button"
                     class="secondary"
                     [disabled]="busy()"
@@ -132,7 +144,7 @@
           </tbody>
         </table>
       } @else {
-        <p>None approved.</p>
+        <p i18n>None approved.</p>
       }
     </section>
   }

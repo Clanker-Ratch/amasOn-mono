@@ -1,11 +1,11 @@
-<h1>Warehouse scan</h1>
+<h1 i18n>Warehouse scan</h1>
 
 <form class="scan-form" (submit)="$event.preventDefault(); scan(code.value)">
-  <label>
+  <label i18n>
     QR code
     <input #code type="text" autocomplete="off" autofocus [disabled]="busy()" />
   </label>
-  <button type="submit" [disabled]="busy()">Find</button>
+  <button i18n type="submit" [disabled]="busy()">Find</button>
 </form>
 
 @if (error(); as error) {
@@ -17,25 +17,25 @@
 
 @if (result(); as scanned) {
   <section class="card scan-result" aria-live="polite">
-    <p>
+    <p i18n>
       <strong>{{ scanned.shipment.tracking_code }}</strong> ·
       {{ scanned.shipment.recipient_city }} · {{ scanned.shipment.weight_grams / 1000 }} kg ·
       <span class="badge">{{ labels[scanned.shipment.status] }}</span>
     </p>
 
     @if (scanned.received) {
-      <p class="success-text" role="status">Received in the warehouse.</p>
+      <p i18n class="success-text" role="status">Received in the warehouse.</p>
     }
 
     @if (scanned.suggested_vehicle; as vehicle) {
-      <p class="hint">Proposed vehicle</p>
+      <p i18n class="hint">Proposed vehicle</p>
       <p class="proposed-vehicle">{{ vehicle.plate_number }}</p>
       <div class="choices">
-        <button type="button" class="accept" [disabled]="busy()" (click)="assign(vehicle.id)">
+        <button i18n type="button" class="accept" [disabled]="busy()" (click)="assign(vehicle.id)">
           Accept {{ vehicle.plate_number }}
         </button>
         @if (scanned.alternatives.length) {
-          <label>
+          <label i18n>
             Or put it in
             <select #other>
               @for (option of scanned.alternatives; track option.id) {
@@ -43,17 +43,23 @@
               }
             </select>
           </label>
-          <button type="button" class="secondary" [disabled]="busy()" (click)="assign(other.value)">
+          <button
+            i18n
+            type="button"
+            class="secondary"
+            [disabled]="busy()"
+            (click)="assign(other.value)"
+          >
             Use this one
           </button>
         }
-        <button type="button" class="secondary" (click)="cancel()">Cancel</button>
+        <button i18n type="button" class="secondary" (click)="cancel()">Cancel</button>
       </div>
     } @else {
-      <p class="error" role="alert">
+      <p i18n class="error" role="alert">
         No vehicle can take this parcel today: they are all out of service or full.
       </p>
-      <button type="button" class="secondary" (click)="cancel()">Scan another parcel</button>
+      <button i18n type="button" class="secondary" (click)="cancel()">Scan another parcel</button>
     }
   </section>
 }

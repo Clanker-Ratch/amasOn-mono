@@ -25,7 +25,8 @@ export class Inbox {
   constructor() {
     this.mail.inbox().then(
       (messages) => this.messages.set(messages),
-      (error) => this.error.set(errorMessage(error, 'Could not load your messages. Try again.')),
+      (error) =>
+        this.error.set(errorMessage(error, $localize`Could not load your messages. Try again.`)),
     );
 
     const timer = setInterval(() => void this.refresh(), INBOX_REFRESH_MS);

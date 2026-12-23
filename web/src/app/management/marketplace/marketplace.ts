@@ -83,7 +83,9 @@ export class Marketplace {
       this.products.set(products);
       this.rememberSellers(products);
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the marketplace products. Try again.'));
+      this.error.set(
+        errorMessage(error, $localize`Could not load the marketplace products. Try again.`),
+      );
       this.products.set([]);
     }
   }
@@ -126,19 +128,20 @@ export class Marketplace {
     try {
       if (pending.kind === 'product') {
         await this.service.withdrawProduct(pending.product.id, this.reason());
-        this.notice.set(`${pending.product.name} is off the marketplace.`);
+        this.notice.set($localize`${pending.product.name} is off the marketplace.`);
       } else {
         const result = await this.service.withdrawSeller(pending.seller.id, this.reason());
         const count = result.withdrawn_product_ids.length;
         this.notice.set(
-          `${pending.seller.name} can no longer sell: its agreement is suspended and ` +
-            `${count} product${count === 1 ? '' : 's'} left the marketplace.`,
+          count === 1
+            ? $localize`${pending.seller.name} can no longer sell: its agreement is suspended and 1 product left the marketplace.`
+            : $localize`${pending.seller.name} can no longer sell: its agreement is suspended and ${count} products left the marketplace.`,
         );
       }
       this.cancel();
       await this.load();
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not complete the withdrawal. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not complete the withdrawal. Try again.`));
     } finally {
       this.saving.set(false);
     }

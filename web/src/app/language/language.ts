@@ -1,11 +1,12 @@
 /**
- * Languages of the public web (ADR 0009): each one is a compiled build served
+ * Languages of the web (ADR 0009): each one is a compiled build served
  * under its own path prefix, and the visitor's choice is kept in a cookie that
  * the web server reads on later visits to `/`.
  */
 export const LANGUAGES = [
   { code: 'es', label: 'Español' },
   { code: 'en', label: 'English' },
+  { code: 'it', label: 'Italiano' },
 ] as const;
 
 export type Language = (typeof LANGUAGES)[number]['code'];
@@ -22,14 +23,14 @@ export function languageOf(locale: string): Language {
 }
 
 /**
- * The same page in another language: the `/es/` or `/en/` prefix of the path
+ * The same page in another language: the `/es/`, `/en/` or `/it/` prefix of the path
  * is swapped, or added when the page has none (the development server).
  */
 export function languageUrl(
   language: Language,
   location: Pick<Location, 'pathname' | 'search' | 'hash'>,
 ): string {
-  const path = location.pathname.replace(/^\/(es|en)(?=\/|$)/, '') || '/';
+  const path = location.pathname.replace(/^\/(es|en|it)(?=\/|$)/, '') || '/';
   return `/${language}${path}${location.search}${location.hash}`;
 }
 

@@ -1,23 +1,32 @@
-<h1>Delivery notes and invoices</h1>
+<h1 i18n>Delivery notes and invoices</h1>
 <p class="hint">
-  Fill in the document by hand. Its PDF is saved in Documents, in the
-  {{ isInvoice() ? 'Invoices' : 'Delivery notes' }} folder, and downloaded.
+  @if (isInvoice()) {
+    <ng-container i18n
+      >Fill in the document by hand. Its PDF is saved in Documents, in the Invoices folder, and
+      downloaded.</ng-container
+    >
+  } @else {
+    <ng-container i18n
+      >Fill in the document by hand. Its PDF is saved in Documents, in the Delivery notes folder,
+      and downloaded.</ng-container
+    >
+  }
 </p>
 
-<div class="kinds" role="group" aria-label="Document">
-  <button type="button" [class.secondary]="!isInvoice()" (click)="setKind('invoice')">
+<div i18n-aria-label class="kinds" role="group" aria-label="Document">
+  <button i18n type="button" [class.secondary]="!isInvoice()" (click)="setKind('invoice')">
     Invoice
   </button>
-  <button type="button" [class.secondary]="isInvoice()" (click)="setKind('delivery_note')">
+  <button i18n type="button" [class.secondary]="isInvoice()" (click)="setKind('delivery_note')">
     Delivery note
   </button>
 </div>
 
 <form class="card billing-form" (submit)="$event.preventDefault(); submit()">
   <fieldset>
-    <legend>Document</legend>
+    <legend i18n>Document</legend>
     @if (!isInvoice()) {
-      <label>
+      <label i18n>
         Number
         <input
           name="number"
@@ -29,7 +38,7 @@
         />
       </label>
     }
-    <label>
+    <label i18n>
       Date
       <input
         name="date"
@@ -40,7 +49,7 @@
       />
     </label>
     @if (isInvoice()) {
-      <label>
+      <label i18n>
         Due date
         <input
           name="due_date"
@@ -50,7 +59,7 @@
           (input)="dueDate.set($any($event.target).value)"
         />
       </label>
-      <label>
+      <label i18n>
         VAT %
         <input
           name="tax_rate"
@@ -67,8 +76,8 @@
   </fieldset>
 
   <fieldset>
-    <legend>Customer</legend>
-    <label>
+    <legend i18n>Customer</legend>
+    <label i18n>
       Name
       <input
         name="customer_name"
@@ -78,7 +87,7 @@
         (input)="customerName.set($any($event.target).value)"
       />
     </label>
-    <label>
+    <label i18n>
       Tax ID
       <input
         name="tax_id"
@@ -89,7 +98,7 @@
         (change)="lookUpOrders()"
       />
     </label>
-    <label class="wide">
+    <label i18n class="wide">
       Address
       <input
         name="address"
@@ -100,7 +109,7 @@
       />
     </label>
     @if (!isInvoice()) {
-      <label class="wide">
+      <label i18n class="wide">
         Delivery address (if different)
         <input
           name="delivery_address"
@@ -110,10 +119,10 @@
         />
       </label>
       @if (ordersFailed()) {
-        <p class="error wide" role="alert">Could not load the orders of this customer.</p>
+        <p i18n class="error wide" role="alert">Could not load the orders of this customer.</p>
       } @else if (orders(); as orders) {
         @if (orders.length) {
-          <label class="wide">
+          <label i18n class="wide">
             Order it delivers
             <select name="order" (change)="orderId.set($any($event.target).value)">
               <option value="">No order</option>
@@ -125,7 +134,7 @@
             </select>
           </label>
         } @else {
-          <p class="hint wide">This tax ID has no order waiting for a delivery note.</p>
+          <p i18n class="hint wide">This tax ID has no order waiting for a delivery note.</p>
         }
       }
     }
@@ -134,12 +143,12 @@
   <table appStacked class="lines">
     <thead>
       <tr>
-        <th scope="col">Description</th>
-        <th scope="col">Quantity</th>
+        <th i18n scope="col">Description</th>
+        <th i18n scope="col">Quantity</th>
         @if (isInvoice()) {
-          <th scope="col">Unit price (€)</th>
+          <th i18n scope="col">Unit price (€)</th>
         }
-        <th scope="col"><span class="visually-hidden">Remove</span></th>
+        <th scope="col"><span i18n class="visually-hidden">Remove</span></th>
       </tr>
     </thead>
     <tbody>
@@ -147,7 +156,7 @@
         <tr>
           <td>
             <input
-              [attr.aria-label]="'Description of line ' + (i + 1)"
+              [attr.aria-label]="aria.description(i + 1)"
               maxlength="80"
               [value]="line.description"
               (input)="editLine(line.id, 'description', $any($event.target).value)"
@@ -155,7 +164,7 @@
           </td>
           <td>
             <input
-              [attr.aria-label]="'Quantity of line ' + (i + 1)"
+              [attr.aria-label]="aria.quantity(i + 1)"
               type="number"
               min="1"
               step="1"
@@ -166,7 +175,7 @@
           @if (isInvoice()) {
             <td>
               <input
-                [attr.aria-label]="'Unit price of line ' + (i + 1)"
+                [attr.aria-label]="aria.price(i + 1)"
                 inputmode="decimal"
                 placeholder="0.00"
                 [value]="line.price"
@@ -179,7 +188,7 @@
               type="button"
               class="secondary"
               [disabled]="lines().length === 1"
-              [attr.aria-label]="'Remove line ' + (i + 1)"
+              [attr.aria-label]="aria.remove(i + 1)"
               (click)="removeLine(line.id)"
             >
               ✕
@@ -190,6 +199,7 @@
     </tbody>
   </table>
   <button
+    i18n
     type="button"
     class="secondary"
     [disabled]="lines().length >= maxLines"
@@ -200,18 +210,18 @@
 
   @if (isInvoice() && totals(); as totals) {
     <dl class="totals">
-      <dt>Taxable base</dt>
+      <dt i18n>Taxable base</dt>
       <dd>{{ money(totals.base) }}</dd>
-      <dt>VAT {{ taxRate() }}%</dt>
+      <dt i18n>VAT {{ taxRate() }}%</dt>
       <dd>{{ money(totals.tax) }}</dd>
-      <dt>Total</dt>
+      <dt i18n>Total</dt>
       <dd>
         <strong>{{ money(totals.total) }}</strong>
       </dd>
     </dl>
   }
 
-  <label class="wide">
+  <label i18n class="wide">
     Notes
     <textarea
       name="notes"
@@ -226,7 +236,7 @@
     <p class="error" role="alert">{{ error }}</p>
   }
   @if (issued(); as issued) {
-    <p class="notice" role="status">
+    <p i18n class="notice" role="status">
       {{ issued.name }} saved in Documents.
       <button type="button" class="link" (click)="download(issued)">Download PDF</button>
       @if (issued.csv; as csv) {
@@ -236,6 +246,12 @@
   }
 
   <button type="submit" [disabled]="sending()">
-    {{ sending() ? 'Creating…' : isInvoice() ? 'Create invoice' : 'Create delivery note' }}
+    @if (sending()) {
+      <ng-container i18n>Creating…</ng-container>
+    } @else if (isInvoice()) {
+      <ng-container i18n>Create invoice</ng-container>
+    } @else {
+      <ng-container i18n>Create delivery note</ng-container>
+    }
   </button>
 </form>

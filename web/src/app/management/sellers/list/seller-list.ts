@@ -24,6 +24,11 @@ import { StackedTable } from '../../stacked-table/stacked-table';
   styleUrl: '../sellers.css',
 })
 export class SellerList {
+  protected readonly aria = {
+    choose: $localize`Choose a seller`,
+    loading: $localize`Loading the sellers…`,
+  };
+
   private readonly service = inject(SellersService);
   private readonly router = inject(Router);
   private readonly termsForm = viewChild(TermsForm);
@@ -59,7 +64,7 @@ export class SellerList {
     try {
       this.sellers.set(await this.service.sellers());
     } catch (error) {
-      this.openError.set(errorMessage(error, 'Could not load the sellers. Try again.'));
+      this.openError.set(errorMessage(error, $localize`Could not load the sellers. Try again.`));
     }
   }
 
@@ -67,7 +72,7 @@ export class SellerList {
   protected async open(): Promise<void> {
     const id = Number(this.collaborator());
     if (!id) {
-      this.openError.set('Choose a seller.');
+      this.openError.set($localize`Choose a seller.`);
       return;
     }
     const terms = this.termsForm()?.read();
@@ -78,7 +83,9 @@ export class SellerList {
       const agreement = await this.service.open(id, terms);
       await this.router.navigate(['/app/sellers', agreement.id]);
     } catch (error) {
-      this.openError.set(errorMessage(error, 'Could not open the negotiation. Try again.'));
+      this.openError.set(
+        errorMessage(error, $localize`Could not open the negotiation. Try again.`),
+      );
     } finally {
       this.saving.set(false);
     }
@@ -90,7 +97,7 @@ export class SellerList {
     try {
       this.agreements.set(await this.service.agreements(this.status() || undefined));
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not load the agreements. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load the agreements. Try again.`));
       this.agreements.set([]);
     }
   }

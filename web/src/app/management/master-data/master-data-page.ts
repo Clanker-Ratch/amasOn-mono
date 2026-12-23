@@ -116,7 +116,7 @@ export class MasterDataPage implements OnInit {
       await call();
       await this.load();
     } catch (error) {
-      this.error.set(errorMessage(error, 'Could not change it. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not change it. Try again.`));
     }
   }
 
@@ -132,7 +132,7 @@ export class MasterDataPage implements OnInit {
       );
     } catch (error) {
       this.records.update((records) => records ?? []);
-      this.error.set(errorMessage(error, 'Could not load the list. Try again.'));
+      this.error.set(errorMessage(error, $localize`Could not load the list. Try again.`));
     }
   }
 }

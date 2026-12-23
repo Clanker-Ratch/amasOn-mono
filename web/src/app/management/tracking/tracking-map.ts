@@ -40,19 +40,19 @@ const timeFormat = new Intl.DateTimeFormat('en-GB', {
   selector: 'app-tracking-map',
   providers: [TrackingService],
   template: `
-    <h1>Live map</h1>
+    <h1 i18n>Live map</h1>
     <p class="hint" role="status">{{ statusText() }}</p>
     <div class="layout">
       <div #map class="map"></div>
       <aside class="panel">
         <section aria-labelledby="deviations-title">
-          <h2 id="deviations-title">Deviation alerts</h2>
+          <h2 i18n id="deviations-title">Deviation alerts</h2>
           @if (deviations().length === 0) {
-            <p class="hint">No vehicle has left its route since the map opened.</p>
+            <p i18n class="hint">No vehicle has left its route since the map opened.</p>
           } @else {
             <ul class="alerts">
               @for (deviation of deviations(); track $index) {
-                <li class="deviation">
+                <li i18n class="deviation">
                   <strong>{{ deviation.vehicle }}</strong> is
                   {{ distance(deviation.distance_m) }} off route {{ deviation.route_id }} (limit
                   {{ distance(deviation.threshold_m) }})
@@ -63,12 +63,12 @@ const timeFormat = new Intl.DateTimeFormat('en-GB', {
           }
         </section>
         <section aria-labelledby="cancellations-title">
-          <h2 id="cancellations-title">Urgent cancellations</h2>
+          <h2 i18n id="cancellations-title">Urgent cancellations</h2>
           @if (cancellationsError()) {
-            <p class="error" role="alert">Could not load the cancellations. Retrying…</p>
+            <p i18n class="error" role="alert">Could not load the cancellations. Retrying…</p>
           }
           @if (cancellations().length === 0) {
-            <p class="hint">No shipment has been cancelled while out for delivery.</p>
+            <p i18n class="hint">No shipment has been cancelled while out for delivery.</p>
           } @else {
             <ul class="alerts">
               @for (alert of cancellations(); track alert.id) {
@@ -161,13 +161,13 @@ export class TrackingMap {
     const vans = this.tracking.positions().size;
     switch (this.tracking.status()) {
       case 'connecting':
-        return 'Connecting…';
+        return $localize`Connecting…`;
       case 'connected':
-        return `Live · ${vans} ${vans === 1 ? 'vehicle' : 'vehicles'}`;
+        return vans === 1 ? $localize`Live · 1 vehicle` : $localize`Live · ${vans} vehicles`;
       case 'reconnecting':
-        return 'Connection lost. Reconnecting… The positions shown may be out of date.';
+        return $localize`Connection lost. Reconnecting… The positions shown may be out of date.`;
       case 'unauthorized':
-        return 'The tracking service rejected the session. Log in again.';
+        return $localize`The tracking service rejected the session. Log in again.`;
     }
   });
 

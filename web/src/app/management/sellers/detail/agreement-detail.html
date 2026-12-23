@@ -1,46 +1,52 @@
-<p><a routerLink="/app/sellers">← Sellers</a></p>
+<p><a i18n routerLink="/app/sellers">← Sellers</a></p>
 
 @if (error(); as error) {
   <p class="error" role="alert">{{ error }}</p>
 } @else if (agreement(); as agreement) {
   <header class="page-header">
-    <h1>Agreement #{{ agreement.id }} · Seller {{ agreement.collaborator_id }}</h1>
+    <h1 i18n>Agreement #{{ agreement.id }} · Seller {{ agreement.collaborator_id }}</h1>
     <span class="badge" [class]="agreement.status">{{ labels[agreement.status] }}</span>
   </header>
 
   <section class="card">
     <dl class="agreement-terms">
-      <dt>Commission</dt>
+      <dt i18n>Commission</dt>
       <dd>{{ agreement.commission_pct !== null ? agreement.commission_pct + ' %' : '—' }}</dd>
-      <dt>Payout day</dt>
+      <dt i18n>Payout day</dt>
       <dd>{{ agreement.payout_day ?? '—' }}</dd>
-      <dt>Start date</dt>
+      <dt i18n>Start date</dt>
       <dd>{{ agreement.start_date ?? '—' }}</dd>
-      <dt>End date</dt>
+      <dt i18n>End date</dt>
       <dd>{{ agreement.end_date ?? '—' }}</dd>
-      <dt>Signed contract</dt>
+      <dt i18n>Signed contract</dt>
       <dd>
         @if (agreement.contract_document_id !== null) {
-          Document {{ agreement.contract_document_id }}
+          <ng-container i18n>Document {{ agreement.contract_document_id }}</ng-container>
         } @else {
           —
         }
       </dd>
-      <dt>In force</dt>
-      <dd>{{ agreement.in_force ? 'Yes' : 'No' }}</dd>
+      <dt i18n>In force</dt>
+      <dd>
+        @if (agreement.in_force) {
+          <ng-container i18n>Yes</ng-container>
+        } @else {
+          <ng-container i18n>No</ng-container>
+        }
+      </dd>
       @if (agreement.status_reason) {
-        <dt>Reason</dt>
+        <dt i18n>Reason</dt>
         <dd>{{ agreement.status_reason }}</dd>
       }
     </dl>
   </section>
 
   <section class="card">
-    <h2>Negotiation</h2>
+    <h2 i18n>Negotiation</h2>
     <ol class="steps">
       @for (step of agreement.steps; track step.sequence) {
-        <li [class.accepted]="step.sequence === agreement.accepted_sequence">
-          <strong>{{ step.proposed_by === 'amason' ? 'amaSón' : 'Seller' }}</strong>
+        <li i18n [class.accepted]="step.sequence === agreement.accepted_sequence">
+          <strong>{{ step.proposed_by === 'amason' ? 'amaSón' : aria.seller }}</strong>
           proposed {{ step.commission_pct }} %, payout day {{ step.payout_day }}, from
           {{ step.start_date }}
           <span class="hint">· {{ formatDate(step.created_at) }}</span>
@@ -61,8 +67,8 @@
 
   @if (negotiating()) {
     <form class="card agreement-form" (submit)="$event.preventDefault(); propose()">
-      <h2>New proposal</h2>
-      <label>
+      <h2 i18n>New proposal</h2>
+      <label i18n>
         From
         <select name="proposed_by" (change)="proposedBy.set($any($event.target).value)">
           <option value="collaborator" [selected]="proposedBy() === 'collaborator'">
@@ -72,15 +78,15 @@
         </select>
       </label>
       <app-terms-form [initial]="lastStep()" />
-      <button type="submit" [disabled]="saving()">Add proposal</button>
+      <button i18n type="submit" [disabled]="saving()">Add proposal</button>
     </form>
 
     <form class="card agreement-form" (submit)="$event.preventDefault(); agree()">
-      <h2>Accept the last proposal</h2>
-      <p class="hint">
+      <h2 i18n>Accept the last proposal</h2>
+      <p i18n class="hint">
         Upload the signed contract to <a routerLink="/app/documents">Documents</a> first.
       </p>
-      <label>
+      <label i18n>
         Folder
         <select name="contract_folder" (change)="chooseFolder($any($event.target).value)">
           <option value="">Choose a folder</option>
@@ -91,7 +97,7 @@
           }
         </select>
       </label>
-      <label>
+      <label i18n>
         Signed contract
         <select
           name="contract_document_id"
@@ -104,7 +110,7 @@
           }
         </select>
       </label>
-      <button type="submit" [disabled]="saving()">Agree</button>
+      <button i18n type="submit" [disabled]="saving()">Agree</button>
     </form>
   }
 
@@ -124,7 +130,7 @@
       </div>
       @if (action(); as action) {
         <form class="agreement-form" (submit)="$event.preventDefault(); close()">
-          <label class="wide">
+          <label i18n class="wide">
             Reason
             <input
               name="reason"
@@ -134,7 +140,7 @@
               (input)="reason.set($any($event.target).value)"
             />
           </label>
-          <button type="submit" class="danger" [disabled]="saving()">
+          <button i18n type="submit" class="danger" [disabled]="saving()">
             {{ actionLabels[action] }} agreement
           </button>
         </form>
@@ -142,5 +148,5 @@
     </section>
   }
 } @else {
-  <p class="hint">Loading…</p>
+  <p i18n class="hint">Loading…</p>
 }

@@ -4,6 +4,7 @@ describe('languageOf', () => {
   it('keeps the language of the build', () => {
     expect(languageOf('es')).toBe('es');
     expect(languageOf('en-US')).toBe('en');
+    expect(languageOf('it')).toBe('it');
   });
 
   it('falls back to Spanish', () => {
@@ -20,6 +21,8 @@ describe('languageUrl', () => {
     );
     expect(languageUrl('es', at('/en/'))).toBe('/es/');
     expect(languageUrl('es', at('/en'))).toBe('/es/');
+    expect(languageUrl('it', at('/es/app/mail'))).toBe('/it/app/mail');
+    expect(languageUrl('en', at('/it/app'))).toBe('/en/app');
   });
 
   it('adds the prefix when the page has none', () => {

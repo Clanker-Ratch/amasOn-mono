@@ -11,7 +11,7 @@ export const managementRoutes: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        title: 'Home · amaSón',
+        title: $localize`Home · amaSón`,
         loadComponent: () => import('./home/home').then((m) => m.Home),
       },
       ...SECTIONS.map((section) => ({
