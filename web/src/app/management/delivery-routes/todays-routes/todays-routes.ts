@@ -46,7 +46,9 @@ export class TodaysRoutes {
         const routes = await this.service.propose();
         this.routes.set(routes);
         return routes.length
-          ? `${routes.length} ${routes.length === 1 ? 'route' : 'routes'} proposed.`
+          ? routes.length === 1
+            ? $localize`1 route proposed.`
+            : $localize`${routes.length} routes proposed.`
           : $localize`No vehicle has parcels assigned for today.`;
       },
       $localize`Could not propose the routes. Try again.`,

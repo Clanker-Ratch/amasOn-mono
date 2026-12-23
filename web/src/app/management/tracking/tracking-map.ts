@@ -23,8 +23,8 @@ const INITIAL_ZOOM = 13;
  */
 export const CANCELLATIONS_REFRESH_MS = 30_000;
 
-// Leaflet needs literal colours: these are --logistics and --danger from styles.css.
-const VEHICLE_COLOR = '#0d6e6e';
+// Leaflet needs literal colours: these are --brand and --danger from styles.css.
+const VEHICLE_COLOR = '#213b89';
 const DEVIATED_COLOR = '#b3261e';
 
 const timeFormat = new Intl.DateTimeFormat('en-GB', {

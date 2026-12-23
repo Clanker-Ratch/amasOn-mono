@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import {
@@ -6,20 +6,20 @@ import {
   MailService,
   MAX_BODY_LENGTH,
   MAX_SUBJECT_LENGTH,
-  RecipientNotCollaboratorError,
+  RecipientNotAllowedError,
 } from '../mail.service';
 import { errorMessage } from '../../../api/api-error';
 import { AttachmentPicker } from '../attachments/attachment-picker';
+import { INTERNAL_DOMAIN, replyDraft } from '../reply';
 
 /** An outside address: internal ones go through the internal compose page. */
 const EXTERNAL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const INTERNAL_DOMAIN = '@amason.com';
 
 /**
  * Writes outside the company (WEB-03). External mail only goes to accounts
- * registered as collaborators (COM-02). The API has no directory of them for
- * every employee, so addresses are typed and the API refuses (409) any that
- * is not a collaborator.
+ * registered as collaborators or customers, or on the administrator's
+ * allowlist (#552). Addresses are typed, and the API refuses (422) any that
+ * is not allowed.
  */
 @Component({
   selector: 'app-external-compose',
@@ -27,9 +27,12 @@ const INTERNAL_DOMAIN = '@amason.com';
   templateUrl: './external-compose.html',
   styleUrl: '../mail.css',
 })
-export class ExternalCompose {
+export class ExternalCompose implements OnInit {
   private readonly mail = inject(MailService);
   private readonly router = inject(Router);
+
+  /** The message being answered, from the `reply` query parameter. */
+  readonly reply = input<string | undefined>();
 
   protected readonly maxSubject = MAX_SUBJECT_LENGTH;
   protected readonly form = inject(NonNullableFormBuilder).group({
@@ -56,6 +59,18 @@ export class ExternalCompose {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
+  async ngOnInit(): Promise<void> {
+    const id = this.reply();
+    if (!id) return;
+    try {
+      const draft = replyDraft(await this.mail.message(Number(id)));
+      this.selected.set([...draft.to]);
+      this.form.patchValue({ subject: draft.subject, body: draft.body });
+    } catch (error) {
+      this.error.set(errorMessage(error, $localize`Could not open the message to reply to it.`));
+    }
+  }
+
   protected add(address: string): void {
     this.selected.update((selected) => [...selected, address]);
     this.search.set('');
@@ -69,7 +84,7 @@ export class ExternalCompose {
     const { subject, body } = this.form.getRawValue();
     this.refused.set([]);
     if (this.selected().length === 0) {
-      this.error.set($localize`Add at least one collaborator.`);
+      this.error.set($localize`Add at least one address.`);
       return;
     }
     if (this.form.invalid || !subject.trim() || !body.trim()) {
@@ -92,7 +107,7 @@ export class ExternalCompose {
       });
       await this.router.navigate(['/app/mail'], { queryParams: { sent: 1 } });
     } catch (error) {
-      if (error instanceof RecipientNotCollaboratorError) {
+      if (error instanceof RecipientNotAllowedError) {
         this.refused.set(error.recipients);
       } else {
         this.error.set(errorMessage(error, $localize`Could not send the email. Try again.`));

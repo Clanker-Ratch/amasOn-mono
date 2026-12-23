@@ -8,7 +8,8 @@ import { ShipmentStatus } from '../shipments/shipments.service';
  */
 export abstract class DeliveryRoutesService {
   /**
-   * The shipment of a scanned QR code and the vehicle proposed for it.
+   * The shipment of a scanned QR code and the vehicle proposed for it. A
+   * `paid` parcel is received in the warehouse by the scan.
    * Rejects with `UnknownQrCodeError` when no shipment has that code.
    */
   abstract scan(qrCode: string): Promise<ScanResult>;
@@ -55,6 +56,8 @@ export interface ScanResult {
     /** The vehicle it was already assigned to, if any. */
     readonly assigned_vehicle_id: number | null;
   };
+  /** Whether this scan received the parcel in the warehouse: it was `paid` until now. */
+  readonly received: boolean;
   /** What the screen shows in large type; null when no vehicle can take the parcel. */
   readonly suggested_vehicle: VehicleChoice | null;
   /** The other vehicles that can take it, best first. */
@@ -99,6 +102,8 @@ export interface Vehicle {
   readonly id: number;
   readonly plate_number: string;
   readonly type: string;
+  /** The base it belongs to; null on a vehicle saved before bases existed. */
+  readonly warehouse_id: number | null;
   readonly max_load_kg: number;
   /** Only `active` vehicles are available for routes. */
   readonly status: VehicleStatus;

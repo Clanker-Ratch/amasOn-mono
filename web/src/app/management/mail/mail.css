@@ -71,8 +71,14 @@
 
 .compose {
   display: grid;
+  /* The file field and the text area must not widen the form on a phone. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   max-width: 45rem;
+}
+
+.attachments label {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .compose textarea {
@@ -193,4 +199,12 @@
 .suggestions button:hover,
 .suggestions button:focus-visible {
   background: var(--background);
+}
+
+.message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
 }

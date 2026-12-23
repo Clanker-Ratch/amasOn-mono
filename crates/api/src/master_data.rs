@@ -15,7 +15,7 @@ use crate::{AppState, audit, auth::EmployeeAccess, error::AppError, tables::sql}
 
 mod models;
 pub(crate) mod opening_hours;
-use models::{Customer, PickupPoint, Vehicle};
+use models::{Customer, PickupPoint, Vehicle, Warehouse};
 
 type Tx<'a> = Transaction<'a, MySql>;
 
@@ -33,6 +33,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(routes_for::<Vehicle>(
             "/api/v1/vehicles",
             "/api/v1/vehicles/{id}",
+        ))
+        .merge(routes_for::<Warehouse>(
+            "/api/v1/warehouses",
+            "/api/v1/warehouses/{id}",
         ))
         .merge(routes_for::<PickupPoint>(
             "/api/v1/pickup-points",
@@ -301,7 +305,7 @@ async fn create<M: MasterData>(
         .build()
         .execute(&mut *tx)
         .await
-        .map_err(write_error)?;
+        .map_err(write_error::<M>)?;
     let id = i32::try_from(result.last_insert_id())
         .map_err(|_| AppError::Internal("Invalid inserted ID".into()))?;
     if M::OPENING_HOURS {
@@ -356,6 +360,11 @@ async fn edit<M: MasterData>(
         tx.commit().await.map_err(database_error)?;
         return Ok(Json(before));
     }
+    if before.active
+        && (active == Some(false) || M::TABLE == "vehicle" && fields["status"] == "decommissioned")
+    {
+        ensure_can_deactivate::<M>(&mut tx, id).await?;
+    }
     if M::OPENING_HOURS && fields["opening_hours"] != current["opening_hours"] {
         save_opening_hours(&mut tx, id, &fields["opening_hours"]).await?;
     }
@@ -380,7 +389,7 @@ async fn edit<M: MasterData>(
         .build()
         .execute(&mut *tx)
         .await
-        .map_err(write_error)?;
+        .map_err(write_error::<M>)?;
     let after = lock::<M>(&mut tx, id).await?;
     audit::record(
         &mut tx,
@@ -406,6 +415,7 @@ async fn deactivate<M: MasterData>(
     let mut tx = state.database.begin().await.map_err(database_error)?;
     let before = lock::<M>(&mut tx, id).await?;
     if before.active {
+        ensure_can_deactivate::<M>(&mut tx, id).await?;
         let touch = if M::UPDATED_AT {
             ",updated_at=UTC_TIMESTAMP()"
         } else {
@@ -480,7 +490,7 @@ fn select<M: MasterData>() -> String {
         .chain(
             M::READ_ONLY
                 .iter()
-                .map(|field| format!("'{field}',{field}")),
+                .map(|field| format!("'{field}',{}", M::read(field))),
         )
         .collect();
     if M::OPENING_HOURS {
@@ -547,6 +557,25 @@ async fn stored_fields<M: MasterData>(
     fields: &Map<String, Value>,
 ) -> Result<Map<String, Value>, AppError> {
     let mut stored = fields.clone();
+    if M::TABLE == "vehicle" {
+        let warehouse_id = fields["warehouse_id"].as_i64();
+        let active: Option<bool> = sqlx::query_scalar(&sql(
+            "SELECT active FROM {prefix}warehouse WHERE id=? LOCK IN SHARE MODE",
+        ))
+        .bind(warehouse_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(database_error)?;
+        if active.is_none() || active == Some(false) && fields["status"] != "decommissioned" {
+            return Err(AppError::Unprocessable {
+                code: "INVALID_VEHICLE_BASE",
+                message: "Choose an existing active vehicle base".into(),
+            });
+        }
+    }
+    if M::TABLE == "pickup_point" && stored["code"].is_null() {
+        stored["code"] = json!(generate_code("P"));
+    }
     if M::MODEL_LINK
         && let Some(Value::String(name)) = fields.get("make_model")
     {
@@ -652,17 +681,112 @@ fn database_error(_: sqlx::Error) -> AppError {
     AppError::Internal("Master-data database operation failed".into())
 }
 
-fn write_error(error: sqlx::Error) -> AppError {
+fn write_error<M: MasterData>(error: sqlx::Error) -> AppError {
     if error
         .as_database_error()
         .is_some_and(|error| error.is_unique_violation())
     {
+        if M::TABLE == "pickup_point"
+            && error
+                .as_database_error()
+                .is_some_and(|e| e.message().contains("uq_pickup_point_code"))
+        {
+            return AppError::Conflict {
+                code: "DUPLICATE_PICKUP_POINT_CODE",
+                message: "A pickup point with that code already exists",
+            };
+        }
+        if M::TABLE == "warehouse" {
+            return AppError::Conflict {
+                code: "DUPLICATE_WAREHOUSE_NAME",
+                message: "A base with that name already exists",
+            };
+        }
         return AppError::Conflict {
             code: "DUPLICATE_MASTER_DATA",
             message: "A record with the same identifier already exists",
         };
     }
     database_error(error)
+}
+
+/// Reuse one format for codes created automatically by the API.
+pub(crate) fn generate_code(prefix: &str) -> String {
+    format!(
+        "{prefix}-{}",
+        uuid::Uuid::new_v4().simple().to_string()[..24].to_ascii_uppercase()
+    )
+}
+
+pub(crate) fn validate_code(code: &str) -> Result<String, AppError> {
+    let code = code.trim().to_ascii_uppercase();
+    if code.is_empty() || code.chars().count() > 32 || code.chars().any(char::is_control) {
+        return Err(AppError::Unprocessable {
+            code: "INVALID_CODE",
+            message: "Enter a code between 1 and 32 characters".into(),
+        });
+    }
+    Ok(code)
+}
+
+/// The master-data row has already been locked by the caller. A deactivation
+/// must pass the same rules whether it came from DELETE or PATCH.
+async fn ensure_can_deactivate<M: MasterData>(tx: &mut Tx<'_>, id: i32) -> Result<(), AppError> {
+    let checks: &[(&str, &str, &str)] = match M::TABLE {
+        "warehouse" => &[(
+            "SELECT id FROM {prefix}vehicle WHERE warehouse_id=? AND status<>'decommissioned' LIMIT 1 LOCK IN SHARE MODE",
+            "BASE_HAS_VEHICLES",
+            "The base still has active vehicles",
+        )],
+        "pickup_point" => &[
+            (
+                "SELECT id FROM {prefix}v_shipment WHERE pickup_point_id=? AND COALESCE(status,'registered') NOT IN ('delivered','cancelled') LIMIT 1 LOCK IN SHARE MODE",
+                "POINT_HAS_SHIPMENTS",
+                "The pickup point still has pending shipments",
+            ),
+            (
+                "SELECT id FROM {prefix}v_shipment WHERE drop_off_pickup_point_id=? AND COALESCE(status,'registered') IN ('registered','paid') LIMIT 1 LOCK IN SHARE MODE",
+                "POINT_HAS_SHIPMENTS",
+                "The pickup point still has pending shipments",
+            ),
+            (
+                "SELECT id FROM {prefix}customer_order WHERE ? IN (origin_pickup_point_id,destination_pickup_point_id) AND status NOT IN ('delivered','received','cancelled','returned') LIMIT 1 LOCK IN SHARE MODE",
+                "POINT_HAS_ORDERS",
+                "The pickup point still has pending orders",
+            ),
+            (
+                "SELECT id FROM {prefix}route_stop WHERE pickup_point_id=? AND status='pending' LIMIT 1 LOCK IN SHARE MODE",
+                "POINT_HAS_ROUTE_STOPS",
+                "The pickup point still has pending route stops",
+            ),
+        ],
+        "vehicle" => &[
+            (
+                "SELECT id FROM {prefix}v_shipment WHERE suggested_vehicle_id=? AND COALESCE(status,'registered') NOT IN ('delivered','cancelled','at_pickup_point') LIMIT 1 LOCK IN SHARE MODE",
+                "VEHICLE_HAS_SHIPMENTS",
+                "The vehicle still has pending shipments",
+            ),
+            (
+                "SELECT r.id FROM {prefix}route r JOIN {prefix}vehicle_assignment a ON a.id=r.assignment_id WHERE a.vehicle_id=? AND r.status<>'closed' LIMIT 1 LOCK IN SHARE MODE",
+                "VEHICLE_HAS_ROUTES",
+                "The vehicle still has open routes",
+            ),
+        ],
+        _ => &[],
+    };
+    for (query, code, message) in checks {
+        let statement = sql(query);
+        let query = sqlx::query_scalar::<_, i32>(&statement).bind(id);
+        if query
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(database_error)?
+            .is_some()
+        {
+            return Err(AppError::Conflict { code, message });
+        }
+    }
+    Ok(())
 }
 
 fn invalid(message: &str) -> AppError {

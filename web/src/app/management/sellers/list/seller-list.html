@@ -1,6 +1,6 @@
 <header class="page-header">
   <h1 i18n>Sellers</h1>
-  <button type="button" (click)="opening.set(!opening())">
+  <button type="button" (click)="toggle()">
     @if (opening()) {
       <ng-container i18n>Cancel</ng-container>
     } @else {
@@ -18,16 +18,17 @@
     <h2 i18n>New negotiation</h2>
     <p i18n class="hint">amaSón's first proposal to the seller.</p>
     <label i18n>
-      Seller number
-      <input
+      Seller
+      <select
         name="collaborator_id"
-        type="number"
-        min="1"
-        step="1"
         required
-        [value]="collaborator()"
-        (input)="collaborator.set($any($event.target).value)"
-      />
+        (change)="collaborator.set($any($event.target).value)"
+      >
+        <option value="">{{ sellers() ? aria.choose : aria.loading }}</option>
+        @for (seller of sellers(); track seller.id) {
+          <option [value]="seller.id">{{ seller.name }} ({{ seller.tax_id }})</option>
+        }
+      </select>
     </label>
     <app-terms-form />
     @if (openError(); as error) {
@@ -64,7 +65,7 @@
         <p i18n class="hint">No agreement has this status.</p>
       }
     } @else {
-      <table class="agreement-table">
+      <table appStacked class="agreement-table">
         <thead>
           <tr>
             <th i18n scope="col">Agreement</th>

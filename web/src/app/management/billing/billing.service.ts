@@ -21,6 +21,8 @@ export interface BillingForm {
   /** Invoices only; the issue date when missing. */
   readonly due_date?: string;
   readonly customer: { readonly name: string; readonly tax_id: string; readonly address: string };
+  /** Delivery notes only: the order it delivers, of the same customer (PED-01). */
+  readonly order_id?: number;
   /** Delivery notes only; the customer's address when missing. */
   readonly delivery_address?: string;
   readonly lines: readonly BillingLine[];
@@ -37,4 +39,18 @@ export interface IssuedDocuments extends DocumentSummary {
 /** Issues a PDF and CSV in the same billing folder. */
 export abstract class BillingService {
   abstract issue(kind: BillingKind, form: BillingForm): Promise<IssuedDocuments>;
+
+  /**
+   * The orders a delivery note of the customer with this tax ID can name: not
+   * cancelled and without one yet. Empty when no customer has that tax ID.
+   */
+  abstract ordersOf(taxId: string): Promise<BillableOrder[]>;
+}
+
+export interface BillableOrder {
+  readonly id: number;
+  readonly number: string;
+  /** `YYYY-MM-DD`. */
+  readonly order_date: string;
+  readonly total_cents: number;
 }

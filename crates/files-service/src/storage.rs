@@ -39,6 +39,15 @@ enum Backend {
 }
 
 impl Storage {
+    /// Reads a private object that has no document row recording its size.
+    /// Both backends still enforce the same maximum and verify transfer completion.
+    pub async fn read_private(&self, key: Uuid) -> Result<Vec<u8>, StorageError> {
+        match &self.0 {
+            Backend::Local(storage) => storage.read_bytes(key, None).await,
+            Backend::Ftp(storage) => storage.read_bytes(key, None).await,
+        }
+    }
+
     pub fn local(path: PathBuf) -> Self {
         Self(Backend::Local(LocalStorage(path)))
     }
@@ -110,15 +119,7 @@ impl DocumentStorage for LocalStorage {
     }
 
     async fn read(&self, key: Uuid, expected: usize) -> Result<Vec<u8>, StorageError> {
-        let file = fs::File::open(self.0.join(key.to_string()))
-            .await
-            .map_err(io_error)?;
-        let mut bytes = Vec::new();
-        file.take(MAX_FILE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(io_error)?;
-        checked_size(bytes, expected)
+        self.read_bytes(key, Some(expected)).await
     }
 
     async fn remove(&self, key: Uuid) -> Result<(), StorageError> {
@@ -127,6 +128,29 @@ impl DocumentStorage for LocalStorage {
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             Err(error) => Err(io_error(error)),
         }
+    }
+}
+
+impl LocalStorage {
+    async fn read_bytes(
+        &self,
+        key: Uuid,
+        expected: Option<usize>,
+    ) -> Result<Vec<u8>, StorageError> {
+        let file = fs::File::open(self.0.join(key.to_string()))
+            .await
+            .map_err(io_error)?;
+        let expected = match expected {
+            Some(size) => size,
+            None => usize::try_from(file.metadata().await.map_err(io_error)?.len())
+                .map_err(|_| storage_error())?,
+        };
+        let mut bytes = Vec::new();
+        file.take(MAX_FILE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(io_error)?;
+        checked_size(bytes, expected)
     }
 }
 
@@ -183,6 +207,9 @@ impl FtpStorage {
                 if roots.is_empty() {
                     return Err("No trusted certificates are available for document FTPS");
                 }
+                // rustls 0.23.49 (needed by the FTP server's libunftp, #548)
+                // deprecates the ring provider the whole workspace uses.
+                #[allow(deprecated)]
                 let config = ClientConfig::builder()
                     .with_root_certificates(roots)
                     .with_no_client_auth();
@@ -259,8 +286,40 @@ impl DocumentStorage for FtpStorage {
     }
 
     async fn read(&self, key: Uuid, expected: usize) -> Result<Vec<u8>, StorageError> {
+        self.read_bytes(key, Some(expected)).await
+    }
+
+    async fn remove(&self, key: Uuid) -> Result<(), StorageError> {
+        timeout(FTP_TIMEOUT, async {
+            match self.connect().await?.rm(key.to_string()).await {
+                Ok(()) => Ok(()),
+                Err(error) if file_missing(&error) => Ok(()),
+                Err(error) => Err(ftp_error(error)),
+            }
+        })
+        .await
+        .unwrap_or_else(|_| Err(storage_error()))
+    }
+}
+
+impl FtpStorage {
+    async fn read_bytes(
+        &self,
+        key: Uuid,
+        expected: Option<usize>,
+    ) -> Result<Vec<u8>, StorageError> {
         timeout(FTP_TIMEOUT, async {
             let mut session = self.connect().await?;
+            let expected = match expected {
+                Some(size) => size,
+                None => session.size(key.to_string()).await.map_err(|error| {
+                    if file_missing(&error) {
+                        StorageError::NotFound
+                    } else {
+                        ftp_error(error)
+                    }
+                })?,
+            };
             let mut transfer = session
                 .retr_as_stream(key.to_string())
                 .await
@@ -277,7 +336,7 @@ impl DocumentStorage for FtpStorage {
                 .read_to_end(&mut bytes)
                 .await;
             // Some FTPS servers close the data socket without TLS close_notify.
-            // Require both the recorded byte count and a successful FTP reply.
+            // Require both the expected byte count and a successful FTP reply.
             if let Err(error) = result
                 && error.kind() != ErrorKind::UnexpectedEof
             {
@@ -290,18 +349,6 @@ impl DocumentStorage for FtpStorage {
                 .map_err(|_| StorageError::Failed("Document FTP transfer did not complete"))?;
             let _ = session.quit().await;
             Ok(bytes)
-        })
-        .await
-        .unwrap_or_else(|_| Err(storage_error()))
-    }
-
-    async fn remove(&self, key: Uuid) -> Result<(), StorageError> {
-        timeout(FTP_TIMEOUT, async {
-            match self.connect().await?.rm(key.to_string()).await {
-                Ok(()) => Ok(()),
-                Err(error) if file_missing(&error) => Ok(()),
-                Err(error) => Err(ftp_error(error)),
-            }
         })
         .await
         .unwrap_or_else(|_| Err(storage_error()))
@@ -433,6 +480,7 @@ mod tests {
             .unwrap();
         // Even if the caller claims the right size, the reader stops at the limit.
         assert!(storage.read(key, MAX_FILE_BYTES + 1).await.is_err());
+        assert!(storage.read_private(key).await.is_err());
 
         let exact = Uuid::new_v4();
         storage
@@ -441,6 +489,10 @@ mod tests {
             .unwrap();
         assert_eq!(
             storage.read(exact, MAX_FILE_BYTES).await.unwrap().len(),
+            MAX_FILE_BYTES
+        );
+        assert_eq!(
+            storage.read_private(exact).await.unwrap().len(),
             MAX_FILE_BYTES
         );
     }

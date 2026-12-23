@@ -68,6 +68,45 @@ describe('Mail pages', () => {
     expect(inboxLink(page, 'Welcome').classList).not.toContain('unread');
   });
 
+  async function reply(from: string): Promise<HTMLElement> {
+    vi.spyOn(TestBed.inject(MailService), 'message').mockResolvedValue({
+      id: 1,
+      from,
+      to: ['sales@amason.com'],
+      subject: 'Stock',
+      body: 'How many are left?',
+      attachments: [],
+      sent_at: '2026-12-17T10:00:00Z',
+      read: true,
+    });
+    const page = await openAs('sales@amason.com', '/app/mail/1');
+    const link = [...page.querySelectorAll('a')].find((a) => a.textContent!.trim() === 'Reply')!;
+    link.click();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toContain('reply=1'));
+    await settle();
+    await vi.waitFor(() =>
+      expect(harness.routeNativeElement!.querySelector('textarea')!.value).toContain('> How'),
+    );
+    return harness.routeNativeElement!;
+  }
+
+  it.each([
+    ['logistics@amason.com', '/app/mail/new?reply=1', 'send'],
+    ['shop@customer.test', '/app/mail/new-external?reply=1', 'sendExternal'],
+  ] as const)('replies to %s with the quoted message', async (from, url, method) => {
+    const send = vi.spyOn(TestBed.inject(MailService), method).mockResolvedValue();
+    const page = await reply(from);
+    expect(TestBed.inject(Router).url).toBe(url);
+    expect(page.querySelector<HTMLInputElement>('input[formControlName="subject"]')!.value).toBe(
+      'Re: Stock',
+    );
+
+    page.querySelector('form')!.dispatchEvent(new Event('submit'));
+
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0][0]).toMatchObject({ to: [from], subject: 'Re: Stock' });
+  });
+
   it('keeps the external and unverified labels on the message detail', async () => {
     vi.spyOn(TestBed.inject(MailService), 'message').mockResolvedValue({
       id: 1,
@@ -192,7 +231,7 @@ describe('Mail pages', () => {
 
     await vi.waitFor(() =>
       expect(page.querySelector('[role=alert]')?.textContent).toContain(
-        'Unknown recipient: ghost@amason.com',
+        'A recipient is not an employee with a mailbox: ghost@amason.com',
       ),
     );
   });
@@ -264,7 +303,7 @@ describe('Mail pages', () => {
 
     await vi.waitFor(() =>
       expect(page.querySelector('.actions')!.previousElementSibling!.textContent).toContain(
-        'more than 15 MiB',
+        'at most 15 MB',
       ),
     );
   });
@@ -297,6 +336,26 @@ describe('Mail pages', () => {
     input.dispatchEvent(new Event('change'));
     await harness.fixture.whenStable();
   }
+
+  it('deletes a message from the own mailbox only, after confirming', async () => {
+    let page = await openAs('sales@amason.com', '/app/mail/1');
+    const button = (text: string) =>
+      Array.from(page.querySelectorAll<HTMLButtonElement>('.message-actions button')).find(
+        (candidate) => candidate.textContent!.trim() === text,
+      )!;
+
+    button('Delete').click();
+    await harness.fixture.whenStable();
+    expect(page.textContent).toContain('for good?');
+    button('Yes, delete').click();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/app/mail'));
+    page = await settle();
+    expect(page.textContent).not.toContain('Welcome to internal mail');
+
+    // A colleague who got the same message keeps it.
+    page = await openAs('logistics@amason.com', '/app/mail');
+    expect(inboxLink(page, 'Welcome')).toBeTruthy();
+  });
 
   it("does not open another person's message", async () => {
     const page = await openAs('sales@amason.com', '/app/mail/2');

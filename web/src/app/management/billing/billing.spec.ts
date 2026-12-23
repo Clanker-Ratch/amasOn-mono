@@ -16,6 +16,12 @@ import { FakeAlertsService } from '../alerts/fake-alerts.service';
 /** Records every request and answers with a saved document. */
 class StubBilling extends BillingService {
   readonly requests: { kind: BillingKind; form: BillingForm }[] = [];
+  readonly lookups: string[] = [];
+
+  async ordersOf(taxId: string) {
+    this.lookups.push(taxId);
+    return [{ id: 5, number: 'M-1', order_date: '2026-12-20', total_cents: 1210 }];
+  }
 
   async issue(kind: BillingKind, form: BillingForm): Promise<IssuedDocuments> {
     this.requests.push({ kind, form });
@@ -135,6 +141,42 @@ describe('Delivery notes and invoices page', () => {
 
     expect(stub.requests[0].kind).toBe('delivery_note');
     expect(stub.requests[0].form.number).toBe('A-1');
+  });
+
+  it('names an order of the customer of a delivery note', async () => {
+    const page = await openAs('administration@amason.com');
+    page.querySelectorAll<HTMLButtonElement>('.kinds button')[1].click();
+    await harness.fixture.whenStable();
+
+    type(page, 'input[name=number]', 'A-2');
+    type(page, 'input[name=customer_name]', 'Bodegas Jerez');
+    type(page, 'input[name=tax_id]', 'B87654321');
+    page.querySelector('input[name=tax_id]')!.dispatchEvent(new Event('change'));
+    await harness.fixture.whenStable();
+    type(page, 'input[name=address]', 'Calle Larga 2');
+    type(page, 'input[aria-label="Description of line 1"]', 'Wine boxes');
+    const select = page.querySelector<HTMLSelectElement>('select[name=order]')!;
+    select.value = '5';
+    select.dispatchEvent(new Event('change'));
+    page.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    await harness.fixture.whenStable();
+
+    expect(stub.lookups).toEqual(['B87654321']);
+    expect(stub.requests[0].form.order_id).toBe(5);
+  });
+
+  it('forgets the chosen order when the tax ID changes', async () => {
+    const page = await openAs('administration@amason.com');
+    page.querySelectorAll<HTMLButtonElement>('.kinds button')[1].click();
+    await harness.fixture.whenStable();
+    type(page, 'input[name=tax_id]', 'B87654321');
+    page.querySelector('input[name=tax_id]')!.dispatchEvent(new Event('change'));
+    await harness.fixture.whenStable();
+
+    type(page, 'input[name=tax_id]', 'B1');
+    await harness.fixture.whenStable();
+
+    expect(page.querySelector('select[name=order]')).toBeNull();
   });
 
   it('says what to fix instead of sending a line without price', async () => {

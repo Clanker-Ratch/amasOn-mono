@@ -20,6 +20,9 @@ export abstract class AuthService {
 
   abstract logout(): Promise<void>;
 
+  /** Rejects with an `ApiError` (`WRONG_PASSWORD`, `WEAK_PASSWORD`) the page shows. */
+  abstract changePassword(current: string, next: string): Promise<void>;
+
   hasPermission(permission: string): boolean {
     const user = this.user();
     return !!user && (user.type === 'admin' || user.permissions.includes(permission));
@@ -74,7 +77,7 @@ export interface CustomerRegistration {
 
 export class InvalidCredentialsError extends Error {
   constructor() {
-    super($localize`Wrong email or password.`);
+    super($localize`Wrong user name, email or password.`);
     this.name = 'InvalidCredentialsError';
   }
 }

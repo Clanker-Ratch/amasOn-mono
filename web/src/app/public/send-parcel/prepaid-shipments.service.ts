@@ -1,8 +1,9 @@
+import { ShipmentPlaces } from '../../management/shipments/shipment-places';
 import { Rate, ShipmentType } from '../../management/shipments/shipments.service';
 
 /**
  * Prepaid shipments of a logged-in customer (ENV-05, "Send a parcel" in the
- * specification): quote, prepayment with a pickup point and receipt.
+ * specification): quote, prepayment with its collection and delivery, and receipt.
  * Components depend on this class only; `app.config.ts` decides which
  * implementation runs.
  */
@@ -18,6 +19,9 @@ export abstract class PrepaidShipmentsService {
    * Redsys has not confirmed the payment (the API answers 409 `PAYMENT_PENDING`).
    */
   abstract receipt(trackingCode: string): Promise<Receipt | null>;
+
+  /** The customer's own shipments, prepaid or not, the newest first. */
+  abstract mine(): Promise<CustomerShipment[]>;
 }
 
 export interface PrepaidParcel {
@@ -33,39 +37,50 @@ export interface Quote {
   readonly rate: Rate;
 }
 
-export interface PrepaidRequest extends PrepaidParcel {
+export interface PrepaidRequest extends PrepaidParcel, ShipmentPlaces {
   readonly sender_name: string;
-  readonly sender_address: string;
   readonly recipient_name: string;
   readonly recipient_phone: string | null;
   readonly recipient_email: string | null;
-  readonly recipient_address: string;
-  readonly recipient_postal_code: string;
-  readonly recipient_city: string;
-  readonly pickup_point_id: number;
 }
 
 export interface Prepayment {
   readonly tracking_code: string;
   readonly amount_cents: number;
-  readonly pickup_point_id: number;
   /** The Redsys sandbox checkout page of this payment. */
   readonly payment_url: string;
 }
 
+export interface CustomerShipment {
+  readonly tracking_code: string;
+  /** `awaiting_drop_off` for a paid parcel the point has not received, or the shipment status. */
+  readonly status: string;
+  readonly created_at: string;
+  readonly recipient_name: string;
+  readonly recipient_city: string;
+  /** Sent from "Send a parcel", so it has a receipt. */
+  readonly prepaid: boolean;
+}
+
 export interface Receipt {
   readonly tracking_code: string;
-  /** The code the customer shows at the pickup point: the shipment's QR code. */
+  /** The code the customer shows at the drop-off point or to the driver: the shipment's QR code. */
   readonly drop_off_code: string;
   /** `awaiting_drop_off` until the point receives the parcel, then the shipment status. */
   readonly status: string;
   readonly amount_cents: number;
   readonly paid_at: string;
   readonly recipient_city: string;
-  readonly pickup_point: {
-    readonly name: string;
-    readonly address: string;
-    readonly postal_code: string;
-    readonly city: string;
-  };
+  readonly collect_at_sender: boolean;
+  /** Where the customer drops the parcel; null when it is collected. */
+  readonly drop_off_point: ReceiptPoint | null;
+  /** Where it is delivered; null when it goes to the recipient address. */
+  readonly pickup_point: ReceiptPoint | null;
+}
+
+export interface ReceiptPoint {
+  readonly name: string;
+  readonly address: string;
+  readonly postal_code: string;
+  readonly city: string;
 }

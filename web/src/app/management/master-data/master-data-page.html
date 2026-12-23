@@ -49,7 +49,7 @@
   @if (records.length === 0) {
     <p i18n class="hint">Nothing found.</p>
   } @else {
-    <table class="data-table">
+    <table appStacked class="data-table">
       <thead>
         <tr>
           @for (column of kind().columns; track column.label) {

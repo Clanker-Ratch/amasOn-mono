@@ -21,7 +21,7 @@
   @if (shipments.length === 0) {
     <p i18n class="hint">No shipment has this status.</p>
   } @else {
-    <table class="shipment-table">
+    <table appStacked class="shipment-table">
       <thead>
         <tr>
           <th i18n scope="col">Tracking code</th>

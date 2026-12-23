@@ -1,3 +1,5 @@
+import { ShipmentPlaces } from './shipment-places';
+
 /** Shipment states proposed in the technical specification. */
 export type ShipmentStatus =
   | 'registered'
@@ -49,10 +51,38 @@ export abstract class ShipmentsService {
    * price again; the web only shows them in advance.
    */
   abstract create(shipment: NewShipment): Promise<Shipment>;
+
+  /**
+   * Moves a shipment to another status (`PATCH /shipments/{id}/status`) and
+   * returns it updated. The comment goes to its status history.
+   */
+  abstract changeStatus(id: number, status: ShipmentStatus, comment?: string): Promise<Shipment>;
+}
+
+/** The statuses logistics sets by hand; the scans of the routes set the others. */
+export const MANUAL_STATUSES = ['paid', 'in_warehouse', 'incident', 'cancelled'] as const;
+
+export type ManualStatus = (typeof MANUAL_STATUSES)[number];
+
+/**
+ * The changes the detail page offers: the ones the API allows now. A prepaid
+ * shipment is only `paid` when its payment arrives. The shipment of an order
+ * waits for the order: once the order is in logistics it is paid or invoiced,
+ * and a shipment left behind (from before #590) can be moved by hand.
+ */
+export function manualStatuses(
+  shipment: Pick<Shipment, 'next_statuses' | 'order_id' | 'order_status' | 'payment'>,
+): ManualStatus[] {
+  const awaitsPayment =
+    shipment.payment !== null ||
+    (shipment.order_id !== null && shipment.order_status !== 'in_logistics');
+  return MANUAL_STATUSES.filter(
+    (status) => shipment.next_statuses.includes(status) && !(status === 'paid' && awaitsPayment),
+  );
 }
 
 /**
- * A prepaid shipment that is `paid` and has a pickup point is awaiting drop-off
+ * A prepaid shipment that is `paid` and has a drop-off point is awaiting drop-off
  * until the point receives it (ENV-06). It is not a stored status: the list
  * takes it as a filter, `?status=awaiting_drop_off` (#326).
  */
@@ -66,8 +96,8 @@ export const FILTER_LABELS: Readonly<Record<ShipmentFilter, string>> = {
   [AWAITING_DROP_OFF]: $localize`Awaiting drop-off`,
 };
 
-export function isAwaitingDropOff(shipment: Pick<Shipment, 'status' | 'pickup_point'>): boolean {
-  return shipment.status === 'paid' && Boolean(shipment.pickup_point);
+export function isAwaitingDropOff(shipment: Pick<Shipment, 'status' | 'drop_off_point'>): boolean {
+  return shipment.status === 'paid' && Boolean(shipment.drop_off_point);
 }
 
 export type ShipmentType = 'letter' | 'parcel';
@@ -96,16 +126,12 @@ export interface Parcel {
   readonly height_cm: number;
 }
 
-export interface NewShipment extends Parcel {
+export interface NewShipment extends Parcel, ShipmentPlaces {
   readonly customer_id: number;
   readonly sender_name: string;
-  readonly sender_address: string;
   readonly recipient_name: string;
   readonly recipient_phone: string;
   readonly recipient_email: string | null;
-  readonly recipient_address: string;
-  readonly recipient_postal_code: string;
-  readonly recipient_city: string;
 }
 
 export interface ShipmentSummary {
@@ -120,13 +146,36 @@ export interface ShipmentSummary {
 }
 
 export interface Shipment
-  extends ShipmentSummary, Omit<NewShipment, 'customer_id' | 'recipient_city'> {
+  extends
+    ShipmentSummary,
+    Omit<
+      NewShipment,
+      | 'customer_id'
+      | 'recipient_city'
+      | 'sender_postal_code'
+      | 'sender_city'
+      | 'drop_off_point_id'
+      | 'delivery_point_id'
+    > {
+  /** Null in the shipments registered before it was asked for. */
+  readonly sender_postal_code: string | null;
+  readonly sender_city: string | null;
   /** Text the QR code holds; the warehouse scanners read it. */
   readonly qr_code: string;
   readonly rate: Rate;
   readonly amount_cents: number;
-  /** Where the customer drops a prepaid shipment; null for the others. */
+  /** The order it belongs to; null for a shipment of its own. */
+  readonly order_id: number | null;
+  /** Such as `registered` or `in_logistics`; null without an order. */
+  readonly order_status: string | null;
+  /** The statuses the API lets it move to now. */
+  readonly next_statuses: readonly ShipmentStatus[];
+  /** Where the sender drops the parcel; null when it is collected or it is not known. */
+  readonly drop_off_point: ShipmentPickupPoint | null;
+  /** Where the parcel is delivered; null when it goes to the recipient address. */
   readonly pickup_point: ShipmentPickupPoint | null;
+  /** 1, 2, 3... inside its pickup point; null without one. */
+  readonly point_number: number | null;
   /** The active payment, or else the latest one; null when there is none. */
   readonly payment: ShipmentPayment | null;
   /** Oldest first. */
@@ -135,6 +184,7 @@ export interface Shipment
 
 export interface ShipmentPickupPoint {
   readonly id: number;
+  readonly code: string | null;
   readonly name: string;
   readonly address: string;
   readonly postal_code: string;

@@ -6,6 +6,7 @@ import {
   MarketplaceSeller,
   MarketplaceService,
 } from './marketplace.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** The products of one seller, as the page shows them. */
 interface SellerGroup {
@@ -28,6 +29,7 @@ type StatusFilter = 'all' | 'active' | 'withdrawn';
  */
 @Component({
   selector: 'app-marketplace',
+  imports: [StackedTable],
   templateUrl: './marketplace.html',
   styleUrl: './marketplace.css',
 })
@@ -126,13 +128,14 @@ export class Marketplace {
     try {
       if (pending.kind === 'product') {
         await this.service.withdrawProduct(pending.product.id, this.reason());
-        this.notice.set(`${pending.product.name} is off the marketplace.`);
+        this.notice.set($localize`${pending.product.name} is off the marketplace.`);
       } else {
         const result = await this.service.withdrawSeller(pending.seller.id, this.reason());
         const count = result.withdrawn_product_ids.length;
         this.notice.set(
-          `${pending.seller.name} can no longer sell: its agreement is suspended and ` +
-            `${count} product${count === 1 ? '' : 's'} left the marketplace.`,
+          count === 1
+            ? $localize`${pending.seller.name} can no longer sell: its agreement is suspended and 1 product left the marketplace.`
+            : $localize`${pending.seller.name} can no longer sell: its agreement is suspended and ${count} products left the marketplace.`,
         );
       }
       this.cancel();

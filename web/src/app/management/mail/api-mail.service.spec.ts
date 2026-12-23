@@ -7,7 +7,7 @@ import { ApiMailService } from './api-mail.service';
 import {
   AttachmentNotFoundError,
   MessageNotFoundError,
-  RecipientNotCollaboratorError,
+  RecipientNotAllowedError,
 } from './mail.service';
 
 describe('ApiMailService', () => {
@@ -36,6 +36,23 @@ describe('ApiMailService', () => {
     subject: `Message ${id}`,
     sent_at,
     read: false,
+  });
+
+  it('deletes a message and treats 404 as one that does not exist', async () => {
+    const deleted = mail.delete(7);
+    const request = http.expectOne('/api/v1/messages/7');
+    expect(request.request.method).toBe('DELETE');
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    await deleted;
+
+    const missing = mail.delete(8);
+    http
+      .expectOne('/api/v1/messages/8')
+      .flush(
+        { code: 'NOT_FOUND', message: 'message not found' },
+        { status: 404, statusText: 'Not Found' },
+      );
+    await expect(missing).rejects.toBeInstanceOf(MessageNotFoundError);
   });
 
   it('lists the inbox newest first', async () => {
@@ -95,11 +112,11 @@ describe('ApiMailService', () => {
     http
       .expectOne('/api/v1/messages')
       .flush(
-        { code: 'RECIPIENT_NOT_APPROVED', message: 'Not approved' },
-        { status: 409, statusText: '' },
+        { code: 'RECIPIENT_NOT_ALLOWED', message: 'Not allowed' },
+        { status: 422, statusText: '' },
       );
 
-    await expect(sent).rejects.toEqual(new RecipientNotCollaboratorError(['buyer@example.com']));
+    await expect(sent).rejects.toEqual(new RecipientNotAllowedError(['buyer@example.com']));
   });
 
   it('sends attachments as multipart, with the message as JSON in its own field', async () => {

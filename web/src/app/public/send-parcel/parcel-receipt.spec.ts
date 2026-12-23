@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { AuthService } from '../../auth/auth.service';
 import { ApiError } from '../../api/api-error';
 import { ParcelReceipt, RECEIPT_POLL_MS } from './parcel-receipt';
 import { PrepaidShipmentsService, Receipt } from './prepaid-shipments.service';
@@ -11,7 +12,9 @@ const RECEIPT: Receipt = {
   amount_cents: 650,
   paid_at: '2026-12-17T12:00:00+01:00',
   recipient_city: 'Sevilla',
-  pickup_point: {
+  collect_at_sender: false,
+  pickup_point: null,
+  drop_off_point: {
     name: 'Papelería Teatinos',
     address: 'Bulevar Louis Pasteur 25',
     postal_code: '29010',
@@ -25,14 +28,18 @@ describe('ParcelReceipt', () => {
   function render(receipt: () => Promise<Receipt | null>) {
     const service = { quote: vi.fn(), prepay: vi.fn(), receipt: vi.fn(receipt) };
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: PrepaidShipmentsService, useValue: service }],
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: { user: () => null } },
+        { provide: PrepaidShipmentsService, useValue: service },
+      ],
     });
     const fixture = TestBed.createComponent(ParcelReceipt);
     fixture.componentRef.setInput('code', 'AMS-000123');
     return { fixture, service, page: fixture.nativeElement as HTMLElement };
   }
 
-  it('shows the drop-off code, the amount and the pickup point', async () => {
+  it('shows the drop-off code, the amount, the drop-off point and the destination', async () => {
     const { fixture, service, page } = render(async () => RECEIPT);
     fixture.detectChanges();
     await vi.waitFor(() => expect(page.querySelector('.receipt')).not.toBeNull());
@@ -41,10 +48,31 @@ describe('ParcelReceipt', () => {
     expect(service.receipt).toHaveBeenCalledWith('AMS-000123');
     expect(page.querySelector('.tracking-code')!.textContent).toContain('QR-AMS-000123');
     expect(page.textContent).toContain('6.50');
-    expect(page.textContent).toContain('Papelería Teatinos, Bulevar Louis Pasteur 25');
+    expect(page.textContent).toContain('when you drop the parcel');
+    expect(page.textContent).toMatch(
+      /Drop-off point\s*Papelería Teatinos, Bulevar Louis Pasteur 25/,
+    );
+    expect(page.textContent).toMatch(/Destination\s*Recipient's address, Sevilla/);
     expect(page.querySelector('img[alt^="QR code"]')!.getAttribute('src')).toMatch(
       /^data:image\/svg\+xml/,
     );
+  });
+
+  it('says that the parcel is collected and at which point it is delivered', async () => {
+    const { fixture, page } = render(async () => ({
+      ...RECEIPT,
+      collect_at_sender: true,
+      drop_off_point: null,
+      pickup_point: RECEIPT.drop_off_point,
+    }));
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(page.querySelector('.receipt')).not.toBeNull());
+    await fixture.whenStable();
+
+    expect(page.textContent).toContain('to the driver who collects the parcel');
+    expect(page.textContent).toMatch(/Collection\s*At the sender's address/);
+    expect(page.textContent).toMatch(/Destination\s*Papelería Teatinos/);
+    expect(page.textContent).not.toContain('Drop-off point');
   });
 
   it('waits for the payment and asks again until it is confirmed', async () => {
@@ -86,7 +114,7 @@ describe('ParcelReceipt', () => {
     fixture.detectChanges();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(page.querySelector('.error')!.textContent).toContain('Shipment not found');
+      expect(page.querySelector('.error')!.textContent).toContain('It does not exist');
     });
   });
 });

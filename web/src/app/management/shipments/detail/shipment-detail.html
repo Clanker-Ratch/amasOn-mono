@@ -13,6 +13,51 @@
     <a i18n class="button" routerLink="label">Print label</a>
   </header>
 
+  @if (actions().length) {
+    <section i18n-aria-label class="card status-actions" aria-label="Change status">
+      @if (confirming(); as status) {
+        <label>
+          @if (status === 'incident') {
+            <ng-container i18n>What happened (optional)</ng-container>
+          } @else {
+            <ng-container i18n>Reason (optional)</ng-container>
+          }
+          <input #comment type="text" maxlength="255" [disabled]="busy()" />
+        </label>
+        <div class="buttons">
+          <button i18n type="button" [disabled]="busy()" (click)="change(status, comment.value)">
+            Confirm: {{ actionLabels[status].toLowerCase() }}
+          </button>
+          <button
+            i18n
+            type="button"
+            class="secondary"
+            [disabled]="busy()"
+            (click)="confirming.set(null)"
+          >
+            Back
+          </button>
+        </div>
+      } @else {
+        <div class="buttons">
+          @for (status of actions(); track status) {
+            <button
+              type="button"
+              [class.secondary]="status === 'incident' || status === 'cancelled'"
+              [disabled]="busy()"
+              (click)="choose(status)"
+            >
+              {{ actionLabels[status] }}
+            </button>
+          }
+        </div>
+      }
+      @if (changeError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+    </section>
+  }
+
   <div class="detail-grid">
     <section class="card">
       <h2 i18n>Shipment</h2>
@@ -38,9 +83,33 @@
             }
           </dd>
         }
+        @if (shipment.collect_at_sender) {
+          <dt i18n>Collection</dt>
+          <dd i18n>At the sender's address</dd>
+        } @else if (shipment.drop_off_point; as point) {
+          <dt i18n>Drop-off point</dt>
+          <dd>
+            @if (point.code) {
+              {{ point.code }} ·
+            }
+            {{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}
+          </dd>
+        }
+        <dt i18n>Delivery</dt>
         @if (shipment.pickup_point; as point) {
-          <dt i18n>Pickup point</dt>
-          <dd>{{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}</dd>
+          <dd i18n>
+            At the pickup point
+            @if (point.code) {
+              {{ point.code }} ·
+            }
+            {{ point.name }}, {{ point.address }}, {{ point.postal_code }} {{ point.city }}
+          </dd>
+          @if (shipment.point_number) {
+            <dt i18n>Number at the point</dt>
+            <dd>{{ shipment.point_number }}</dd>
+          }
+        } @else {
+          <dd i18n>At the recipient's address</dd>
         }
         <dt i18n>Weight and size</dt>
         <dd i18n>
@@ -48,7 +117,14 @@
           {{ shipment.width_cm }} × {{ shipment.height_cm }} cm
         </dd>
         <dt i18n>Sender</dt>
-        <dd>{{ shipment.sender_name }}, {{ shipment.sender_address }}</dd>
+        @if (shipment.sender_city) {
+          <dd>
+            {{ shipment.sender_name }}, {{ shipment.sender_address }},
+            {{ shipment.sender_postal_code }} {{ shipment.sender_city }}
+          </dd>
+        } @else {
+          <dd>{{ shipment.sender_name }}, {{ shipment.sender_address }}</dd>
+        }
         <dt i18n>Recipient</dt>
         <dd>
           {{ shipment.recipient_name }}, {{ shipment.recipient_address }},

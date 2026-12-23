@@ -17,7 +17,7 @@ mod driver;
 mod permissions;
 
 pub use collaborator::CollaboratorAccess;
-pub use customer::{Account, CustomerAccess};
+pub use customer::{Account, CompanyAccess, CustomerAccess};
 pub use driver::{DRIVE_ROUTES, DriverAccess};
 pub use permissions::{EmployeeAccess, RequirePermission, RoutePermission};
 

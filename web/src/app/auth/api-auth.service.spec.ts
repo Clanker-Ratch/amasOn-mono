@@ -211,4 +211,16 @@ describe('ApiAuthService', () => {
     expect(auth.user()).toBeNull();
     expect(TestBed.inject(ApiSession).accessToken()).toBeNull();
   });
+
+  it('sends both passwords to change them', async () => {
+    const change = auth.changePassword('old password', 'a new password');
+
+    const request = http.expectOne({ method: 'POST', url: '/api/v1/auth/password' });
+    expect(request.request.body).toEqual({
+      current_password: 'old password',
+      new_password: 'a new password',
+    });
+    request.flush(null);
+    await change;
+  });
 });

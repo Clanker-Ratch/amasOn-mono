@@ -31,6 +31,7 @@ class StubAuth extends AuthService {
   register(): Promise<SessionUser> {
     throw new Error('not used');
   }
+  async changePassword(): Promise<void> {}
   async logout(): Promise<void> {
     this.current.set(null);
   }
@@ -245,6 +246,9 @@ describe('Users page', () => {
     button(page, 'Customers').click();
     await settle();
     expect(stub.filters.at(-1)?.group).toBe('customers');
+    expect(page.querySelector('a[href="/app/customers"]')?.textContent).toContain(
+      'Approve companies',
+    );
     expect(page.querySelector('thead')?.textContent).not.toContain('Services');
     button(page, 'New user').click();
     await harness.fixture.whenStable();

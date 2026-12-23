@@ -44,7 +44,8 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
            customer_id INT,rate_id INT,sender_name VARCHAR(150),sender_address VARCHAR(200),recipient_name VARCHAR(150),recipient_phone VARCHAR(20),
            recipient_email VARCHAR(150),recipient_address VARCHAR(200),recipient_postal_code CHAR(5),recipient_city VARCHAR(80),
            weight_g INT,length_cm SMALLINT,width_cm SMALLINT,height_cm SMALLINT,amount_cents INT,
-           order_id INT NULL,original_shipment_id INT NULL,is_return TINYINT(1) AS (original_shipment_id IS NOT NULL) VIRTUAL,pickup_point_id INT NULL,
+           order_id INT NULL,original_shipment_id INT NULL,is_return TINYINT(1) AS (original_shipment_id IS NOT NULL) VIRTUAL,pickup_point_id INT NULL,point_number INT NULL,
+           collect_at_sender TINYINT(1) NOT NULL DEFAULT 0,drop_off_pickup_point_id INT NULL,sender_postal_code CHAR(5),sender_city VARCHAR(80),sender_latitude DECIMAL(9,6),sender_longitude DECIMAL(9,6),
            created_by INT,created_at DATETIME,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0);
          CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
            status ENUM('registered','paid','in_warehouse','assigned','out_for_delivery','at_pickup_point','delivered','cancelled','incident') NOT NULL,
@@ -59,14 +60,19 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
            FROM dev_shipment s LEFT JOIN dev_shipment_status_history h ON h.shipment_id=s.id AND h.sequence=(
              SELECT MAX(x.sequence) FROM dev_shipment_status_history x WHERE x.shipment_id=s.id);
          CREATE TABLE dev_pickup_point (id INT PRIMARY KEY,city VARCHAR(80),name VARCHAR(150),address VARCHAR(200),
-           postal_code CHAR(5),phone VARCHAR(20));
+           postal_code CHAR(5),phone VARCHAR(20),code VARCHAR(32),last_shipment_number INT NOT NULL DEFAULT 0);
          CREATE TABLE dev_payment (id INT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NULL,amount_cents INT NOT NULL,
            method ENUM('cash','card','redsys','bank_transfer') NOT NULL,installment_number TINYINT NOT NULL DEFAULT 1,
            status ENUM('pending','collected','failed','refunded') NOT NULL DEFAULT 'pending',paid_at DATETIME NULL,
            active_key TINYINT AS (IF(status IN ('pending','collected'),1,NULL)) VIRTUAL);
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,
            data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
-         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,number VARCHAR(20));
+         CREATE TABLE dev_customer_order (id INT PRIMARY KEY,number VARCHAR(20),status VARCHAR(20),origin_pickup_point_id INT,destination_pickup_point_id INT,updated_at DATETIME,row_version INT NOT NULL DEFAULT 0);
+         INSERT INTO dev_customer_order (id,number,status) VALUES (77,'W-77','in_logistics');
+         CREATE VIEW dev_v_pickup_point_counters AS SELECT p.id AS pickup_point_id,
+           (SELECT COUNT(*) FROM dev_shipment s WHERE s.pickup_point_id=p.id) AS shipments,
+           (SELECT COUNT(*) FROM dev_customer_order o WHERE o.destination_pickup_point_id=p.id AND o.status IN ('delivered','received')) AS orders_delivered,
+           (SELECT COUNT(*) FROM dev_customer_order o WHERE o.origin_pickup_point_id=p.id AND o.status IN ('shipped','out_for_delivery','delivered','received')) AS orders_picked_up FROM dev_pickup_point p;
          CREATE TABLE dev_delivery (id INT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL UNIQUE,driver_id INT,pickup_point_id INT,
            receiver_name VARCHAR(150) NOT NULL,receiver_id_number VARCHAR(9) NOT NULL,signature_path VARCHAR(255) NOT NULL,pin_verified TINYINT(1),
            CHECK (driver_id IS NULL <> (pickup_point_id IS NULL)));
@@ -81,7 +87,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
          CREATE TABLE dev_vehicle_assignment (id INT PRIMARY KEY,driver_id INT,vehicle_id INT,assignment_date DATE,
            status ENUM('proposed','confirmed','cancelled') NOT NULL DEFAULT 'confirmed');
          INSERT INTO dev_vehicle_assignment (id,driver_id) VALUES (50,10);
-         CREATE TABLE dev_route (id INT PRIMARY KEY,assignment_id INT,status ENUM('proposed','confirmed','in_progress','closed'),started_at DATETIME);
+         CREATE TABLE dev_route (id INT PRIMARY KEY,assignment_id INT,status ENUM('proposed','confirmed','in_progress','closed'),started_at DATETIME,finished_at DATETIME);
          INSERT INTO dev_route (id,assignment_id,status) VALUES (60,50,'confirmed');",
     ).execute(&pool).await.unwrap();
     let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone())
@@ -122,6 +128,11 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(created["rate"]["id"], 1);
     assert_eq!(created["customer"]["name"], "Amasón Test");
     assert_eq!(created["history"][0]["status"], "registered");
+    assert_eq!(
+        created["next_statuses"],
+        json!(["paid", "cancelled", "incident"])
+    );
+    assert_eq!(created["order_id"], Value::Null);
     assert_eq!(created["recipient_email"], "fixture@amason.test");
     assert_eq!(created["recipient_phone"], "5551234");
     let version: (i32, i32) =
@@ -170,6 +181,8 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     let label = label.as_str().unwrap();
     assert!(label.contains("<svg") && label.contains(code) && label.contains("&lt;Test&gt;"));
 
+    staff_register_a_home_collection(&api, &state, &input).await;
+
     let mut oversized = input.clone();
     oversized["weight_grams"] = json!(3200);
     let (status, rejected) = call(&api, &state, Some(1), "POST", shipments, Some(oversized)).await;
@@ -183,6 +196,18 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
             .await
             .unwrap();
     assert_eq!(count, 2);
+
+    // The shipment of an order tells the order's status, so the web knows it is paid.
+    let ordered = second["id"].as_i64().unwrap();
+    sqlx::query("UPDATE dev_shipment SET order_id=77 WHERE id=?")
+        .bind(ordered)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let path = format!("{shipments}/{ordered}");
+    let (_, of_order) = call(&api, &state, Some(1), "GET", &path, None).await;
+    assert_eq!(of_order["order_id"], 77);
+    assert_eq!(of_order["order_status"], "in_logistics");
 
     let status_path = format!("{shipments}/{id}/status");
     let (status, error) = call(
@@ -222,6 +247,10 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     assert_eq!(changed["history"][1]["location"], "36.720000, -4.420000");
     assert_eq!(changed["history"][1]["changed_by"], "logistics@amason.test");
     assert_eq!(changed["history"][1]["comment"], "Paid");
+    assert_eq!(
+        changed["next_statuses"],
+        json!(["in_warehouse", "cancelled", "incident"])
+    );
     let (_, same) = call(
         &api,
         &state,
@@ -251,6 +280,7 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     .await;
     assert_eq!(status, StatusCode::OK, "{cancelled}");
     assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(cancelled["next_statuses"], json!([]));
     assert_eq!(cancelled["history"].as_array().unwrap().len(), 3);
     let sequence: Vec<i32> = sqlx::query_scalar(
         "SELECT sequence FROM dev_shipment_status_history WHERE shipment_id=? ORDER BY sequence",
@@ -264,10 +294,36 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     let tracked_id = second["id"].as_i64().unwrap();
     let tracking_code = second["tracking_code"].as_str().unwrap();
     let tracked_status = format!("{shipments}/{tracked_id}/status");
+    sqlx::raw_sql(
+        "INSERT INTO dev_pickup_point VALUES (1100,'Malaga','Origin','Origin Street','29001',NULL,'P-1100',0),(1101,'Malaga','Destination','Destination Street','29001',NULL,'P-1101',0);
+         INSERT INTO dev_customer_order(id,number,status,origin_pickup_point_id,destination_pickup_point_id) VALUES (90,'ORDER-90','in_logistics',1100,1101)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE dev_shipment SET order_id=90,pickup_point_id=1101 WHERE id=?")
+        .bind(tracked_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     for next in ["paid", "in_warehouse", "assigned", "out_for_delivery"] {
         let (status,response) = call(&api,&state,Some(1),"PATCH",&tracked_status,
             Some(json!({"status":next,"comment":"Private phone 555555555","latitude":36.72,"longitude":-4.42}))).await;
         assert_eq!(status, StatusCode::OK, "{response}");
+        // The origin counts the order as soon as its parcel is in the warehouse.
+        let (order_status, picked_up): (String, i64) = sqlx::query_as(
+            "SELECT o.status,c.orders_picked_up FROM dev_customer_order o
+             JOIN dev_v_pickup_point_counters c ON c.pickup_point_id=o.origin_pickup_point_id WHERE o.id=90",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let expected = match next {
+            "paid" => ("in_logistics", 0),
+            "out_for_delivery" => ("out_for_delivery", 1),
+            _ => ("shipped", 1),
+        };
+        assert_eq!((order_status.as_str(), picked_up), expected, "{next}");
     }
     sqlx::query("INSERT INTO dev_route_stop (id,shipment_id,estimated_time,status) VALUES (9,?,'2026-12-16 17:00:00','pending')")
         .bind(tracked_id)
@@ -347,6 +403,14 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{details}");
+    let order_status: String =
+        sqlx::query_scalar("SELECT status FROM dev_customer_order WHERE id=90")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(order_status, "delivered");
+    let counters:(i64,i64)=sqlx::query_as("SELECT shipments,orders_delivered FROM dev_v_pickup_point_counters WHERE pickup_point_id=1101").fetch_one(&pool).await.unwrap();
+    assert_eq!(counters, (1, 1));
     let returns = format!("{shipments}/{second_id}/return");
     let (status, returned) =
         call(&api, &state, Some(1), "POST", &returns, Some(input.clone())).await;
@@ -378,21 +442,81 @@ async fn registers_shipments_with_rate_label_and_initial_history() {
     pickup_point_hands_over_its_parcels(&api, &state).await;
 }
 
+/// Staff choose the way in and out too (#588). Removes what it registers, so
+/// the counts of the rest of the test stay as they were.
+async fn staff_register_a_home_collection(api: &Router, state: &AppState, input: &Value) {
+    let pool = &state.database;
+    let shipments = "/api/v1/shipments";
+    sqlx::raw_sql(
+        "ALTER TABLE dev_pickup_point ADD COLUMN active TINYINT(1) NOT NULL DEFAULT 1;
+         INSERT INTO dev_pickup_point (id,city,name,address,postal_code,code,active) VALUES
+           (950,'Marbella','Bay kiosk','Sea Street 1','29601','P-950',1),
+           (951,'Marbella','Closed kiosk','Sea Street 2','29601','P-951',0);",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let mut body = input.clone();
+    body["collect_at_sender"] = json!(true);
+    body["sender_postal_code"] = json!("29620");
+    body["sender_city"] = json!("Torremolinos");
+    body["delivery_point_id"] = json!(951);
+    let (status, error) = call(api, state, Some(1), "POST", shipments, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+    assert_eq!(error["code"], "PICKUP_POINT_UNAVAILABLE");
+    let mut both = body.clone();
+    both["drop_off_point_id"] = json!(950);
+    let (status, error) = call(api, state, Some(1), "POST", shipments, Some(both)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+
+    body["delivery_point_id"] = json!(950);
+    let (status, created) = call(api, state, Some(1), "POST", shipments, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["collect_at_sender"], true);
+    assert_eq!(created["sender_city"], "Torremolinos");
+    assert_eq!(created["drop_off_point"], Value::Null);
+    assert_eq!(created["pickup_point"]["name"], "Bay kiosk");
+    assert_eq!(created["point_number"], 1);
+
+    let id = created["id"].as_i64().unwrap();
+    for table in [
+        "dev_shipment_status_history WHERE shipment_id",
+        "dev_shipment WHERE id",
+        "dev_audit_log WHERE entity='shipment' AND entity_id",
+    ] {
+        sqlx::query(&format!("DELETE FROM {table}=?"))
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    sqlx::raw_sql(
+        "DELETE FROM dev_pickup_point WHERE id IN (950,951);
+         ALTER TABLE dev_pickup_point DROP COLUMN active;",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 /// Prepaid shipments (ENV-06): 910 is paid and waits for the drop-off at its
-/// pickup point, 911 is still waiting for the payment and 912 is paid but has
-/// no pickup point. Uses its own ids, apart from the shipments above.
+/// pickup point, 911 is still waiting for the payment, 912 is paid but has no
+/// pickup point and 913 goes to that point as its order's destination. Uses its own ids, apart from the shipments above.
 async fn lists_prepaid_shipments_awaiting_drop_off(api: &Router, state: &AppState) {
     sqlx::raw_sql(
-        "INSERT INTO dev_pickup_point VALUES (910,'Málaga','Kiosk Centro','Calle Larios 1','29005','952000910');
+        "INSERT INTO dev_pickup_point VALUES (910,'Málaga','Kiosk Centro','Calle Larios 1','29005','952000910','P-910',0);
          INSERT INTO dev_shipment (id,tracking_code,qr_code,customer_id,rate_id,recipient_name,recipient_city,
-             pickup_point_id,created_at) VALUES
-           (910,'P-910','QR-910',7,1,'Marta','Málaga',910,'2026-12-15 09:00:00'),
-           (911,'P-911','QR-911',7,1,'Pedro','Málaga',910,'2026-12-15 10:00:00'),
-           (912,'P-912','QR-912',7,1,'Rosa','Málaga',NULL,'2026-12-15 11:00:00');
+             pickup_point_id,drop_off_pickup_point_id,point_number,created_at) VALUES
+           (910,'P-910','QR-910',7,1,'Marta','Málaga',910,910,1,'2026-12-15 09:00:00'),
+           (911,'P-911','QR-911',7,1,'Pedro','Málaga',910,910,2,'2026-12-15 10:00:00'),
+           (912,'P-912','QR-912',7,1,'Rosa','Málaga',NULL,NULL,NULL,'2026-12-15 11:00:00'),
+           (913,'P-913','QR-913',7,1,'Luis','Málaga',910,NULL,3,'2026-12-15 12:00:00');
+         UPDATE dev_shipment SET order_id=77 WHERE id=913;
          INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
            (910,1,'registered','2026-12-15 09:00:00'),(910,2,'paid','2026-12-15 09:03:00'),
            (911,1,'registered','2026-12-15 10:00:00'),
-           (912,1,'registered','2026-12-15 11:00:00'),(912,2,'paid','2026-12-15 11:01:00');
+           (912,1,'registered','2026-12-15 11:00:00'),(912,2,'paid','2026-12-15 11:01:00'),
+           (913,1,'paid','2026-12-15 12:00:00');
          INSERT INTO dev_payment (shipment_id,amount_cents,method,status,paid_at) VALUES
            (910,290,'redsys','collected','2026-12-15 09:03:00'),(910,290,'redsys','failed',NULL),
            (911,290,'redsys','pending',NULL);",
@@ -417,7 +541,7 @@ async fn lists_prepaid_shipments_awaiting_drop_off(api: &Router, state: &AppStat
     assert_eq!(awaiting[0]["status"], "paid");
     let (status, paid) = call(api, state, Some(1), "GET", &list("paid"), None).await;
     assert_eq!(status, StatusCode::OK, "{paid}");
-    assert_eq!(paid.as_array().unwrap().len(), 2);
+    assert_eq!(paid.as_array().unwrap().len(), 3);
     let (status, _) = call(api, state, Some(1), "GET", &list("lost"), None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
@@ -425,8 +549,9 @@ async fn lists_prepaid_shipments_awaiting_drop_off(api: &Router, state: &AppStat
     assert_eq!(status, StatusCode::OK, "{detail}");
     assert_eq!(
         detail["pickup_point"],
-        json!({"id":910,"name":"Kiosk Centro","address":"Calle Larios 1","postal_code":"29005","city":"Málaga"})
+        json!({"id":910,"code":"P-910","name":"Kiosk Centro","address":"Calle Larios 1","postal_code":"29005","city":"Málaga"})
     );
+    assert_eq!(detail["point_number"], 1);
     // The collected payment wins over the newer failed attempt.
     assert_eq!(
         detail["payment"],
@@ -439,6 +564,7 @@ async fn lists_prepaid_shipments_awaiting_drop_off(api: &Router, state: &AppStat
     );
     let (_, plain) = call(api, state, Some(1), "GET", &item(912), None).await;
     assert_eq!(plain["pickup_point"], Value::Null);
+    assert_eq!(plain["point_number"], Value::Null);
     assert_eq!(plain["payment"], Value::Null);
 }
 
@@ -451,7 +577,7 @@ async fn driver_checks_the_load_and_starts_the_route(api: &Router, state: &AppSt
         "INSERT INTO dev_vehicle_assignment (id,driver_id,vehicle_id,assignment_date) VALUES
            (500,20,30,'{today}' - INTERVAL 1 DAY),(501,20,30,'{today}');
          INSERT INTO dev_route (id,assignment_id,status) VALUES (600,500,'confirmed'),(601,501,'proposed');
-         INSERT INTO dev_pickup_point VALUES (900,'Málaga','Corner shop','Shop Street 1','29003','952000000');
+         INSERT INTO dev_pickup_point VALUES (900,'Málaga','Corner shop','Shop Street 1','29003','952000000','P-900',0);
          INSERT INTO dev_shipment (id,tracking_code,qr_code,sender_name,sender_address,recipient_name,recipient_phone,
              recipient_address,recipient_postal_code,recipient_city,original_shipment_id) VALUES
            (701,'R-701','QR-701','Sender','Warehouse','Ana','600000701','First Street','29001','Málaga',NULL),
@@ -674,8 +800,20 @@ async fn driver_closes_the_stops_in_order(api: &Router, state: &AppState) {
     // A collected return changes when the warehouse receives it, not before.
     let (status, route) = call(api, state, Some(5), "POST", &close(804), done("QR-705")).await;
     assert_eq!(status, StatusCode::OK, "{route}");
-    assert_eq!(route["status"], "in_progress");
     assert_eq!(status_of(state, 705).await, "registered");
+    // It was the last stop: the route is over and frees the vehicle for another.
+    assert_eq!(route["status"], "closed");
+    let finished: bool =
+        sqlx::query_scalar("SELECT finished_at IS NOT NULL FROM dev_route WHERE id=601")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert!(finished);
+    let (status, again) = call(api, state, Some(5), "POST", &close(804), done("QR-705")).await;
+    assert_eq!((status, again), (StatusCode::OK, route));
+    let todays = "/api/v1/driver/todays-route";
+    let (_, none) = call(api, state, Some(5), "GET", todays, None).await;
+    assert_eq!(none, Value::Null);
     for (id, status) in [(702, "at_pickup_point"), (701, "delivered")] {
         assert!(matches!(
             &events.recv().await.unwrap().event,
@@ -711,6 +849,52 @@ async fn driver_closes_the_stops_in_order(api: &Router, state: &AppState) {
     .await
     .unwrap();
     assert_eq!(untimed, 0);
+
+    driver_collects_a_parcel_at_home(api, state).await;
+}
+
+/// The second route of the day (#588): a parcel collected at the sender's home.
+async fn driver_collects_a_parcel_at_home(api: &Router, state: &AppState) {
+    let pool = &state.database;
+    sqlx::raw_sql(
+        "INSERT INTO dev_route (id,assignment_id,status,started_at) VALUES (602,501,'in_progress',UTC_TIMESTAMP());
+         INSERT INTO dev_shipment (id,tracking_code,qr_code,sender_name,sender_address,sender_postal_code,sender_city,
+             collect_at_sender,recipient_name,recipient_address,recipient_postal_code,recipient_city) VALUES
+           (707,'R-707','QR-707','Irene','Home Street 1','29620','Torremolinos',1,
+             'Ines','Far Street','29601','Marbella');
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status,changed_at) VALUES
+           (707,1,'paid',UTC_TIMESTAMP());
+         INSERT INTO dev_route_stop (id,route_id,stop_order,type,shipment_id,status) VALUES
+           (806,602,1,'pickup',707,'pending');",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let todays = "/api/v1/driver/todays-route";
+    let (status, route) = call(api, state, Some(5), "GET", todays, None).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    let stop = &route["stops"][0];
+    assert_eq!(
+        (
+            &stop["name"],
+            &stop["address"],
+            &stop["postal_code"],
+            &stop["city"]
+        ),
+        (
+            &json!("Irene"),
+            &json!("Home Street 1"),
+            &json!("29620"),
+            &json!("Torremolinos")
+        )
+    );
+    let close = "/api/v1/driver/todays-route/stops/806/close";
+    let body = json!({"result":"done","qr_code":"QR-707"});
+    let (status, route) = call(api, state, Some(5), "POST", close, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{route}");
+    assert_eq!(route["status"], "closed");
+    // The warehouse receives it later; until then it stays paid.
+    assert_eq!(status_of(state, 707).await, "paid");
 }
 
 /// The pickup point view (PTO-01). The user 6 runs the point 900, where the

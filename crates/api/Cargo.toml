@@ -15,9 +15,15 @@ dotenvy = "0.15"
 files-service = { path = "../files-service" }
 futures-util = { version = "0.3", default-features = false }
 hmac = "0.12"
+libunftp = { version = "0.27", default-features = false, features = ["ring"] }
+unftp-core = "0.1"
+async-trait = "0.1"
 mail-service = { path = "../mail-service" }
 pdf-writer = "0.16"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -29,7 +35,9 @@ url = "2"
 
 [dev-dependencies]
 argon2 = "0.5"
+suppaftp = { version = "13", default-features = false, features = ["tokio"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 http-body-util = "0.1"
+tokio = { version = "1", features = ["test-util"] }
 tokio-tungstenite = "0.30"
 tower = { version = "0.5", features = ["util"] }

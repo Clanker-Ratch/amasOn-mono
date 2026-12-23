@@ -33,7 +33,8 @@
 }
 
 /* The selector's links sit on the brand colour, so they take the bar's white. */
-.account app-language-selector ::ng-deep a {
+.account app-language-selector ::ng-deep a,
+.account app-language-selector ::ng-deep span {
   color: inherit;
 }
 
@@ -109,6 +110,22 @@ main {
 
 /* Narrow screens: the menu goes on top of the page. */
 @media (max-width: 48rem) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding-inline: 1rem;
+  }
+
+  .account {
+    flex-wrap: wrap;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .account span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .body {
     flex-direction: column;
   }

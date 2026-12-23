@@ -32,7 +32,7 @@ import {
 } from './documents.service';
 import { AuthService } from '../../auth/auth.service';
 import { formatSentAt } from '../mail/mail.service';
-import { ApiError, errorMessage } from '../../api/api-error';
+import { errorMessage } from '../../api/api-error';
 
 /**
  * The document manager (WEB-04), laid out like Google Drive (#427): on the
@@ -50,7 +50,7 @@ import { ApiError, errorMessage } from '../../api/api-error';
   selector: 'app-documents',
   imports: [NgTemplateOutlet],
   templateUrl: './documents.html',
-  styleUrl: './documents.css',
+  styleUrls: ['./documents.css', './documents-phone.css'],
 })
 export class Documents {
   protected readonly aria = {
@@ -61,6 +61,7 @@ export class Documents {
     move: (name: string) => $localize`Move ${name}`,
     share: (name: string) => $localize`Share ${name}`,
     trash: (name: string) => $localize`Move ${name} to trash`,
+    rename: (name: string) => $localize`Rename ${name}`,
   };
 
   private readonly service = inject(DocumentsService);
@@ -147,6 +148,8 @@ export class Documents {
   /** Parent of the folder being created; null for a shared drive. */
   protected readonly newFolderParent = signal<number | null>(null);
   protected readonly working = signal(false);
+  /** The folder or document whose new name is being written, if any. */
+  protected readonly renaming = signal<GrantTarget | null>(null);
   /** The document whose row shows where to move it, if any. */
   protected readonly movingDocument = signal<number | null>(null);
   /** The folder or document whose access is open in the dialog, if any. */
@@ -203,6 +206,7 @@ export class Documents {
       const section = this.section();
       this.documents.set(null);
       this.movingDocument.set(null);
+      this.renaming.set(null);
       this.menu.set(null);
       if (untracked(this.panel) !== 'new-drive') this.panel.set(null);
       untracked(() => this.load(folderId, section));
@@ -272,6 +276,7 @@ export class Documents {
 
   protected closeDialog(): void {
     this.panel.set(null);
+    this.renaming.set(null);
     this.movingDocument.set(null);
   }
 
@@ -328,7 +333,7 @@ export class Documents {
     this.undo.set(null);
     try {
       await this.service.delete(document.id);
-      this.notice.set(`${document.name} moved to the trash.`);
+      this.notice.set($localize`${document.name} moved to the trash.`);
       this.undo.set({ kind: 'document', id: document.id, name: document.name });
     } catch (error) {
       this.error.set(deleteError(error, document.name));
@@ -348,7 +353,7 @@ export class Documents {
     } catch (error) {
       this.error.set(
         error instanceof DocumentNotFoundError
-          ? `${item.name} is no longer in the trash.`
+          ? $localize`${item.name}:name: is no longer in the trash.`
           : errorMessage(error, $localize`Could not restore ${item.name}. Try again.`),
       );
     }
@@ -456,7 +461,7 @@ export class Documents {
         await this.service.setGrants(target, grants);
         return grants.length || target.kind === 'folder'
           ? $localize`Access to ${target.name} saved.`
-          : `${target.name} now uses the access of its folder.`;
+          : $localize`${target.name} now uses the access of its folder.`;
       },
       $localize`Could not save the access to ${target.name}. Try again.`,
     );
@@ -493,11 +498,38 @@ export class Documents {
         void this.router.navigate([], {
           queryParams: parent ? { folder: parent.id } : { view: 'drives' },
         });
-        return `${folder.name} moved to the trash.`;
+        return $localize`${folder.name} moved to the trash.`;
       },
       $localize`Could not move ${folder.name} to the trash. Try again.`,
     );
     if (!this.error()) this.undo.set({ kind: 'folder', id: folder.id, name: folder.name });
+  }
+
+  protected openRename(target: GrantTarget): void {
+    this.menu.set(null);
+    this.error.set(null);
+    this.notice.set(null);
+    this.renaming.set(target);
+  }
+
+  protected async rename(target: GrantTarget, typed: string): Promise<void> {
+    const name = typed.trim();
+    // The limits of the API, to say why before asking it.
+    if (!name || name === '.' || name === '..' || /[/\\]/.test(name)) {
+      this.error.set($localize`Write a name without / or \\.`);
+      return;
+    }
+    const folderId = this.currentId();
+    await this.run(
+      async () => {
+        await this.service.rename(target.kind, target.id, name);
+        if (target.kind === 'folder') await this.loadFolders();
+        this.renaming.set(null);
+        return $localize`${target.name} renamed to ${name}.`;
+      },
+      $localize`Could not rename ${target.name}. Try again.`,
+    );
+    if (target.kind === 'document' && folderId !== null) await this.loadDocuments(folderId);
   }
 
   protected async moveFolder(folder: Folder, targetId: string): Promise<void> {
@@ -565,13 +597,19 @@ export class Documents {
       try {
         await this.service.upload(folder.id, file);
       } catch (error) {
-        failed.push(error instanceof ApiError ? `${file.name} (${error.message})` : file.name);
+        const reason = errorMessage(error, '');
+        failed.push(reason ? `${file.name} (${reason})` : file.name);
       }
     }
     this.uploading.set(false);
-    if (failed.length) this.error.set($localize`Could not upload ${failed.join(', ')}. Try again.`);
+    if (failed.length)
+      this.error.set($localize`Could not upload ${failed.join(', ')}:files:. Try again.`);
     const uploaded = files.length - failed.length;
-    if (uploaded) this.notice.set(`${uploaded} ${uploaded === 1 ? 'file' : 'files'} uploaded.`);
+    if (uploaded) {
+      this.notice.set(
+        uploaded === 1 ? $localize`1 file uploaded.` : $localize`${uploaded} files uploaded.`,
+      );
+    }
     await this.loadDocuments(folder.id);
   }
 
@@ -659,8 +697,8 @@ interface Trashed {
 }
 
 function grantsError(error: unknown, name: string): string {
-  if (error instanceof NoPermissionError) return $localize`You cannot share ${name}.`;
-  if (error instanceof DocumentNotFoundError) return `${name} no longer exists.`;
+  if (error instanceof NoPermissionError) return $localize`You cannot share ${name}:name:.`;
+  if (error instanceof DocumentNotFoundError) return $localize`${name}:name: no longer exists.`;
   return errorMessage(error, $localize`Could not load who can open ${name}. Try again.`);
 }
 
@@ -674,6 +712,6 @@ function folderError(error: unknown, fallback: string): string {
 function deleteError(error: unknown, name: string): string {
   if (error instanceof NoPermissionError)
     return $localize`You cannot delete documents in this folder.`;
-  if (error instanceof DocumentNotFoundError) return `${name} no longer exists.`;
+  if (error instanceof DocumentNotFoundError) return $localize`${name}:name: no longer exists.`;
   return errorMessage(error, $localize`Could not move ${name} to the trash. Try again.`);
 }

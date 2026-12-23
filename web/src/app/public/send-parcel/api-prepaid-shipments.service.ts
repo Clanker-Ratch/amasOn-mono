@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { apiCall, hasStatus } from '../../api/api-error';
 import {
+  CustomerShipment,
   PrepaidParcel,
   PrepaidRequest,
   PrepaidShipmentsService,
@@ -23,6 +24,10 @@ export class ApiPrepaidShipmentsService extends PrepaidShipmentsService {
 
   prepay(request: PrepaidRequest): Promise<Prepayment> {
     return apiCall(this.http.post<Prepayment>(URL, request));
+  }
+
+  mine(): Promise<CustomerShipment[]> {
+    return apiCall(this.http.get<CustomerShipment[]>('/api/v1/account/shipments'));
   }
 
   async receipt(trackingCode: string): Promise<Receipt | null> {

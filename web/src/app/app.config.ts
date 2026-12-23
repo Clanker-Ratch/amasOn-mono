@@ -9,6 +9,8 @@ import {
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
 import { routes } from './app.routes';
+import { AccountService } from './account/account.service';
+import { ApiAccountService } from './account/api-account.service';
 import { apiAuthInterceptor } from './auth/api-auth.interceptor';
 import { ApiAuthService } from './auth/api-auth.service';
 import { AuthService } from './auth/auth.service';
@@ -16,6 +18,8 @@ import { ApiAlertsService } from './management/alerts/api-alerts.service';
 import { AlertsService } from './management/alerts/alerts.service';
 import { ApiMailService } from './management/mail/api-mail.service';
 import { MailService } from './management/mail/mail.service';
+import { AccessRulesService } from './management/access-rules/access-rules.service';
+import { ApiAccessRulesService } from './management/access-rules/api-access-rules.service';
 import { ApiAuditLogService } from './management/audit-log/api-audit-log.service';
 import { AuditLogService } from './management/audit-log/audit-log.service';
 import { ApiBillingService } from './management/billing/api-billing.service';
@@ -77,6 +81,7 @@ export const appConfig: ApplicationConfig = {
     { provide: DeliveryRoutesService, useClass: ApiDeliveryRoutesService },
     { provide: DocumentsService, useClass: ApiDocumentsService },
     { provide: AuditLogService, useClass: ApiAuditLogService },
+    { provide: AccessRulesService, useClass: ApiAccessRulesService },
     { provide: BillingService, useClass: ApiBillingService },
     { provide: InvoicesService, useClass: ApiInvoicesService },
     { provide: MasterDataService, useClass: ApiMasterDataService },
@@ -91,6 +96,7 @@ export const appConfig: ApplicationConfig = {
     // TODO: switch to the API implementation once GET /api/v1/public/pickup-points exists.
     { provide: PickupPointsService, useClass: ApiPickupPointsService },
     { provide: PrepaidShipmentsService, useClass: ApiPrepaidShipmentsService },
+    { provide: AccountService, useClass: ApiAccountService },
     { provide: MyApplicationsService, useClass: ApiMyApplicationsService },
     { provide: SellerProductsService, useClass: ApiSellerProductsService },
     { provide: SellerPanelService, useClass: ApiSellerPanelService },

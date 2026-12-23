@@ -1,0 +1,145 @@
+<h1 i18n>Access rules</h1>
+<p i18n class="hint">
+  The folders and files a role or a person can open, in the web and over FTP, with the level and
+  where each grant comes from, and their mailbox. A grant on a folder also opens everything inside
+  it.
+</p>
+
+<form class="card rules-picker" (submit)="$event.preventDefault()">
+  <label i18n>
+    Role or person
+    <select name="holder" [value]="choice()" (change)="pick($any($event.target).value)">
+      <option value="">Choose…</option>
+      <optgroup label="Roles">
+        @for (role of roles(); track role.id) {
+          <option [value]="'role:' + role.id">{{ role.name }}</option>
+        }
+      </optgroup>
+      <optgroup label="People">
+        @for (person of people(); track person.id) {
+          <option [value]="'user:' + person.id">{{ person.email }}</option>
+        }
+      </optgroup>
+    </select>
+  </label>
+</form>
+
+@if (error(); as error) {
+  <p class="error" role="alert">{{ error }}</p>
+}
+
+@if (loading()) {
+  <p i18n class="hint">Loading rules…</p>
+} @else if (rules(); as rules) {
+  <section class="card holder" aria-live="polite">
+    @switch (rules.holder.type) {
+      @case ('role') {
+        <h2 i18n>Role {{ rules.holder.name }}</h2>
+        <h3 i18n>Members and their mailboxes</h3>
+        @if (rules.holder.members.length) {
+          <ul class="members">
+            @for (member of rules.holder.members; track member.id) {
+              <li>{{ member.email }} — {{ member.mailbox ?? noMailbox }}</li>
+            }
+          </ul>
+        } @else {
+          <p i18n class="hint">Nobody holds this role.</p>
+        }
+      }
+      @case ('user') {
+        <h2>{{ rules.holder.name }}</h2>
+        <dl class="holder-facts">
+          <dt i18n>Email</dt>
+          <dd>{{ rules.holder.email }}</dd>
+          <dt i18n>Mailbox</dt>
+          <dd class="mailbox">
+            @if (rules.holder.mailbox) {
+              {{ rules.holder.mailbox }}
+            } @else {
+              <ng-container i18n>No mailbox in this environment</ng-container>
+            }
+            @if (rules.holder.mailbox) {
+              <span i18n class="hint"
+                >(only they read it, from the web or a mail client over IMAP)</span
+              >
+            }
+          </dd>
+          <dt i18n>Department</dt>
+          <dd>{{ rules.holder.department?.name ?? '—' }}</dd>
+          <dt i18n>Roles</dt>
+          <dd>
+            @for (role of rules.holder.roles; track role.id; let last = $last) {
+              {{ role.name }}{{ last ? '' : ', ' }}
+            } @empty {
+              —
+            }
+          </dd>
+        </dl>
+        @if (rules.holder.administrator) {
+          <p i18n class="admin-note">
+            Administrator: opens every shared drive and manages every grant, besides the rules
+            below.
+          </p>
+        }
+      }
+    }
+  </section>
+
+  <section class="card">
+    <h3 i18n>Folders</h3>
+    @if (rules.folders.length) {
+      <table appStacked class="rules-list folders">
+        <thead>
+          <tr>
+            <th i18n scope="col">Folder</th>
+            <th i18n scope="col">Level</th>
+            <th i18n scope="col">Granted to</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (rule of rules.folders; track $index) {
+            <tr>
+              <td>{{ rule.path }}</td>
+              <td>
+                <span class="badge">{{ rule.access_level }}</span>
+              </td>
+              <td>{{ source(rule) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p i18n class="hint">No folder grants.</p>
+    }
+  </section>
+
+  <section class="card">
+    <h3 i18n>Files with their own permissions</h3>
+    @if (rules.documents.length) {
+      <table appStacked class="rules-list documents">
+        <thead>
+          <tr>
+            <th i18n scope="col">File</th>
+            <th i18n scope="col">Folder</th>
+            <th i18n scope="col">Level</th>
+            <th i18n scope="col">Granted to</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (rule of rules.documents; track $index) {
+            <tr>
+              <td>{{ rule.name }}</td>
+              <td>{{ rule.path }}</td>
+              <td>
+                <span class="badge">{{ rule.access_level }}</span>
+              </td>
+              <td>{{ source(rule) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p i18n class="hint">No file has its own permissions for them.</p>
+    }
+  </section>
+}

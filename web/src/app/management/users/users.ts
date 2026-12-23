@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
 import {
@@ -16,6 +17,7 @@ import {
   UserType,
   UsersService,
 } from './users.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** The values of the user form, as typed. */
 interface UserForm {
@@ -73,6 +75,7 @@ const GROUP_TYPES: Readonly<Record<UserGroup, UserForm['type'][]>> = {
  */
 @Component({
   selector: 'app-users',
+  imports: [RouterLink, StackedTable],
   templateUrl: './users.html',
   styleUrl: './users.css',
 })

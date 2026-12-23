@@ -1,0 +1,155 @@
+<div class="heading">
+  <h1 i18n>Roles</h1>
+  <button
+    i18n
+    type="button"
+    [disabled]="
+      busy() || roles() === null || creating() || editing() !== null || deleting() !== null
+    "
+    (click)="startCreating()"
+  >
+    New role
+  </button>
+</div>
+@if (notice(); as message) {
+  <p class="card success" role="status">{{ message }}</p>
+}
+@if (error(); as message) {
+  <p class="error" role="alert">{{ message }}</p>
+}
+@if (creating() || editing()) {
+  <form class="card editor" (submit)="$event.preventDefault(); saveRole()">
+    <h2>
+      @if (creating()) {
+        <ng-container i18n>New role</ng-container>
+      } @else {
+        <ng-container i18n>Edit role</ng-container>
+      }
+    </h2>
+    <div class="fields">
+      <label i18n>
+        Name
+        <input
+          name="name"
+          [value]="name()"
+          maxlength="60"
+          required
+          (input)="name.set($any($event.target).value)"
+        />
+      </label>
+      <label i18n>
+        Department
+        <select name="department" (change)="department.set($any($event.target).value)">
+          <option value="" [selected]="department() === ''">All departments</option>
+          @for (item of departments(); track item.id) {
+            <option [value]="item.id" [selected]="item.id.toString() === department()">
+              {{ item.name }}
+            </option>
+          }
+        </select>
+      </label>
+      <label i18n class="description">
+        Description
+        <textarea
+          name="description"
+          maxlength="255"
+          [value]="description()"
+          (input)="description.set($any($event.target).value)"
+        ></textarea>
+      </label>
+    </div>
+    <div class="actions">
+      <button type="submit" [disabled]="busy()">
+        @if (creating()) {
+          <ng-container i18n>Create role</ng-container>
+        } @else {
+          <ng-container i18n>Save role</ng-container>
+        }
+      </button>
+      <button i18n type="button" class="secondary" [disabled]="busy()" (click)="cancel()">
+        Close
+      </button>
+    </div>
+  </form>
+  @if (editing(); as role) {
+    <section class="card editor" aria-labelledby="permissions-heading">
+      <h2 i18n id="permissions-heading">Permissions for {{ role.name }}</h2>
+      @if (eligiblePermissions().length === 0) {
+        <p i18n class="hint">No compatible permissions are available.</p>
+      } @else {
+        <div class="permissions">
+          @for (permission of eligiblePermissions(); track permission.id) {
+            <label class="permission">
+              <input
+                type="checkbox"
+                [checked]="selected().includes(permission.id)"
+                [disabled]="busy()"
+                (change)="setPermission(permission.id, $any($event.target).checked)"
+              />
+              <span>
+                <strong>{{ permission.code }}</strong>
+                <small>{{ permission.description }}</small>
+                <small>{{ departmentName(permission.department_id) }}</small>
+              </span>
+            </label>
+          }
+        </div>
+      }
+      <button i18n type="button" [disabled]="busy()" (click)="savePermissions()">
+        Save permissions
+      </button>
+    </section>
+  }
+}
+@if (deleting(); as role) {
+  <section class="card editor" aria-labelledby="delete-heading">
+    <h2 i18n id="delete-heading">Delete {{ role.name }}?</h2>
+    <p i18n>Remove any assignments before deleting this role.</p>
+    <div class="actions">
+      <button i18n type="button" [disabled]="busy()" (click)="deleteRole()">Delete role</button
+      ><button i18n type="button" class="secondary" [disabled]="busy()" (click)="cancel()">
+        Cancel
+      </button>
+    </div>
+  </section>
+}
+@if (roles(); as items) {
+  <section i18n-aria-label class="card" aria-label="Available roles">
+    @if (items.length === 0) {
+      <p i18n class="hint">No roles have been created.</p>
+    }
+    @for (role of items; track role.id) {
+      <article class="role-row">
+        <div>
+          <strong>{{ role.name }}</strong><small>{{ departmentName(role.department_id) }}</small>
+        </div>
+        <div class="actions">
+          <button
+            i18n
+            type="button"
+            class="secondary"
+            [disabled]="busy() || creating() || editing() !== null || deleting() !== null"
+            (click)="startEditing(role)"
+            [attr.aria-label]="aria.edit(role.name)"
+          >
+            Edit
+          </button>
+          <button
+            i18n
+            type="button"
+            class="secondary"
+            [disabled]="busy() || creating() || editing() !== null || deleting() !== null"
+            (click)="confirmDelete(role)"
+            [attr.aria-label]="aria.remove(role.name)"
+          >
+            Delete
+          </button>
+        </div>
+      </article>
+    }
+  </section>
+} @else if (busy()) {
+  <p i18n class="hint">Loading roles…</p>
+} @else {
+  <button i18n type="button" class="secondary" (click)="load()">Try again</button>
+}

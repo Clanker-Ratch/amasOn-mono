@@ -20,6 +20,7 @@ use crate::{
 };
 
 mod repo;
+mod roles;
 use repo::{Department, ListedUser, Manager, Role, User};
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -33,7 +34,8 @@ pub(crate) fn routes() -> Router<AppState> {
             "/api/v1/users/{id}/roles/{role_id}",
             axum::routing::put(assign_role).delete(revoke_role),
         )
-        .route("/api/v1/roles", get(list_roles))
+        .route("/api/v1/roles", get(list_roles).post(roles::create_role))
+        .merge(roles::routes())
         .route("/api/v1/departments", get(list_departments))
 }
 

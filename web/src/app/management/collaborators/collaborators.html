@@ -8,6 +8,13 @@
   <p class="error" role="alert">{{ error }}</p>
 }
 
+@if (image(); as url) {
+  <section i18n-aria-label class="card id-image" aria-label="Tax ID card image">
+    <button i18n type="button" class="secondary" (click)="closeImage()">Close image</button>
+    <img i18n-alt [src]="url" alt="Tax ID card image" />
+  </section>
+}
+
 @if (decision(); as decision) {
   <form class="card reason-form" (submit)="$event.preventDefault(); confirm()">
     <label>
@@ -42,7 +49,7 @@
   <section class="pending">
     <h2 i18n>Pending applications</h2>
     @if (pending().length) {
-      <table>
+      <table appStacked>
         <thead>
           <tr>
             <th i18n scope="col">Collaborator</th>
@@ -64,6 +71,15 @@
               </td>
               <td>{{ application.requested_at }}</td>
               <td class="actions">
+                <button
+                  i18n
+                  type="button"
+                  class="secondary"
+                  [disabled]="busy()"
+                  (click)="viewImage(application.id)"
+                >
+                  View tax ID image
+                </button>
                 <button i18n type="button" [disabled]="busy()" (click)="approve(application.id)">
                   Approve
                 </button>
@@ -90,7 +106,7 @@
     <section [class]="group.css">
       <h2>{{ group.title }}</h2>
       @if (group.rows.length) {
-        <table>
+        <table appStacked>
           <thead>
             <tr>
               <th i18n scope="col">Collaborator</th>
@@ -104,6 +120,15 @@
                 <td>{{ application.collaborator_name }}</td>
                 <td>{{ application.reviewed_at }}</td>
                 <td class="actions">
+                  <button
+                    i18n
+                    type="button"
+                    class="secondary"
+                    [disabled]="busy()"
+                    (click)="viewImage(application.id)"
+                  >
+                    View tax ID image
+                  </button>
                   <button
                     i18n
                     type="button"

@@ -4,6 +4,7 @@ import { AuthService } from '../../auth/auth.service';
 import { MasterDataForm } from './master-data-form';
 import { MasterDataKind } from './kinds';
 import { MasterDataService, MasterRecord, PAGE_SIZE } from './master-data.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** One more button on the rows it applies to, given by the page around the list. */
 export interface RowAction {
@@ -19,7 +20,7 @@ export interface RowAction {
  */
 @Component({
   selector: 'app-master-data-page',
-  imports: [MasterDataForm],
+  imports: [MasterDataForm, StackedTable],
   templateUrl: './master-data-page.html',
   styleUrl: './master-data-page.css',
 })

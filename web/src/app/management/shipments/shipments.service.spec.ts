@@ -1,10 +1,13 @@
 import { TestBed } from '@angular/core/testing';
+import { FakePickupPointsService } from '../../public/pickup-points/fake-pickup-points.service';
+import { PickupPointsService } from '../../public/pickup-points/pickup-points.service';
 import { AuthService } from '../../auth/auth.service';
 import { FakeAuthService } from '../../auth/fake-auth.service';
 import { FakeShipmentsService } from './fake-shipments.service';
 import {
   formatPrice,
   isAwaitingDropOff,
+  manualStatuses,
   NewShipment,
   Rate,
   rateFor,
@@ -83,17 +86,66 @@ describe('formatPrice', () => {
   });
 });
 
-describe('isAwaitingDropOff', () => {
-  const point = { id: 1, name: 'Kiosk', address: 'Calle 1', postal_code: '29005', city: 'Málaga' };
+describe('manualStatuses', () => {
+  const next_statuses = ['paid', 'cancelled', 'incident'] as const;
 
-  it('is true for a paid shipment with a pickup point', () => {
-    expect(isAwaitingDropOff({ status: 'paid', pickup_point: point })).toBe(true);
+  it('offers what the API allows, without the statuses the routes set', () => {
+    expect(
+      manualStatuses({ next_statuses, order_id: null, order_status: null, payment: null }),
+    ).toEqual(['paid', 'incident', 'cancelled']);
+    expect(
+      manualStatuses({
+        next_statuses: ['assigned', 'cancelled'],
+        order_id: null,
+        order_status: null,
+        payment: null,
+      }),
+    ).toEqual(['cancelled']);
   });
 
-  it('is false before the payment, after the drop-off and without a pickup point', () => {
-    expect(isAwaitingDropOff({ status: 'registered', pickup_point: point })).toBe(false);
-    expect(isAwaitingDropOff({ status: 'in_warehouse', pickup_point: point })).toBe(false);
-    expect(isAwaitingDropOff({ status: 'paid', pickup_point: null })).toBe(false);
+  it('leaves the payment of an order or a prepaid shipment to Redsys', () => {
+    const payment = { status: 'pending', method: 'redsys', paid_at: null } as const;
+
+    const order = { next_statuses, order_id: 3, payment: null };
+    expect(manualStatuses({ ...order, order_status: 'registered' })).not.toContain('paid');
+    expect(manualStatuses({ ...order, order_status: 'cancelled' })).not.toContain('paid');
+    expect(
+      manualStatuses({ next_statuses, order_id: null, order_status: null, payment }),
+    ).not.toContain('paid');
+  });
+});
+
+describe('manualStatuses of an order already in logistics', () => {
+  it('lets a shipment left in registered be marked as paid', () => {
+    expect(
+      manualStatuses({
+        next_statuses: ['paid', 'cancelled', 'incident'],
+        order_id: 3,
+        order_status: 'in_logistics',
+        payment: null,
+      }),
+    ).toContain('paid');
+  });
+});
+
+describe('isAwaitingDropOff', () => {
+  const point = {
+    code: 'P-1',
+    id: 1,
+    name: 'Kiosk',
+    address: 'Calle 1',
+    postal_code: '29005',
+    city: 'Málaga',
+  };
+
+  it('is true for a paid shipment with a drop-off point', () => {
+    expect(isAwaitingDropOff({ status: 'paid', drop_off_point: point })).toBe(true);
+  });
+
+  it('is false before the payment, after the drop-off and without a drop-off point', () => {
+    expect(isAwaitingDropOff({ status: 'registered', drop_off_point: point })).toBe(false);
+    expect(isAwaitingDropOff({ status: 'in_warehouse', drop_off_point: point })).toBe(false);
+    expect(isAwaitingDropOff({ status: 'paid', drop_off_point: null })).toBe(false);
   });
 });
 
@@ -105,7 +157,12 @@ describe('FakeShipmentsService', () => {
     customer_id: 2,
     ...parcel(1_200, 30, 20, 10),
     sender_name: 'Bodegas Jerez',
-    sender_address: 'Calle Larga 12, Jerez',
+    sender_address: 'Calle Larga 12',
+    sender_postal_code: '11401',
+    sender_city: 'Jerez',
+    collect_at_sender: true,
+    drop_off_point_id: null,
+    delivery_point_id: null,
     recipient_name: 'Rosa Vega',
     recipient_phone: '600 111 222',
     recipient_email: null,
@@ -117,7 +174,11 @@ describe('FakeShipmentsService', () => {
   beforeEach(async () => {
     sessionStorage.clear();
     TestBed.configureTestingModule({
-      providers: [{ provide: AuthService, useClass: FakeAuthService }, FakeShipmentsService],
+      providers: [
+        { provide: AuthService, useClass: FakeAuthService },
+        { provide: PickupPointsService, useClass: FakePickupPointsService },
+        FakeShipmentsService,
+      ],
     });
     auth = TestBed.inject(AuthService);
     shipments = TestBed.inject(FakeShipmentsService);
@@ -137,12 +198,12 @@ describe('FakeShipmentsService', () => {
     expect(awaiting.map((shipment) => shipment.tracking_code)).toEqual(['AMS-100005']);
   });
 
-  it('gives the pickup point and the payment of a prepaid shipment', async () => {
+  it('gives the drop-off point and the payment of a prepaid shipment', async () => {
     expect(await shipments.shipment(5)).toMatchObject({
-      pickup_point: { name: 'amaSón Málaga Centro', city: 'Málaga' },
+      drop_off_point: { name: 'amaSón Málaga Centro', city: 'Málaga' },
       payment: { status: 'collected', method: 'redsys', paid_at: '2026-12-15T10:03:00+01:00' },
     });
-    expect(await shipments.shipment(4)).toMatchObject({ pickup_point: null, payment: null });
+    expect(await shipments.shipment(4)).toMatchObject({ drop_off_point: null, payment: null });
   });
 
   it('registers a shipment with its rate, code and first status', async () => {

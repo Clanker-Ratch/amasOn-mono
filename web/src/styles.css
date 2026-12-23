@@ -11,28 +11,19 @@
 }
 
 /*
- * Brand tokens. amaSón has two sibling brands: amaSón Logistics (management web
- * and driver app) and amaSón store (public pages). Each one only sets the
- * --brand-* variables; components read those and never the raw colours, so a
- * page changes brand with the .brand-store class alone.
+ * Brand tokens, from the official amaSón logo (the gear with the growth arrow):
+ * blue, navy and orange. The whole web uses them; components read these
+ * variables and never the raw colours. Store pages add the .brand-store class
+ * only for their own link and form styles.
  */
 :root {
-  --logistics: #0d6e6e;
-  --logistics-dark: #094f4f;
-  --logistics-light: #e3f3f1;
-  --logistics-background: #f5f7f6;
-  --store: #7b2d6b;
-  --store-dark: #561d4b;
-  --store-light: #f4e6f1;
-  --store-background: #fcf8fb;
-  /* Shared by both brands: the main action, deals and the active item. Never white text on it. */
-  --accent: #ffb703;
+  --brand: #213b89;
+  --brand-dark: #152c54;
+  --brand-light: #e8ecf7;
+  --background: #f5f6fa;
+  /* The orange of the logo: the main action, deals and the active item. Never white text on it. */
+  --accent: #f49e10;
   --accent-text: #14181d;
-
-  --brand: var(--logistics);
-  --brand-dark: var(--logistics-dark);
-  --brand-light: var(--logistics-light);
-  --background: var(--logistics-background);
   --surface: #fff;
   --text: #14181d;
   --muted: #5b6470;
@@ -50,19 +41,9 @@
 }
 
 .brand-store {
-  --brand: var(--store);
-  --brand-dark: var(--store-dark);
-  --brand-light: var(--store-light);
-  --background: var(--store-background);
-
   /* Page components are inline by default: block so the background is one box. */
   display: block;
   background: var(--background);
-}
-
-/* A store page is often shorter than the window: the rest is not the logistics grey. */
-html:has(.brand-store) {
-  background: var(--store-background);
 }
 
 /* Plain links of the store pages take the brand colour instead of the browser's
@@ -108,6 +89,8 @@ h1 {
 fieldset {
   display: grid;
   gap: 0.75rem;
+  /* Browsers keep a fieldset as wide as its content, off a phone's screen. */
+  min-width: 0;
   margin: 0 0 1rem;
   padding: 0;
   border: 0;
@@ -295,6 +278,48 @@ button.secondary:hover,
 .badge.incident {
   background: #fbe3e1;
   color: var(--danger);
+}
+
+/*
+ * Tables on a phone (`appStacked`): each row is a block and each cell says its
+ * column, so nothing is cut off. Wider screens keep the table.
+ */
+@media (max-width: 40rem) {
+  .stacked,
+  .stacked :is(tbody, tfoot, tr, td, tfoot th) {
+    display: block;
+  }
+
+  .stacked thead {
+    display: none;
+  }
+
+  .stacked tr {
+    padding: 0.5rem 0;
+    border-bottom: 3px solid var(--border);
+  }
+
+  .stacked tr:last-child {
+    border-bottom: 0;
+  }
+
+  .stacked td {
+    overflow-wrap: anywhere;
+  }
+
+  /* Amounts line up on the right in a column; in a block they follow their
+     label, whatever the styles of the page say. */
+  .stacked .amount {
+    text-align: left !important;
+  }
+
+  .stacked td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
 }
 
 /* Printing a shipping label (WEB-06) leaves out the menu and the buttons. */

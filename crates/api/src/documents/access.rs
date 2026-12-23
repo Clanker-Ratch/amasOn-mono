@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use super::{Tx, database_error};
+use super::{Grant, Tx, database_error};
 use crate::{error::AppError, tables::sql};
 
 /// Days an item stays in the trash before it is gone for good.
@@ -18,6 +18,7 @@ pub(super) const TRASH_DAYS: i64 = 7;
 pub(super) struct FolderInfo {
     pub(super) parent: Option<i32>,
     pub(super) name: String,
+    pub(super) owner: i32,
     pub(super) department: Option<i32>,
     /// Set in a private drive, to the employee who owns it.
     pub(super) drive_owner: Option<i32>,
@@ -27,13 +28,39 @@ pub(super) struct FolderInfo {
 pub(super) struct Access {
     pub(super) user: i32,
     pub(super) folders: HashMap<i32, FolderInfo>,
-    /// 0 none, 1 view, 2 edit, for every folder not in the trash.
-    levels: HashMap<i32, i32>,
+    pub(super) admin: bool,
+    levels: HashMap<i32, Grant>,
 }
 
 impl Access {
-    pub(super) fn level(&self, folder: i32) -> i32 {
-        self.levels.get(&folder).copied().unwrap_or(0)
+    pub(super) fn level(&self, folder: i32) -> Option<Grant> {
+        self.levels.get(&folder).copied()
+    }
+
+    pub(super) fn require_change(&self, folder: i32) -> Result<Grant, AppError> {
+        let level = self.level(folder).ok_or(AppError::NotFound("Folder"))?;
+        let info = self
+            .folders
+            .get(&folder)
+            .ok_or(AppError::NotFound("Folder"))?;
+        if level.can_change(self.user, info.owner) {
+            Ok(level)
+        } else {
+            Err(AppError::Forbidden)
+        }
+    }
+
+    pub(super) fn contains(&self, ancestor: i32, mut folder: i32) -> bool {
+        for _ in 0..=self.folders.len() {
+            if ancestor == folder {
+                return true;
+            }
+            let Some(parent) = self.folders.get(&folder).and_then(|item| item.parent) else {
+                return false;
+            };
+            folder = parent;
+        }
+        false
     }
 
     /// The top-level folder of the folder's drive.
@@ -50,10 +77,36 @@ impl Access {
     }
 }
 
-type FolderRow = (i32, Option<i32>, String, Option<i32>, Option<i32>, bool);
+type FolderRow = (
+    i32,
+    Option<i32>,
+    String,
+    i32,
+    Option<i32>,
+    Option<i32>,
+    bool,
+);
 
 /// Loads every folder and works out the caller's level in each one.
 pub(super) async fn load(tx: &mut Tx<'_>, user: i32) -> Result<Access, AppError> {
+    load_folders(tx, user, false).await
+}
+
+/// The current folder tree, held stable for a subtree move or deletion. A
+/// locking read does not use a previous snapshot taken while resolving an FTP path.
+pub(super) async fn load_locked(tx: &mut Tx<'_>, user: i32) -> Result<Access, AppError> {
+    load_folders(tx, user, true).await
+}
+
+async fn load_folders(tx: &mut Tx<'_>, user: i32, lock: bool) -> Result<Access, AppError> {
+    let lock = if lock { " ORDER BY id FOR UPDATE" } else { "" };
+    let rows: Vec<FolderRow> = sqlx::query_as(&sql(&format!(
+        "SELECT id, parent_folder_id, name, owner_id, department_id, drive_owner_id, trashed_at IS NOT NULL
+         FROM {{prefix}}folder{lock}"
+    )))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(database_error)?;
     let (admin, department): (bool, Option<i32>) = sqlx::query_as(&sql(
         "SELECT type = 'admin', department_id FROM {prefix}app_user WHERE id = ? AND active = 1",
     ))
@@ -62,27 +115,23 @@ pub(super) async fn load(tx: &mut Tx<'_>, user: i32) -> Result<Access, AppError>
     .await
     .map_err(database_error)?
     .ok_or(AppError::Unauthenticated)?;
-    let rows: Vec<FolderRow> = sqlx::query_as(&sql(
-        "SELECT id, parent_folder_id, name, department_id, drive_owner_id, trashed_at IS NOT NULL
-         FROM {prefix}folder",
-    ))
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(database_error)?;
     let folders: HashMap<i32, FolderInfo> = rows
         .into_iter()
-        .map(|(id, parent, name, department, drive_owner, trashed)| {
-            (
-                id,
-                FolderInfo {
-                    parent,
-                    name,
-                    department,
-                    drive_owner,
-                    trashed,
-                },
-            )
-        })
+        .map(
+            |(id, parent, name, owner, department, drive_owner, trashed)| {
+                (
+                    id,
+                    FolderInfo {
+                        parent,
+                        name,
+                        owner,
+                        department,
+                        drive_owner,
+                        trashed,
+                    },
+                )
+            },
+        )
         .collect();
 
     // Grants made on each folder itself, before inheritance.
@@ -94,7 +143,7 @@ pub(super) async fn load(tx: &mut Tx<'_>, user: i32) -> Result<Access, AppError>
     // A role scoped to a department only counts for an employee of it, and a
     // role grant never opens a folder of another department.
     let roles: Vec<(i32, i32)> = sqlx::query_as(&sql(
-        "SELECT fp.folder_id, MAX(CASE fp.access_level WHEN 'edit' THEN 2 ELSE 1 END)
+        "SELECT fp.folder_id, MAX(CASE fp.access_level WHEN 'owner' THEN 3 WHEN 'edit' THEN 2 ELSE 1 END)
          FROM {prefix}folder_permission fp
          JOIN {prefix}user_role ur ON ur.role_id = fp.role_id AND ur.user_id = ?
          JOIN {prefix}role r ON r.id = fp.role_id
@@ -116,7 +165,7 @@ pub(super) async fn load(tx: &mut Tx<'_>, user: i32) -> Result<Access, AppError>
         }
     }
     let grants: Vec<(i32, i32)> = sqlx::query_as(&sql(
-        "SELECT folder_id, MAX(CASE access_level WHEN 'edit' THEN 2 ELSE 1 END)
+        "SELECT folder_id, MAX(CASE access_level WHEN 'owner' THEN 3 WHEN 'edit' THEN 2 ELSE 1 END)
          FROM {prefix}folder_grant
          WHERE scope = 'company' OR (scope = 'user' AND user_id = ?)
            OR (scope = 'department' AND department_id <=> ?)
@@ -181,17 +230,19 @@ pub(super) async fn load(tx: &mut Tx<'_>, user: i32) -> Result<Access, AppError>
         if hidden {
             continue;
         }
-        level = match drive_owner {
-            Some(owner) if owner == user => 2,
-            Some(_) => level,
-            None if admin => 2,
-            None => level,
+        let level = if domain::documents::controls_drive(user, admin, drive_owner) {
+            Some(Grant::Owner)
+        } else {
+            Grant::from_rank(level)
         };
-        levels.insert(id, level);
+        if let Some(level) = level {
+            levels.insert(id, level);
+        }
     }
     Ok(Access {
         user,
         folders,
+        admin,
         levels,
     })
 }

@@ -11,8 +11,10 @@ use sqlx::{MySql, Transaction};
 
 use crate::{AppState, auth::EmployeeAccess, error::AppError, tables::sql};
 
+pub(crate) mod denied;
 mod export;
 pub(crate) mod process;
+pub(crate) mod session;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -31,15 +33,62 @@ pub(crate) async fn record(
     before: Option<Value>,
     after: Option<Value>,
 ) -> Result<(), AppError> {
+    insert(tx, actor, action, entity, Some(id.into()), before, after).await
+}
+
+/// Like [`record_unnumbered`], inside the caller's transaction. Needed when
+/// that transaction locks the actor's `app_user` row: an insert on another
+/// connection would wait for it through the log's foreign key.
+pub(crate) async fn record_unnumbered_in(
+    tx: &mut Transaction<'_, MySql>,
+    actor: i32,
+    action: &str,
+    entity: &str,
+    after: Value,
+) -> Result<(), AppError> {
+    insert(tx, actor, action, entity, None, None, Some(after)).await
+}
+
+/// Like [`record`], for entries that may have no record id.
+async fn insert(
+    tx: &mut Transaction<'_, MySql>,
+    actor: i32,
+    action: &str,
+    entity: &str,
+    id: Option<i64>,
+    before: Option<Value>,
+    after: Option<Value>,
+) -> Result<(), AppError> {
     sqlx::query(&sql("INSERT INTO {prefix}audit_log (user_id, action, entity, entity_id, data_before, data_after, occurred_at)
                  VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))"))
         .bind(actor)
         .bind(action)
         .bind(entity)
-        .bind(id.into())
+        .bind(id)
         .bind(before.map(|value| value.to_string()))
         .bind(after.map(|value| value.to_string()))
         .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    Ok(())
+}
+
+/// An entry about no single row, such as the mail allowlist or a refused
+/// message. Written on its own, outside any business transaction.
+pub(crate) async fn record_unnumbered(
+    database: &sqlx::MySqlPool,
+    actor: i32,
+    action: &str,
+    entity: &str,
+    after: Value,
+) -> Result<(), AppError> {
+    sqlx::query(&sql("INSERT INTO {prefix}audit_log (user_id, action, entity, entity_id, data_after, occurred_at)
+                 VALUES (?, ?, ?, NULL, ?, UTC_TIMESTAMP(3))"))
+        .bind(actor)
+        .bind(action)
+        .bind(entity)
+        .bind(after.to_string())
+        .execute(database)
         .await
         .map_err(db_error)?;
     Ok(())
@@ -53,11 +102,13 @@ pub(crate) async fn record_auth(
     user_id: i32,
     action: &str,
     entity: &str,
-    entity_id: i32,
+    entity_id: impl Into<Option<i32>>,
     (before, after): (Option<Value>, Option<Value>),
 ) -> Result<(), AppError> {
+    let entity_id = entity_id.into();
     if !state.auth_only {
-        return record(tx, user_id, action, entity, entity_id, before, after).await;
+        let id = entity_id.map(i64::from);
+        return insert(tx, user_id, action, entity, id, before, after).await;
     }
     state
         .events
@@ -121,6 +172,7 @@ struct Filters {
     user: Option<i32>,
     entity: Option<String>,
     action: Option<String>,
+    result: Option<Outcome>,
     from: Option<String>,
     before: Option<String>,
     limit: Option<u16>,
@@ -143,11 +195,33 @@ pub(crate) struct Entry {
     occurred_at: DateTime<Utc>,
 }
 
+/// Whether an entry is a success or an error, for the `result` filter.
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Outcome {
+    Success,
+    Error,
+}
+
+impl Outcome {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Success => "success",
+            Self::Error => "error",
+        }
+    }
+}
+
+/// The actions that are errors: a refused request, a wrong password and a
+/// failed procedure. Every other action is a success.
+const ERROR_ACTIONS: [&str; 3] = ["denied", "login_failed", "failed"];
+
 /// The filters of a search, checked.
 pub(crate) struct Criteria {
     user: Option<i32>,
     entity: Option<String>,
     action: Option<String>,
+    result: Option<Outcome>,
     from: Option<DateTime<Utc>>,
     before: Option<DateTime<Utc>>,
 }
@@ -157,6 +231,7 @@ impl Criteria {
         user: Option<i32>,
         entity: Option<String>,
         action: Option<String>,
+        result: Option<Outcome>,
         from: Option<&str>,
         before: Option<&str>,
     ) -> Result<Self, AppError> {
@@ -179,6 +254,7 @@ impl Criteria {
             user,
             entity,
             action,
+            result,
             from,
             before,
         })
@@ -218,6 +294,7 @@ async fn list(
         filters.user,
         filters.entity,
         filters.action,
+        filters.result,
         filters.from.as_deref(),
         filters.before.as_deref(),
     )?;
@@ -241,6 +318,9 @@ async fn search(
 ) -> Result<Vec<Entry>, AppError> {
     let from = criteria.from.map(sql_instant);
     let before = criteria.before.map(sql_instant);
+    let error = criteria.result.map(|result| result == Outcome::Error);
+    // Fixed values, never user input, so they can be part of the text.
+    let error_actions = ERROR_ACTIONS.map(|action| format!("'{action}'")).join(", ");
     // Expose activity metadata without disclosing the stored record snapshots.
     let rows = sqlx::query_as::<
         _,
@@ -254,23 +334,27 @@ async fn search(
             Option<String>,
             String,
         ),
-    >(&sql(
+    >(&sql(&format!(
         "SELECT a.id, a.user_id, actor.email, CAST(a.action AS CHAR), a.entity, a.entity_id,
                 CAST(JSON_UNQUOTE(JSON_EXTRACT(a.data_after, '$.process')) AS CHAR),
                 DATE_FORMAT(a.occurred_at, '%Y-%m-%d %H:%i:%s.%f')
-         FROM {prefix}audit_log AS a
-         JOIN {prefix}app_user AS actor ON actor.id = a.user_id
+         FROM {{prefix}}audit_log AS a
+         JOIN {{prefix}}app_user AS actor ON actor.id = a.user_id
          WHERE (? IS NULL OR a.user_id = ?) AND (? IS NULL OR a.entity = ?)
-           AND (? IS NULL OR a.action = ?) AND (? IS NULL OR a.occurred_at >= ?)
+           AND (? IS NULL OR a.action = ?)
+           AND (? IS NULL OR (CAST(a.action AS CHAR) IN ({error_actions})) = ?)
+           AND (? IS NULL OR a.occurred_at >= ?)
            AND (? IS NULL OR a.occurred_at < ?)
          ORDER BY a.occurred_at DESC, a.id DESC LIMIT ? OFFSET ?",
-    ))
+    )))
     .bind(criteria.user)
     .bind(criteria.user)
     .bind(&criteria.entity)
     .bind(&criteria.entity)
     .bind(&criteria.action)
     .bind(&criteria.action)
+    .bind(error)
+    .bind(error)
     .bind(&from)
     .bind(&from)
     .bind(&before)

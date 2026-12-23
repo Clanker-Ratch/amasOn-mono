@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { StoreHeader } from '../store/store-header';
 import { Component, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -5,17 +6,23 @@ import { Router } from '@angular/router';
 import { ApiError, errorMessage } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
 import { formatPrice, ShipmentType } from '../../management/shipments/shipments.service';
+import {
+  deliveryPoints,
+  followPlaceChoices,
+  placeControls,
+  placesOf,
+} from '../../management/shipments/shipment-places';
 import { PickupPoint, PickupPointsService } from '../pickup-points/pickup-points.service';
 import { PrepaidParcel, PrepaidShipmentsService, Quote } from './prepaid-shipments.service';
 
 /**
- * "Send a parcel" (PUB-08): parcel details, quote, then sender, recipient and
- * pickup point, and the Redsys prepayment. Sending a parcel needs a customer
+ * "Send a parcel" (PUB-08): parcel details, quote, then how it is collected,
+ * where it is delivered, and the Redsys prepayment. Sending a parcel needs a customer
  * account (PO, December 17); the API checks it again on every request.
  */
 @Component({
   selector: 'app-send-parcel',
-  imports: [ReactiveFormsModule, StoreHeader],
+  imports: [NgTemplateOutlet, ReactiveFormsModule, StoreHeader],
   templateUrl: './send-parcel.html',
   styleUrl: './send-parcel.css',
   host: { class: 'brand-store' },
@@ -39,14 +46,10 @@ export class SendParcel {
   // Limits of the shipment table, which the API checks again.
   protected readonly details = this.fb.group({
     sender_name: ['', [Validators.required, Validators.maxLength(150)]],
-    sender_address: ['', [Validators.required, Validators.maxLength(200)]],
     recipient_name: ['', [Validators.required, Validators.maxLength(150)]],
     recipient_phone: ['', Validators.maxLength(20)],
     recipient_email: ['', [Validators.email, Validators.maxLength(150)]],
-    recipient_address: ['', [Validators.required, Validators.maxLength(200)]],
-    recipient_postal_code: ['', [Validators.required, Validators.pattern(/^\d{5}$/)]],
-    recipient_city: ['', [Validators.required, Validators.maxLength(80)]],
-    pickup_point_id: [0, Validators.min(1)],
+    ...placeControls(),
   });
 
   /** The quote of the parcel as it is now; cleared when the parcel changes. */
@@ -55,42 +58,47 @@ export class SendParcel {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly formatPrice = formatPrice;
+  protected readonly deliveryPoints = deliveryPoints;
+  protected readonly noHours = $localize`Opening hours not available`;
 
   constructor() {
+    followPlaceChoices(this.details.controls);
     // A price only holds for the parcel it was calculated for.
     this.parcel.valueChanges.subscribe(() => this.quote.set(null));
     inject(PickupPointsService)
       .active()
       .then(
         (points) => this.points.set(points),
-        () => this.error.set('Could not load the pickup points. Reload the page.'),
+        () => this.error.set($localize`Could not load the pickup points. Reload the page.`),
       );
   }
 
   protected async calculate(): Promise<void> {
     if (this.parcel.invalid) {
       this.parcel.markAllAsTouched();
-      this.error.set('Enter the weight and the size of the parcel.');
+      this.error.set($localize`Enter the weight and the size of the parcel.`);
       return;
     }
     await this.run(async () => this.quote.set(await this.shipments.quote(this.parcelValue())), {
-      NO_APPLICABLE_RATE: 'We do not take a parcel of this weight and size. Check them.',
+      NO_APPLICABLE_RATE: $localize`We do not take a parcel of this weight and size. Check them.`,
     });
   }
 
   protected async pay(): Promise<void> {
     if (this.details.invalid) {
       this.details.markAllAsTouched();
-      this.error.set('Fill in the fields marked in red and pick a pickup point.');
+      this.error.set($localize`Fill in the fields marked in red and pick the pickup points.`);
       return;
     }
     const details = this.details.getRawValue();
     await this.run(async () => {
       const prepayment = await this.shipments.prepay({
         ...this.parcelValue(),
-        ...details,
+        sender_name: details.sender_name,
+        recipient_name: details.recipient_name,
         recipient_phone: details.recipient_phone.trim() || null,
         recipient_email: details.recipient_email.trim() || null,
+        ...placesOf(this.details.controls, this.points()),
       });
       // The receipt page shows the Redsys link and waits for the payment.
       await this.router.navigate(['/send', prepayment.tracking_code], {
@@ -118,7 +126,7 @@ export class SendParcel {
       await work();
     } catch (error) {
       const known = error instanceof ApiError ? messages[error.code] : undefined;
-      this.error.set(known ?? errorMessage(error, 'Something went wrong. Try again.'));
+      this.error.set(known ?? errorMessage(error, $localize`Something went wrong. Try again.`));
     } finally {
       this.busy.set(false);
     }

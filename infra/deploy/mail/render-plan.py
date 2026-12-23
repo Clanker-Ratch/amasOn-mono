@@ -8,11 +8,12 @@ Usage: render-plan.py <zone> <hostname> <env>=<domain>... > plan.ndjson
   name its certificate covers. It must belong to one of the mail domains.
 - Each <env>=<domain> is the public mail domain of an environment
   (prod=amas0n.me dev=dev.amas0n.me). dev and prod share the database, so
-  each has its own domain and its own catch-all mailbox, which the API of
-  that environment reads.
+  each has its own domain. Each employee has a mailbox there, which the API of
+  that environment creates with the environment's own account.
 
 The mailbox passwords come as JSON in MAIL_PASSWORDS ({"prod": "...", ...}),
-never as arguments (those show up in the process list). Other secrets
+and the secrets of each environment's allowlist check (#552) in
+MAIL_HOOK_SECRETS, never as arguments (those show up in the process list). Other secrets
 (Cloudflare token, Resend key) are not in the plan: Stalwart reads them from
 its own environment (EnvironmentVariable values).
 
@@ -38,7 +39,55 @@ def update(kind: str, value: dict) -> dict:
     return {"@type": "update", "object": kind, "value": value}
 
 
-def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
+def listeners() -> dict:
+    """SMTP in, submission (465 with TLS, 587 with STARTTLS, where the API
+    sends), IMAP with TLS, and HTTPS for the API, which creates the employees'
+    mailboxes there. 8080 is plain HTTP inside the container, never published."""
+    ports = [
+        ("smtp", "smtp", 25, False),
+        ("submissions", "smtp", 465, True),
+        ("submission", "smtp", 587, False),
+        ("imaps", "imap", 993, True),
+        ("https", "http", 443, True),
+        ("http", "http", 8080, False),
+    ]
+    return {
+        name: {"name": name, "protocol": protocol, "bind": {f"[::]:{port}": True}, "implicitTls": tls}
+        for name, protocol, port, tls in ports
+    }
+
+
+def hooks(host_env: str, domains: dict, secrets: dict) -> dict:
+    """The allowlist check (#552): before accepting each recipient, the server
+    asks the API of the environment whose domain sends or receives it. The API
+    of the hosting VM is on the same Compose network; any other is reached at
+    its own domain. If the API does not answer, the sender gets a temporary
+    error and retries, so nothing passes unchecked and nothing is lost.
+    postmaster gets DMARC and TLS reports from anyone, so it is not asked."""
+    values = {}
+    for env, domain in sorted(domains.items()):
+        url = "http://api:3000" if env == host_env else f"https://{domain}"
+        values[f"hook-{env}"] = {
+            "url": f"{url}/api/v1/internal/mail-hook",
+            "enable": {"match": {"0": {
+                "if": f"(rcpt_domain == '{domain}' && rcpt != 'postmaster@{domain}') || sender_domain == '{domain}'",
+                "then": "true",
+            }}, "else": "false"},
+            "stages": {"rcpt": True},
+            "timeout": 10_000,
+            "tempFailOnError": True,
+            "maxResponseSize": 10_240,
+            "allowInvalidCerts": False,
+            "httpAuth": {
+                "@type": "Basic",
+                "username": "stalwart",
+                "secret": {"@type": "Value", "secret": secrets[env]},
+            },
+        }
+    return values
+
+
+def plan(zone: str, hostname: str, domains: dict, passwords: dict, hook_secrets: dict) -> list:
     host_domains = [env for env, domain in domains.items() if hostname.endswith("." + domain)]
     if not host_domains:
         raise SystemExit(f"{hostname} is not under any mail domain: {sorted(domains.values())}")
@@ -69,9 +118,9 @@ def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
             "subAddressing": {"@type": "Enabled"},
             "allowRelaying": False,
             "reportAddressUri": f"mailto:postmaster@{domain}",
-            # Every address lands in the environment's mailbox; its API
-            # delivers it to the employee with that name (or drops it).
-            "catchAllAddress": f"{mailbox_name(env)}@{domain}",
+            # Every employee has a mailbox of their own, which the API creates:
+            # mail to any other address is refused, not kept for nobody.
+            "catchAllAddress": None,
         }
         if domain != zone:
             value["dnsManagement"]["origin"] = zone
@@ -86,13 +135,11 @@ def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
     entries.append(upsert("Domain", ["name"], domain_values))
 
     entries += [
-        upsert("NetworkListener", ["name"], {"submission": {
-            # Not among Stalwart's default listeners: the API sends here with
-            # STARTTLS. Authentication is only offered over TLS (default).
-            "name": "submission",
-            "protocol": "smtp",
-            "bind": {"[::]:587": True},
-        }}),
+        # Every listener the server needs, declared here: Stalwart only adds
+        # its default ones when it starts normally with none, and the first
+        # start applies this plan in recovery mode, so a plan with only 587
+        # would leave the server with nothing else (checked with 1.3.1).
+        upsert("NetworkListener", ["name"], listeners()),
         upsert("MtaRoute", ["name"], {"relay": {
             "@type": "Relay",
             "name": "relay",
@@ -128,8 +175,17 @@ def plan(zone: str, hostname: str, domains: dict, passwords: dict) -> list:
             # DMARC and TLS reports stay in this mailbox, readable over IMAP.
             "aliases": {"0": {"name": "postmaster", "domainId": f"#dom-{env}", "enable": True}},
             "roles": {"@type": "User"},
+            # The API creates each employee's mailbox with this account and
+            # gives it the employee's login password hash (#551). It can create,
+            # find, read and update accounts and nothing more: the server
+            # refuses to let it grant roles or permissions (Stalwart 1.3.1).
+            "permissions": {"@type": "Merge", "enabledPermissions": {
+                "sysAccountCreate": True, "sysAccountQuery": True, "sysAccountGet": True,
+                "sysAccountUpdate": True, "sysDomainQuery": True, "sysDomainGet": True,
+            }},
         }
     entries.append(upsert("Account", ["name"], accounts))
+    entries.append(upsert("MtaHook", ["url"], hooks(host_env, domains, hook_secrets)))
     return entries
 
 
@@ -139,10 +195,13 @@ def main() -> None:
     if not domains or any(not env or not domain for env, domain in domains.items()):
         raise SystemExit("usage: render-plan.py <zone> <hostname> <env>=<domain>...")
     passwords = json.loads(os.environ["MAIL_PASSWORDS"])
-    missing = sorted(set(domains) - set(passwords))
-    if missing:
-        raise SystemExit(f"no mailbox password for {missing}")
-    for entry in plan(zone.lower(), hostname.lower(), {k: v.lower() for k, v in domains.items()}, passwords):
+    hook_secrets = json.loads(os.environ["MAIL_HOOK_SECRETS"])
+    for name, values in (("mailbox password", passwords), ("hook secret", hook_secrets)):
+        missing = sorted(set(domains) - set(values))
+        if missing:
+            raise SystemExit(f"no {name} for {missing}")
+    domains = {k: v.lower() for k, v in domains.items()}
+    for entry in plan(zone.lower(), hostname.lower(), domains, passwords, hook_secrets):
         sys.stdout.write(json.dumps(entry, separators=(",", ":")) + "\n")
 
 

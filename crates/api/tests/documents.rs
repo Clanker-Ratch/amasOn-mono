@@ -7,6 +7,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use files_service::DocumentStorage;
 use serde_json::{Value, json};
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 use tower::ServiceExt;
@@ -36,11 +37,11 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
          INSERT INTO dev_role_permission VALUES (10,1),(11,1),(10,2);
          CREATE TABLE dev_folder (id INT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(150),parent_folder_id INT,department_id INT,customer_id INT,owner_id INT,drive_owner_id INT,created_at DATETIME,trashed_at DATETIME,trashed_by INT,
            UNIQUE(parent_folder_id,name), FOREIGN KEY(parent_folder_id) REFERENCES dev_folder(id) ON DELETE SET NULL);
-         CREATE TABLE dev_folder_permission (folder_id INT,role_id INT,access_level ENUM('view','edit'),PRIMARY KEY(folder_id,role_id),
+         CREATE TABLE dev_folder_permission (folder_id INT,role_id INT,access_level ENUM('view','edit','owner'),PRIMARY KEY(folder_id,role_id),
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id) ON DELETE CASCADE);
          CREATE TABLE dev_document (id INT PRIMARY KEY AUTO_INCREMENT,folder_id INT,name VARCHAR(255),file_path VARCHAR(255),mime_type VARCHAR(100),size_bytes BIGINT,owner_id INT,active TINYINT(1),created_at DATETIME,updated_at DATETIME,trashed_at DATETIME,trashed_by INT,
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id));
-         CREATE TABLE dev_document_permission (document_id INT,role_id INT,access_level ENUM('view','edit') NOT NULL DEFAULT 'view',PRIMARY KEY(document_id,role_id),
+         CREATE TABLE dev_document_permission (document_id INT,role_id INT,access_level ENUM('view','edit','owner') NOT NULL DEFAULT 'view',PRIMARY KEY(document_id,role_id),
            FOREIGN KEY(document_id) REFERENCES dev_document(id) ON DELETE CASCADE, FOREIGN KEY(role_id) REFERENCES dev_role(id));
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT,user_id INT,action VARCHAR(20),entity VARCHAR(50),entity_id BIGINT,data_before LONGTEXT,data_after LONGTEXT,occurred_at DATETIME(3));
          CREATE TABLE dev_setting (setting_key VARCHAR(80) PRIMARY KEY,setting_value VARCHAR(500) NOT NULL,description VARCHAR(255),updated_by INT,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);
@@ -50,10 +51,10 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
          CREATE TABLE dev_department (id INT PRIMARY KEY, name VARCHAR(80));
          INSERT INTO dev_department VALUES (10,'Sales'),(20,'Accounting');
          CREATE TABLE dev_folder_grant (id INT PRIMARY KEY AUTO_INCREMENT, folder_id INT NOT NULL, scope ENUM('user','department','company') NOT NULL,
-           user_id INT, department_id INT, access_level ENUM('view','edit') NOT NULL DEFAULT 'view',
+           user_id INT, department_id INT, access_level ENUM('view','edit','owner') NOT NULL DEFAULT 'view',
            FOREIGN KEY(folder_id) REFERENCES dev_folder(id) ON DELETE CASCADE);
          CREATE TABLE dev_document_grant (id INT PRIMARY KEY AUTO_INCREMENT, document_id INT NOT NULL, scope ENUM('user','department','company') NOT NULL,
-           user_id INT, department_id INT, access_level ENUM('view','edit') NOT NULL DEFAULT 'view',
+           user_id INT, department_id INT, access_level ENUM('view','edit','owner') NOT NULL DEFAULT 'view',
            FOREIGN KEY(document_id) REFERENCES dev_document(id) ON DELETE CASCADE);",
     ).execute(&pool).await.unwrap();
     let root = std::env::temp_dir().join(format!("amason-documents-{}", Uuid::new_v4()));
@@ -64,6 +65,23 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     } else {
         state.with_document_root(root.clone())
     };
+    // Private objects have no document row. Both disk and FTPS can still determine
+    // the actual file size and read it within the usual storage limit.
+    let private = Uuid::new_v4();
+    state
+        .document_storage
+        .store(private, b"private fixture")
+        .await
+        .unwrap();
+    assert_eq!(
+        state.document_storage.read_private(private).await.unwrap(),
+        b"private fixture"
+    );
+    state.document_storage.remove(private).await.unwrap();
+    assert_eq!(
+        state.document_storage.read_private(private).await,
+        Err(files_service::StorageError::NotFound)
+    );
     let client = app(state.clone());
 
     let request = json!({"name":"Invoices", "department_id":20,"editor_role_id":10});
@@ -154,6 +172,31 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
         .await
         .status(),
         StatusCode::FORBIDDEN
+    );
+    // The edit grant does not let the head rename or trash the administrator's folder.
+    assert_eq!(
+        request(2, "PATCH", path.clone(), json!({"name":"Forbidden rename"}))
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(2, "DELETE", path.clone(), Value::Null)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    // Owner grants restore control of the whole subtree.
+    assert_eq!(
+        request(
+            1,
+            "PUT",
+            format!("{path}/permissions/10"),
+            json!({"access_level":"owner"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
     );
     assert_eq!(
         request(
@@ -329,8 +372,10 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
     }
 
     file_permissions_replace_the_folder_grants(&client, &state, &pool, child_id).await;
+    owner_permissions(&client, &state).await;
     people_departments_and_the_company_open_folders_and_files(&client, &state, &pool, child_id)
         .await;
+    access_rules_list_every_grant_with_its_source(&client, &state, &pool).await;
 
     // Delivery notes and invoices: billing.issue, which belongs to department
     // 20, so user 3 (department 10) lacks it although role 11 grants it.
@@ -604,6 +649,247 @@ async fn documents_are_private_to_folder_roles_and_downloads_are_audited() {
 /// The folder belongs to department 20: role 10 edits it and role 11 views it.
 /// User 2 (role 10) is the head of the department, user 4 has role 11, user 3
 /// has role 11 in another department and user 5 only has role 13.
+/// Verifies all three levels for role grants and for individual file grants.
+async fn owner_permissions(client: &Router, state: &AppState) {
+    let send = async |user, method: &str, path: String, data: Value| {
+        call(
+            client,
+            state,
+            user,
+            method,
+            &path,
+            "application/json",
+            data.to_string(),
+        )
+        .await
+    };
+    let created = send(
+        1,
+        "POST",
+        "/api/v1/folders".into(),
+        json!({"name":"Permission test","department_id":20,"editor_role_id":10}),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let folder = json_body(created).await["id"].as_i64().unwrap();
+    let path = format!("/api/v1/folders/{folder}");
+    let grants = format!("{path}/grants");
+    let initial = json!({"grants":[
+        {"type":"role","id":10,"access_level":"edit"},
+        {"type":"role","id":11,"access_level":"view"},
+        {"type":"user","id":3,"access_level":"edit"}
+    ]});
+    assert_eq!(
+        send(1, "PUT", grants.clone(), initial.clone())
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let escalation = json!({"grants":[{"type":"user","id":3,"access_level":"owner"}]});
+    assert_eq!(
+        send(3, "PUT", grants.clone(), escalation).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let upload = async |user, folder, name: &str| {
+        let form = format!(
+            "--fixture\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n{folder}\r\n--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\nfixture\r\n--fixture--\r\n"
+        );
+        call(
+            client,
+            state,
+            user,
+            "POST",
+            "/api/v1/documents",
+            "multipart/form-data; boundary=fixture",
+            form,
+        )
+        .await
+    };
+    assert_eq!(
+        upload(4, folder, "denied.txt").await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let foreign = upload(1, folder, "administrator.txt").await;
+    assert_eq!(foreign.status(), StatusCode::CREATED);
+    let foreign_id = json_body(foreign).await["id"].as_i64().unwrap();
+    let foreign_path = format!("/api/v1/documents/{foreign_id}");
+    assert_eq!(
+        send(4, "GET", format!("{foreign_path}/download"), Value::Null)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    for user in [2, 3, 4] {
+        assert_eq!(
+            send(
+                user,
+                "PATCH",
+                foreign_path.clone(),
+                json!({"name":"wrong.txt"})
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(user, "DELETE", foreign_path.clone(), Value::Null)
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    let denied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM dev_audit_log WHERE action='denied' AND user_id=2 AND JSON_UNQUOTE(JSON_EXTRACT(data_after,'$.process'))=?)")
+        .bind(format!("DELETE {foreign_path}")).fetch_one(&state.database).await.unwrap();
+    assert!(denied, "the forbidden deletion is in the audit log");
+    let own = upload(2, folder, "own.txt").await;
+    assert_eq!(own.status(), StatusCode::CREATED);
+    let own_id = json_body(own).await["id"].as_i64().unwrap();
+    let own_path = format!("/api/v1/documents/{own_id}");
+    assert_eq!(
+        send(
+            2,
+            "PATCH",
+            own_path.clone(),
+            json!({"name":"owned-renamed.txt"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(2, "DELETE", own_path, Value::Null).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let sub = send(
+        3,
+        "POST",
+        "/api/v1/folders".into(),
+        json!({"name":"Owned folder","parent_id":folder}),
+    )
+    .await;
+    assert_eq!(sub.status(), StatusCode::CREATED);
+    let sub_id = json_body(sub).await["id"].as_i64().unwrap();
+    let sub_path = format!("/api/v1/folders/{sub_id}");
+    assert_eq!(
+        send(
+            3,
+            "PATCH",
+            sub_path.clone(),
+            json!({"name":"Owned folder renamed"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        upload(1, sub_id, "foreign-child.txt").await.status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        send(3, "DELETE", sub_path.clone(), Value::Null)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            3,
+            "PATCH",
+            format!("{sub_path}/move"),
+            json!({"folder_id":folder})
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // A file-specific owner can rename and delete another person's file, even
+    // with only view access on its enclosing folder. Both APIs preserve owner.
+    let document_permissions = format!("{foreign_path}/permissions");
+    let role_owner = json!({"permissions":[{"role_id":11,"access_level":"owner"}]});
+    assert_eq!(
+        send(1, "PUT", document_permissions.clone(), role_owner)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let stored = json_body(send(1, "GET", document_permissions, Value::Null).await).await;
+    assert_eq!(stored[0]["access_level"], "owner");
+    assert_eq!(
+        send(
+            4,
+            "PATCH",
+            foreign_path.clone(),
+            json!({"name":"role-owner.txt"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    let file_grants = format!("{foreign_path}/grants");
+    let scoped_owner = json!({"grants":[{"type":"user","id":4,"access_level":"owner"}]});
+    assert_eq!(
+        send(1, "PUT", file_grants.clone(), scoped_owner)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let stored = json_body(send(1, "GET", file_grants, Value::Null).await).await;
+    assert_eq!(stored[0]["access_level"], "owner");
+    assert_eq!(
+        send(
+            4,
+            "PATCH",
+            foreign_path.clone(),
+            json!({"name":"delegated.txt"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(4, "DELETE", foreign_path, Value::Null).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let folder_owner = json!({"grants":[{"type":"role","id":10,"access_level":"owner"},{"type":"user","id":3,"access_level":"owner"}]});
+    assert_eq!(
+        send(1, "PUT", grants.clone(), folder_owner).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let stored = json_body(send(1, "GET", grants, Value::Null).await).await;
+    assert_eq!(stored[0]["access_level"], "owner");
+    assert_eq!(stored[1]["access_level"], "owner");
+    assert_eq!(
+        send(
+            3,
+            "PATCH",
+            path.clone(),
+            json!({"name":"Delegated folder owner"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(
+            2,
+            "PATCH",
+            sub_path.clone(),
+            json!({"name":"Owner can rename"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(2, "DELETE", sub_path, Value::Null).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(2, "DELETE", path, Value::Null).await.status(),
+        StatusCode::NO_CONTENT
+    );
+}
 async fn file_permissions_replace_the_folder_grants(
     client: &Router,
     state: &AppState,
@@ -720,8 +1006,7 @@ async fn file_permissions_replace_the_folder_grants(
         assert_eq!(shared_with_me[0]["id"].as_i64(), Some(id));
     }
 
-    // Deleting depends on the folder: role 11 only views it, although it may
-    // edit the document, and role 10 edits it, although it only views this one.
+    // The editor role cannot delete a file owned by another user; the inherited owner role can.
     let delete = async |user| {
         call(client, state, user, "DELETE", &path, "", String::new())
             .await
@@ -1083,6 +1368,30 @@ where
         StatusCode::NOT_FOUND
     );
 
+    // Knowing a private folder ID cannot be used to install an owner role.
+    assert_eq!(
+        send(
+            1,
+            "PUT",
+            format!("/api/v1/folders/{projects}/permissions/11"),
+            json!({"access_level":"owner"})
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(
+            1,
+            "PUT",
+            format!("/api/v1/documents/{file}/permissions"),
+            json!({"permissions":[{"role_id":11,"access_level":"owner"}]})
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+
     // Shared with user 3, the folder and everything inside it open for them.
     let grants = json!({"grants":[{"type":"user","id":3,"access_level":"view"}]});
     assert_eq!(
@@ -1106,6 +1415,50 @@ where
     assert!(ids(&theirs).contains(&inner));
     assert_eq!(download(3).await, StatusCode::OK);
     assert_eq!(download(1).await, StatusCode::NOT_FOUND);
+    // The administrator only receives the level that was shared from a private drive.
+    let folder_grants = format!("/api/v1/folders/{projects}/grants");
+    let shared_with_admin = json!({"grants":[{"type":"user","id":3,"access_level":"view"},{"type":"user","id":1,"access_level":"view"}]});
+    assert_eq!(
+        send(4, "PUT", folder_grants.clone(), shared_with_admin)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(download(1).await, StatusCode::OK);
+    assert_eq!(
+        send(
+            1,
+            "PATCH",
+            format!("/api/v1/documents/{file}"),
+            json!({"name":"forbidden.txt"})
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            1,
+            "DELETE",
+            format!("/api/v1/folders/{projects}"),
+            Value::Null
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            4,
+            "PUT",
+            folder_grants,
+            json!({"grants":[{"type":"user","id":3,"access_level":"view"}]})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+
     // Viewing is not enough to share it further or to trash it.
     assert_eq!(
         send(
@@ -1150,8 +1503,13 @@ where
     );
     assert_eq!(download(3).await, StatusCode::NOT_FOUND);
     let trash = json_body(send(4, "GET", "/api/v1/trash".into(), Value::Null).await).await;
-    assert_eq!(trash["documents"][0]["id"].as_i64(), Some(file));
-    assert_eq!(trash["documents"][0]["name"], "plan.txt");
+    let trashed = trash["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"].as_i64() == Some(file))
+        .unwrap();
+    assert_eq!(trashed["name"], "plan.txt");
     assert_eq!(
         send(
             4,
@@ -1177,6 +1535,147 @@ where
     );
     assert!(!ids(&folders(3).await).contains(&inner));
     assert_eq!(download(3).await, StatusCode::NOT_FOUND);
+}
+
+/// #558: the administrator reads the file rules of a role or a person, each
+/// grant with where it comes from, and the person's mailbox.
+async fn access_rules_list_every_grant_with_its_source(
+    client: &Router,
+    state: &AppState,
+    pool: &sqlx::MySqlPool,
+) {
+    sqlx::raw_sql(
+        "UPDATE dev_role SET name = 'Auditors' WHERE id = 13;
+         INSERT INTO dev_folder (id, name, parent_folder_id, owner_id, drive_owner_id, created_at) VALUES
+           (900, 'Rules', NULL, 1, NULL, NOW()), (901, 'Inner', 900, 1, NULL, NOW()),
+           (902, 'Old', 900, 1, NULL, NOW()), (903, 'Drive of 5', NULL, 5, 5, NOW());
+         UPDATE dev_folder SET trashed_at = NOW() WHERE id = 902;
+         INSERT INTO dev_folder_permission VALUES (900, 13, 'view'), (902, 13, 'edit');
+         INSERT INTO dev_folder_grant (folder_id, scope, user_id, department_id, access_level) VALUES
+           (901, 'user', 5, NULL, 'edit'), (901, 'department', NULL, 10, 'view');
+         INSERT INTO dev_document (id, folder_id, name, file_path, mime_type, size_bytes, owner_id, active, created_at, updated_at)
+           VALUES (950, 901, 'plan.pdf', 'x', 'application/pdf', 1, 1, 1, NOW(), NOW());
+         INSERT INTO dev_document_permission VALUES (950, 13, 'edit');
+         INSERT INTO dev_document_grant (document_id, scope, user_id, department_id, access_level)
+           VALUES (950, 'department', NULL, 20, 'view');",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let get = |user, query: &str| {
+        let uri = format!("/api/v1/access-rules?{query}");
+        async move {
+            let response = call(
+                client,
+                state,
+                user,
+                "GET",
+                &uri,
+                "application/json",
+                String::new(),
+            )
+            .await;
+            let status = response.status();
+            let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+            (
+                status,
+                serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null),
+            )
+        }
+    };
+    // Only the fixture's own rows, so earlier checks do not change the result.
+    let mine = |rules: &Value, key: &str| -> Vec<Value> {
+        rules[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|rule| rule["id"].as_i64().unwrap() >= 900)
+            .map(|rule| {
+                json!([
+                    rule["path"],
+                    rule["name"],
+                    rule["access_level"],
+                    rule["via"],
+                    rule["role_name"]
+                ])
+            })
+            .collect()
+    };
+
+    let (status, role) = get(1, "role=13").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(role["holder"]["type"], "role");
+    assert_eq!(role["holder"]["name"], "Auditors");
+    // No mail server in this test: the member has no mailbox to show.
+    assert_eq!(
+        role["holder"]["members"],
+        json!([{"id": 5, "email": "outsider@amason.test", "mailbox": null}])
+    );
+    // A folder in the trash is not listed.
+    assert_eq!(
+        mine(&role, "folders"),
+        [json!(["Rules", null, "view", "role", "Auditors"])]
+    );
+    assert_eq!(
+        mine(&role, "documents"),
+        [json!([
+            "Rules/Inner",
+            "plan.pdf",
+            "edit",
+            "role",
+            "Auditors"
+        ])]
+    );
+
+    let (status, user) = get(1, "user=5").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(user["holder"]["type"], "user");
+    assert_eq!(
+        user["holder"]["roles"],
+        json!([{"id": 13, "name": "Auditors"}])
+    );
+    assert_eq!(
+        user["holder"]["department"],
+        json!({"id": 20, "name": "Accounting"})
+    );
+    assert_eq!(user["holder"]["administrator"], false);
+    // Department 10 is not theirs, so its grant is not listed.
+    assert_eq!(
+        mine(&user, "folders"),
+        [
+            json!(["Drive of 5", null, "owner", "drive", null]),
+            json!(["Rules", null, "view", "role", "Auditors"]),
+            json!(["Rules/Inner", null, "edit", "user", null]),
+        ]
+    );
+    assert_eq!(
+        mine(&user, "documents"),
+        [
+            json!(["Rules/Inner", "plan.pdf", "view", "department", null]),
+            json!(["Rules/Inner", "plan.pdf", "edit", "role", "Auditors"]),
+        ]
+    );
+
+    for (caller, query, expected) in [
+        (3, "user=5", StatusCode::FORBIDDEN),
+        (1, "role=13&user=5", StatusCode::BAD_REQUEST),
+        (1, "", StatusCode::BAD_REQUEST),
+        (1, "role=9999", StatusCode::NOT_FOUND),
+        (1, "user=9999", StatusCode::NOT_FOUND),
+    ] {
+        assert_eq!(get(caller, query).await.0, expected, "{query}");
+    }
+    sqlx::raw_sql(
+        "DELETE FROM dev_document_grant WHERE document_id = 950;
+         DELETE FROM dev_document_permission WHERE document_id = 950;
+         DELETE FROM dev_document WHERE id = 950;
+         DELETE FROM dev_folder_grant WHERE folder_id = 901;
+         DELETE FROM dev_folder WHERE id IN (901, 902, 903);
+         DELETE FROM dev_folder WHERE id = 900;",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 async fn call(

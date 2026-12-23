@@ -25,7 +25,7 @@ amaSón is a single web application. It works in any modern browser on a compute
 ### Log in
 
 1. Open the address of the environment.
-2. Type your corporate email and your password, and press **Log in**.
+2. Type your user name (the part of your address before the `@`, for example `ana`) and your password, and press **Log in**. Customers type their email instead.
 3. You land on the **Home** page. The menu on the left lists the sections you can open. If one part of Home cannot be loaded (for example the invoices), the page still shows the rest and names the part that failed above the summaries.
 
 If the email or the password is wrong, the page says so. After several failed attempts the account is locked for a while: wait and try again, or ask the administrator.
@@ -35,6 +35,10 @@ Your session stays open for the working day (8 hours). After that, or if the adm
 ### Log out
 
 Press **Log out** at the top right of any page. On a shared computer, always log out before you leave.
+
+### Change your password
+
+Press **Change password** (at the top of the management web, in **My account**, in **Today's route**, on the pickup point page or in the seller panel tabs). Write the current password and the new one, of at least 10 characters, twice.
 
 ### Install the app
 
@@ -59,7 +63,7 @@ The administrator passes every permission check, so they see every section. The 
 
 ### Mail
 
-Open **Mail** in the menu. The inbox lists your messages, newest first. Unread messages are in bold and carry a **New** badge. Open a message to read it: you see who sent it, who received it, when, and the text.
+Open **Mail** in the menu. The inbox lists your messages, newest first. Unread messages are in bold and carry a **New** badge. Open a message to read it: you see who sent it, who received it, when, and the text. Press **Reply** to answer: the recipient, the subject and the quoted message are already written, and outside addresses follow the same allowlist as any other email.
 
 **Write to a colleague (internal mail)**
 
@@ -72,14 +76,21 @@ Internal mail never leaves amaSón and has no limit on recipients.
 **Write to someone outside (external mail)**
 
 1. Press **New external email**.
-2. Type the email of the collaborator and press **Add**.
+2. Type the email and press **Add**.
 3. Write the subject and the message, and press **Send**.
 
-External mail goes out from your own company address: the name of your amaSón account at `amas0n.me` (for example `logistica@amas0n.me`), and replies come back to your inbox. You can only write to accounts registered as collaborators (outside drivers, pickup points and sellers). If an address is not a collaborator, nothing is sent and the page lists the addresses to check.
+External mail goes out from your own company address: the name of your amaSón account at `amas0n.me` (for example `logistica@amas0n.me`), and replies come back to your inbox. You can write to collaborators (outside drivers, pickup points and sellers), to customers and to the domains and addresses the administrator allowed. If an address is none of those, nothing is sent, the page lists the addresses to check, and the attempt is written to the log. The same rule applies when you write from a mail program: the server refuses the address.
 
-**Mail from outside.** Anyone can write to any employee at `<name>@amas0n.me`, using the name of their amaSón account. The message appears in that person's inbox within seconds. Mail to an address that does not belong to an active employee is not delivered. A message that the mail server could not verify still arrives, so be careful with messages that ask for money or passwords, even if they seem to come from a colleague.
+**Mail from outside.** Collaborators, customers and the allowed domains and addresses can write to any employee at `<name>@amas0n.me`, using the name of their amaSón account. The message appears in that person's inbox within seconds. Mail from anyone else is refused by the server, the sender gets an error back, and the refusal is written to the log. Mail to an address that does not belong to an active employee is not delivered. A message that the mail server could not verify still arrives, so be careful with messages that ask for money or passwords, even if they seem to come from a colleague.
 
-> Messages are kept in memory for now: they are lost when the server restarts.
+**Use a mail program (Thunderbird, Outlook, a phone).** Your mailbox is on the company mail server, so any standard mail program can read it over IMAP and send over SMTP. Use your address on the mail server and the same password as in amaSón; when you change it here, the mail program needs the new one within a minute. In Thunderbird, choose **Account settings > Add mail account**, type your name, the address and the password, press **Configure manually** and enter:
+
+| | Server | Port | Security | Authentication |
+| --- | --- | --- | --- | --- |
+| Incoming (IMAP) | `mail.amas0n.me` | 993 | SSL/TLS | Normal password |
+| Outgoing (SMTP) | `mail.amas0n.me` | 465 | SSL/TLS | Normal password |
+
+The user name is your full address on the mail server: `<name>@amas0n.me`, or `<name>@dev.amas0n.me` in the test environment. A deactivated account can no longer open its mail from a program.
 
 ### Documents
 
@@ -90,6 +101,18 @@ Open **Documents** in the menu. The left column shows the folders you are allowe
 - **Delete** a file with the button on its row, and confirm.
 
 A folder marked **View only** lets you read and download, but not upload or delete. Ask the head of your department if you need to edit a folder.
+
+#### From an FTP client (FileZilla)
+
+The same folders are on the FTP server, with the same permissions as in the web:
+
+1. In FileZilla open **File > Site Manager > New site**.
+2. Protocol **FTP**, host `dev.amas0n.me` (`amas0n.me` in production), port `21`, encryption **Require explicit FTP over TLS**.
+3. Logon type **Normal**, your user name (the part of your email before the `@`) and your password of the web.
+
+You see your private drive, the shared drives and a **Shared with me** folder. You can download from any of them, and upload, create folders, rename and delete where you can edit. Deleted files go to the trash. Files over 10 MiB are refused, and every action is recorded in the audit log.
+
+To change the name of a file or of the open folder, choose **Rename** in its menu (**⋮**). It is offered where you can edit; a private drive itself keeps its name.
 
 ## 3. Logistics: shipments and the live map
 
@@ -113,10 +136,18 @@ Open **Shipments** in the menu. The table lists every shipment with its tracking
 
 1. Press **New shipment**.
 2. Pick the customer company, the type (parcel or letter), the weight and the size.
-3. Fill in the sender and the recipient, and save.
-4. The shipment page opens with its tracking code. Press **Print label** and then **Print**, and stick the label on the parcel. The QR code on the label is the one the driver scans.
+3. Fill in the sender, and choose if we collect the parcel at the sender's address or the sender drops it at a pickup point.
+4. Fill in the recipient, and choose if we deliver the parcel to an address or to a pickup point. It cannot be the point where the parcel is dropped off. With a pickup point, the shipment keeps the point's address and not the recipient's own one.
+5. Press **Register shipment**.
+6. The shipment page opens with its tracking code. Press **Print label** and then **Print**, and stick the label on the parcel. The QR code on the label is the one the driver scans.
 
 **See a shipment.** Press its tracking code in the table. The page shows its data and its status history: each change, when, who made it and where.
+
+**Change the status of a shipment.** The buttons above the data only offer the changes possible now:
+
+- **Mark as paid**, for a shipment registered by hand. Prepaid shipments and store orders are marked as paid when their payment arrives; the button only appears for an order's shipment if the order is already in logistics.
+- **Receive in the warehouse**, for a paid shipment. Scanning its QR code in **Routes**, **Warehouse scan**, does the same and proposes its vehicle.
+- **Flag an incident** and **Cancel shipment** ask you to confirm, with an optional comment for the history. They cannot be undone: a shipment with an incident can only be cancelled.
 
 > For now this section shows sample shipments: it is not connected to the database yet.
 
@@ -144,6 +175,8 @@ Open **Delivery notes and invoices**. Only the administration department and the
 
 The PDF downloads to your computer and is saved in **Documents**, in the **Invoices** or **Delivery notes** folder. Heads of department can read those folders, but only administration creates the documents. If you need the file again, press **Download again** or open the folder in Documents.
 
+For a delivery note, write the tax ID and leave the field: if that customer has orders without a delivery note, **Order it delivers** lets you choose one.
+
 ### Sellers
 
 Open **Sellers** to negotiate the sales agreements of the marketplace sellers. The list starts with the pending negotiations; change **Status** to see the agreed, suspended, rejected or terminated ones, or all of them. **In force** says whether the seller can sell today.
@@ -161,6 +194,10 @@ Open **Audit log**. It lists, newest first, the completed actions (create, updat
 - Press a user's email to see only that person's activity, and **Show everyone** to go back.
 - **Load more** shows older entries.
 - **Export PDF** downloads the entries that match the filters (up to 5,000; narrow the filters if there are more).
+
+### Mail allowlist
+
+Open **Administration > Mail allowlist** to decide which outside domains and addresses the company may exchange mail with. Type a whole domain (`partner.com`) or one address (`ana@partner.com`) and press **Add**: from then on employees can write to it, and its mail reaches their inbox. Press **Remove** to close it again. Collaborators and customers need no entry, and mail inside the company is always allowed. Every change, and every message refused because of the list, is in the audit log.
 
 ## 6. Drivers: today's route
 
@@ -194,6 +231,15 @@ Sign in with the account of the pickup point. Open **Handover** to scan the parc
 These pages need no account.
 
 - **Pickup points** (`/pickup-points`): a map with every pickup point and its opening hours, to collect a parcel. For now it shows sample points.
+
+### My account
+
+Log in with your customer account to see **My account** (`/account`):
+
+- **My orders**: every order with its date, total and state. Web orders have a **Receipt**, and **Track** follows the parcel.
+- **My shipments**: the parcels you sent.
+- **My invoices**: download the PDF of your invoices. Phone and email orders are billed this way. An invoice written by hand by the office does not appear here: ask for it.
+- **My details**: change your name, phone and delivery address. To change the email or the tax ID, contact amaSón.
 
 ### Become a collaborator
 

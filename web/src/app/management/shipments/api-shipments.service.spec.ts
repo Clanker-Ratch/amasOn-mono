@@ -99,7 +99,12 @@ describe('ApiShipmentsService', () => {
       width_cm: 20,
       height_cm: 10,
       sender_name: 'Ferretería López',
-      sender_address: 'Calle Larga 12, Sevilla',
+      sender_address: 'Calle Larga 12',
+      sender_postal_code: '41001',
+      sender_city: 'Sevilla',
+      collect_at_sender: true,
+      drop_off_point_id: null,
+      delivery_point_id: null,
       recipient_name: 'Jorge Martín',
       recipient_phone: '600000000',
       recipient_email: null,
@@ -119,5 +124,15 @@ describe('ApiShipmentsService', () => {
     const error = await created.catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).message).toBe('Invalid recipient phone');
+  });
+
+  it('changes the status with its comment', async () => {
+    const changed = shipments.changeStatus(4, 'incident', 'Broken box');
+
+    const request = http.expectOne({ method: 'PATCH', url: '/api/v1/shipments/4/status' });
+    expect(request.request.body).toEqual({ status: 'incident', comment: 'Broken box' });
+    request.flush({ id: 4, status: 'incident' });
+
+    expect(await changed).toMatchObject({ status: 'incident' });
   });
 });

@@ -41,8 +41,9 @@ resource "google_compute_firewall" "web" {
   }
 }
 
-# Document FTP server (#143, #144): control port and the passive range of
-# infra/deploy/ftp/vsftpd.conf. Logins are forced onto explicit TLS.
+# Documents' FTPS server (#548, #549): control port and the passive range of
+# the "ftp" service in infra/deploy/docker-compose.prod.yml. Logins are forced
+# onto explicit TLS.
 resource "google_compute_firewall" "ftp" {
   name          = "amason-ftp"
   network       = google_compute_network.main.name
@@ -66,6 +67,21 @@ resource "google_compute_firewall" "mail" {
   allow {
     protocol = "tcp"
     ports    = ["25", "465", "587", "993"]
+  }
+}
+
+# The mail server's HTTPS API, only for the VMs of the project (ADR 0011): the
+# API of the environment that does not host the server creates the employees'
+# mailboxes there.
+resource "google_compute_firewall" "mail_api" {
+  name          = "amason-mail-api"
+  network       = google_compute_network.main.name
+  source_ranges = [google_compute_subnetwork.main.ip_cidr_range]
+  target_tags   = ["amason-mail"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["8443"]
   }
 }
 
@@ -244,4 +260,39 @@ moved {
 moved {
   from = google_secret_manager_secret_iam_member.vm["ftp-password"]
   to   = google_secret_manager_secret_iam_member.vm["dev/ftp-password"]
+}
+
+# Daily backup of each VM's disk, which holds the documents volume, kept for 30
+# days. The database is on the shared server and is not part of it.
+resource "google_compute_resource_policy" "daily_backup" {
+  name   = "amason-daily-backup"
+  region = var.region
+
+  snapshot_schedule_policy {
+    schedule {
+      daily_schedule {
+        days_in_cycle = 1
+        start_time    = "02:00" # UTC
+      }
+    }
+
+    retention_policy {
+      max_retention_days = 30
+      # A recreated VM starts with an empty disk: the old snapshots must stay.
+      on_source_disk_delete = "KEEP_AUTO_SNAPSHOTS"
+    }
+  }
+}
+
+resource "google_compute_disk_resource_policy_attachment" "daily_backup" {
+  for_each = toset(var.vm_environments)
+
+  name = google_compute_resource_policy.daily_backup.name
+  disk = google_compute_instance.vm[each.key].name # The boot disk takes the VM's name.
+  zone = var.zone
+
+  # A recreated VM has a new disk, which needs the schedule again.
+  lifecycle {
+    replace_triggered_by = [google_compute_instance.vm[each.key].id]
+  }
 }

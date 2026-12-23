@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -18,6 +19,7 @@ import {
   PickupLocation,
   REASON_MAX,
 } from './collaborator-applications.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** A reject or revoke waiting for its reason. */
 interface PendingDecision {
@@ -34,12 +36,14 @@ interface PendingDecision {
  */
 @Component({
   selector: 'app-collaborators',
+  imports: [StackedTable],
   templateUrl: './collaborators.html',
   styleUrl: './collaborators.css',
 })
 export class Collaborators {
   private readonly applications = inject(CollaboratorApplicationsService);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly reasonInput = viewChild<ElementRef<HTMLInputElement>>('reasonInput');
 
   /** The page also shows the pickup point list, which has their Revoke buttons. */
@@ -54,6 +58,7 @@ export class Collaborators {
   protected readonly decision = signal<PendingDecision | null>(null);
   protected readonly reason = signal('');
   protected readonly reasonMax = REASON_MAX;
+  protected readonly image = signal<string | null>(null);
 
   protected readonly pending = computed(() => this.all().filter((a) => a.status === 'pending'));
   protected readonly drivers = computed(() => this.approved('driver'));
@@ -66,7 +71,28 @@ export class Collaborators {
   ]);
 
   constructor() {
+    this.destroyRef.onDestroy(() => this.closeImage());
     void this.load();
+  }
+
+  protected async viewImage(id: number): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    this.closeImage();
+    try {
+      const blob = await this.applications.idImage(id);
+      if (!this.destroyRef.destroyed) this.image.set(URL.createObjectURL(blob));
+    } catch (error) {
+      this.error.set(errorMessage(error, $localize`Could not open the tax ID image.`));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected closeImage(): void {
+    const url = this.image();
+    if (url !== null) URL.revokeObjectURL(url);
+    this.image.set(null);
   }
 
   protected serviceLabel(service: CollaboratorService): string {

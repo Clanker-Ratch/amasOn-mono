@@ -43,8 +43,10 @@ async fn administration_negotiates_and_ends_agreements() {
          INSERT INTO dev_role_permission VALUES (1,1);
          CREATE TABLE dev_audit_log (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id INT, action VARCHAR(20), entity VARCHAR(50),
            entity_id BIGINT, data_before LONGTEXT, data_after LONGTEXT, occurred_at DATETIME(3));
-         CREATE TABLE dev_collaborator (id INT PRIMARY KEY, active TINYINT(1) NOT NULL DEFAULT 1);
-         INSERT INTO dev_collaborator VALUES (10,1),(11,0);
+         CREATE TABLE dev_collaborator (id INT PRIMARY KEY, active TINYINT(1) NOT NULL DEFAULT 1,
+           legal_name VARCHAR(150) NOT NULL, trade_name VARCHAR(150), tax_id VARCHAR(15) NOT NULL);
+         INSERT INTO dev_collaborator VALUES (10,1,'Textile Paths SL','Senda Textil','B10'),
+           (11,0,'Closed Shop SL',NULL,'B11'),(12,1,'Amason Direct SL',NULL,'B12');
          CREATE TABLE dev_document (id INT PRIMARY KEY);
          INSERT INTO dev_document VALUES (50);
          CREATE TABLE dev_sales_agreement (
@@ -108,6 +110,18 @@ async fn administration_negotiates_and_ends_agreements() {
     let client = app(state.clone());
     let terms = json!({"collaborator_id":10,"commission_pct":12.5,"payout_day":5,
                        "start_date":"2026-01-01","comment":"First offer"});
+
+    // The choices of a new negotiation: active collaborators, by the name shown.
+    let sellers = "/api/v1/agreements/sellers";
+    let (status, _) = call(&client, &state, CLERK, "GET", sellers, &Value::Null).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = call(&client, &state, MANAGER, "GET", sellers, &Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!([{"id":12,"name":"Amason Direct SL","tax_id":"B12"},
+               {"id":10,"name":"Senda Textil","tax_id":"B10"}])
+    );
 
     // Only administration with the permission, or the administrator.
     let (status, _) = call(&client, &state, CLERK, "POST", "/api/v1/agreements", &terms).await;

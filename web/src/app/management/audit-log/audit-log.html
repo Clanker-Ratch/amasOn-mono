@@ -1,7 +1,7 @@
 <h1 i18n>Audit log</h1>
 <p i18n class="hint">
-  Completed actions, processes started and abandoned, and failed procedures of every block, newest
-  first.
+  Completed actions, processes started and abandoned, failed procedures and denied accesses of every
+  block, newest first. The list updates on its own.
 </p>
 
 <form class="card audit-filters" (submit)="$event.preventDefault(); search()">
@@ -28,7 +28,16 @@
         @for (action of processActions; track action) {
           <option [value]="action">{{ action }}</option>
         }
+        <option [value]="deniedAction">{{ deniedAction }}</option>
       </optgroup>
+    </select>
+  </label>
+  <label i18n>
+    Result
+    <select name="result" [value]="result()" (change)="result.set($any($event.target).value)">
+      <option value="">Any</option>
+      <option value="success">Success</option>
+      <option value="error">Error</option>
     </select>
   </label>
   <label i18n>
@@ -78,7 +87,7 @@
         <p i18n class="hint">No activity matches these filters.</p>
       }
     } @else {
-      <table class="audit-list">
+      <table appStacked class="audit-list">
         <thead>
           <tr>
             <th i18n scope="col">Date</th>
@@ -86,7 +95,7 @@
             <th i18n scope="col">Action</th>
             <th i18n scope="col">Block or entity</th>
             <th i18n scope="col">Record</th>
-            <th i18n scope="col">Process</th>
+            <th i18n scope="col">Process or request</th>
           </tr>
         </thead>
         <tbody>
@@ -107,9 +116,7 @@
                 </button>
               </td>
               <td>
-                <span class="badge" [class.failed]="entry.action === 'failed'">{{
-                  entry.action
-                }}</span>
+                <span class="badge" [class.failed]="isError(entry.action)">{{ entry.action }}</span>
               </td>
               <td>{{ entry.entity }}</td>
               <td>{{ entry.entity_id ?? '—' }}</td>

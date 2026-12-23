@@ -66,6 +66,8 @@ describe('ManagementLayout', () => {
     const fixture = TestBed.createComponent(ManagementLayout);
     await fixture.whenStable();
 
+    const roleSection = SECTIONS.find((section) => section.path === 'roles')!;
+    expect(TestBed.inject(AuthService).allowsAny(roleSection.access)).toBe(true);
     expect(menu(fixture.nativeElement)).toEqual([
       'Home',
       'Mail',
@@ -73,6 +75,13 @@ describe('ManagementLayout', () => {
       'Logistics',
       'Administration',
     ]);
+  });
+
+  it('only lets administrators open the roles section', async () => {
+    const roleSection = SECTIONS.find((section) => section.path === 'roles')!;
+    await render('administration@amason.com');
+    const auth = TestBed.inject(AuthService);
+    expect(auth.allowsAny(roleSection.access)).toBe(false);
   });
 
   it('shows the alerts bell in the header', async () => {
@@ -143,6 +152,7 @@ describe('ManagementLayout', () => {
       const element = await open('administration@amason.com', '/app/users');
 
       expect(tabs(element)).toEqual(['Invoices', 'Invoice list', 'Sellers', 'Payouts', 'Users']);
+      expect(tabs(element)).not.toContain('Roles');
     });
 
     it('shows no tabs outside an area', async () => {

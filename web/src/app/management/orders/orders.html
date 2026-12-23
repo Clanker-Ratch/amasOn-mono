@@ -11,6 +11,11 @@
       Tracking code <strong>{{ result.shipment.tracking_code }}</strong>. Invoice total, shipping
       included: <strong>{{ money(result.invoice.total_cents) }}</strong>.
     </p>
+    @if (result.shipment.point_number != null) {
+      <p i18n>
+        Shipment number at the point: <strong>{{ result.shipment.point_number }}</strong>
+      </p>
+    }
     <p>
       @if (result.invoice_emailed) {
         <ng-container i18n>The invoice was emailed to the customer.</ng-container>
@@ -113,7 +118,7 @@
     }
 
     @if (lines().length > 0) {
-      <table class="order-table">
+      <table appStacked class="order-table">
         <thead>
           <tr>
             <th i18n scope="col">Product</th>
@@ -167,6 +172,32 @@
         <option value="email" [selected]="channel() === 'email'">Email</option>
       </select>
     </label>
+    <label i18n>
+      Origin pickup point
+      <select
+        name="origin_pickup_point_id"
+        [value]="origin() ?? ''"
+        (change)="origin.set(pointId($any($event.target).value))"
+      >
+        <option value="">Warehouse</option>
+        @for (point of points(); track point.id) {
+          <option [value]="point.id">{{ point.name }} · {{ point.city }}</option>
+        }
+      </select>
+    </label>
+    <label i18n>
+      Destination pickup point
+      <select
+        name="destination_pickup_point_id"
+        [value]="destination() ?? ''"
+        (change)="destination.set(pointId($any($event.target).value))"
+      >
+        <option value="">Customer address</option>
+        @for (point of points(); track point.id) {
+          <option [value]="point.id">{{ point.name }} · {{ point.city }}</option>
+        }
+      </select>
+    </label>
     <label i18n class="wide">
       Notes
       <textarea
@@ -192,11 +223,46 @@
 
 <section class="card">
   <h2 i18n>Latest orders</h2>
+  @if (editingPoints(); as order) {
+    <form class="order-form" (submit)="$event.preventDefault(); savePoints()">
+      <fieldset>
+        <legend i18n>Pickup points for {{ order.number }}</legend>
+        <label i18n
+          >Origin pickup point
+          <select
+            name="edit_origin"
+            [value]="editOrigin() ?? ''"
+            (change)="editOrigin.set(pointId($any($event.target).value))"
+          >
+            <option value="">Warehouse</option>
+            @for (point of points(); track point.id) {
+              <option [value]="point.id">{{ point.name }} · {{ point.city }}</option>
+            }
+          </select>
+        </label>
+        <label i18n
+          >Destination pickup point
+          <select
+            name="edit_destination"
+            [value]="editDestination() ?? ''"
+            (change)="editDestination.set(pointId($any($event.target).value))"
+          >
+            <option value="">Customer address</option>
+            @for (point of points(); track point.id) {
+              <option [value]="point.id">{{ point.name }} · {{ point.city }}</option>
+            }
+          </select>
+        </label>
+      </fieldset>
+      <button i18n type="submit">Save pickup points</button>
+      <button i18n type="button" class="secondary" (click)="editingPoints.set(null)">Cancel</button>
+    </form>
+  }
   @if (recent(); as rows) {
     @if (rows.length === 0) {
       <p i18n class="hint">No orders yet.</p>
     } @else {
-      <table class="order-table">
+      <table appStacked class="order-table">
         <thead>
           <tr>
             <th i18n scope="col">Number</th>
@@ -204,7 +270,11 @@
             <th i18n scope="col">Customer</th>
             <th i18n scope="col">Channel</th>
             <th i18n scope="col">Status</th>
+            <th i18n scope="col">Origin</th>
+            <th i18n scope="col">Destination</th>
+            <th i18n scope="col">Point shipment numbers</th>
             <th i18n scope="col" class="amount">Total</th>
+            <th scope="col"><span i18n class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -215,7 +285,23 @@
               <td>{{ row.customer.name }}</td>
               <td>{{ row.channel }}</td>
               <td>{{ row.status }}</td>
+              <td>{{ pointName(row.origin_pickup_point_id, aria.warehouse) }}</td>
+              <td>{{ pointName(row.destination_pickup_point_id, aria.customerAddress) }}</td>
+              <td>
+                @for (shipment of row.shipments ?? []; track shipment.tracking_code) {
+                  @if (shipment.point_number != null) {
+                    <div>{{ shipment.point_number }} · {{ shipment.tracking_code }}</div>
+                  }
+                }
+              </td>
               <td class="amount">{{ money(row.total_cents) }}</td>
+              <td>
+                @if (row.status === 'registered') {
+                  <button i18n type="button" class="secondary" (click)="editPoints(row)">
+                    Edit points
+                  </button>
+                }
+              </td>
             </tr>
           }
         </tbody>

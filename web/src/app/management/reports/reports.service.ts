@@ -15,7 +15,24 @@ export interface OrderRow {
   /** `YYYY-MM-DD`. */
   readonly order_date: string;
   readonly channel: 'phone' | 'email' | 'web';
-  readonly status: 'registered' | 'in_logistics' | 'delivered' | 'cancelled' | 'returned';
+  readonly status:
+    | 'registered'
+    | 'in_logistics'
+    | 'delivered'
+    | 'cancelled'
+    | 'returned'
+    | 'in_preparation'
+    | 'prepared'
+    | 'shipped'
+    | 'out_for_delivery'
+    | 'received'
+    | 'problem';
+  readonly origin_pickup_point_id?: number | null;
+  readonly destination_pickup_point_id?: number | null;
+  readonly shipments?: readonly {
+    readonly tracking_code: string;
+    readonly point_number: number | null;
+  }[];
   readonly base_cents: number;
   readonly tax_cents: number;
   readonly total_cents: number;

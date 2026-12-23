@@ -57,10 +57,7 @@ pub async fn send(
         let Json(body) = Json::<NewMessage>::from_request(request, &state).await?;
         (body, Vec::new())
     };
-    let message = state
-        .mail
-        .send(&user, body, files, &state.document_storage)
-        .await?;
+    let message = state.mail.send(&user, body, files).await?;
     Ok((StatusCode::CREATED, Json(message)))
 }
 
@@ -107,24 +104,22 @@ fn form_error(error: MultipartError) -> AppError {
     }
 }
 
-/// `GET /api/v1/messages/{id}/attachments/{attachment_id}`
+/// `GET /api/v1/messages/{id}/attachments/{attachment_id}`, where the
+/// attachment id is its position in the message, from 1.
 pub async fn download(
     State(state): State<AppState>,
     user: CurrentUser,
     path: Result<Path<(u64, u64)>, PathRejection>,
 ) -> Result<Response, AppError> {
     let Path((id, attachment_id)) = path?;
-    let (_, bytes) = state
-        .mail
-        .download(&user, id, attachment_id, &state.document_storage)
-        .await?;
+    let file = state.mail.download(&user, id, attachment_id).await?;
     // Same headers as a document: the browser saves it and never renders it.
     Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(header::CONTENT_DISPOSITION, "attachment")
         .header(header::CACHE_CONTROL, "private, no-store")
         .header("x-content-type-options", "nosniff")
-        .body(Body::from(bytes))
+        .body(Body::from(file.bytes))
         .map_err(|_| AppError::Internal("Attachment response could not be built".into()))
 }
 
@@ -148,4 +143,15 @@ pub async fn update(
     let Path(id) = id?;
     let Json(body) = body?;
     Ok(Json(state.mail.set_read(&user, id, body.read).await?))
+}
+
+/// `DELETE /api/v1/messages/{id}`
+pub async fn delete(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    id: Result<Path<u64>, PathRejection>,
+) -> Result<StatusCode, AppError> {
+    let Path(id) = id?;
+    state.mail.delete(&user, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

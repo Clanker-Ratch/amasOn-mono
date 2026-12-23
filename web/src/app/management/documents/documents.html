@@ -4,6 +4,43 @@
   <p class="error banner" role="alert">{{ error }}</p>
 }
 
+@if (renaming(); as target) {
+  <div class="backdrop" (click)="closeDialog()"></div>
+  <section
+    #dialog
+    class="card folder-panel dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="rename-title"
+  >
+    <h2 id="rename-title">
+      @if (target.kind === 'folder') {
+        <ng-container i18n>Rename folder</ng-container>
+      } @else {
+        <ng-container i18n>Rename file</ng-container>
+      }
+    </h2>
+    <div class="panel-fields">
+      <label i18n>
+        New name
+        <input
+          #newName
+          type="text"
+          [value]="target.name"
+          [attr.maxlength]="target.kind === 'folder' ? 150 : 255"
+          (keydown.enter)="rename(target, newName.value)"
+        />
+      </label>
+    </div>
+    <div class="row-actions">
+      <button i18n type="button" class="secondary" (click)="closeDialog()">Cancel</button>
+      <button i18n type="button" [disabled]="working()" (click)="rename(target, newName.value)">
+        Rename
+      </button>
+    </div>
+  </section>
+}
+
 @if (panel(); as action) {
   <div class="backdrop" (click)="closeDialog()"></div>
   <section
@@ -467,6 +504,16 @@
                       Share
                     </button>
                   }
+                  @if (canTrash(folder)) {
+                    <button
+                      i18n
+                      type="button"
+                      role="menuitem"
+                      (click)="openRename({ kind: 'folder', id: folder.id, name: folder.name })"
+                    >
+                      Rename
+                    </button>
+                  }
                   @if (folder.can_edit && folderTargets().length) {
                     <button i18n type="button" role="menuitem" (click)="openPanel('move-folder')">
                       Move folder
@@ -670,6 +717,23 @@
                         <button i18n type="button" role="menuitem" (click)="download(document)">
                           Download
                         </button>
+                        @if (current()?.can_edit) {
+                          <button
+                            i18n
+                            type="button"
+                            role="menuitem"
+                            [attr.aria-label]="aria.rename(document.name)"
+                            (click)="
+                              openRename({
+                                kind: 'document',
+                                id: document.id,
+                                name: document.name,
+                              })
+                            "
+                          >
+                            Rename
+                          </button>
+                        }
                         @if (current()?.can_edit && documentTargets().length) {
                           <button
                             i18n

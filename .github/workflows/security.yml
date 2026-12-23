@@ -1,0 +1,127 @@
+name: Security
+
+# Static security checks of the code (docs/testing.md): known vulnerabilities
+# in the Rust and npm dependencies, CodeQL analysis and secrets in the git
+# history. They need no server, so they run on every PR. The weekly run
+# catches advisories published after the code was merged.
+on:
+  pull_request:
+  push:
+    branches: [dev]
+  schedule:
+    # Mondays 05:00 UTC, before the team starts.
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust-audit:
+    name: Rust dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-audit
+
+      # Reads Cargo.lock against the RustSec database. Accepted advisories and
+      # their reasons are in .cargo/audit.toml.
+      - name: Audit Cargo.lock
+        run: cargo audit --deny yanked
+
+  npm-audit:
+    name: npm dependency audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Reads package-lock.json only: nothing is installed. High and critical
+      # advisories fail; moderate and low ones are listed in the log.
+      - name: Audit package-lock.json
+        run: npm audit --audit-level=high
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Uploads the results to the Security tab and annotates the PR.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # build-mode none: CodeQL reads the sources without compiling, so the
+        # Rust job takes minutes instead of a full release build.
+        language: [rust, javascript-typescript, python, actions]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          # The extended suite adds the security queries with fewer
+          # false-positive guarantees; quality-only queries stay out.
+          queries: security-extended
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+  secrets:
+    name: Secret scanning
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # The whole history: a secret removed in a later commit still leaked.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # GitHub's own secret scanning only knows provider tokens; gitleaks also
+      # finds generic passwords, private keys and connection strings. A PR
+      # scans its own commits, the other runs the whole history. The image is
+      # used instead of gitleaks-action, which needs a paid licence for
+      # organization repositories.
+      - name: Run gitleaks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          range=()
+          if [ -n "$BASE_SHA" ]; then
+            range=(--log-opts="$BASE_SHA..HEAD")
+          fi
+          # safe.directory: the container user does not own the checkout, and
+          # git would otherwise read no commits and report no leaks.
+          docker run --rm -v "$PWD:/repo" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+            zricethezav/gitleaks:v8.30.1 \
+            git /repo --redact --no-banner --verbose "${range[@]}"

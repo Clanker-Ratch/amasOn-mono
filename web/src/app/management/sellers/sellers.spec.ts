@@ -10,6 +10,7 @@ import {
   AgreementStatus,
   ClosingAction,
   Proposer,
+  SellerOption,
   SellersService,
   Terms,
   termsError,
@@ -19,6 +20,7 @@ import { FakeDashboardService } from '../home/fake-dashboard.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { MarketplaceService } from '../marketplace/marketplace.service';
 import { FakeAlertsService } from '../alerts/fake-alerts.service';
+import { DocumentsService } from '../documents/documents.service';
 
 function agreement(id: number, status: AgreementStatus): AgreementDetail {
   return {
@@ -63,6 +65,10 @@ class StubSellers extends SellersService {
     const found = this.all.find((item) => item.id === id);
     if (!found) throw new ApiError(404, 'NOT_FOUND', 'Agreement not found');
     return found;
+  }
+
+  async sellers(): Promise<SellerOption[]> {
+    return [{ id: 3, name: 'Senda Textil', tax_id: 'B10' }];
   }
 
   async open(collaboratorId: number, terms: Terms): Promise<AgreementDetail> {
@@ -130,6 +136,14 @@ describe('Sellers pages', () => {
         { provide: AlertsService, useClass: FakeAlertsService },
         { provide: SellersService, useValue: stub },
         { provide: MarketplaceService, useValue: marketplace },
+        {
+          provide: DocumentsService,
+          useValue: {
+            folders: async () => [{ id: 7, name: 'Contracts', owner: null }],
+            documents: async (folderId: number) =>
+              folderId === 7 ? [{ id: 40, name: 'senda-signed.pdf' }] : [],
+          },
+        },
       ],
     });
     harness = await RouterTestingHarness.create();
@@ -198,7 +212,8 @@ describe('Sellers pages', () => {
     click(page, 'New negotiation');
     await harness.fixture.whenStable();
 
-    type(page, 'input[name="collaborator_id"]', '3');
+    await vi.waitFor(() => expect(page.textContent).toContain('Senda Textil (B10)'));
+    type(page, 'select[name="collaborator_id"]', '3');
     type(page, 'input[name="commission_pct"]', '12.5');
     type(page, 'input[name="payout_day"]', '10');
     type(page, 'input[name="start_date"]', '2027-01-01');
@@ -236,7 +251,14 @@ describe('Sellers pages', () => {
     stub.all = [agreement(1, 'negotiating')];
     const page = await open('/app/sellers/1');
 
-    type(page, 'input[name="contract_document_id"]', '40');
+    click(page, 'Agree');
+    await harness.fixture.whenStable();
+    expect(stub.calls).toEqual([]);
+
+    await vi.waitFor(() => expect(page.textContent).toContain('Contracts'));
+    type(page, 'select[name="contract_folder"]', '7');
+    await vi.waitFor(() => expect(page.textContent).toContain('senda-signed.pdf'));
+    type(page, 'select[name="contract_document_id"]', '40');
     click(page, 'Agree');
     await settle();
 
@@ -283,7 +305,7 @@ describe('Sellers pages', () => {
     await settle();
 
     expect(page.querySelector('[role="alert"]')?.textContent).toContain(
-      'The agreement status does not allow it',
+      'The agreement is not in a status that allows this action',
     );
   });
 

@@ -1,0 +1,58 @@
+<h1 i18n>Mail allowlist</h1>
+<p i18n class="hint">
+  Outside domains and addresses that employees may write to and receive mail from, on the web and in
+  any mail client. Mail inside the company, and with collaborators and customers, is always allowed.
+  Anything else is refused and written to the log.
+</p>
+<form class="card add" (submit)="$event.preventDefault(); add()">
+  <label i18n>
+    Domain or address
+    <input
+      name="entry"
+      placeholder="partner.com or ana@partner.com"
+      maxlength="69"
+      autocomplete="off"
+      [value]="draft()"
+      (input)="draft.set($any($event.target).value)"
+    />
+  </label>
+  <button i18n type="submit" [disabled]="busy() || draft().trim() === ''">Add</button>
+</form>
+@if (notice(); as message) {
+  <p class="card success" role="status">{{ message }}</p>
+}
+@if (error(); as message) {
+  <p class="error" role="alert">{{ message }}</p>
+}
+@if (entries(); as list) {
+  @if (list.length === 0) {
+    <p i18n class="card">The list is empty: only collaborators and customers can be written to.</p>
+  } @else {
+    <ul class="card entries">
+      @for (item of list; track item.entry) {
+        <li>
+          <span>
+            <strong>{{ item.entry }}</strong>
+            <small>
+              @if (item.kind === 'domain') {
+                <ng-container i18n>Whole domain</ng-container>
+              } @else {
+                <ng-container i18n>Address</ng-container>
+              }
+            </small>
+          </span>
+          <button
+            i18n
+            type="button"
+            class="secondary"
+            [disabled]="busy()"
+            [attr.aria-label]="aria.remove(item.entry)"
+            (click)="remove(item)"
+          >
+            Remove
+          </button>
+        </li>
+      }
+    </ul>
+  }
+}

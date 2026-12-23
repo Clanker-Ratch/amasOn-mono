@@ -46,7 +46,7 @@
     <ol class="steps">
       @for (step of agreement.steps; track step.sequence) {
         <li i18n [class.accepted]="step.sequence === agreement.accepted_sequence">
-          <strong>{{ step.proposed_by === 'amason' ? 'amaSón' : sellerLabel }}</strong>
+          <strong>{{ step.proposed_by === 'amason' ? 'amaSón' : aria.seller }}</strong>
           proposed {{ step.commission_pct }} %, payout day {{ step.payout_day }}, from
           {{ step.start_date }}
           <span class="hint">· {{ formatDate(step.created_at) }}</span>
@@ -84,19 +84,31 @@
     <form class="card agreement-form" (submit)="$event.preventDefault(); agree()">
       <h2 i18n>Accept the last proposal</h2>
       <p i18n class="hint">
-        Upload the signed contract to Documents first and enter its number here.
+        Upload the signed contract to <a routerLink="/app/documents">Documents</a> first.
       </p>
       <label i18n>
-        Signed contract (document number)
-        <input
+        Folder
+        <select name="contract_folder" (change)="chooseFolder($any($event.target).value)">
+          <option value="">Choose a folder</option>
+          @for (folder of folders(); track folder.id) {
+            <option [value]="folder.id">
+              {{ folder.name }}{{ folder.owner ? ' (' + folder.owner + ')' : '' }}
+            </option>
+          }
+        </select>
+      </label>
+      <label i18n>
+        Signed contract
+        <select
           name="contract_document_id"
-          type="number"
-          min="1"
-          step="1"
           required
-          [value]="contract()"
-          (input)="contract.set($any($event.target).value)"
-        />
+          (change)="contract.set($any($event.target).value)"
+        >
+          <option value="">Choose a file</option>
+          @for (document of documents(); track document.id) {
+            <option [value]="document.id">{{ document.name }}</option>
+          }
+        </select>
       </label>
       <button i18n type="submit" [disabled]="saving()">Agree</button>
     </form>

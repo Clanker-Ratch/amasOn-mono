@@ -14,13 +14,20 @@ export abstract class MailService {
 
   abstract markAsRead(id: number): Promise<void>;
 
+  /**
+   * Deletes the message from the user's own mailbox for good; the other
+   * people keep their copies. Rejects with `MessageNotFoundError` as `message`.
+   */
+  abstract delete(id: number): Promise<void>;
+
   /** Sends the message with its `attachments`, if any (COM-09). */
   abstract send(message: NewMessage): Promise<void>;
 
   /**
-   * Sends an email outside the company (COM-03), only to registered
-   * collaborators (COM-02). Rejects with `RecipientNotCollaboratorError` when
-   * one is not, as the API answers 409. The message stays in the sent folder.
+   * Sends an email outside the company (COM-03), only to allowed addresses:
+   * collaborators, customers and the administrator's allowlist (#552).
+   * Rejects with `RecipientNotAllowedError` when one is not, as the API
+   * answers 422 `RECIPIENT_NOT_ALLOWED`. Nothing is sent then.
    */
   abstract sendExternal(message: NewMessage): Promise<void>;
 
@@ -122,11 +129,11 @@ export function attachmentsProblem(files: readonly File[]): string | null {
   }
   const wrongType = files.find((file) => !ATTACHMENT_EXTENSIONS.includes(extension(file.name)));
   if (wrongType) {
-    return `${wrongType.name} cannot be attached. Attach PDF, images, text, CSV or office documents.`;
+    return $localize`${wrongType.name} cannot be attached. Attach PDF, images, text, CSV or office documents.`;
   }
   const tooLarge = files.find((file) => file.size > MAX_ATTACHMENT_BYTES);
   if (tooLarge) {
-    return `${tooLarge.name} is larger than ${formatSize(MAX_ATTACHMENT_BYTES)}.`;
+    return $localize`${tooLarge.name} is larger than ${formatSize(MAX_ATTACHMENT_BYTES)}.`;
   }
   const total = files.reduce((sum, file) => sum + file.size, 0);
   if (total > MAX_ATTACHMENTS_TOTAL_BYTES) {
@@ -147,11 +154,13 @@ export class MessageNotFoundError extends Error {
   }
 }
 
-/** The API answered 409: some recipients are not registered collaborators. */
-export class RecipientNotCollaboratorError extends Error {
+/** The API answered 422 `RECIPIENT_NOT_ALLOWED`: some recipient is off the allowlist. */
+export class RecipientNotAllowedError extends Error {
   constructor(readonly recipients: readonly string[]) {
-    super($localize`Not registered collaborators: ${recipients.join(', ')}.`);
-    this.name = 'RecipientNotCollaboratorError';
+    super(
+      $localize`Not allowed outside addresses: ${recipients.join(', ')}:recipients:. Ask the administrator to add them.`,
+    );
+    this.name = 'RecipientNotAllowedError';
   }
 }
 

@@ -52,7 +52,7 @@ export class WarehouseScan {
     try {
       const assignment = await this.service.assign(scanned.shipment.id, Number(vehicleId));
       this.notice.set(
-        `${scanned.shipment.tracking_code} goes in ${assignment.vehicle.plate_number}.`,
+        $localize`${scanned.shipment.tracking_code} goes in ${assignment.vehicle.plate_number}.`,
       );
       this.result.set(null);
       this.ready();

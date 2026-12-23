@@ -43,6 +43,23 @@
   gap: 0.75rem;
 }
 
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.choice input {
+  width: auto;
+  margin: 0;
+}
+
 .price {
   display: flex;
   align-items: baseline;
@@ -53,6 +70,20 @@
 .price strong {
   font-size: 1.4rem;
   color: var(--brand);
+}
+
+.status-actions {
+  margin-bottom: 1rem;
+}
+
+.status-actions .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.status-actions label + .buttons {
+  margin-top: 0.75rem;
 }
 
 .detail-grid {
@@ -132,4 +163,16 @@
   display: block;
   font-size: 0.7rem;
   text-transform: uppercase;
+}
+
+/* On a phone the label fits the screen; the printed one keeps its 10 cm. */
+@media screen and (max-width: 40rem) {
+  .shipping-label {
+    box-sizing: border-box;
+    width: 100%;
+  }
+
+  .label-body {
+    flex-wrap: wrap;
+  }
 }

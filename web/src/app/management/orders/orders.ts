@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { errorMessage } from '../../api/api-error';
+import { PickupPoint, PickupPointsService } from '../../public/pickup-points/pickup-points.service';
 import { DocumentsService } from '../documents/documents.service';
 import { OrderRow, ReportsService } from '../reports/reports.service';
 import {
@@ -9,6 +10,7 @@ import {
   PlacedOrder,
   ProductChoice,
 } from './orders.service';
+import { StackedTable } from '../stacked-table/stacked-table';
 
 /** One product in the order being written. */
 interface CartLine {
@@ -26,17 +28,21 @@ const RECENT_ORDERS = 20;
  */
 @Component({
   selector: 'app-orders',
+  imports: [StackedTable],
   templateUrl: './orders.html',
   styleUrl: './orders.css',
 })
 export class Orders {
   protected readonly aria = {
+    warehouse: $localize`Warehouse`,
+    customerAddress: $localize`Customer address`,
     quantity: (product: string) => $localize`Quantity of ${product}`,
   };
 
   private readonly orders = inject(OrdersService);
   private readonly reports = inject(ReportsService);
   private readonly documents = inject(DocumentsService);
+  private readonly pickupPoints = inject(PickupPointsService);
 
   protected readonly customerQuery = signal('');
   protected readonly customerResults = signal<CustomerChoice[] | null>(null);
@@ -48,6 +54,12 @@ export class Orders {
 
   protected readonly channel = signal<ManualOrder['channel']>('phone');
   protected readonly notes = signal('');
+  protected readonly points = signal<PickupPoint[]>([]);
+  protected readonly origin = signal<number | null>(null);
+  protected readonly destination = signal<number | null>(null);
+  protected readonly editingPoints = signal<OrderRow | null>(null);
+  protected readonly editOrigin = signal<number | null>(null);
+  protected readonly editDestination = signal<number | null>(null);
 
   protected readonly sending = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -70,6 +82,44 @@ export class Orders {
 
   constructor() {
     void this.loadRecent();
+    void this.pickupPoints.active().then(
+      (points) => this.points.set(points),
+      () => this.error.set($localize`Could not load pickup points.`),
+    );
+  }
+
+  protected pointId(raw: string): number | null {
+    return raw ? Number(raw) : null;
+  }
+
+  protected pointName(id: number | null | undefined, fallback: string): string {
+    if (id == null) return fallback;
+    return this.points().find((point) => point.id === id)?.name ?? `#${id}`;
+  }
+
+  protected editPoints(order: OrderRow): void {
+    this.editOrigin.set(order.origin_pickup_point_id ?? null);
+    this.editDestination.set(order.destination_pickup_point_id ?? null);
+    this.editingPoints.set(order);
+  }
+
+  protected async savePoints(): Promise<void> {
+    const order = this.editingPoints();
+    if (!order) return;
+    const origin = this.editOrigin();
+    const destination = this.editDestination();
+    if (origin != null && origin === destination) {
+      this.error.set($localize`Choose different origin and destination pickup points.`);
+      return;
+    }
+    this.error.set(null);
+    try {
+      await this.orders.updatePoints(order.id, origin, destination);
+      this.editingPoints.set(null);
+      await this.loadRecent();
+    } catch (error) {
+      this.error.set(errorMessage(error, $localize`Could not change order pickup points.`));
+    }
   }
 
   protected async searchCustomers(): Promise<void> {
@@ -159,22 +209,28 @@ export class Orders {
     const customer = this.customer();
     if (!customer) return $localize`Choose the customer first.`;
     if (!customer.can_ship) {
-      return `${customer.name} has no full address. Complete it in Customers first.`;
+      return $localize`${customer.name} has no full address. Complete it in Customers first.`;
     }
     if (this.lines().length === 0) return $localize`Add at least one product.`;
     const lines = [];
     for (const line of this.lines()) {
       const quantity = Number(line.quantity);
       if (!Number.isInteger(quantity) || quantity < 1) {
-        return `${line.product.name} needs a whole quantity of 1 or more.`;
+        return $localize`${line.product.name} needs a whole quantity of 1 or more.`;
       }
       lines.push({ product_id: line.product.id, quantity });
     }
+    const origin = this.origin();
+    const destination = this.destination();
+    if (origin != null && origin === destination)
+      return $localize`Choose different origin and destination pickup points.`;
     const notes = this.notes().trim();
     return {
       customer_id: customer.id,
       channel: this.channel(),
       ...(notes ? { notes } : {}),
+      ...(origin != null ? { origin_pickup_point_id: origin } : {}),
+      ...(destination != null ? { destination_pickup_point_id: destination } : {}),
       lines,
     };
   }
@@ -186,6 +242,8 @@ export class Orders {
     this.productResults.set(null);
     this.lines.set([]);
     this.notes.set('');
+    this.origin.set(null);
+    this.destination.set(null);
   }
 
   private async loadRecent(): Promise<void> {

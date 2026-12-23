@@ -8,11 +8,15 @@ import { BrandLogo } from '../../brand/brand-logo';
   imports: [RouterLink, BrandLogo],
   template: `
     <footer class="store-footer">
-      <app-brand-logo brand="store" [showLabel]="false" />
+      <app-brand-logo />
       <p class="hint" i18n>Products from local sellers, delivered by amaSón.</p>
       <div class="links">
-        <a class="button secondary" routerLink="/store/catalogue" i18n>All products</a>
-        <a class="button secondary" routerLink="/help" i18n>Help</a>
+        <a class="button secondary back" routerLink="/store/catalogue" i18n>All products</a>
+        <a class="button secondary back" routerLink="/pickup-points" i18n>Pickup points</a>
+        <a class="button secondary back" routerLink="/help" i18n>Help and contact</a>
+        <a class="button secondary back" routerLink="/legal" i18n>Legal notice</a>
+        <a class="button secondary back" routerLink="/privacy" i18n>Privacy</a>
+        <a class="button secondary back" routerLink="/cookies" i18n>Cookies</a>
       </div>
     </footer>
   `,

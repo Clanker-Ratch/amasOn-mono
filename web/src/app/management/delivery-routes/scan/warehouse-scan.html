@@ -23,6 +23,10 @@
       <span class="badge">{{ labels[scanned.shipment.status] }}</span>
     </p>
 
+    @if (scanned.received) {
+      <p i18n class="success-text" role="status">Received in the warehouse.</p>
+    }
+
     @if (scanned.suggested_vehicle; as vehicle) {
       <p i18n class="hint">Proposed vehicle</p>
       <p class="proposed-vehicle">{{ vehicle.plate_number }}</p>

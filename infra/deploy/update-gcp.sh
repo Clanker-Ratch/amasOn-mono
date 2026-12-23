@@ -97,9 +97,6 @@ case "$auth_split" in
 esac
 # Optional: the simulator only runs when this secret exists.
 simulator_token=$(secret simulator-token 2> /dev/null || true)
-# Optional: the document FTP server only runs when this secret exists. Without
-# it the API keeps documents on the local volume.
-ftp_password=$(secret ftp-password 2> /dev/null || true)
 
 # Optional: external mail through the project's Gmail account, sent over
 # SMTP and read over IMAP. Both secrets are needed; without them the API
@@ -131,6 +128,13 @@ fi
 mailbox_password() {
 	printf 'mailbox:%s' "$1" | openssl dgst -sha256 -hmac "$resend_api_key" -binary |
 		base64 | tr -d '/+=\n' | cut -c1-32
+}
+# What the mail server signs its allowlist check with (#552), made the same
+# way from the environment's name: the server knows every environment's and
+# each API only its own.
+mail_hook_secret() {
+	printf 'mail-hook:%s' "$1" | openssl dgst -sha256 -hmac "$resend_api_key" -binary |
+		base64 | tr -d '/+=\n' | cut -c1-40
 }
 if [ -n "$MAIL_DOMAIN" ] && [ -n "$resend_api_key" ]; then
 	if [ "$MAIL_SERVER_ENV" = "$AMASON_ENV" ]; then
@@ -334,11 +338,8 @@ fi
 		profiles=simulator
 		echo "SIMULATOR_TOKEN=$(esc "$simulator_token")"
 	fi
-	if [ -n "$ftp_password" ]; then
-		profiles=${profiles:+$profiles,}ftp
-		echo "FTP_PASSWORD=$(esc "$ftp_password")"
-		echo "FTP_PUBLIC_IP=$public_ip"
-	fi
+	# The documents' FTPS server tells outside clients to connect here.
+	echo "FTP_PUBLIC_IP=$public_ip"
 	if $own_mail; then
 		profiles=${profiles:+$profiles,}mail
 		echo "MAIL_HOSTNAME=$mail_hostname"
@@ -363,15 +364,6 @@ fi
 {
 	echo "DATABASE_URL=$(esc "$database_url")"
 	echo "JWT_SECRET=$(esc "$jwt_secret")"
-	if [ -n "$ftp_password" ]; then
-		# The API reaches the FTP container by its service name and checks the
-		# certificate against the public hostname it was issued for.
-		echo "DOCUMENT_STORAGE_BACKEND=ftp"
-		echo "DOCUMENT_FTP_HOST=ftp"
-		echo "DOCUMENT_FTP_USERNAME=amason"
-		echo "DOCUMENT_FTP_PASSWORD=$(esc "$ftp_password")"
-		echo "DOCUMENT_FTP_TLS_NAME=$site_address"
-	fi
 	if $mail_ready; then
 		# The own server. The API reaches it by its public host name, which the
 		# Compose network resolves to the container, so the certificate matches.
@@ -390,6 +382,16 @@ fi
 		echo "MAIL_PUBLIC_DOMAIN=$MAIL_DOMAIN"
 		# The server writes its own host name in Authentication-Results.
 		echo "MAIL_VERIFIER=$mail_hostname"
+		# Each employee has a mailbox of their own, which the API creates with
+		# the server's API (HTTPS; 8443 on the hosting VM for the other one) and
+		# gives the employee's login password hash (#551).
+		if $remote_mail; then
+			echo "MAIL_ADMIN_URL=https://$mail_hostname:8443"
+		else
+			echo "MAIL_ADMIN_URL=https://$mail_hostname"
+		fi
+		echo "MAIL_SUBMISSION_PORT=587"
+		echo "MAIL_HOOK_SECRET=$(mail_hook_secret "$AMASON_ENV")"
 	elif [ -n "$mail_address" ] && [ -n "$mail_password" ]; then
 		# Gmail needs the app password and the full address as user name.
 		echo "MAIL_SMTP_HOST=smtp.gmail.com"
@@ -469,8 +471,13 @@ apply_mail_plan() {
 		passwords="$passwords\"$env\":\"$(mailbox_password "$name")\","
 	done
 	passwords="${passwords%,}}"
+	hook_secrets={
+	for pair in $MAIL_DOMAINS; do
+		hook_secrets="$hook_secrets\"${pair%%=*}\":\"$(mail_hook_secret "${pair%%=*}")\","
+	done
+	hook_secrets="${hook_secrets%,}}"
 	# shellcheck disable=SC2086 # one argument per environment
-	MAIL_PASSWORDS=$passwords python3 mail/render-plan.py "$zone" "$mail_hostname" $MAIL_DOMAINS > mail/plan.ndjson || { rm -f mail/plan.ndjson; return 1; }
+	MAIL_PASSWORDS=$passwords MAIL_HOOK_SECRETS=$hook_secrets python3 mail/render-plan.py "$zone" "$mail_hostname" $MAIL_DOMAINS > mail/plan.ndjson || { rm -f mail/plan.ndjson; return 1; }
 	# The CLI container runs as another user and must read it.
 	chmod 644 mail/plan.ndjson
 	status=0
@@ -522,11 +529,31 @@ run_mail_plan() {
 	compose --profile mail-bootstrap stop mail-recovery
 }
 
+# The API, the files service and the FTPS server run as the image's nonroot
+# user (65532) and share the documents volume. The old vsftpd server (#143)
+# gave every file to its own account: hand them back once.
+documents_dir=$(docker volume inspect -f '{{.Mountpoint}}' amason_documents 2> /dev/null || true)
+if [ -n "$documents_dir" ] && [ -n "$(find "$documents_dir" ! -uid 65532 -print -quit)" ]; then
+	chown -R 65532:65532 "$documents_dir"
+fi
+# Mounted by the FTPS server before Caddy has a certificate: it waits for it.
+mkdir -p ftp-tls
+chown 65532:65532 ftp-tls
+
 compose pull --quiet
 if $own_mail && [ "$(cat mail-plan-hash 2> /dev/null)" != "$(mail_plan_hash)" ] && mail_plan_due; then
 	run_mail_plan
 fi
 compose up -d --remove-orphans
+# Caddy reads its Caddyfile only when it starts, and Compose does not recreate
+# a container whose mounted file changed (a single-file bind mount may even
+# keep the old copy). Recreate Caddy when the file differs from the one it
+# was started with, so a new header or host reaches the server.
+caddyfile_hash=$(sha256sum < Caddyfile | cut -d' ' -f1)
+if [ "$(cat caddyfile-hash 2> /dev/null)" != "$caddyfile_hash" ]; then
+	compose up -d --force-recreate caddy
+	printf '%s\n' "$caddyfile_hash" > caddyfile-hash
+fi
 if $own_mail; then
 	# Compose recreates a container whose image or environment changed, but a
 	# container it stopped by hand can be started again as it was. Make sure the
@@ -537,5 +564,19 @@ if $own_mail; then
 		docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -q '^STALWART_RECOVERY_ADMIN='; }; then
 		compose up -d --force-recreate mail
 	fi
+fi
+# The FTPS server uses Caddy's Let's Encrypt certificate for SITE_ADDRESS, so
+# FileZilla trusts it. Caddy keeps it readable only by root: copy it for the
+# server's user. The key goes first, because the server restarts itself as
+# soon as the certificate changes (renewals) and must find the matching key.
+certificate=$(compose exec -T caddy find /data/caddy/certificates -type f -name "$site_address.crt" 2> /dev/null | head -n 1 || true)
+# Read both before writing, so a failed read never leaves an empty file.
+if [ -n "$certificate" ] &&
+	tls_key=$(compose exec -T caddy cat "${certificate%.crt}.key") &&
+	tls_cert=$(compose exec -T caddy cat "$certificate") &&
+	[ -n "$tls_key" ] && [ -n "$tls_cert" ]; then
+	printf '%s\n' "$tls_key" | write_if_changed ftp-tls/key.pem
+	printf '%s\n' "$tls_cert" | write_if_changed ftp-tls/cert.pem
+	chown 65532:65532 ftp-tls/key.pem ftp-tls/cert.pem
 fi
 docker image prune -f > /dev/null

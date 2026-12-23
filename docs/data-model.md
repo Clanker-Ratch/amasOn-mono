@@ -1,6 +1,6 @@
 # Data model
 
-The database of amaSón: 68 tables, 17 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
+The database of amaSón: 70 tables, 18 views and 26 triggers. Every table uses the InnoDB engine, the `utf8mb4` character set and the `utf8mb4_unicode_ci` collation.
 
 **The database wins.** Where this document and the shared database disagree, the database is right and this document is fixed. Every table, view and trigger was checked on December 17, 2026 against an export of the database, kept in [`0000_baseline.sql`](database/0000_baseline.sql). The numbered scripts merged after it are described here too, also before the database team runs them.
 
@@ -19,6 +19,13 @@ The database of amaSón: 68 tables, 17 views and 26 triggers. Every table uses t
 | `user` | [`app_user`](#app_user) |
 
 **Simultaneous edits.** Several tables have a `row_version` column for detecting that somebody else changed a record. The API does not use it yet.
+
+## Entity-relationship diagrams
+
+- [Full physical schema (SVG)](diagrams/physical-schema.svg) and [Graphviz source](diagrams/physical-schema.dot). It contains all 70 base tables, 590 columns and 142 foreign keys from the local MariaDB schema through script 0025. The environment prefix is omitted from table names. The 18 read-only views are described below.
+- [Logistics and order relationships (SVG)](diagrams/logistics-relationships.svg) and [Graphviz source](diagrams/logistics-relationships.dot). This detail shows the routes and pickup points through `route_stop`, the unique pair `(pickup_point_id, point_number)` in `shipment`, and both order pickup points. Amber rows and teal connectors highlight these relationships. It shows key columns and selected attributes for the presentation.
+
+The diagrams include `auth_registration` and `auth_customer_access` from scripts [0016](database/0016_create_auth_registration.sql) and [0017](database/0017_create_auth_customer_access.sql), which are present in the physical schema and not yet listed in the table catalogue below. To edit or regenerate an image, change its `.dot` source and run `dot -Tsvg source.dot -o image.svg` with Graphviz. No data rows or connection settings are included.
 
 ## Legend
 
@@ -47,42 +54,43 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`event_receipt`](#event_receipt) | 2 | — |
 | [`setting`](#setting) | 5 | `app_user` |
 | [`province`](#province) | 2 | — |
-| [`customer`](#customer) | 19 | `app_user` |
-| [`v_customer`](#v_customer) (view) | 20 | `customer` |
+| [`customer`](#customer) | 20 | `app_user` |
+| [`v_customer`](#v_customer) (view) | 21 | `customer` |
 | [`supplier`](#supplier) | 10 | — |
-| [`product`](#product) | 16 | `collaborator`, `supplier` |
+| [`product`](#product) | 19 | `collaborator`, `supplier` |
 | [`product_translation`](#product_translation) | 4 | `product` |
 | [`message`](#message) | 9 | `app_user`, `message` |
 | [`v_message`](#v_message) (view) | 10 | `message` |
 | [`message_recipient`](#message_recipient) | 6 | `app_user`, `message` |
 | [`message_attachment`](#message_attachment) | 6 | `message` |
-| [`customer_order`](#customer_order) | 11 | `app_user`, `customer` |
-| [`v_customer_order`](#v_customer_order) (view) | 14 | `customer_order` |
+| [`customer_order`](#customer_order) | 13 | `app_user`, `customer`, `pickup_point` |
+| [`v_customer_order`](#v_customer_order) (view) | 16 | `customer_order` |
 | [`order_line`](#order_line) | 8 | `customer_order`, `product`, `sales_agreement`, `seller_payout` |
 | [`v_order_line`](#v_order_line) (view) | 10 | `order_line` |
 | [`invoice`](#invoice) | 12 | `app_user`, `customer` |
 | [`v_invoice`](#v_invoice) (view) | 13 | `invoice` |
 | [`delivery_note`](#delivery_note) | 6 | `customer_order`, `invoice` |
 | [`rate`](#rate) | 11 | — |
-| [`pickup_point`](#pickup_point) | 19 | `app_user`, `collaborator` |
+| [`pickup_point`](#pickup_point) | 21 | `app_user`, `collaborator` |
+| [`v_pickup_point_counters`](#v_pickup_point_counters) (view) | 4 | `pickup_point`, `shipment`, `customer_order` |
 | [`pickup_point_hours`](#pickup_point_hours) | 4 | `pickup_point` |
 | [`warehouse`](#warehouse) | 8 | — |
 | [`warehouse_sector`](#warehouse_sector) | 6 | `warehouse` |
-| [`shipment`](#shipment) | 32 | `app_user`, `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `vehicle`, `warehouse_sector` |
+| [`shipment`](#shipment) | 39 | `app_user`, `customer`, `customer_order`, `pickup_point`, `rate`, `shipment`, `vehicle`, `warehouse_sector` |
 | [`shipment_reception`](#shipment_reception) | 11 | `app_user`, `pickup_point`, `shipment` |
-| [`v_shipment`](#v_shipment) (view) | 36 | `shipment` |
+| [`v_shipment`](#v_shipment) (view) | 43 | `shipment` |
 | [`shipment_status_history`](#shipment_status_history) | 9 | `app_user`, `shipment` |
 | [`payment`](#payment) | 13 | `app_user`, `customer_order`, `invoice`, `shipment` |
 | [`commission`](#commission) | 6 | `pickup_point`, `shipment` |
 | [`vehicle_type`](#vehicle_type) | 2 | — |
 | [`vehicle_model`](#vehicle_model) | 3 | — |
-| [`vehicle`](#vehicle) | 12 | `vehicle_model`, `vehicle_type` |
-| [`v_vehicle`](#v_vehicle) (view) | 15 | `vehicle` |
+| [`vehicle`](#vehicle) | 13 | `vehicle_model`, `vehicle_type`, `warehouse` |
+| [`v_vehicle`](#v_vehicle) (view) | 16 | `vehicle` |
 | [`driver`](#driver) | 5 | `app_user` |
 | [`driver_license`](#driver_license) | 2 | `driver` |
 | [`vehicle_assignment`](#vehicle_assignment) | 10 | `app_user`, `driver`, `vehicle` |
-| [`route`](#route) | 11 | `app_user`, `vehicle_assignment` |
-| [`v_route`](#v_route) (view) | 14 | `route` |
+| [`route`](#route) | 12 | `app_user`, `vehicle_assignment` |
+| [`v_route`](#v_route) (view) | 15 | `route` |
 | [`route_stop`](#route_stop) | 12 | `pickup_point`, `route`, `shipment` |
 | [`delivery`](#delivery) | 9 | `driver`, `pickup_point`, `shipment` |
 | [`v_delivery`](#v_delivery) (view) | 13 | `delivery` |
@@ -123,6 +131,8 @@ Deleting a row that others reference is rejected, unless the foreign key says *o
 | [`manual_block`](#manual_block) § | 5 | `image`, `manual_section`, `text` |
 
 § Owned by the Android app, not by the API.
+
+New in `0025_add_evaluation_schema.sql` (#547): vehicle bases, unique point and route codes, order points, minivans, file owner access, audit actions and pickup point counters. Pending application by the database team. The previous API can still insert rows without supplying the new fields.
 
 ### `department`
 
@@ -226,13 +236,13 @@ A permission with a department only works for the employees of that department. 
 
 Rows are only inserted. The account of the API must not have `UPDATE` or `DELETE` here (see [Database account](deployment.md#database-account)).
 
-`started`, `abandoned` and `failed` are for processes, not for changes to a record. In these entries `entity` is the block and `data_after` holds the process and its detail (JSON). [`0002_add_audit_log_process_actions.sql`](database/0002_add_audit_log_process_actions.sql) adds the three values.
+`started`, `abandoned` and `failed` are for processes, not for changes to a record. In these entries `entity` is the block and `data_after` holds the process and its detail (JSON). [`0002_add_audit_log_process_actions.sql`](database/0002_add_audit_log_process_actions.sql) adds the three values. Script `0025_add_evaluation_schema.sql` (#547) adds `denied` and `logout` for rejected requests and session termination.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
 | FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
-|  | `action` | `ENUM('create', 'update', 'delete', 'read', 'login', 'login_failed', 'download', 'started', 'abandoned', 'failed')` | Yes |  |  |
+|  | `action` | `ENUM('create', 'update', 'delete', 'read', 'login', 'login_failed', 'download', 'started', 'abandoned', 'failed', 'denied', 'logout')` | Yes |  |  |
 |  | `entity` | `VARCHAR(50)` | Yes |  |  |
 |  | `entity_id` | `BIGINT` | No |  |  |
 |  | `ip` | `VARCHAR(45)` | No |  |  |
@@ -303,6 +313,8 @@ The code is the first two digits of a Spanish postal code.
 
 The province is not stored: [`v_customer`](#v_customer) works it out from the postal code.
 
+`billing_approved` says that administration lets this company send parcels through the API and pay them by invoice (script `0027`).
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
@@ -319,6 +331,7 @@ The province is not stored: [`v_customer`](#v_customer) works it out from the po
 |  | `billing_mode` | `ENUM('immediate', 'fixed_date')` | Yes | `'immediate'` |  |
 |  | `billing_day` | `TINYINT` | No |  |  |
 |  | `max_installments` | `TINYINT` | Yes | `1` |  |
+|  | `billing_approved` | `TINYINT(1)` | Yes | `0` |  |
 | UQ, FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
@@ -376,6 +389,9 @@ A product with `collaborator_id` belongs to a marketplace seller.
 |  | `price_cents` | `INT` | No |  |  |
 |  | `vat_rate` | `DECIMAL(5,2)` | Yes | `21.00` |  |
 |  | `weight_g` | `INT` | No |  |  |
+|  | `length_cm` | `SMALLINT` | No |  |  |
+|  | `width_cm` | `SMALLINT` | No |  |  |
+|  | `height_cm` | `SMALLINT` | No |  |  |
 |  | `stock` | `INT` | No |  |  |
 |  | `min_stock` | `INT` | No |  |  |
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
@@ -393,6 +409,7 @@ A product with `collaborator_id` belongs to a marketplace seller.
 - Check `product_chk3`: `stock is null or stock >= 0`.
 - Check `product_chk4`: `min_stock is null or min_stock >= 0`.
 - Check `product_chk5`: `collaborator_id is null or is_own = 0 and price_cents is not null`.
+- Check `product_dimensions_chk`: each dimension is NULL or strictly positive, added by script 0026.
 
 ### `product_translation`
 
@@ -409,6 +426,8 @@ The name and description of a [`product`](#product) in each language of the publ
 - Foreign key `fk_product_translation_product_id`: (`product_id`) → `product` (`id`), on delete: cascade.
 
 ### `message`
+
+**Not used by the API** since December 21, 2026 (PO, issue 533): every employee's mail is kept in their own mailbox on the mail server ([ADR 0011](adr/0011-own-mail-server.md)), never in the database. This table, [`v_message`](#v_message), [`message_recipient`](#message_recipient) and [`message_attachment`](#message_attachment) keep only the messages written before then, which are not migrated. Dropping them is for the database team.
 
 A message has `sender_id` if it comes from an account. If not, or if outside mail could not be authenticated, it has the address in `sender_email`, never both. Script `0015_add_inbound_mail_origin.sql` records the IMAP verdict independently of sender attribution. A null value means there is no recorded verdict. Older messages with only a sender address are shown as external with unknown verification. The existing [`v_message`](#v_message) type still describes collaborator mail.
 
@@ -442,6 +461,8 @@ A view with every column of [`message`](#message) plus its type: `external` if i
 
 ### `message_recipient`
 
+Not used by the API (see [`message`](#message)).
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `BIGINT AUTO_INCREMENT` | Yes |  |  |
@@ -457,6 +478,8 @@ A view with every column of [`message`](#message) plus its type: `external` if i
 - Index `fk_message_recipient_user_id` (`user_id`).
 
 ### `message_attachment`
+
+Not used by the API (see [`message`](#message)).
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
@@ -480,6 +503,8 @@ Script `0012_add_order_states.sql` adds the states the PO approved on 2026-12-17
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
 | UQ | `number` | `VARCHAR(20)` | Yes |  |  |
+| FK | `origin_pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
+| FK | `destination_pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
 | FK | `customer_id` | `INT` | Yes |  | [`customer`](#customer)`.id` |
 |  | `order_date` | `DATE` | Yes |  |  |
 |  | `channel` | `ENUM('phone', 'email', 'web')` | Yes |  |  |
@@ -496,6 +521,9 @@ Script `0012_add_order_states.sql` adds the states the PO approved on 2026-12-17
 - Foreign key `fk_customer_order_handled_by`: (`handled_by`) → `app_user` (`id`).
 - Index `fk_customer_order_customer_id` (`customer_id`).
 - Index `fk_customer_order_handled_by` (`handled_by`).
+- Foreign key `fk_order_origin_point`: (`origin_pickup_point_id`) → `pickup_point` (`id`).
+- Foreign key `fk_order_destination_point`: (`destination_pickup_point_id`) → `pickup_point` (`id`).
+- Check `order_distinct_points`: the points differ when both are set.
 - Check `customer_order_chk1`: `channel = 'web' or handled_by is not null`.
 
 ### `v_customer_order`
@@ -623,6 +651,7 @@ The opening hours are in [`pickup_point_hours`](#pickup_point_hours). The point 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `code` | `VARCHAR(32)` | No |  | Unique code, existing rows receive `P-<id>` (0025). |
 |  | `name` | `VARCHAR(150)` | Yes |  |  |
 |  | `type` | `ENUM('own', 'external')` | Yes |  |  |
 |  | `tax_id` | `VARCHAR(15)` | No |  |  |
@@ -635,6 +664,7 @@ The opening hours are in [`pickup_point_hours`](#pickup_point_hours). The point 
 |  | `longitude` | `DECIMAL(9,6)` | Yes |  |  |
 |  | `capacity` | `INT` | No |  |  |
 |  | `commission_pct` | `DECIMAL(5,2)` | Yes | `0.00` |  |
+|  | `last_shipment_number` | `INT` | Yes | `0` | The last `point_number` given at this point. Script `0024_add_shipment_point_number.sql` |
 | UQ, FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 | FK | `collaborator_id` | `INT` | No |  | [`collaborator`](#collaborator)`.id` |
 |  | `active` | `TINYINT(1)` | Yes | `1` |  |
@@ -642,6 +672,7 @@ The opening hours are in [`pickup_point_hours`](#pickup_point_hours). The point 
 |  | `created_at` | `DATETIME` | Yes | `CURRENT_TIMESTAMP` |  |
 |  | `row_version` | `INT` | Yes | `0` |  |
 
+- Unique key `uq_pickup_point_code` (`code`).
 - Unique key `uq_pickup_point_user_id` (`user_id`).
 - Foreign key `fk_pickup_point_collaborator_id`: (`collaborator_id`) → `collaborator` (`id`).
 - Foreign key `fk_pickup_point_created_by`: (`created_by`) → `app_user` (`id`).
@@ -653,6 +684,17 @@ The opening hours are in [`pickup_point_hours`](#pickup_point_hours). The point 
 - Check `pickup_point_chk3`: `capacity is null or capacity > 0`.
 - Check `pickup_point_chk4`: `latitude between -90 and 90 and longitude between -180 and 180`.
 - Check `pickup_point_chk5`: `postal_code regexp '^[0-9]{5}$'`.
+
+### `v_pickup_point_counters`
+
+Added by `0025_add_evaluation_schema.sql` (#547). Every pickup point has a row, including those with no activity. Counts are derived on each read and each order contributes once even if it has several shipments. `in_logistics` may mean payment only, so it does not count as a physical pickup.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `pickup_point_id` | `INT` | Pickup point ID |
+| `shipments` | `BIGINT` | Shipments assigned to this point |
+| `orders_delivered` | `BIGINT` | Orders with this destination in `delivered` or `received` |
+| `orders_picked_up` | `BIGINT` | Orders with this origin in `shipped`, `out_for_delivery`, `delivered` or `received` |
 
 ### `pickup_point_hours`
 
@@ -708,6 +750,8 @@ One row per day and time range. `weekday` goes from 1 (Monday) to 7 (Sunday).
 
 The status is not stored here: it is the last row of [`shipment_status_history`](#shipment_status_history), and [`v_shipment`](#v_shipment) exposes it.
 
+Script `0026_add_shipment_collection_and_product_dimensions.sql` (#587) separates the collection at the sender or drop-off point from the delivery point (`pickup_point_id`). It copies legacy prepaid drop-off points using the reception record or a first Redsys payment. The former reference stays temporarily for compatibility with the deployed API. Issue #588 switches the API to the new fields and coordinates clearing redundant legacy references before release. The new sender location is optional for existing records.
+
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
@@ -720,6 +764,12 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 | FK | `rate_id` | `INT` | Yes |  | [`rate`](#rate)`.id` |
 |  | `sender_name` | `VARCHAR(150)` | Yes |  |  |
 |  | `sender_address` | `VARCHAR(200)` | Yes |  |  |
+|  | `sender_postal_code` | `CHAR(5)` | No |  |  |
+|  | `sender_city` | `VARCHAR(80)` | No |  |  |
+|  | `sender_latitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `sender_longitude` | `DECIMAL(9,6)` | No |  |  |
+|  | `collect_at_sender` | `TINYINT(1)` | Yes | `0` | Collect from the sender address. |
+| FK | `drop_off_pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id`, the drop-off point. |
 |  | `recipient_name` | `VARCHAR(150)` | Yes |  |  |
 |  | `recipient_email` | `VARCHAR(150)` | No |  |  |
 |  | `recipient_phone` | `VARCHAR(20)` | No |  |  |
@@ -728,7 +778,8 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 |  | `recipient_city` | `VARCHAR(80)` | Yes |  |  |
 |  | `destination_latitude` | `DECIMAL(9,6)` | No |  |  |
 |  | `destination_longitude` | `DECIMAL(9,6)` | No |  |  |
-| FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id` |
+| FK | `pickup_point_id` | `INT` | No |  | [`pickup_point`](#pickup_point)`.id`, the delivery point after the #588 cutover. |
+|  | `point_number` | `INT` | No |  | 1, 2, 3... at each pickup point; NULL without a point. Script `0024_add_shipment_point_number.sql` |
 | FK | `sector_id` | `INT` | No |  | [`warehouse_sector`](#warehouse_sector)`.id` |
 | FK | `suggested_vehicle_id` | `INT` | No |  | [`vehicle`](#vehicle)`.id` |
 |  | `weight_g` | `INT` | Yes |  |  |
@@ -744,12 +795,14 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 |  | `row_version` | `INT` | Yes | `0` |  |
 
 - Unique key `uq_shipment_id_customer` (`id`, `customer_id`).
+- Unique key `uq_shipment_point_number` (`pickup_point_id`, `point_number`).
 - Unique key `uq_shipment_qr_code` (`qr_code`).
 - Unique key `uq_shipment_tracking_code` (`tracking_code`).
 - Foreign key `fk_shipment_created_by`: (`created_by`) → `app_user` (`id`), on delete: set null.
 - Foreign key `fk_shipment_customer_id`: (`customer_id`) → `customer` (`id`).
 - Foreign key `fk_shipment_order_customer`: (`order_id`, `customer_id`) → `customer_order` (`id`, `customer_id`).
 - Foreign key `fk_shipment_original_customer`: (`original_shipment_id`, `customer_id`) → `shipment` (`id`, `customer_id`).
+- Foreign key `fk_shipment_drop_off_point`: (`drop_off_pickup_point_id`) → `pickup_point` (`id`).
 - Foreign key `fk_shipment_pickup_point_id`: (`pickup_point_id`) → `pickup_point` (`id`), on delete: set null.
 - Foreign key `fk_shipment_rate_id`: (`rate_id`) → `rate` (`id`).
 - Foreign key `fk_shipment_sector_id`: (`sector_id`) → `warehouse_sector` (`id`), on delete: set null.
@@ -758,6 +811,7 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 - Index `fk_shipment_customer_id` (`customer_id`).
 - Index `fk_shipment_order_customer` (`order_id`, `customer_id`).
 - Index `fk_shipment_original_customer` (`original_shipment_id`, `customer_id`).
+- Index `fk_shipment_drop_off_point` (`drop_off_pickup_point_id`).
 - Index `fk_shipment_pickup_point_id` (`pickup_point_id`).
 - Index `fk_shipment_rate_id` (`rate_id`).
 - Index `fk_shipment_sector_id` (`sector_id`).
@@ -766,6 +820,9 @@ The status is not stored here: it is the last row of [`shipment_status_history`]
 - Check `shipment_chk2`: `amount_cents >= 0`.
 - Check `shipment_chk3`: `destination_latitude is null = (destination_longitude is null) and (destination_latitude is null or destination_latitude between -90 and 90 and destination_longitude between -180 and 180)`.
 - Check `shipment_chk4`: `recipient_postal_code regexp '^[0-9]{5}$'`.
+- Check `shipment_collection_chk`: `collect_at_sender` is 0 or 1, and collection at the sender excludes a drop-off point.
+- Check `shipment_sender_postcode_chk`: the sender postal code is NULL or has five digits.
+- Check `shipment_sender_coordinates_chk`: sender coordinates are both NULL or both valid and within range.
 
 ### `shipment_reception`
 
@@ -796,7 +853,7 @@ What a pickup point records when it receives a prepaid parcel: the weight and si
 
 ### `v_shipment`
 
-A view with every column of [`shipment`](#shipment) plus its current status, taken from [`shipment_status_history`](#shipment_status_history), and the estimated time of its last stop. Read the status of a shipment from here.
+A view with every column of [`shipment`](#shipment) plus its current status, taken from [`shipment_status_history`](#shipment_status_history), and the estimated time of its last stop. Read the status of a shipment from here. Script 0026 appends `point_number` and the six collection and sender location columns while preserving the previous column order.
 
 | Extra column | Type | Required |
 |---|---|---|
@@ -882,11 +939,11 @@ One row per status change, numbered per shipment by `sequence`. The current stat
 
 ### `vehicle_type`
 
-The driving licence each type of vehicle needs.
+The driving licence each type of vehicle needs. Script `0025_add_evaluation_schema.sql` adds the `minivan` type with licence B.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
-| PK | `type` | `ENUM('motorbike', 'van', 'truck')` | Yes |  |  |
+| PK | `type` | `ENUM('motorbike', 'van', 'truck', 'minivan')` | Yes |  |  |
 |  | `required_license` | `ENUM('A', 'B', 'C')` | Yes |  |  |
 
 ### `vehicle_model`
@@ -901,14 +958,15 @@ The driving licence each type of vehicle needs.
 
 ### `vehicle`
 
-The make and model are in [`vehicle_model`](#vehicle_model) and the licence in [`vehicle_type`](#vehicle_type). [`v_vehicle`](#v_vehicle) joins them.
+The make and model are in [`vehicle_model`](#vehicle_model) and the licence in [`vehicle_type`](#vehicle_type). [`v_vehicle`](#v_vehicle) joins them. A vehicle has a single base (`warehouse_id`). The migration assigns existing vehicles to the first active warehouse, or the first warehouse if none is active. The field stays nullable during the API transition; new API code must supply it.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
 | UQ | `plate_number` | `VARCHAR(10)` | Yes |  |  |
-| FK | `type` | `ENUM('motorbike', 'van', 'truck')` | Yes |  | [`vehicle_type`](#vehicle_type)`.type` |
+| FK | `type` | `ENUM('motorbike', 'van', 'truck', 'minivan')` | Yes |  | [`vehicle_type`](#vehicle_type)`.type` |
 | FK | `model_id` | `INT` | No |  | [`vehicle_model`](#vehicle_model)`.id` |
+| FK | `warehouse_id` | `INT` | No |  | [`warehouse`](#warehouse)`.id` |
 |  | `max_load_kg` | `DECIMAL(7,2)` | Yes |  |  |
 |  | `max_volume_m3` | `DECIMAL(6,2)` | No |  |  |
 |  | `mileage` | `INT` | Yes | `0` |  |
@@ -920,6 +978,7 @@ The make and model are in [`vehicle_model`](#vehicle_model) and the licence in [
 
 - Unique key `uq_vehicle_plate_number` (`plate_number`).
 - Foreign key `fk_vehicle_model_id`: (`model_id`) → `vehicle_model` (`id`).
+- Foreign key `fk_vehicle_warehouse_id`: (`warehouse_id`) → `warehouse` (`id`).
 - Foreign key `fk_vehicle_type`: (`type`) → `vehicle_type` (`type`).
 - Index `fk_vehicle_model_id` (`model_id`).
 - Index `fk_vehicle_type` (`type`).
@@ -994,6 +1053,7 @@ The date, the vehicle and the driver are the ones of the assignment: [`v_route`]
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK | `id` | `INT AUTO_INCREMENT` | Yes |  |  |
+| UQ | `code` | `VARCHAR(32)` | No |  | Unique code, existing rows receive `R-<id>` (0025). |
 | FK | `assignment_id` | `INT` | Yes |  | [`vehicle_assignment`](#vehicle_assignment)`.id` |
 |  | `status` | `ENUM('proposed', 'confirmed', 'in_progress', 'closed')` | Yes | `'proposed'` |  |
 |  | `deviation_threshold_m` | `INT` | Yes | `500` |  |
@@ -1005,6 +1065,7 @@ The date, the vehicle and the driver are the ones of the assignment: [`v_route`]
 |  | `open_key` | `TINYINT` | No | `generated: if(status <> 'closed',1,NULL)` |  |
 |  | `row_version` | `INT` | Yes | `0` |  |
 
+- Unique key `uq_route_code` (`code`).
 - Unique key `uq_route_open_assignment` (`assignment_id`, `open_key`).
 - Foreign key `fk_route_assignment_id`: (`assignment_id`) → `vehicle_assignment` (`id`).
 - Foreign key `fk_route_confirmed_by`: (`confirmed_by`) → `app_user` (`id`), on delete: set null.
@@ -1245,13 +1306,13 @@ A folder with `drive_owner_id` belongs to that employee's private drive, and so 
 Folder creation and deletion also require the `folders.manage` code in the
 permission catalogue. The catalogue entry is installed by the database team's
 script `docs/database/0001_add_folder_management_permission.sql`. It grants
-the permission to no role by default.
+the permission to no role by default. Script `0025_add_evaluation_schema.sql` adds `owner` to the four role and scoped file permission tables. Its API enforcement is tracked in #550.
 
 | Key | Column | Type | Required | Default | References |
 |---|---|---|---|---|---|
 | PK, FK | `folder_id` | `INT` | Yes |  | [`folder`](#folder)`.id` |
 | PK, FK | `role_id` | `INT` | Yes |  | [`role`](#role)`.id` |
-|  | `access_level` | `ENUM('view', 'edit')` | Yes | `'view'` |  |
+|  | `access_level` | `ENUM('view', 'edit', 'owner')` | Yes | `'view'` |  |
 
 - Primary key over (`folder_id`, `role_id`).
 - Foreign key `fk_folder_permission_folder_id`: (`folder_id`) → `folder` (`id`), on delete: cascade.
@@ -1271,7 +1332,7 @@ Access to a folder for one person, everyone in a department or everyone in the c
 |  | `scope` | `ENUM('user', 'department', 'company')` | Yes |  |  |
 | FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 | FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
-|  | `access_level` | `ENUM('view', 'edit')` | Yes | `'view'` |  |
+|  | `access_level` | `ENUM('view', 'edit', 'owner')` | Yes | `'view'` |  |
 
 - Check `chk_folder_grant_scope`: `user` has only `user_id`, `department` only `department_id`, `company` neither.
 - Foreign key `fk_folder_grant_folder_id`: (`folder_id`) → `folder` (`id`), on delete: cascade.
@@ -1321,7 +1382,7 @@ The permissions of a single document. Without rows here or in [`document_grant`]
 |---|---|---|---|---|---|
 | PK, FK | `document_id` | `INT` | Yes |  | [`document`](#document)`.id` |
 | PK, FK | `role_id` | `INT` | Yes |  | [`role`](#role)`.id` |
-|  | `access_level` | `ENUM('view', 'edit')` | Yes | `'view'` |  |
+|  | `access_level` | `ENUM('view', 'edit', 'owner')` | Yes | `'view'` |  |
 
 - Primary key over (`document_id`, `role_id`).
 - Foreign key `fk_document_permission_document_id`: (`document_id`) → `document` (`id`), on delete: cascade.
@@ -1341,7 +1402,7 @@ Access to a document for one person, everyone in a department or everyone in the
 |  | `scope` | `ENUM('user', 'department', 'company')` | Yes |  |  |
 | FK | `user_id` | `INT` | No |  | [`app_user`](#app_user)`.id` |
 | FK | `department_id` | `INT` | No |  | [`department`](#department)`.id` |
-|  | `access_level` | `ENUM('view', 'edit')` | Yes | `'view'` |  |
+|  | `access_level` | `ENUM('view', 'edit', 'owner')` | Yes | `'view'` |  |
 
 - Check `chk_document_grant_scope`: `user` has only `user_id`, `department` only `department_id`, `company` neither.
 - Foreign key `fk_document_grant_document_id`: (`document_id`) → `document` (`id`), on delete: cascade.

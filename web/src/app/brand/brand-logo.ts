@@ -1,24 +1,17 @@
-import { Component, computed, input } from '@angular/core';
-
-/** The two sibling brands of amaSón. */
-export type Brand = 'logistics' | 'store';
-
-const LABELS: Record<Brand, string> = {
-  logistics: 'Logistics',
-  store: 'store',
-};
+import { Component, input } from '@angular/core';
 
 /**
- * Brand symbol plus wordmark. The wordmark is live text (not the SVG logo) so
- * it stays sharp at any size and screen readers read the name once.
+ * The amaSón logo: the gear symbol plus the wordmark. The wordmark is live text
+ * (not the SVG logo) so it stays sharp at any size and screen readers read the
+ * name once.
  */
 @Component({
   selector: 'app-brand-logo',
   template: `
     <img [src]="symbol()" alt="" width="64" height="64" />
-    <span class="name">ama<span class="s">S</span>ón</span>
-    @if (showLabel() && !general()) {
-      <span class="label">{{ label() }}</span>
+    <span class="name">amaSón</span>
+    @if (showLabel()) {
+      <span class="label">Management department</span>
     }
   `,
   styles: `
@@ -32,41 +25,38 @@ const LABELS: Record<Brand, string> = {
     }
 
     img {
-      grid-row: span 2;
       width: 1.75em;
       height: 1.75em;
     }
 
-    .name {
-      font-weight: 800;
-      letter-spacing: -0.02em;
+    /* With the label the symbol sits beside both lines; alone it would push the name to the top. */
+    :host(.with-label) img {
+      grid-row: span 2;
     }
 
-    .s {
-      color: var(--accent);
+    /* The official logo writes the name in capitals; the text keeps the real spelling. */
+    .name {
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      text-transform: uppercase;
     }
 
     .label {
-      font-size: 0.5em;
+      font-size: 0.32em;
       font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
     }
   `,
-  host: { role: 'img', '[attr.aria-label]': 'accessibleName()' },
+  host: { role: 'img', 'aria-label': 'amaSón', '[class.with-label]': 'showLabel()' },
 })
 export class BrandLogo {
-  readonly brand = input<Brand>('logistics');
-  /** Shows "Logistics" or "store" under the name. */
-  readonly showLabel = input(true);
-  /** The brand of the whole platform, for pages shared by every account type: just "amaSón". */
-  readonly general = input(false);
+  /** Shows "Management department" under the name, as in the official logo. */
+  readonly showLabel = input(false);
   /** On a brand-coloured background the symbol is drawn white. */
   readonly inverse = input(false);
 
-  protected readonly label = computed(() => LABELS[this.brand()]);
-  protected readonly accessibleName = computed(() =>
-    this.general() ? 'amaSón' : `amaSón ${this.label()}`,
-  );
-  protected readonly symbol = computed(
-    () => `/brand/${this.brand()}-symbol${this.inverse() ? '-inverse' : ''}.svg`,
-  );
+  protected symbol() {
+    return `/brand/logistics-symbol${this.inverse() ? '-inverse' : ''}.svg`;
+  }
 }

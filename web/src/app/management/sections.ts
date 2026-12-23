@@ -141,6 +141,30 @@ export const SECTIONS: readonly Section[] = [
     loadComponent: () => import('./users/users').then((m) => m.Users),
   },
   {
+    path: 'roles',
+    label: $localize`Roles`,
+    area: 'administration',
+    access: { admin: true },
+    loadComponent: () => import('./roles/roles').then((m) => m.Roles),
+  },
+  {
+    // Who can do what in files and mail, per role or person (#558).
+    path: 'access-rules',
+    label: $localize`Access rules`,
+    area: 'administration',
+    access: { admin: true },
+    loadComponent: () => import('./access-rules/access-rules').then((m) => m.AccessRulesPage),
+  },
+  {
+    // Outside addresses mail may be exchanged with (#552): the administrator
+    // decides for the whole company.
+    path: 'mail-allowlist',
+    label: $localize`Mail allowlist`,
+    area: 'administration',
+    access: { admin: true },
+    loadComponent: () => import('./mail-allowlist/mail-allowlist').then((m) => m.MailAllowlist),
+  },
+  {
     // Only the administrator reads the log (PO decision, AUD-05).
     path: 'audit-log',
     label: $localize`Log`,

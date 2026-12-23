@@ -1,50 +1,79 @@
 use std::sync::Arc;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use domain::mail::{
     Attachment, Folder, InboundOrigin, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS,
     MAX_ATTACHMENTS_TOTAL_BYTES, Message, MessageSummary, NewMessage, attachment_name,
     attachment_type,
 };
-use files_service::{DocumentStorage, Storage};
 use sqlx::MySqlPool;
-use uuid::Uuid;
 
-use super::external::is_collaborator;
-use super::repo::{MessageRepo, NewAttachment, Recipient, Sender, StoredAttachment, StoredMessage};
+use super::external::is_allowed;
 use crate::audit;
 use crate::auth::CurrentUser;
 use crate::error::AppError;
 use crate::tables::sql;
 use mail_service::{
-    Delivery, InboundMail, MailFile, MailSink, MailTransport, OutgoingMail, SinkFuture,
+    Addresses, MailFile, MailTransport, Mailboxes, NewMail, OutgoingMail, StoredMail, Verdict,
 };
 
-/// Rules of mail. The main one: an employee only ever sees messages they
-/// sent or received. Messages to collaborators also leave through SMTP.
-pub struct MailService<R> {
-    repo: R,
+/// Rules of mail. Every employee has their own mailbox on the mail server
+/// (PO, December 21, 2026), and the API reads and writes it for them: no
+/// message is kept in the database. An employee only ever sees their own
+/// mailbox.
+#[derive(Clone)]
+pub struct MailService {
+    /// `None` when the environment has no mail server: mail answers 503.
+    mailboxes: Option<(Arc<dyn Mailboxes>, Addresses)>,
     database: MySqlPool,
-    /// `None` switches external mail off (no SMTP settings).
+    /// Mail the system sends on its own, such as invoices. `None` switches it off.
     transport: Option<Arc<dyn MailTransport>>,
+    /// What the mail server signs its allowlist checks with (`MAIL_HOOK_SECRET`).
+    /// `None`: the check endpoint does not exist.
+    hook_secret: Option<String>,
 }
 
-/// Where an address leads, from the `app_user` row it belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Destination {
-    /// An active employee or admin: the message stays in the system.
-    Internal,
-    /// An active collaborator: the message is also sent over SMTP.
-    External,
-}
-
-impl<R: MessageRepo> MailService<R> {
-    pub fn new(repo: R, database: MySqlPool) -> Self {
+impl MailService {
+    pub fn new(database: MySqlPool) -> Self {
         Self {
-            repo,
+            mailboxes: None,
             database,
             transport: None,
+            hook_secret: None,
         }
+    }
+
+    pub fn with_hook_secret(mut self, secret: String) -> Self {
+        self.hook_secret = Some(secret);
+        self
+    }
+
+    pub(crate) fn hook_secret(&self) -> Option<&str> {
+        self.hook_secret.as_deref()
+    }
+
+    pub(crate) fn database(&self) -> &MySqlPool {
+        &self.database
+    }
+
+    /// The mail server's addresses, if this environment has one.
+    pub(crate) fn addresses(&self) -> Option<&Addresses> {
+        self.mailboxes.as_ref().map(|(_, addresses)| addresses)
+    }
+
+    /// Whether a domain is one of the company's own, which the allowlist
+    /// never needs. Without a mail server only the database's domain is known.
+    pub(crate) fn is_own_domain(&self, domain: &str) -> bool {
+        let probe = format!("x@{domain}");
+        match self.addresses() {
+            Some(addresses) => addresses.is_own(&probe),
+            None => domain.eq_ignore_ascii_case("amason.com"),
+        }
+    }
+
+    pub fn with_mailboxes(mut self, mailboxes: Arc<dyn Mailboxes>, addresses: Addresses) -> Self {
+        self.mailboxes = Some((mailboxes, addresses));
+        self
     }
 
     pub fn with_transport(mut self, transport: Arc<dyn MailTransport>) -> Self {
@@ -52,13 +81,44 @@ impl<R: MessageRepo> MailService<R> {
         self
     }
 
+    /// The address of an employee's mailbox on the server, or `None` when the
+    /// environment has no mail server or the account is outside the company
+    /// domain. It does not create the mailbox.
+    pub fn mailbox_address(&self, email: &str) -> Option<String> {
+        let (_, addresses) = self.mailboxes.as_ref()?;
+        addresses.mailbox(email)
+    }
+
+    /// The mail server and the caller's mailbox on it, which is created the
+    /// first time it is needed.
+    async fn mailbox_of(
+        &self,
+        user: &CurrentUser,
+    ) -> Result<(&dyn Mailboxes, &Addresses, String), AppError> {
+        let Some((mailboxes, addresses)) = &self.mailboxes else {
+            return Err(AppError::Unavailable {
+                code: "MAIL_UNAVAILABLE",
+                message: "this environment has no mail server",
+            });
+        };
+        let mailbox = addresses
+            .mailbox(&user.email)
+            .ok_or(AppError::Unavailable {
+                code: "MAIL_UNAVAILABLE",
+                message: "this account has no address in the company domain",
+            })?;
+        mailboxes.ensure(&mailbox).await.map_err(server_error)?;
+        Ok((mailboxes.as_ref(), addresses, mailbox))
+    }
+
     /// Sends a message with its files, already checked by [`check_attachments`].
+    /// Colleagues get it in their mailbox, collaborators by mail, and the
+    /// sender keeps a copy in Sent.
     pub async fn send(
         &self,
         user: &CurrentUser,
         message: NewMessage,
         files: Vec<MailFile>,
-        storage: &Storage,
     ) -> Result<Message, AppError> {
         let message = message
             .normalize()
@@ -66,93 +126,59 @@ impl<R: MessageRepo> MailService<R> {
                 code: "INVALID_MESSAGE",
                 message: error.to_string(),
             })?;
-        let mut recipients = Vec::with_capacity(message.to.len());
-        let mut external = Vec::new();
+        let (mailboxes, addresses, mailbox) = self.mailbox_of(user).await?;
+        let mut to = Vec::with_capacity(message.to.len());
         for email in &message.to {
-            let row: Option<(i32, String)> = sqlx::query_as(&sql(
-                "SELECT id, type FROM {prefix}app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin', 'collaborator')",
+            let colleague: bool = sqlx::query_scalar(&sql(
+                "SELECT EXISTS(SELECT 1 FROM {prefix}app_user WHERE email = ? AND active = 1 AND type IN ('employee', 'admin'))",
             ))
             .bind(email)
-            .fetch_optional(&self.database)
+            .fetch_one(&self.database)
             .await
             .map_err(|_| AppError::Internal("Mail recipient lookup failed".into()))?;
-            let found = row.map(|(id, kind)| (id, destination(&kind)));
-            let user_id = match classify(&user.email, email, found) {
-                Ok((id, Destination::Internal)) => id,
-                Ok((id, Destination::External)) => {
-                    // The rule of COM-02, kept in one place for every caller.
-                    if !is_collaborator(&self.database, email).await? {
-                        return Err(not_a_collaborator());
-                    }
-                    external.push(email.clone());
-                    id
-                }
-                Err(error) => return Err(error),
-            };
-            recipients.push(Recipient {
-                user_id,
-                email: email.clone(),
-                read_at: None,
-            });
-        }
-        let attachments = store_files(storage, &files).await?;
-        // Deliver before storing: a message that did not leave must not sit
-        // in the sent folder as if it had.
-        let stored = async {
-            if !external.is_empty() {
-                self.deliver(user, &external, &message, files).await?;
-            }
-            self.repo
-                .insert(
-                    Sender {
-                        id: Some(user.id),
-                        email: user.email.clone(),
-                        inbound_origin: None,
-                    },
-                    recipients,
-                    message,
-                    attachments.clone(),
-                    Utc::now(),
-                )
-                .await
-        }
-        .await;
-        match stored {
-            Ok(stored) => Ok(view(&stored, user)),
-            Err(error) => {
-                remove_files(storage, &attachments).await;
-                Err(error)
+            if colleague {
+                let colleague = addresses.mailbox(email).ok_or(AppError::Unprocessable {
+                    code: "UNKNOWN_RECIPIENT",
+                    message: format!("{email} has no mailbox in the company domain"),
+                })?;
+                mailboxes.ensure(&colleague).await.map_err(server_error)?;
+                to.push(colleague);
+            } else if addresses.is_own(email) {
+                // A typo in a colleague's address, or someone who left.
+                return Err(AppError::Unprocessable {
+                    code: "UNKNOWN_RECIPIENT",
+                    message: format!("{email} is not an employee"),
+                });
+            } else if is_allowed(&self.database, email).await? {
+                to.push(email.clone());
+            } else {
+                // The rule of COM-02 and #552, the same as for mail clients.
+                self.audit_denied(user.id, json_denied("web", &user.email, email))
+                    .await;
+                return Err(AppError::Unprocessable {
+                    code: "RECIPIENT_NOT_ALLOWED",
+                    message: format!(
+                        "{email} is not an allowed outside address: ask the administrator to add it"
+                    ),
+                });
             }
         }
-    }
-
-    async fn deliver(
-        &self,
-        user: &CurrentUser,
-        to: &[String],
-        message: &NewMessage,
-        attachments: Vec<MailFile>,
-    ) -> Result<(), AppError> {
-        let Some(transport) = &self.transport else {
-            return Err(AppError::Unavailable {
-                code: "EXTERNAL_MAIL_UNAVAILABLE",
-                message: "external mail is not configured",
-            });
+        let mail = NewMail {
+            to,
+            subject: message.subject,
+            body: message.body,
+            attachments: files,
         };
-        let mail = OutgoingMail {
-            sender: user.email.clone(),
-            to: to.to_vec(),
-            subject: message.subject.clone(),
-            body: message.body.clone(),
-            attachments,
-        };
-        transport.send(mail).await.map_err(|error| {
-            eprintln!("external mail failed: {}", error.0);
+        let id = mailboxes.send(&mailbox, mail).await.map_err(|error| {
+            eprintln!("mail not sent: {}", error.0);
             AppError::Unavailable {
-                code: "EXTERNAL_MAIL_FAILED",
+                code: "MAIL_SEND_FAILED",
                 message: "the message could not be sent",
             }
-        })
+        })?;
+        let sent = self.fetch(user, id).await?;
+        self.audit(user, "create", id).await?;
+        Ok(sent)
     }
 
     /// Sends a mail the system writes, such as the invoice of a manual order
@@ -175,142 +201,27 @@ impl<R: MessageRepo> MailService<R> {
         })
     }
 
-    /// Delivers a message that arrived from outside to an internal mailbox
-    /// (COM-04). Anyone may write in (PO, December 16), authenticated or not
-    /// (issue 197). A sender without an account is stored with no sender id,
-    /// so it is in nobody's sent folder. So is a registered user's address
-    /// that Gmail did not authenticate, because `From` is trivially forged.
-    /// Its `from` still shows that address: what is guaranteed is only that
-    /// the message is not attributed to the user's account.
-    /// Its files follow the same limits as sent ones: those that break them
-    /// are left out and the message is still delivered.
-    pub async fn receive(
-        &self,
-        internal_domain: &str,
-        mailbox: &str,
-        mail: &InboundMail,
-        storage: &Storage,
-    ) -> Result<Delivery, AppError> {
-        let lookup = |email: String, kinds: &'static str| async move {
-            sqlx::query_scalar::<_, i32>(&sql(&format!(
-                "SELECT id FROM {{prefix}}app_user WHERE email = ? AND active = 1 AND type IN ({kinds})"
-            )))
-            .bind(email)
-            .fetch_optional(&self.database)
-            .await
-            .map_err(|_| AppError::Internal("Incoming mail lookup failed".into()))
-        };
-        let address = format!("{mailbox}@{internal_domain}");
-        let Some(recipient_id) = lookup(address.clone(), "'employee', 'admin'").await? else {
-            return Ok(Delivery::UnknownMailbox);
-        };
-        let from = mail.from.trim().to_lowercase();
-        let registered = lookup(from.clone(), "'collaborator', 'employee', 'admin'").await?;
-        let sender_id = sender_account(registered, mail.authenticated);
-        let internal_address = from
-            .rsplit_once('@')
-            .is_some_and(|(_, domain)| domain.eq_ignore_ascii_case(internal_domain));
-        let origin = if mail.authenticated {
-            InboundOrigin::Verified
-        } else if internal_address || registered.is_some() {
-            InboundOrigin::UnverifiedIdentity
-        } else {
-            // registered only covers active accounts eligible for attribution.
-            // This lookup also detects imitation of former employees and customers.
-            let known: bool = sqlx::query_scalar(&sql(
-                "SELECT EXISTS(SELECT 1 FROM {prefix}app_user WHERE email = ?)",
-            ))
-            .bind(&from)
-            .fetch_one(&self.database)
-            .await
-            .map_err(|_| AppError::Internal("Incoming mail lookup failed".into()))?;
-            if known {
-                InboundOrigin::UnverifiedIdentity
-            } else {
-                InboundOrigin::Unverified
-            }
-        };
-        if !mail.authenticated {
-            // The domain is enough to spot a pattern; the full address stays out of logs.
-            let domain = from
-                .rsplit_once('@')
-                .map_or("unknown", |(_, domain)| domain);
-            let outcome = if registered.is_some() {
-                "names a registered user, delivered as an external sender"
-            } else {
-                "delivered as an external sender"
-            };
-            eprintln!(
-                "incoming mail {} from {domain} not authenticated ({}): {outcome}",
-                mail.id, mail.checks
-            );
-        }
-        let message = NewMessage {
-            to: vec![address.clone()],
-            subject: mail.subject.clone(),
-            body: mail.body.clone(),
-        };
-        let recipients = vec![Recipient {
-            user_id: recipient_id,
-            email: address,
-            read_at: None,
-        }];
-        let files = accept_incoming(&mail.attachments);
-        if files.len() < mail.attachments.len() {
-            eprintln!(
-                "incoming mail {}: left out {} of {} attachments over the limits",
-                mail.id,
-                mail.attachments.len() - files.len(),
-                mail.attachments.len()
-            );
-        }
-        let attachments = store_files(storage, &files).await?;
-        let stored = self
-            .repo
-            .insert(
-                Sender {
-                    id: sender_id,
-                    email: from,
-                    inbound_origin: Some(origin),
-                },
-                recipients,
-                message,
-                attachments.clone(),
-                Utc::now(),
-            )
-            .await;
-        if let Err(error) = stored {
-            remove_files(storage, &attachments).await;
-            return Err(error);
-        }
-        Ok(Delivery::Delivered)
-    }
-
-    /// The bytes of one attachment, for the sender or a recipient of its
-    /// message only. Every download is written to the audit log.
+    /// One attached file, by its position in the message (from 1). Every
+    /// download is written to the audit log, under the message's id.
     pub async fn download(
         &self,
         user: &CurrentUser,
         id: u64,
         attachment_id: u64,
-        storage: &Storage,
-    ) -> Result<(StoredAttachment, Vec<u8>), AppError> {
-        let message = match self.repo.get(id).await? {
-            Some(message) if is_participant(&message, user) => message,
-            _ => return Err(AppError::NotFound("message")),
-        };
-        let attachment = message
-            .attachments
-            .into_iter()
-            .find(|attachment| attachment.id == attachment_id)
+    ) -> Result<MailFile, AppError> {
+        let (mailboxes, _, mailbox) = self.mailbox_of(user).await?;
+        let message = mailboxes
+            .get(&mailbox, id)
+            .await
+            .map_err(server_error)?
+            .ok_or(AppError::NotFound("message"))?;
+        let file = usize::try_from(attachment_id)
+            .ok()
+            .and_then(|position| position.checked_sub(1))
+            .and_then(|index| message.attachments.into_iter().nth(index))
             .ok_or(AppError::NotFound("attachment"))?;
-        let key = Uuid::parse_str(&attachment.key)
-            .map_err(|_| AppError::Internal("Invalid stored attachment key".into()))?;
-        let size = usize::try_from(attachment.size_bytes)
-            .map_err(|_| AppError::Internal("Invalid stored attachment size".into()))?;
-        let bytes = storage.read(key, size).await?;
-        let audit_id = i64::try_from(attachment.id)
-            .map_err(|_| AppError::Internal("Invalid stored attachment id".into()))?;
+        let audit_id =
+            i64::try_from(id).map_err(|_| AppError::Internal("Invalid message id".into()))?;
         let mut tx = self.database.begin().await.map_err(audit_error)?;
         audit::record(
             &mut tx,
@@ -319,11 +230,11 @@ impl<R: MessageRepo> MailService<R> {
             "message_attachment",
             audit_id,
             None,
-            None,
+            Some(serde_json::json!({"attachment": attachment_id, "name": file.name})),
         )
         .await?;
         tx.commit().await.map_err(audit_error)?;
-        Ok((attachment, bytes))
+        Ok(file)
     }
 
     pub async fn list(
@@ -331,22 +242,63 @@ impl<R: MessageRepo> MailService<R> {
         user: &CurrentUser,
         folder: Folder,
     ) -> Result<Vec<MessageSummary>, AppError> {
-        let messages = self.repo.list(user.id, folder).await?;
-        Ok(messages
-            .iter()
-            .map(|message| view(message, user).summary)
-            .collect())
+        let (mailboxes, addresses, mailbox) = self.mailbox_of(user).await?;
+        let messages = mailboxes
+            .list(&mailbox, folder)
+            .await
+            .map_err(server_error)?;
+        let mut summaries = Vec::with_capacity(messages.len());
+        for message in &messages {
+            summaries.push(self.view(addresses, message).await?.summary);
+        }
+        Ok(summaries)
     }
 
+    /// Opening a message is written to the audit log: it is the receiving
+    /// side of the mail the log shows (COM-01).
     pub async fn get(&self, user: &CurrentUser, id: u64) -> Result<Message, AppError> {
-        match self.repo.get(id).await? {
-            Some(message) if is_participant(&message, user) => Ok(view(&message, user)),
-            _ => Err(AppError::NotFound("message")),
+        let message = self.fetch(user, id).await?;
+        self.audit(user, "read", id).await?;
+        Ok(message)
+    }
+
+    /// A message refused by the allowlist, in the audit log as `denied`. The
+    /// refusal stands even if the log cannot be written (the action needs
+    /// script 0025, #547): the error is logged instead.
+    pub(crate) async fn audit_denied(&self, user_id: i32, detail: serde_json::Value) {
+        if let Err(error) =
+            audit::record_unnumbered(&self.database, user_id, "denied", "message", detail).await
+        {
+            eprintln!("refused message not audited: {error}");
         }
     }
 
-    /// Only a recipient can mark a message read or unread: the read state
-    /// is theirs, not the sender's.
+    async fn audit(&self, user: &CurrentUser, action: &str, id: u64) -> Result<(), AppError> {
+        let id = i64::try_from(id).map_err(|_| AppError::Internal("Invalid message id".into()))?;
+        let mut tx = self.database.begin().await.map_err(audit_error)?;
+        audit::record(
+            &mut tx,
+            user.id,
+            action,
+            "message",
+            id,
+            None,
+            Some(serde_json::json!({"mail": if action == "create" { "sent" } else { "opened" }})),
+        )
+        .await?;
+        tx.commit().await.map_err(audit_error)
+    }
+
+    async fn fetch(&self, user: &CurrentUser, id: u64) -> Result<Message, AppError> {
+        let (mailboxes, addresses, mailbox) = self.mailbox_of(user).await?;
+        match mailboxes.get(&mailbox, id).await.map_err(server_error)? {
+            Some(message) => self.view(addresses, &message).await,
+            None => Err(AppError::NotFound("message")),
+        }
+    }
+
+    /// Only a message in the inbox can be marked read or unread: in Sent
+    /// there is nothing to read.
     pub async fn set_read(
         &self,
         user: &CurrentUser,
@@ -360,54 +312,123 @@ impl<R: MessageRepo> MailService<R> {
                 message: "only a recipient can mark a message as read".to_owned(),
             });
         }
-        let read_at = read.then(Utc::now);
-        match self.repo.set_read_at(id, user.id, read_at).await? {
-            Some(message) => Ok(view(&message, user)),
-            None => Err(AppError::NotFound("message")),
+        let (mailboxes, _, mailbox) = self.mailbox_of(user).await?;
+        if !mailboxes
+            .set_seen(&mailbox, id, read)
+            .await
+            .map_err(server_error)?
+        {
+            return Err(AppError::NotFound("message"));
         }
+        let mut message = message;
+        message.summary.read = Some(read);
+        Ok(message)
+    }
+
+    /// Deletes a message from the caller's own mailbox, inbox or Sent, for
+    /// good. An id of another mailbox is not found there, so it gets 404 like
+    /// a message that never existed. The deletion is audited with what the
+    /// message was, without its body.
+    pub async fn delete(&self, user: &CurrentUser, id: u64) -> Result<(), AppError> {
+        let message = self.fetch(user, id).await?;
+        let (mailboxes, _, mailbox) = self.mailbox_of(user).await?;
+        if !mailboxes.delete(&mailbox, id).await.map_err(server_error)? {
+            return Err(AppError::NotFound("message"));
+        }
+        let audit_id =
+            i64::try_from(id).map_err(|_| AppError::Internal("Invalid message id".into()))?;
+        let mut tx = self.database.begin().await.map_err(audit_error)?;
+        audit::record(
+            &mut tx,
+            user.id,
+            "delete",
+            "message",
+            audit_id,
+            Some(serde_json::json!({
+                "from": message.summary.from,
+                "to": message.summary.to,
+                "subject": message.summary.subject,
+            })),
+            None,
+        )
+        .await?;
+        tx.commit().await.map_err(audit_error)
+    }
+
+    /// The message as the API shows it: employees with their address in the
+    /// database, and where it came from (COM-06).
+    async fn view(&self, addresses: &Addresses, message: &StoredMail) -> Result<Message, AppError> {
+        let from = addresses.corporate(&message.from);
+        let inbound_origin = match message.verdict {
+            Verdict::Local => None,
+            Verdict::Authenticated => Some(InboundOrigin::Verified),
+            Verdict::NotAuthenticated => Some(self.unverified_origin(addresses, &from).await?),
+        };
+        Ok(Message {
+            summary: MessageSummary {
+                id: message.id,
+                from,
+                inbound_origin,
+                to: message
+                    .to
+                    .iter()
+                    .map(|address| addresses.corporate(address))
+                    .collect(),
+                subject: message.subject.clone(),
+                sent_at: DateTime::<Utc>::from_timestamp(message.sent_at, 0).unwrap_or_default(),
+                read: message.seen,
+            },
+            body: message.body.clone(),
+            attachments: message
+                .attachments
+                .iter()
+                .zip(1..)
+                .map(|(file, id)| Attachment {
+                    id,
+                    name: file.name.clone(),
+                    mime_type: file.mime_type.clone(),
+                    size_bytes: file.bytes.len() as u64,
+                })
+                .collect(),
+        })
+    }
+
+    /// An unverified message that names one of our domains or any account,
+    /// even a former one, may be imitating someone: the web warns about it.
+    async fn unverified_origin(
+        &self,
+        addresses: &Addresses,
+        from: &str,
+    ) -> Result<InboundOrigin, AppError> {
+        if addresses.is_own(from) {
+            return Ok(InboundOrigin::UnverifiedIdentity);
+        }
+        let known: bool = sqlx::query_scalar(&sql(
+            "SELECT EXISTS(SELECT 1 FROM {prefix}app_user WHERE email = ?)",
+        ))
+        .bind(from)
+        .fetch_one(&self.database)
+        .await
+        .map_err(|_| AppError::Internal("Mail sender lookup failed".into()))?;
+        Ok(if known {
+            InboundOrigin::UnverifiedIdentity
+        } else {
+            InboundOrigin::Unverified
+        })
     }
 }
 
-/// The account a received message is filed under. Only mail Gmail
-/// authenticated is ever attributed to a registered user: otherwise anyone
-/// could write in their name and fill their sent folder.
-fn sender_account(registered: Option<i32>, authenticated: bool) -> Option<i32> {
-    registered.filter(|_| authenticated)
-}
-
-fn is_participant(message: &StoredMessage, user: &CurrentUser) -> bool {
-    message.sender_id == Some(user.id) || message.to.iter().any(|to| to.user_id == user.id)
-}
-
-/// The message as `user` sees it: `read` is their own read state.
-fn view(message: &StoredMessage, user: &CurrentUser) -> Message {
-    let read = message
-        .to
-        .iter()
-        .find(|to| to.user_id == user.id)
-        .map(|to| to.read_at.is_some());
-    Message {
-        summary: MessageSummary {
-            id: message.id,
-            from: message.from.clone(),
-            inbound_origin: message.inbound_origin,
-            to: message.to.iter().map(|to| to.email.clone()).collect(),
-            subject: message.subject.clone(),
-            sent_at: message.sent_at,
-            read,
-        },
-        body: message.body.clone(),
-        attachments: message
-            .attachments
-            .iter()
-            .map(|attachment| Attachment {
-                id: attachment.id,
-                name: attachment.name.clone(),
-                mime_type: attachment.mime_type.clone(),
-                size_bytes: attachment.size_bytes,
-            })
-            .collect(),
+/// The mail server failed or could not be reached. The detail is logged.
+fn server_error(error: mail_service::MailboxError) -> AppError {
+    eprintln!("mail server: {}", error.0);
+    AppError::Unavailable {
+        code: "MAIL_UNAVAILABLE",
+        message: "the mail server is not available",
     }
+}
+
+fn audit_error(_: sqlx::Error) -> AppError {
+    AppError::Internal("The mail action could not be audited".into())
 }
 
 /// Checks one file to attach and returns it with its clean name and type.
@@ -435,6 +456,11 @@ pub fn check_attachment(name: &str, declared: &str, bytes: Vec<u8>) -> Result<Ma
     })
 }
 
+/// The detail of a refused message: where it was tried and between whom.
+pub(crate) fn json_denied(channel: &str, from: &str, to: &str) -> serde_json::Value {
+    serde_json::json!({"mail": "not_allowed", "channel": channel, "from": from, "to": to})
+}
+
 /// Checks how many files a message has and how much they weigh together.
 pub fn check_attachments(files: &[MailFile]) -> Result<(), AppError> {
     if files.len() > MAX_ATTACHMENTS {
@@ -452,159 +478,9 @@ pub fn check_attachments(files: &[MailFile]) -> Result<(), AppError> {
     Ok(())
 }
 
-/// The files of an incoming message that fit the limits, in their order.
-fn accept_incoming(files: &[MailFile]) -> Vec<MailFile> {
-    let mut accepted: Vec<MailFile> = Vec::new();
-    let mut total = 0;
-    for file in files {
-        let Ok(file) = check_attachment(&file.name, &file.mime_type, file.bytes.clone()) else {
-            continue;
-        };
-        if accepted.len() == MAX_ATTACHMENTS
-            || total + file.bytes.len() > MAX_ATTACHMENTS_TOTAL_BYTES
-        {
-            continue;
-        }
-        total += file.bytes.len();
-        accepted.push(file);
-    }
-    accepted
-}
-
-/// Puts the files in the document storage. If one fails, the others are removed.
-async fn store_files(
-    storage: &Storage,
-    files: &[MailFile],
-) -> Result<Vec<NewAttachment>, AppError> {
-    let mut stored = Vec::with_capacity(files.len());
-    for file in files {
-        let key = Uuid::new_v4();
-        if let Err(error) = storage.store(key, &file.bytes).await {
-            remove_files(storage, &stored).await;
-            return Err(error.into());
-        }
-        stored.push(NewAttachment {
-            name: file.name.clone(),
-            mime_type: file.mime_type.clone(),
-            size_bytes: file.bytes.len() as u64,
-            key: key.to_string(),
-        });
-    }
-    Ok(stored)
-}
-
-/// Best effort: a file left behind is harmless, as nothing points to it.
-async fn remove_files(storage: &Storage, files: &[NewAttachment]) {
-    for file in files {
-        if let Ok(key) = Uuid::parse_str(&file.key) {
-            let _ = storage.remove(key).await;
-        }
-    }
-}
-
-fn audit_error(_: sqlx::Error) -> AppError {
-    AppError::Internal("Attachment download could not be audited".into())
-}
-
-fn destination(user_type: &str) -> Destination {
-    if user_type == "collaborator" {
-        Destination::External
-    } else {
-        Destination::Internal
-    }
-}
-
-/// Decides what to do with one recipient. `found` is the active user with
-/// that address, if any. An unknown address in the sender's own domain is a
-/// typo (422); anywhere else it is not a registered collaborator (409).
-fn classify(
-    sender: &str,
-    recipient: &str,
-    found: Option<(i32, Destination)>,
-) -> Result<(i32, Destination), AppError> {
-    if let Some(found) = found {
-        return Ok(found);
-    }
-    let domain = |address: &str| {
-        address
-            .rsplit_once('@')
-            .map(|(_, domain)| domain.to_owned())
-    };
-    if domain(sender) == domain(recipient) {
-        Err(AppError::Unprocessable {
-            code: "UNKNOWN_RECIPIENT",
-            message: format!("{recipient} is not an employee"),
-        })
-    } else {
-        Err(not_a_collaborator())
-    }
-}
-
-fn not_a_collaborator() -> AppError {
-    AppError::Conflict {
-        code: "RECIPIENT_NOT_COLLABORATOR",
-        message: "external mail can only go to registered collaborators",
-    }
-}
-
-/// The service as the destination of the IMAP reader.
-pub struct IncomingMail<R> {
-    pub service: Arc<MailService<R>>,
-    pub internal_domain: String,
-    /// Where the files of incoming mail are kept.
-    pub storage: Storage,
-}
-
-impl<R: MessageRepo> MailSink for IncomingMail<R> {
-    fn deliver<'a>(&'a self, mailbox: &'a str, mail: &'a InboundMail) -> SinkFuture<'a> {
-        Box::pin(async move {
-            self.service
-                .receive(&self.internal_domain, mailbox, mail, &self.storage)
-                .await
-                .map_err(|error| error.to_string())
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn known_users_keep_their_destination() {
-        let found = Some((7, Destination::External));
-        assert_eq!(
-            classify("a@amason.com", "b@example.com", found).unwrap(),
-            (7, Destination::External)
-        );
-    }
-
-    #[test]
-    fn unknown_outside_address_is_a_conflict() {
-        let error = classify("a@amason.com", "b@example.com", None).unwrap_err();
-        assert!(matches!(
-            error,
-            AppError::Conflict {
-                code: "RECIPIENT_NOT_COLLABORATOR",
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn unknown_address_in_the_company_domain_is_unprocessable() {
-        let error = classify("a@amason.com", "nobody@amason.com", None).unwrap_err();
-        assert!(matches!(error, AppError::Unprocessable { .. }));
-    }
-
-    #[test]
-    fn only_authenticated_mail_is_attributed_to_a_registered_user() {
-        assert_eq!(sender_account(Some(7), true), Some(7));
-        // A forged From naming a registered user stays an external sender.
-        assert_eq!(sender_account(Some(7), false), None);
-        assert_eq!(sender_account(None, false), None);
-        assert_eq!(sender_account(None, true), None);
-    }
 
     fn file(name: &str, mime: &str, size: usize) -> MailFile {
         MailFile {
@@ -658,27 +534,5 @@ mod tests {
             })
         ));
         assert!(check_attachments(&heavy[..1]).is_ok());
-    }
-
-    #[test]
-    fn incoming_files_over_the_limits_are_left_out() {
-        let mut files = vec![
-            file("virus.exe", "application/octet-stream", 1),
-            file("huge.pdf", "application/pdf", MAX_ATTACHMENT_BYTES + 1),
-            file("a.pdf", "application/pdf", 8 * 1024 * 1024),
-            file("b.pdf", "application/pdf", 8 * 1024 * 1024),
-        ];
-        files.extend(vec![file("n.txt", "text/plain", 1); MAX_ATTACHMENTS]);
-        let kept = accept_incoming(&files);
-        let names: Vec<&str> = kept.iter().map(|file| file.name.as_str()).collect();
-        // b.pdf would pass 15 MiB in total; then only five files fit.
-        assert_eq!(names, ["a.pdf", "n.txt", "n.txt", "n.txt", "n.txt"]);
-    }
-
-    #[test]
-    fn only_collaborators_leave_the_system() {
-        assert_eq!(destination("collaborator"), Destination::External);
-        assert_eq!(destination("employee"), Destination::Internal);
-        assert_eq!(destination("admin"), Destination::Internal);
     }
 }

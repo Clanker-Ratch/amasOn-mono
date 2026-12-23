@@ -1,5 +1,7 @@
 import { Injectable, inject } from '@angular/core';
+import { ApiError } from '../../api/api-error';
 import { AuthService } from '../../auth/auth.service';
+import { PickupPointsService } from '../../public/pickup-points/pickup-points.service';
 import {
   AWAITING_DROP_OFF,
   Customer,
@@ -35,6 +37,19 @@ const CUSTOMERS: readonly Customer[] = [
   { id: 3, name: 'Librería Central' },
 ];
 
+/** The transitions of the API (`ShipmentStatus::allows`). */
+const NEXT_STATUSES: Readonly<Record<ShipmentStatus, readonly ShipmentStatus[]>> = {
+  registered: ['paid', 'cancelled', 'incident'],
+  paid: ['in_warehouse', 'cancelled', 'incident'],
+  in_warehouse: ['assigned', 'cancelled', 'incident'],
+  assigned: ['out_for_delivery', 'cancelled', 'incident'],
+  out_for_delivery: ['at_pickup_point', 'delivered', 'cancelled', 'incident'],
+  at_pickup_point: ['delivered', 'cancelled', 'incident'],
+  delivered: [],
+  cancelled: [],
+  incident: ['cancelled'],
+};
+
 function rate(
   id: number,
   type: Rate['type'],
@@ -59,6 +74,7 @@ function rate(
 
 const PICKUP_POINT: ShipmentPickupPoint = {
   id: 1,
+  code: 'P-1',
   name: 'amaSón Málaga Centro',
   address: 'Calle Larios 10',
   postal_code: '29005',
@@ -71,16 +87,23 @@ function sample(
   recipient_name: string,
   recipient_city: string,
   history: Shipment['history'],
-  prepaid: { pickup_point: ShipmentPickupPoint; payment: ShipmentPayment } | null = null,
+  prepaid: {
+    drop_off_point: ShipmentPickupPoint;
+    payment: ShipmentPayment;
+  } | null = null,
 ): Shipment {
   const tracking_code = `AMS-${100000 + id}`;
   const paid = history.find((change) => change.status === 'paid');
+  const status = history[history.length - 1].status;
   return {
     id,
     tracking_code,
     qr_code: tracking_code,
     customer,
-    status: history[history.length - 1].status,
+    status,
+    next_statuses: NEXT_STATUSES[status],
+    order_id: null,
+    order_status: null,
     created_at: history[0].changed_at,
     rate: RATES[1],
     amount_cents: RATES[1].price_cents,
@@ -90,14 +113,19 @@ function sample(
     width_cm: 20,
     height_cm: 10,
     sender_name: customer.name,
-    sender_address: 'Calle Larga 12, Sevilla',
+    sender_address: 'Calle Larga 12',
+    sender_postal_code: '41001',
+    sender_city: 'Sevilla',
     recipient_name,
     recipient_phone: '600 000 000',
     recipient_email: null,
     recipient_address: 'Avenida de Andalucía 5',
     recipient_postal_code: '41001',
     recipient_city,
-    pickup_point: prepaid?.pickup_point ?? null,
+    collect_at_sender: false,
+    drop_off_point: prepaid?.drop_off_point ?? null,
+    pickup_point: null,
+    point_number: null,
     payment:
       prepaid?.payment ??
       (paid ? { status: 'collected', method: 'card', paid_at: paid.changed_at } : null),
@@ -144,7 +172,7 @@ const SAMPLE_SHIPMENTS: readonly Shipment[] = [
       step('paid', '2026-12-15T10:03:00+01:00', 'customer@example.com', 'Online'),
     ],
     {
-      pickup_point: PICKUP_POINT,
+      drop_off_point: PICKUP_POINT,
       payment: { status: 'collected', method: 'redsys', paid_at: '2026-12-15T10:03:00+01:00' },
     },
   ),
@@ -155,7 +183,10 @@ const SAMPLE_SHIPMENTS: readonly Shipment[] = [
     'Pedro Gil',
     'Málaga',
     [step('registered', '2026-12-16T17:20:00+01:00', 'customer@example.com', 'Online')],
-    { pickup_point: PICKUP_POINT, payment: { status: 'pending', method: 'redsys', paid_at: null } },
+    {
+      drop_off_point: PICKUP_POINT,
+      payment: { status: 'pending', method: 'redsys', paid_at: null },
+    },
   ),
 ];
 
@@ -176,6 +207,7 @@ function step(
 @Injectable()
 export class FakeShipmentsService extends ShipmentsService {
   private readonly auth = inject(AuthService);
+  private readonly points = inject(PickupPointsService);
 
   async rates(): Promise<Rate[]> {
     return [...RATES];
@@ -227,7 +259,12 @@ export class FakeShipmentsService extends ShipmentsService {
     const id = Math.max(0, ...shipments.map((other) => other.id)) + 1;
     const tracking_code = `AMS-${100000 + id}`;
     const now = new Date().toISOString();
-    const { customer_id: _customer, ...fields } = shipment;
+    const { customer_id: _customer, drop_off_point_id, delivery_point_id, ...fields } = shipment;
+    const points = await this.points.active();
+    const point = (id: number | null): ShipmentPickupPoint | null => {
+      const found = points.find((candidate) => candidate.id === id);
+      return found ? { ...found, code: `P-${found.id}` } : null;
+    };
     const created: Shipment = {
       ...fields,
       id,
@@ -236,15 +273,46 @@ export class FakeShipmentsService extends ShipmentsService {
       customer,
       rate: chosen,
       amount_cents: chosen.price_cents,
-      pickup_point: null,
+      drop_off_point: point(drop_off_point_id),
+      pickup_point: point(delivery_point_id),
+      point_number: null,
       payment: null,
+      order_id: null,
+      order_status: null,
       status: 'registered',
+      next_statuses: NEXT_STATUSES.registered,
       created_at: now,
       history: [step('registered', now, this.auth.user()!.email, 'Central warehouse')],
     };
     shipments.push(created);
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(shipments));
     return created;
+  }
+
+  async changeStatus(id: number, status: ShipmentStatus, comment?: string): Promise<Shipment> {
+    const shipments = load();
+    const index = shipments.findIndex((candidate) => candidate.id === id);
+    if (index < 0) throw new ShipmentNotFoundError();
+    const current = shipments[index];
+    if (!current.next_statuses.includes(status)) {
+      throw new ApiError(409, 'INVALID_SHIPMENT_TRANSITION', 'Shipment cannot move to this status');
+    }
+    const change = step(
+      status,
+      new Date().toISOString(),
+      this.auth.user()!.email,
+      'Central warehouse',
+      comment ?? null,
+    );
+    const changed: Shipment = {
+      ...current,
+      status,
+      next_statuses: NEXT_STATUSES[status],
+      history: [...current.history, change],
+    };
+    shipments[index] = changed;
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(shipments));
+    return changed;
   }
 }
 

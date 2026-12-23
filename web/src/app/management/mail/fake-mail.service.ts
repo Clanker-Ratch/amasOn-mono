@@ -13,7 +13,7 @@ import {
   MessageSummary,
   nameMatches,
   NewMessage,
-  RecipientNotCollaboratorError,
+  RecipientNotAllowedError,
   searchWords,
 } from './mail.service';
 
@@ -33,6 +33,8 @@ const SAMPLE_NAMES: Readonly<Record<string, string>> = {
 
 interface StoredMessage extends Omit<Message, 'read' | 'attachments'> {
   readonly readBy: string[];
+  /** Who deleted their copy; missing until someone does. */
+  deletedBy?: string[];
   /** Missing in sample data and in mail stored before attachments existed. */
   readonly attachments?: readonly StoredAttachment[];
 }
@@ -44,7 +46,7 @@ interface StoredAttachment extends Attachment {
 
 const STORAGE_KEY = 'amason.fake-mail';
 
-/** Sample accounts registered as collaborators: the only external recipients. */
+/** Sample outside addresses that are allowed: the only external recipients. */
 export const SAMPLE_COLLABORATORS: readonly string[] = [
   'driver@transportes-ruiz.es',
   'orders@ferreteria-lopez.es',
@@ -84,7 +86,7 @@ export class FakeMailService extends MailService {
   async inbox(): Promise<MessageSummary[]> {
     const me = this.me();
     return load()
-      .filter((message) => message.to.includes(me))
+      .filter((message) => message.to.includes(me) && !message.deletedBy?.includes(me))
       .sort((a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at))
       .map(({ body: _body, attachments: _attachments, ...message }) => view(message, me));
   }
@@ -105,6 +107,13 @@ export class FakeMailService extends MailService {
     }
   }
 
+  async delete(id: number): Promise<void> {
+    const messages = load();
+    const message = this.find(messages, id);
+    message.deletedBy = [...(message.deletedBy ?? []), this.me()];
+    save(messages);
+  }
+
   async send(message: NewMessage): Promise<void> {
     await this.store(message);
   }
@@ -113,7 +122,7 @@ export class FakeMailService extends MailService {
     const refused = message.to.filter(
       (address) => !SAMPLE_COLLABORATORS.includes(address.trim().toLowerCase()),
     );
-    if (refused.length > 0) throw new RecipientNotCollaboratorError(refused);
+    if (refused.length > 0) throw new RecipientNotAllowedError(refused);
     // Nothing leaves the browser: the API sends it over SMTP (Mailpit in development).
     await this.store(message);
   }
@@ -178,7 +187,10 @@ export class FakeMailService extends MailService {
   private find(messages: StoredMessage[], id: number): StoredMessage {
     const me = this.me();
     const message = messages.find(
-      (candidate) => candidate.id === id && (candidate.from === me || candidate.to.includes(me)),
+      (candidate) =>
+        candidate.id === id &&
+        (candidate.from === me || candidate.to.includes(me)) &&
+        !candidate.deletedBy?.includes(me),
     );
     if (!message) throw new MessageNotFoundError();
     return message;

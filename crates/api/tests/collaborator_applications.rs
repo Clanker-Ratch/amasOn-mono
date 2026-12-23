@@ -10,6 +10,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use base64::Engine;
 use domain::events::DomainEvent;
 use serde_json::{Value, json};
 use sqlx::mysql::MySqlPoolOptions;
@@ -88,7 +89,7 @@ async fn customers_apply_and_logistics_decides() {
            CONSTRAINT dev_fk_logistics_application_reviewed_by FOREIGN KEY (reviewed_by) REFERENCES dev_app_user (id),
            CONSTRAINT dev_logistics_application_chk1 CHECK (status = 'pending' = (reviewed_by is null) and status = 'pending' = (reviewed_at is null)),
            CONSTRAINT dev_logistics_application_chk2 CHECK (status not in ('rejected','revoked') or reason is not null));
-         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(150) NOT NULL,
+         CREATE TABLE dev_pickup_point (id INT PRIMARY KEY AUTO_INCREMENT, code VARCHAR(32) UNIQUE, name VARCHAR(150) NOT NULL,
            type ENUM('own','external') NOT NULL, tax_id VARCHAR(15), address VARCHAR(200) NOT NULL,
            postal_code CHAR(5) NOT NULL, city VARCHAR(80) NOT NULL, latitude DECIMAL(9,6) NOT NULL,
            longitude DECIMAL(9,6) NOT NULL, commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0.00,
@@ -102,7 +103,10 @@ async fn customers_apply_and_logistics_decides() {
     .execute(&pool)
     .await
     .unwrap();
-    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone());
+    let document_root =
+        std::env::temp_dir().join(format!("amason-id-images-{}", uuid::Uuid::new_v4()));
+    let state = AppState::new(Jwt::new(&[1; 32]).unwrap(), pool.clone())
+        .with_document_root(document_root.clone());
     let client = app(state.clone());
     let mut events = state.events.subscribe();
     let shop = json!({"type":"company","tax_id":"b-12345678","legal_name":"Bar Pepe SL",
@@ -176,15 +180,38 @@ async fn customers_apply_and_logistics_decides() {
     }
 
     // Apply: the customer becomes a collaborator and logistics is told.
-    let (status, body) = customer(
+    let first = json!({"service":"pickup_point","collaborator":shop,"pickup_point":place});
+    let (status, _) = customer(
         &client,
         &state,
         CUSTOMER,
         "POST",
         "/api/v1/collaborator-applications",
-        &json!({"service":"pickup_point","collaborator":shop,"pickup_point":place}),
+        &first,
     )
     .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "the first application requires an image"
+    );
+    let (status, _) = upload(
+        &client,
+        &state,
+        CUSTOMER,
+        &first,
+        b"<html>not an image</html>",
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "declared PNG is checked by content"
+    );
+    let oversized = vec![0; files_service::MAX_FILE_BYTES + 1];
+    let (status, _) = upload(&client, &state, CUSTOMER, &first, &oversized).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    let (status, body) = upload(&client, &state, CUSTOMER, &first, &test_image()).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["pickup_point"]["address"], "Calle de Goya 5");
     assert_eq!(body["pickup_point"]["latitude"], 40.4247);
@@ -216,6 +243,11 @@ async fn customers_apply_and_logistics_decides() {
             false
         )
     );
+    let point_code: String = sqlx::query_scalar("SELECT code FROM dev_pickup_point")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(point_code.starts_with("P-"));
     let hours: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_pickup_point_hours")
         .fetch_one(&pool)
         .await
@@ -255,13 +287,12 @@ async fn customers_apply_and_logistics_decides() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (status, body) = customer(
+    let (status, body) = upload(
         &client,
         &state,
         OTHER_CUSTOMER,
-        "POST",
-        "/api/v1/collaborator-applications",
         &json!({"service":"driver","collaborator":shop}),
+        &test_image(),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -277,6 +308,19 @@ async fn customers_apply_and_logistics_decides() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     let driver = body["id"].as_i64().unwrap();
+    let (status, _) = upload(
+        &client,
+        &state,
+        CUSTOMER,
+        &json!({"service":"driver"}),
+        &test_image(),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "the first image cannot be replaced"
+    );
 
     // Only logistics with the permission reviews; the queue shows pending first.
     let (status, _) = employee(
@@ -479,9 +523,11 @@ async fn customers_apply_and_logistics_decides() {
     .await;
     assert_eq!(body, json!([]));
 
-    // Every decision is in the audit log, and only the decisions.
+    // Every decision is in the audit log, and of the changes only the
+    // decisions; refused requests are there as `denied` (#556).
     let audit: Vec<(i32, String, i64, String)> = sqlx::query_as(
-        "SELECT user_id, entity, entity_id, JSON_VALUE(data_after, '$.status') FROM dev_audit_log ORDER BY id",
+        "SELECT user_id, entity, entity_id, JSON_VALUE(data_after, '$.status') FROM dev_audit_log
+         WHERE action <> 'denied' ORDER BY id",
     )
     .fetch_all(&pool)
     .await
@@ -510,6 +556,39 @@ async fn customers_apply_and_logistics_decides() {
         ]
     );
 
+    // Reviewers only, independent of application status, with one audit entry per view.
+    let path = format!("/api/v1/collaborator-applications/{pickup}/id-image");
+    for (user, account, expected) in [
+        (CUSTOMER, AccountKind::Customer, StatusCode::FORBIDDEN),
+        (CLERK, AccountKind::Employee, StatusCode::FORBIDDEN),
+        (MANAGER, AccountKind::Employee, StatusCode::OK),
+    ] {
+        let token = state.jwt.issue_for(user, Purpose::Access, account).unwrap();
+        let response = client
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&path)
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::OK {
+            assert_eq!(response.headers()["content-type"], "image/png");
+            assert_eq!(response.headers()["cache-control"], "private, no-store");
+            assert_eq!(
+                to_bytes(response.into_body(), 1024).await.unwrap().as_ref(),
+                test_image()
+            );
+        }
+    }
+    let reads: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dev_audit_log WHERE user_id = 2 AND action = 'read' AND entity = 'collaborator_id_image' AND entity_id = ?")
+        .bind(pickup).fetch_one(&pool).await.unwrap();
+    assert_eq!(reads, 1);
+
     // Logistics still worked above on the pre-migration schema. The same
     // running API can also accept seller applications once 0013 is applied.
     sqlx::raw_sql(include_str!(
@@ -518,9 +597,10 @@ async fn customers_apply_and_logistics_decides() {
     .execute(&pool)
     .await
     .unwrap();
-    let (status, seller) = customer(
-        &client, &state, OTHER_CUSTOMER, "POST", "/api/v1/collaborator-applications",
+    let (status, seller) = upload(
+        &client, &state, OTHER_CUSTOMER,
         &json!({"service":"seller","collaborator":{"type":"individual","tax_id":"12345678R","legal_name":"Demo Seller"}}),
+        &test_image(),
     ).await;
     assert_eq!(status, StatusCode::CREATED, "{seller}");
     assert_eq!(seller["service"], "seller");
@@ -664,6 +744,43 @@ async fn customers_apply_and_logistics_decides() {
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["code"], "COLLABORATOR_INACTIVE");
+    std::fs::remove_dir_all(document_root).unwrap();
+}
+
+fn test_image() -> Vec<u8> {
+    base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jmZkAAAAASUVORK5CYII=").unwrap()
+}
+
+async fn upload(
+    client: &Router,
+    state: &AppState,
+    user: i32,
+    application: &Value,
+    image: &[u8],
+) -> (StatusCode, Value) {
+    let token = state
+        .jwt
+        .issue_for(user, Purpose::Access, AccountKind::Customer)
+        .unwrap();
+    let mut body = format!("--fixture\r\nContent-Disposition: form-data; name=\"application\"\r\n\r\n{application}\r\n--fixture\r\nContent-Disposition: form-data; name=\"id_image\"; filename=\"synthetic.png\"\r\nContent-Type: image/png\r\n\r\n").into_bytes();
+    body.extend_from_slice(image);
+    body.extend_from_slice(b"\r\n--fixture--\r\n");
+    let response = client
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/collaborator-applications")
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "multipart/form-data; boundary=fixture")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1 << 16).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
 }
 
 async fn customer(

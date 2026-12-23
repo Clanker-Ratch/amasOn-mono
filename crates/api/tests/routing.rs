@@ -55,29 +55,36 @@ async fn proposes_reorders_and_confirms_routes() {
          INSERT INTO dev_pickup_point VALUES (5,'Corner shop','Shop street 1','Málaga',0,0.05);
          CREATE TABLE dev_shipment (id INT PRIMARY KEY,tracking_code VARCHAR(20),recipient_name VARCHAR(150),
            recipient_address VARCHAR(200),recipient_city VARCHAR(80),pickup_point_id INT NULL,
-           destination_latitude DECIMAL(9,6),destination_longitude DECIMAL(9,6),suggested_vehicle_id INT NULL);
+           destination_latitude DECIMAL(9,6),destination_longitude DECIMAL(9,6),suggested_vehicle_id INT NULL,
+           weight_g INT NOT NULL DEFAULT 500,length_cm SMALLINT,width_cm SMALLINT,height_cm SMALLINT,
+           sender_name VARCHAR(150),sender_address VARCHAR(200),collect_at_sender TINYINT(1) NOT NULL DEFAULT 0,drop_off_pickup_point_id INT NULL,sender_postal_code CHAR(5),sender_city VARCHAR(80),sender_latitude DECIMAL(9,6),sender_longitude DECIMAL(9,6));
          CREATE TABLE dev_shipment_status_history (id BIGINT PRIMARY KEY AUTO_INCREMENT,shipment_id INT NOT NULL,sequence INT NOT NULL,
            status ENUM('registered','paid','in_warehouse','assigned','out_for_delivery','at_pickup_point','delivered','cancelled','incident') NOT NULL,
            UNIQUE KEY (shipment_id,sequence));
          CREATE VIEW dev_v_shipment AS SELECT s.*,h.status FROM dev_shipment s
            LEFT JOIN dev_shipment_status_history h ON h.shipment_id=s.id AND h.sequence=(
              SELECT MAX(x.sequence) FROM dev_shipment_status_history x WHERE x.shipment_id=s.id);
-         CREATE TABLE dev_vehicle (id INT PRIMARY KEY,plate_number VARCHAR(10),status ENUM('active','broken_down','in_workshop','decommissioned'));
-         INSERT INTO dev_vehicle VALUES (1,'1111AAA','active'),(2,'2222BBB','active'),(3,'3333CCC','active');
-         CREATE TABLE dev_driver (id INT PRIMARY KEY,user_id INT);
-         INSERT INTO dev_driver VALUES (1,11),(2,12),(3,13);
+         CREATE TABLE dev_vehicle (id INT PRIMARY KEY,plate_number VARCHAR(10),status ENUM('active','broken_down','in_workshop','decommissioned'),
+           type VARCHAR(20) NOT NULL DEFAULT 'van',max_load_kg DECIMAL(7,2) NOT NULL DEFAULT 500,max_volume_m3 DECIMAL(6,2));
+         INSERT INTO dev_vehicle (id,plate_number,status) VALUES (1,'1111AAA','active'),(2,'2222BBB','active'),(3,'3333CCC','active');
+         CREATE TABLE dev_driver (id INT PRIMARY KEY,user_id INT,available TINYINT(1) NOT NULL DEFAULT 1);
+         CREATE TABLE dev_driver_license (driver_id INT,license VARCHAR(5));
+         CREATE TABLE dev_vehicle_type (type VARCHAR(20) PRIMARY KEY,required_license VARCHAR(5));
+         INSERT INTO dev_vehicle_type VALUES ('van','B');
+         INSERT INTO dev_driver (id,user_id) VALUES (1,11),(2,12),(3,13);
          CREATE TABLE dev_vehicle_assignment (id INT PRIMARY KEY,vehicle_id INT,driver_id INT,assignment_date DATE,
            source ENUM('automatic','manual','rescue') NOT NULL DEFAULT 'manual',status ENUM('proposed','confirmed','cancelled'));
          INSERT INTO dev_vehicle_assignment SELECT id,id,id,UTC_DATE() + INTERVAL 0 DAY,'manual','confirmed' FROM dev_vehicle;
          CREATE TABLE dev_route (id INT AUTO_INCREMENT PRIMARY KEY,assignment_id INT,status ENUM('proposed','confirmed','in_progress','closed') NOT NULL DEFAULT 'proposed',
-           confirmed_by INT,confirmed_at DATETIME);
+           confirmed_by INT,confirmed_at DATETIME,started_at DATETIME,finished_at DATETIME,code VARCHAR(32),UNIQUE KEY dev_uq_route_code (code));
          CREATE TABLE dev_route_stop (id INT AUTO_INCREMENT PRIMARY KEY,route_id INT,stop_order SMALLINT,
            type ENUM('delivery','pickup','pickup_point'),shipment_id INT,pickup_point_id INT,
            status ENUM('pending','done','cancelled','failed','reassigned'),estimated_time DATETIME,UNIQUE KEY (route_id,stop_order));
          CREATE TABLE dev_setting (setting_key VARCHAR(80) PRIMARY KEY,setting_value VARCHAR(500));
          INSERT INTO dev_setting VALUES ('routes.departure_time','23:00'),('routes.delivery_minutes','10');
          -- Van 1: three parcels along the equator (far, near and a shop in between); van 2: one; van 3: none.
-         INSERT INTO dev_shipment VALUES
+         INSERT INTO dev_shipment (id,tracking_code,recipient_name,recipient_address,recipient_city,pickup_point_id,
+             destination_latitude,destination_longitude,suggested_vehicle_id) VALUES
            (101,'AMS-101','Far','Far street','Madrid',NULL,0,0.20,1),
            (102,'AMS-102','Near','Near street','Madrid',NULL,0,0.02,1),
            (103,'AMS-103','Shop','','Málaga',5,NULL,NULL,1),
@@ -127,6 +134,8 @@ async fn proposes_reorders_and_confirms_routes() {
     assert_eq!(routes.len(), 2, "the van without parcels gets no route");
     let van1 = &routes[0];
     assert_eq!(van1["status"], "proposed");
+    assert!(van1["code"].as_str().unwrap().starts_with("R-"));
+    assert_ne!(van1["code"], routes[1]["code"]);
     assert_eq!(van1["vehicle"]["plate_number"], "1111AAA");
     assert_eq!(van1["driver"]["name"], "Ana Driver");
     assert_eq!(stop_ids(van1), vec![102, 103, 101]);
@@ -193,6 +202,29 @@ async fn proposes_reorders_and_confirms_routes() {
     let id = van1["id"].as_i64().unwrap();
     let route_url = format!("/api/v1/routes/{id}");
     let stop = |index: usize| van1["stops"][index]["id"].as_i64().unwrap();
+    let (status, body) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &route_url,
+        Some(json!({"code":again[1]["code"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "DUPLICATE_ROUTE_CODE");
+    let (status, body) = call(
+        &api,
+        &state,
+        Some(1),
+        "PATCH",
+        &route_url,
+        Some(json!({"code":"new-route"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["code"], "NEW-ROUTE");
+
     let (status, body) = call(
         &api,
         &state,
@@ -321,6 +353,116 @@ async fn proposes_reorders_and_confirms_routes() {
     .await
     .unwrap();
     assert!(audited >= 4);
+
+    home_collections_are_added_to_the_routes(&api, &state).await;
+}
+
+/// Goes on from the test above: van 1 has a confirmed route, so the parcels to
+/// collect are shared out among vans 2 and 3, which have none.
+async fn home_collections_are_added_to_the_routes(api: &Router, state: &AppState) {
+    let pool = &state.database;
+    let propose = "/api/v1/routes/propose";
+    // 201 and 202 wait at home. 203 is not paid yet and 204 is dropped off by its sender.
+    sqlx::raw_sql(
+        "INSERT INTO dev_shipment (id,tracking_code,recipient_name,recipient_address,recipient_city,
+             destination_latitude,destination_longitude,sender_name,sender_address,sender_city,
+             collect_at_sender,drop_off_pickup_point_id,sender_latitude,sender_longitude) VALUES
+           (201,'AMS-201','To','Far away','Marbella',0,0.90,'Irene','Home street 1','Torremolinos',1,NULL,0,0.01),
+           (202,'AMS-202','To','Far away','Marbella',0,0.90,'Juan','Home street 2','Málaga',1,NULL,NULL,NULL),
+           (203,'AMS-203','To','Far away','Marbella',0,0.90,'Eva','Home street 3','Málaga',1,NULL,NULL,NULL),
+           (204,'AMS-204','To','Far away','Marbella',0,0.90,'Luis','Home street 4','Málaga',0,5,NULL,NULL);
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status) VALUES
+           (201,1,'paid'),(202,1,'paid'),(203,1,'registered'),(204,1,'paid');",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let collections = |routes: &Value| -> Vec<(i64, i64)> {
+        routes
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|route| {
+                let vehicle = route["vehicle"]["id"].as_i64().unwrap();
+                route["stops"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|stop| stop["type"] == "pickup")
+                    .map(move |stop| (vehicle, stop["shipment_id"].as_i64().unwrap()))
+            })
+            .collect()
+    };
+    let (status, routes) = call(api, state, Some(1), "POST", propose, None).await;
+    assert_eq!(status, StatusCode::OK, "{routes}");
+    let shared = collections(&routes);
+    assert_eq!(shared.len(), 2, "{routes}");
+    assert!(shared.iter().all(|(vehicle, _)| *vehicle != 1), "{routes}");
+    let first = routes
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|route| route["stops"].as_array().unwrap())
+        .find(|stop| stop["shipment_id"] == 201)
+        .unwrap();
+    assert_eq!(
+        (&first["name"], &first["address"], &first["city"]),
+        (
+            &json!("Irene"),
+            &json!("Home street 1"),
+            &json!("Torremolinos")
+        )
+    );
+    // Asking again shares them out again, without doubling any.
+    let (_, again) = call(api, state, Some(1), "POST", propose, None).await;
+    assert_eq!(collections(&again), shared);
+
+    // The afternoon: the collection route is over, one parcel is already in the
+    // warehouse and the same van gets its delivery route.
+    let van = shared[0].0;
+    sqlx::raw_sql(&format!(
+        "UPDATE dev_route_stop SET status='done' WHERE shipment_id IN (201,202);
+         UPDATE dev_route SET status='closed' WHERE id IN (
+           SELECT route_id FROM dev_route_stop WHERE shipment_id IN (201,202));
+         UPDATE dev_shipment SET suggested_vehicle_id={van} WHERE id=201;
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status) VALUES (201,2,'assigned');"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    let (status, afternoon) = call(api, state, Some(1), "POST", propose, None).await;
+    assert_eq!(status, StatusCode::OK, "{afternoon}");
+    // A collected parcel is not collected twice, although 202 is still `paid`.
+    assert!(collections(&afternoon).is_empty(), "{afternoon}");
+    let delivery = afternoon
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|route| route["vehicle"]["id"] == van)
+        .unwrap();
+    assert_eq!(stop_ids(delivery), vec![201]);
+    assert_eq!(delivery["stops"][0]["type"], "delivery");
+    assert_eq!(delivery["stops"][0]["address"], "Far away");
+
+    // A started route whose only parcel is cancelled does not hold the van.
+    let id = delivery["id"].as_i64().unwrap();
+    sqlx::raw_sql(&format!(
+        "UPDATE dev_route SET status='in_progress',started_at=UTC_TIMESTAMP() WHERE id={id};
+         INSERT INTO dev_shipment_status_history (shipment_id,sequence,status) VALUES (201,3,'cancelled');"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    let (status, last) = call(api, state, Some(1), "POST", propose, None).await;
+    assert_eq!(status, StatusCode::OK, "{last}");
+    let closed: (String, bool) = sqlx::query_as(
+        "SELECT CAST(status AS CHAR),finished_at IS NOT NULL FROM dev_route WHERE id=?",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(closed, ("closed".to_owned(), true));
 }
 
 async fn call(

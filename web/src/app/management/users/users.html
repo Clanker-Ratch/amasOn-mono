@@ -18,6 +18,9 @@
       </button>
     }
   </nav>
+  @if (group() === 'customers') {
+    <p><a i18n routerLink="/app/customers">Approve companies to send through the API</a></p>
+  }
 } @else {
   <p i18n class="hint">
     The employees of your department: create and edit them, activate or deactivate their account and
@@ -270,7 +273,7 @@
         <p i18n class="hint">No user matches these filters.</p>
       }
     } @else {
-      <table class="user-list">
+      <table appStacked class="user-list">
         <thead>
           <tr>
             <th i18n scope="col">Name</th>

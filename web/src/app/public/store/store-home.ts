@@ -8,7 +8,13 @@ import { CatalogueProduct, CatalogueService, Category } from './catalogue.servic
 import { ProductCard } from './product-card';
 import { CartService } from './cart.service';
 
-/** Store home (PUB-05): search, the categories and the featured products, without login. */
+/** How many products the home shows when none is featured. */
+const LATEST_COUNT = 8;
+
+/**
+ * Store home (PUB-05), without login: the shipping services, search, the
+ * categories and the featured products, or the latest ones when none is.
+ */
 @Component({
   selector: 'app-store-home',
   imports: [FormsModule, RouterLink, ProductCard, StoreHeader, StoreFooter],
@@ -27,22 +33,34 @@ export class StoreHome {
     return user?.type === 'collaborator' && !(user.services ?? []).length;
   });
 
-  protected readonly featured = signal<CatalogueProduct[] | null>(null);
+  protected readonly products = signal<CatalogueProduct[] | null>(null);
+  protected readonly showsLatest = signal(false);
   protected readonly categories = signal<Category[]>([]);
   protected readonly error = signal<string | null>(null);
   protected text = '';
 
   constructor() {
     const catalogue = inject(CatalogueService);
-    catalogue.featured().then(
-      (products) => this.featured.set(products),
-      () => this.error.set($localize`Could not load the store. Try again later.`),
+    this.load(catalogue).catch(() =>
+      this.error.set($localize`Could not load the store. Try again later.`),
     );
     // The home still works without the categories: search and featured stay.
     catalogue.categories().then(
       (categories) => this.categories.set(categories),
       () => undefined,
     );
+  }
+
+  private async load(catalogue: CatalogueService): Promise<void> {
+    const featured = await catalogue.featured();
+    if (featured.length > 0) {
+      this.products.set(featured);
+      return;
+    }
+    // The API sorts by name; ids grow with each new product.
+    const all = await catalogue.search({});
+    this.showsLatest.set(true);
+    this.products.set([...all].sort((a, b) => b.id - a.id).slice(0, LATEST_COUNT));
   }
 
   protected search(): void {
